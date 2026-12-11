@@ -3,7 +3,7 @@
  */
 
 /**
- * The compliance page's GST register tab hands the operator a link, and the
+ * The GST register tab of Invoices & tax hands the operator a link, and the
  * link's query parameter is the whole contract with the route: a month that
  * does not reach the route as `period=YYYY-MM` is a 400, and the operator
  * gets nothing.
@@ -12,7 +12,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import { GstRegisterDownload } from "../../app/dashboard/(backoffice)/[tree]/compliance/GstRegisterDownload";
+import { GstRegisterDownload } from "../../components/dashboard/backoffice/invoices/GstRegisterDownload";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

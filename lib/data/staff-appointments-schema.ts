@@ -8,6 +8,7 @@ import {
   BookingSource,
   ClassStatus,
   Currency,
+  OccurrenceOutcome,
   PaymentGateway,
   PaymentStatus,
   RescheduleInitiatorRole,
@@ -16,6 +17,55 @@ import {
   WebinarStatus,
 } from "@prisma/client";
 import { z } from "zod";
+
+/** The list's tabs that read bookings; each is a view over session time and lifecycle. */
+export const STAFF_APPOINTMENT_TABS = [
+  "upcoming",
+  "today",
+  "past",
+  "cancelled",
+  "all",
+] as const;
+export type StaffAppointmentTab = (typeof STAFF_APPOINTMENT_TABS)[number];
+
+/** The status filter's values, each a group of stored lifecycle statuses. */
+export const STAFF_STATUS_FILTERS = [
+  "requested",
+  "awaiting-payment",
+  "scheduled",
+  "completed",
+  "cancelled",
+  "declined",
+] as const;
+export type StaffStatusFilter = (typeof STAFF_STATUS_FILTERS)[number];
+
+/** What one list read asks for; the page's server prefetch uses the default. */
+export interface StaffAppointmentsListArgs {
+  page: number;
+  tab: StaffAppointmentTab;
+  type: string;
+  status: string;
+  search: string;
+  from: string | null;
+  to: string | null;
+  /** The order of When; null is the tab's own order. */
+  sort: "asc" | "desc" | null;
+}
+
+export const DEFAULT_STAFF_APPOINTMENTS_ARGS: StaffAppointmentsListArgs = {
+  page: 1,
+  tab: "upcoming",
+  type: "all",
+  status: "all",
+  search: "",
+  from: null,
+  to: null,
+  sort: null,
+};
+
+/** The list's query key: structural, so the prefetch and the client agree. */
+export const staffAppointmentsKey = (args: StaffAppointmentsListArgs) =>
+  ["staff-appointments", args] as const;
 
 /** The row's kind, lowercased from `AppointmentsType`. */
 export const STAFF_APPOINTMENT_TYPES = [
@@ -55,8 +105,13 @@ export const staffAppointmentSchema = z.object({
   title: z.string(),
   consultant: participantSchema,
   consultee: participantSchema,
-  scheduledAt: z.string(),
+  /** When the shown session starts; null for a booking with no session yet. */
+  scheduledAt: z.string().nullable(),
   endsAt: z.string().optional(),
+  /** The shown session's outcome, once one is recorded. */
+  outcome: z.nativeEnum(OccurrenceOutcome).nullable(),
+  /** The class behind a class booking, whose series has its own page. */
+  seriesId: z.string().nullable(),
   duration: z.number(),
   status: z.string().refine((v) => LIFECYCLE_STATUSES.has(v), {
     message: "not a booking status",
@@ -99,10 +154,11 @@ export type StaffAppointment = z.infer<typeof staffAppointmentSchema>;
 export const staffAppointmentsPayloadSchema = z.object({
   appointments: z.array(staffAppointmentSchema),
   counts: z.object({
+    upcoming: z.number(),
+    today: z.number(),
+    past: z.number(),
+    cancelled: z.number(),
     all: z.number(),
-    issues: z.number(),
-    scheduled: z.number(),
-    completed: z.number(),
   }),
   pagination: z.object({
     total: z.number(),

@@ -25,6 +25,8 @@ it("marks whether the org still holds a verified claim for each provider's domai
   mockPrisma.organization.findUnique.mockResolvedValue({
     id: "org_1",
     billingAccount: null,
+    memberships: [],
+    _count: { memberships: 0, contracts: 0, invoices: 0 },
   });
   mockPrisma.ssoProvider.findMany.mockResolvedValue([
     {

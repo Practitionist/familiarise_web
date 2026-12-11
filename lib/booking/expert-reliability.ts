@@ -12,7 +12,6 @@ import prisma, { type Tx } from "@/lib/prisma";
 import {
   EXPERT_STRIKE_WINDOW_DAYS,
   strikeWindowStart,
-  type ExpertStrikeReviewRow,
   type OwnStrikes,
 } from "./expert-reliability-rules";
 
@@ -241,43 +240,4 @@ async function strikeSessions(
       { startsAt: r.startsAt, planTitle: bookingTitleOf(r.appointment) },
     ]),
   );
-}
-
-/** The ops review list: experts with strikes in the window, most first. */
-export async function readExpertStrikeReview(
-  now = new Date(),
-  limit = 50,
-): Promise<ExpertStrikeReviewRow[]> {
-  const since = strikeWindowStart(now);
-  const rows = await prisma.systemEvent.findMany({
-    where: {
-      correlationId: { startsWith: PREFIX },
-      createdAt: { gte: since },
-    },
-    orderBy: { createdAt: "desc" },
-    select: { correlationId: true, createdAt: true, context: true },
-    take: STRIKE_READ_CAP,
-  });
-  const byExpert = new Map<string, { strikes: number; lastStrikeAt: Date }>();
-  for (const row of await countableStrikes(prisma, rows, since)) {
-    const id = row.correlationId?.slice(PREFIX.length);
-    if (!id) continue;
-    const seen = byExpert.get(id);
-    if (seen) seen.strikes += 1;
-    else byExpert.set(id, { strikes: 1, lastStrikeAt: row.createdAt });
-  }
-  const top = [...byExpert.entries()]
-    .sort((a, b) => b[1].strikes - a[1].strikes)
-    .slice(0, limit);
-  const profiles = await prisma.expertProfile.findMany({
-    where: { id: { in: top.map(([id]) => id) } },
-    select: { id: true, user: { select: { name: true } } },
-  });
-  const nameOf = new Map(profiles.map((p) => [p.id, p.user?.name ?? null]));
-  return top.map(([id, g]) => ({
-    expertProfileId: id,
-    name: nameOf.get(id) ?? null,
-    strikes: g.strikes,
-    lastStrikeAt: g.lastStrikeAt.toISOString(),
-  }));
 }

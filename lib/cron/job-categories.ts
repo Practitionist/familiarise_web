@@ -1,4 +1,4 @@
-/** Client-safe: the console's job categories and card shape, with no registry import. */
+/** Client-safe: the job categories and the console's job row, with no registry import. */
 export const JOB_CATEGORIES = [
   "Payments",
   "Refunds",
@@ -17,13 +17,15 @@ export const JOB_CATEGORIES = [
 ] as const;
 export type JobCategory = (typeof JOB_CATEGORIES)[number];
 
-/** One registry job as the System Jobs panel renders it; built on the server. */
-export interface SystemJobCard {
-  /** The registry slug, which is what the Run door accepts. */
+/** One registry job as a row of System health; built on the server. */
+export interface SystemJobRow {
+  /** The registry slug, which is what the Run route accepts. */
   id: string;
+  /** The name the job's run rows carry. */
+  jobName: string;
   title: string;
-  description: string;
-  category: JobCategory;
+  /** What the job does for the business; null when the registry has no sentence for it. */
+  operatorDescription: string | null;
   /** The schedule window in IST, as operators read every time. */
   schedule: string;
   /** The same window in UTC, the zone the schedule catalog defines it in. */

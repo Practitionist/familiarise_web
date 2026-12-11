@@ -1,178 +1,97 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { usePathname } from "next/navigation";
 
-import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { OrgLifecycleActions } from "@/components/dashboard/backoffice/organizations/OrgLifecycleActions";
-import { OrgSsoProviders } from "@/components/dashboard/backoffice/organizations/OrgSsoProviders";
-import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { OrgDetailHeader } from "@/components/dashboard/backoffice/organizations/OrgDetailHeader";
 import {
-  DashboardContent,
-  PageHeader,
-} from "@/components/dashboard/PageScaffold";
-import { KeyValueList, Section } from "@/components/dashboard/Section";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { InvoiceComposer } from "@/components/organization/billing/InvoiceComposer";
-import { Button } from "@/components/ui/button";
-import { fetchWithReauth } from "@/lib/auth/reauth-client";
+  OrgInvoicesTab,
+  OrgPaymentsTab,
+  OrgPayoutsTab,
+} from "@/components/dashboard/backoffice/organizations/OrgMoneyTabs";
+import { OrgOverviewTab } from "@/components/dashboard/backoffice/organizations/OrgOverviewTab";
+import {
+  OrgBookingsTab,
+  OrgContractsTab,
+  OrgMembersTab,
+} from "@/components/dashboard/backoffice/organizations/OrgRecordTabs";
+import { DashboardContent } from "@/components/dashboard/PageScaffold";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useListParams } from "@/hooks/useListParams";
 import type { OrgDetail } from "@/lib/backoffice/org-detail";
-import { orgStatus } from "@/lib/labels/backoffice-labels";
-import { humanizeEnum } from "@/lib/ui/tone";
+import {
+  ORG_DETAIL_TAB_LABEL,
+  ORG_DETAIL_TABS,
+  type OrgDetailTab,
+} from "@/lib/backoffice/org-detail-schemas";
+import { replaceUrl } from "@/lib/navigation/history";
 
-const day = (d: Date | string | null) =>
-  d ? new Date(d).toLocaleDateString() : "Never";
+const TAB_KEYS = ["tab"] as const;
+const DEFAULT_TAB: OrgDetailTab = "overview";
+
+/** The tab's name, with its count where the page's own read has one. */
+function tabLabel(tab: OrgDetailTab, counts: OrgDetail["counts"]): string {
+  const label = ORG_DETAIL_TAB_LABEL[tab];
+  if (tab === "members") return `${label} (${counts.members})`;
+  if (tab === "contracts") return `${label} (${counts.contracts})`;
+  return label;
+}
+
+function TabBody({
+  tab,
+  org,
+  invoicesHref,
+}: Readonly<{ tab: OrgDetailTab; org: OrgDetail; invoicesHref: string }>) {
+  switch (tab) {
+    case "overview":
+      return <OrgOverviewTab org={org} invoicesHref={invoicesHref} />;
+    case "members":
+      return <OrgMembersTab orgId={org.id} />;
+    case "bookings":
+      return <OrgBookingsTab orgId={org.id} />;
+    case "invoices":
+      return <OrgInvoicesTab orgId={org.id} orgName={org.name} />;
+    case "payments":
+      return <OrgPaymentsTab orgId={org.id} />;
+    case "payouts":
+      return <OrgPayoutsTab orgId={org.id} />;
+    case "contracts":
+      return <OrgContractsTab orgId={org.id} />;
+  }
+}
 
 /**
- * #1527 — the org detail page: lifecycle (Verify / Reject / Suspend /
- * Reactivate / Deactivate), the KYB and GST facts ops check before verifying,
- * billing with the wallet unfreeze door, and (Q8) the manual invoice composer
- * moved here from the org's own Billing page, and SSO provider approval.
+ * One organisation. The header and the Overview arrive with the page; each
+ * other tab is in the URL (`?tab=`) and reads its ten newest rows when opened.
  */
 export function OrgDetailClient({ org }: Readonly<{ org: OrgDetail }>) {
-  const { basePath } = useBackofficeCapability();
-  const router = useRouter();
-  const [composerOpen, setComposerOpen] = useState(false);
-  const tax = org.taxInfo;
+  const pathname = usePathname();
+  const { filters } = useListParams({ filterKeys: TAB_KEYS });
+  // An unknown tab opens the Overview.
+  const tab = ORG_DETAIL_TABS.find((key) => key === filters.tab) ?? DEFAULT_TAB;
+  const onTabChange = (value: string) =>
+    replaceUrl(value === DEFAULT_TAB ? pathname : `${pathname}?tab=${value}`);
 
   return (
     <>
-      <PageHeader
-        title={org.name}
-        description={`/${org.slug}`}
-        back={{ href: `${basePath}/organizations`, label: "Organizations" }}
-        meta={<StatusBadge {...orgStatus(org.status)} />}
-        actions={<OrgLifecycleActions org={org} size="default" />}
-      />
+      <OrgDetailHeader org={org} />
       <DashboardContent>
-        <Section title="Verification" variant="card">
-          <KeyValueList
-            items={[
-              { label: "Submitted", value: day(org.verificationSubmittedAt) },
-              {
-                label: "Last rejected",
-                value: org.verificationRejectedAt
-                  ? `${day(org.verificationRejectedAt)}: ${org.verificationReason ?? "no reason recorded"}`
-                  : "Never",
-              },
-              {
-                label: "KYB",
-                value: org.kybVerification?.kybVerifiedAt
-                  ? `Verified ${day(org.kybVerification.kybVerifiedAt)}`
-                  : "Not verified",
-              },
-              { label: "Legal name", value: tax?.legalName ?? "Not given" },
-              {
-                label: "GSTIN",
-                value: tax?.gstin
-                  ? `${tax.gstin} (${humanizeEnum(tax.gstRegStatus)}, state ${tax.gstStateCode ?? "unknown"})`
-                  : "Not given",
-              },
-              {
-                label: "PAN",
-                value: tax?.panLast4 ? `Ending ${tax.panLast4}` : "Not given",
-              },
-            ]}
-          />
-        </Section>
-
-        <Section title="Organization" variant="card">
-          <KeyValueList
-            items={[
-              {
-                label: "Can",
-                value:
-                  [org.canSponsor && "Sponsor", org.canHost && "Host"]
-                    .filter(Boolean)
-                    .join(" and ") || "Neither yet",
-              },
-              { label: "Members", value: `${org._count.memberships}` },
-              { label: "Contracts", value: `${org._count.contracts}` },
-              { label: "Created", value: day(org.createdAt) },
-            ]}
-          />
-        </Section>
-
-        <Section
-          title="Billing"
-          variant="card"
-          actions={
-            org.billingAccount ? (
-              <Button variant="outline" onClick={() => setComposerOpen(true)}>
-                Create invoice
-              </Button>
-            ) : undefined
-          }
-        >
-          <KeyValueList
-            items={[
-              {
-                label: "Funding",
-                value: org.billingAccount
-                  ? humanizeEnum(org.billingAccount.fundingSource)
-                  : "No billing account yet",
-              },
-              { label: "Billing email", value: org.billingEmail ?? "Not set" },
-              {
-                label: "Terms",
-                value: `Net ${org.paymentTermsDays}${org.requiresPO ? ", purchase order required" : ""}`,
-              },
-              {
-                label: "Wallet spend",
-                value: org.walletFrozen ? (
-                  <StatusBadge label="Frozen" tone="critical" />
-                ) : (
-                  "Open"
-                ),
-              },
-            ]}
-          />
-          {org.billingAccount && org.walletFrozen && (
-            <div className="mt-4">
-              <ConfirmDialog
-                trigger={<Button variant="outline">Unfreeze wallet</Button>}
-                title="Lift the wallet-spend freeze?"
-                description="Do this only once the ledger drift that froze it is reconciled."
-                confirmLabel="Unfreeze"
-                requireReason={{ label: "What was reconciled" }}
-                onConfirm={async ({ reason }) => {
-                  const res = await fetchWithReauth(
-                    `/api/admin/billing-accounts/${org.billingAccount?.id}/unfreeze`,
-                    {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ reason }),
-                    },
-                  );
-                  const json = (await res.json().catch(() => ({}))) as {
-                    error?: string;
-                  };
-                  if (!res.ok) {
-                    throw new Error(
-                      json.error ?? "The wallet was not unfrozen.",
-                    );
-                  }
-                  router.refresh();
-                }}
-              />
-            </div>
-          )}
-        </Section>
-
-        <OrgSsoProviders
-          orgId={org.id}
-          providers={org.ssoProviders}
-          enforced={org.ssoSettings?.enforceSSO ?? false}
-        />
+        <Tabs value={tab} onValueChange={onTabChange}>
+          <TabsList>
+            {ORG_DETAIL_TABS.map((key) => (
+              <TabsTrigger key={key} value={key}>
+                {tabLabel(key, org.counts)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <TabsContent value={tab} className="space-y-4">
+            <TabBody
+              tab={tab}
+              org={org}
+              invoicesHref={`${pathname}?tab=invoices`}
+            />
+          </TabsContent>
+        </Tabs>
       </DashboardContent>
-      {org.billingAccount && (
-        <InvoiceComposer
-          orgId={org.id}
-          paymentTermsDays={org.paymentTermsDays}
-          open={composerOpen}
-          onOpenChange={setComposerOpen}
-        />
-      )}
     </>
   );
 }

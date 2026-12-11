@@ -5,6 +5,7 @@ import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { sessionRole } from "@/lib/auth/session-role";
 import { canCorrespondOnCase } from "@/lib/support/case-access";
 import { CaseActionError, quoteCaseRefund } from "@/lib/support/case-actions";
+import { staffRefundRoomPaise } from "@/lib/support/money-policy";
 
 const Params = z.object({
   caseId: z.string().min(1).max(64),
@@ -40,6 +41,11 @@ export async function GET(
       return {
         amountPaise: Number(recommendation.amountPaise),
         ...(await quoteCaseRefund(tx, caseId, recommendation)),
+        // Only a staff member has a rolling limit; the approval refuses above this figure.
+        roomLeftPaise:
+          viewer.role === "STAFF"
+            ? await staffRefundRoomPaise(tx, viewer.userId, new Date())
+            : null,
       };
     })
     .catch((error: unknown) => {
@@ -55,6 +61,7 @@ export async function GET(
       blockedReason: quote.blocked?.reason ?? null,
       note: quote.note,
       committedPaise: quote.committedPaise,
+      roomLeftPaise: quote.roomLeftPaise,
     },
   });
 }

@@ -1,24 +1,21 @@
 import type {
   DisputeStatus,
+  ExpertVerificationStatus,
   LeadStatus,
   ModerationReportStatus,
   OpsActionProposalStatus,
   OrgInvoiceStatus,
   OrgStatus,
-  PlatformFeedbackStatus,
   ProfileVerificationStatus,
   SupportPriority,
   SupportCaseStatus,
-  SystemJobStatus,
 } from "@prisma/client";
 
-import { PLATFORM_FEEDBACK_STATUS_LABEL as FEEDBACK_LABEL } from "@/lib/labels/session-labels";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
 
 /**
- * #1527 §15 — the back-office status maps, one per enum, as `{label, tone}`
- * for `StatusBadge`. Replaces the per-page colour switches that disagreed
- * (the staff home and the ticket queue coloured the same ticket differently).
+ * The back-office status maps, one per enum, as `{label, tone}` for
+ * `StatusBadge`, so every page colours a status the same way.
  * Pure: server and client both import it.
  */
 
@@ -143,15 +140,6 @@ export function incidentPhase(i: {
   return i.enumeratedAt ? INCIDENT_PHASE.REMEDYING : INCIDENT_PHASE.VOIDING;
 }
 
-export const RECONCILE_JOB_STATUS: Record<SystemJobStatus, ToneLabel> = {
-  RUNNING: { label: "Running", tone: "info" },
-  COMPLETED: { label: "Completed", tone: "success" },
-  FAILED: { label: "Failed", tone: "critical" },
-  CANCELLED: { label: "Stood down", tone: "neutral" },
-};
-export const reconcileJobStatus = (v: string | null | undefined) =>
-  resolve(RECONCILE_JOB_STATUS, v);
-
 export const VERIFICATION_STATUS: Record<ProfileVerificationStatus, ToneLabel> =
   {
     PENDING: { label: "Pending review", tone: "warning" },
@@ -162,6 +150,19 @@ export const VERIFICATION_STATUS: Record<ProfileVerificationStatus, ToneLabel> =
   };
 export const verificationStatus = (v: string | null | undefined) =>
   resolve(VERIFICATION_STATUS, v);
+
+/** An expert profile's own verification state, as an operator reads it. */
+export const EXPERT_VERIFICATION_STATUS: Record<
+  ExpertVerificationStatus,
+  ToneLabel
+> = {
+  PENDING_VERIFICATION: { label: "Not verified", tone: "neutral" },
+  UNDER_REVIEW: { label: "Under review", tone: "caution" },
+  VERIFIED: { label: "Verified", tone: "success" },
+  REJECTED: { label: "Rejected", tone: "critical" },
+};
+export const expertVerificationStatus = (v: string | null | undefined) =>
+  resolve(EXPERT_VERIFICATION_STATUS, v);
 
 export const MODERATION_REPORT_STATUS: Record<
   ModerationReportStatus,
@@ -176,16 +177,6 @@ export const MODERATION_REPORT_STATUS: Record<
 export const moderationReportStatus = (v: string | null | undefined) =>
   resolve(MODERATION_REPORT_STATUS, v);
 
-export const FEEDBACK_STATUS: Record<PlatformFeedbackStatus, ToneLabel> = {
-  PENDING: { label: FEEDBACK_LABEL.PENDING, tone: "warning" },
-  ACKNOWLEDGED: { label: FEEDBACK_LABEL.ACKNOWLEDGED, tone: "info" },
-  IN_PROGRESS: { label: FEEDBACK_LABEL.IN_PROGRESS, tone: "caution" },
-  RESOLVED: { label: FEEDBACK_LABEL.RESOLVED, tone: "success" },
-  CLOSED: { label: FEEDBACK_LABEL.CLOSED, tone: "neutral" },
-};
-export const feedbackStatus = (v: string | null | undefined) =>
-  resolve(FEEDBACK_STATUS, v);
-
 export const LEAD_STATUS: Record<LeadStatus, ToneLabel> = {
   NEW: { label: "New", tone: "warning" },
   CONTACTED: { label: "Contacted", tone: "info" },
@@ -195,3 +186,35 @@ export const LEAD_STATUS: Record<LeadStatus, ToneLabel> = {
 };
 export const leadStatus = (v: string | null | undefined) =>
   resolve(LEAD_STATUS, v);
+
+/** The contact-form categories that open a lead, as `Lead.sourceCategory` stores them. */
+export const LEAD_SOURCES = ["enterprise", "team-training"] as const;
+export type LeadSource = (typeof LEAD_SOURCES)[number];
+
+export const LEAD_SOURCE_LABEL: Record<LeadSource, string> = {
+  enterprise: "Enterprise demo",
+  "team-training": "Team training",
+};
+
+const LEAD_SOURCE_VALUES: readonly string[] = LEAD_SOURCES;
+const isLeadSource = (value: string): value is LeadSource =>
+  LEAD_SOURCE_VALUES.includes(value);
+
+/** A lead's source in words; a value no form writes reads as "Other". */
+export const leadSourceLabel = (value: string): string =>
+  isLeadSource(value) ? LEAD_SOURCE_LABEL[value] : "Other";
+
+/** Why an organisation waits on an operator, as the Needs action list sends it. */
+export const ORG_NEEDS_ACTION_REASONS = [
+  "SSO_APPROVAL",
+  "WALLET_FROZEN",
+  "INVOICE_OVERDUE",
+] as const;
+export type OrgNeedsActionReason = (typeof ORG_NEEDS_ACTION_REASONS)[number];
+
+export const ORG_NEEDS_ACTION_REASON: Record<OrgNeedsActionReason, ToneLabel> =
+  {
+    SSO_APPROVAL: { label: "SSO approval pending", tone: "warning" },
+    WALLET_FROZEN: { label: "Wallet frozen", tone: "critical" },
+    INVOICE_OVERDUE: { label: "Invoice overdue", tone: "critical" },
+  };

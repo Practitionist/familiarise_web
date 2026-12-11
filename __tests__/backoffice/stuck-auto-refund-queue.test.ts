@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
 /**
- * Stuck work lists a payment whose automatic refund gave up ("Auto-refund
+ * The Backlog lists a payment whose automatic refund gave up ("Auto-refund
  * stuck:"), beside parked captures, until a refund is pending or paid.
  */
 
@@ -73,13 +73,12 @@ it("lists a payment whose automatic refund gave up, with its attempts and the do
   const queue = queues.find((q) => q.key === "stuckAutoRefunds");
   expect(queue).toMatchObject({
     label: "Automatic refunds that gave up",
-    money: true,
-    limitMs: 0,
+    todo: "Refund each payment by hand from Refunds.",
   });
   expect(queue?.items).toEqual({
     total: 1,
-    newest: [],
-    oldest: [
+    page: 1,
+    rows: [
       {
         id: "pay-stuck",
         state: "Refund by hand",

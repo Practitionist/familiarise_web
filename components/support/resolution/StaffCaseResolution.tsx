@@ -1,8 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -14,7 +21,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { CaseAttachments } from "../CaseAttachments";
-import { FinancialPanel } from "./FinancialPanel";
+import { PayoutHoldPanel, RefundPanel } from "./FinancialPanel";
 import { ReasonAction } from "./ReasonAction";
 import {
   DECISION_APPEAL_DAYS,
@@ -34,11 +41,54 @@ import type { FundingRail } from "@/lib/payments/funding-rail";
 type Run = RunCaseAction;
 const when = (iso: string) => <OperatorTime value={iso} />;
 
+/** One action in the case's Act column: a heading and its form, shown without opening anything. */
+function ActBlock({
+  title,
+  children,
+}: Readonly<{ title: string; children: ReactNode }>) {
+  return (
+    <section className="space-y-2">
+      <h4 className="font-medium text-foreground">{title}</h4>
+      {children}
+    </section>
+  );
+}
+
+/** A control the viewer cannot use here; the rule that blocks it is its tooltip. */
+function BlockedAction({
+  label,
+  why,
+}: Readonly<{ label: string; why: string }>) {
+  const whyId = useId();
+  return (
+    <TooltipProvider delayDuration={150}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span tabIndex={0} className="inline-block">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled
+              aria-describedby={whyId}
+            >
+              {label}
+            </Button>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>{why}</TooltipContent>
+      </Tooltip>
+      <span id={whyId} className="sr-only">
+        {why}
+      </span>
+    </TooltipProvider>
+  );
+}
+
 /**
  * Records the case's decision. Once one exists only an admin may supersede it,
  * while its appeal window is open; the correction keeps that window.
  */
-function DecisionDialog({
+function DecisionForm({
   data,
   busy,
   run,
@@ -57,21 +107,18 @@ function DecisionDialog({
     new Date(current.appealUntil).getTime() > Date.now();
   if (current && !(data.isAdmin && supersedable))
     return (
-      <p className="text-xs text-muted-foreground">
-        This case has a decision. An admin can supersede it while its appeal
-        window is open; after that the customer can only appeal.
-      </p>
+      <BlockedAction
+        label="Change decision"
+        why="Only an admin can change a decided case, while its appeal window is open."
+      />
     );
   const appealUntil = current?.appealUntil
     ? new Date(current.appealUntil)
     : new Date(Date.now() + DECISION_APPEAL_DAYS * 86_400_000);
   return (
-    <details>
-      <summary className="cursor-pointer font-medium">
-        {current ? "Supersede decision" : "Decision"}
-      </summary>
+    <>
       <form
-        className="mt-2 space-y-2"
+        className="space-y-2"
         onSubmit={(event) => {
           event.preventDefault();
           if (explanation.trim()) setConfirming(true);
@@ -167,7 +214,7 @@ function DecisionDialog({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </details>
+    </>
   );
 }
 
@@ -214,9 +261,8 @@ function EvidenceRequestsPanel({
   const [recipient, setRecipient] = useState("");
   const [prompt, setPrompt] = useState("");
   return (
-    <details>
-      <summary className="cursor-pointer font-medium">Private evidence</summary>
-      <div className="mt-2 space-y-3">
+    <ActBlock title="Request evidence">
+      <div className="space-y-3">
         <p className="text-xs text-muted-foreground">
           Responses stay with the platform review team.
         </p>
@@ -305,21 +351,27 @@ function EvidenceRequestsPanel({
           </Button>
         </form>
       </div>
-    </details>
+    </ActBlock>
   );
 }
 
-/** Staff-only resolution tools; each panel keeps its own reason so text never crosses actions. */
+/**
+ * The case's actions, each form shown without opening anything: decide, refund,
+ * request evidence, hold payout. Each keeps its own reason so text never crosses actions.
+ */
 export function StaffCaseResolution({
   caseId,
   paymentId,
   paymentRail,
   basePath,
+  refundHref,
 }: Readonly<{
   caseId: string;
   paymentId?: string;
   paymentRail?: FundingRail;
   basePath: string;
+  /** Where an admin issues a refund on the case's payment; absent when they cannot. */
+  refundHref?: string;
 }>) {
   const query = useCaseResolution(caseId);
   const action = useCaseAction(caseId);
@@ -344,44 +396,60 @@ export function StaffCaseResolution({
       onSuccess: () => onDone?.(),
     });
   return (
-    <section
-      aria-label="Case resolution"
-      className="space-y-4 rounded-lg border border-border bg-card p-3 text-sm"
-    >
-      <h3 className="font-semibold">Resolution and review</h3>
-      {data.isAdmin && (
-        <LegalHoldToggle caseId={caseId} legalHoldAt={data.legalHoldAt} />
-      )}
-      {data.decisions.map((decision) => (
-        <div
-          key={decision.id}
-          className="space-y-2 border-b border-border pb-3"
-        >
-          <p className="font-medium">
-            {outcomeLabel(data, decision.outcome)}
-            {superseded.has(decision.id) ? " · Superseded" : ""}
-          </p>
-          <p className="whitespace-pre-wrap">{decision.explanation}</p>
-          {decision.privateRationale && (
-            <p className="rounded border border-dashed border-border p-2 text-xs">
-              Private rationale: {decision.privateRationale}
+    <section aria-label="Case resolution" className="space-y-5 text-sm">
+      <ActBlock title="Decide">
+        {data.decisions.map((decision) => (
+          <div
+            key={decision.id}
+            className="space-y-2 border-b border-border pb-3"
+          >
+            <p className="font-medium">
+              {outcomeLabel(data, decision.outcome)}
+              {superseded.has(decision.id) ? " · Superseded" : ""}
             </p>
-          )}
-          <p className="text-xs text-muted-foreground">
-            Decided {when(decision.createdAt)}
-            {decision.appealUntil && (
-              <> · Appealable until {when(decision.appealUntil)}</>
+            <p className="whitespace-pre-wrap">{decision.explanation}</p>
+            {decision.privateRationale && (
+              <p className="rounded border border-dashed border-border p-2 text-xs">
+                Private rationale: {decision.privateRationale}
+              </p>
             )}
-          </p>
-        </div>
-      ))}
-      {data.caseKind === "PROBLEM" ? (
-        <p className="text-xs text-muted-foreground">
-          A problem record is resolved, not decided. Record decisions on its
-          linked incidents.
-        </p>
-      ) : (
-        <DecisionDialog data={data} busy={busy} run={run} />
+            <p className="text-xs text-muted-foreground">
+              Decided {when(decision.createdAt)}
+              {decision.appealUntil && (
+                <> · Appealable until {when(decision.appealUntil)}</>
+              )}
+            </p>
+          </div>
+        ))}
+        {data.caseKind === "PROBLEM" ? (
+          <BlockedAction
+            label="Record decision"
+            why="A problem record is resolved, not decided. Record decisions on its linked incidents."
+          />
+        ) : (
+          <DecisionForm data={data} busy={busy} run={run} />
+        )}
+      </ActBlock>
+      {(refundHref || paymentId || data.recommendations.length > 0) && (
+        <ActBlock title="Refund">
+          {refundHref && (
+            <Link
+              href={refundHref}
+              className="inline-block font-medium text-foreground underline underline-offset-4"
+            >
+              Issue refund on the payment
+            </Link>
+          )}
+          <RefundPanel
+            caseId={caseId}
+            paymentId={paymentId}
+            paymentRail={paymentRail}
+            basePath={basePath}
+            data={data}
+            busy={busy}
+            run={run}
+          />
+        </ActBlock>
       )}
       <EvidenceRequestsPanel
         caseId={caseId}
@@ -389,15 +457,19 @@ export function StaffCaseResolution({
         busy={busy}
         run={run}
       />
-      <FinancialPanel
-        caseId={caseId}
-        paymentId={paymentId}
-        paymentRail={paymentRail}
-        basePath={basePath}
-        data={data}
-        busy={busy}
-        run={run}
-      />
+      {(data.holds.length > 0 || (data.canManageHolds && paymentId)) && (
+        <ActBlock title="Hold payout">
+          <PayoutHoldPanel
+            paymentId={paymentId}
+            data={data}
+            busy={busy}
+            run={run}
+          />
+        </ActBlock>
+      )}
+      {data.isAdmin && (
+        <LegalHoldToggle caseId={caseId} legalHoldAt={data.legalHoldAt} />
+      )}
     </section>
   );
 }

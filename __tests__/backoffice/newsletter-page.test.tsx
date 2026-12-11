@@ -1,0 +1,334 @@
+/**
+ * The newsletter page: Compose and Subscribers are tabs in the URL, the
+ * preview is the route's own render inside a frame that can run nothing, a
+ * test goes to the admin with no reason asked, and a send to the list is
+ * confirmed with the count the server gave for that audience.
+ */
+import * as React from "react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+// A URL store that re-renders on writes, standing in for the App Router's
+// sync of `history.replaceState` into `useSearchParams`.
+const listeners = new Set<() => void>();
+const urlStore = {
+  subscribe: (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  snapshot: () => window.location.search,
+};
+jest.mock("next/navigation", () => ({
+  usePathname: () => "/dashboard/admin/newsletter",
+  useSearchParams: () => {
+    const search = React.useSyncExternalStore(
+      urlStore.subscribe,
+      urlStore.snapshot,
+    );
+    return React.useMemo(() => new URLSearchParams(search), [search]);
+  },
+}));
+jest.mock("@/lib/navigation/history", () => ({
+  replaceUrl: (target: string) => {
+    window.history.replaceState(null, "", target);
+    listeners.forEach((listener) => listener());
+  },
+}));
+const mockCan = { send: true };
+jest.mock(
+  "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
+  () => ({
+    useBackofficeCapability: () => ({ can: () => mockCan.send }),
+  }),
+);
+const mockToast = jest.fn();
+jest.mock("@/components/ui/use-toast", () => ({
+  useToast: () => ({ toast: mockToast }),
+}));
+jest.mock("@/hooks/use-media-query", () => ({
+  useMediaQuery: () => true,
+  useIsDesktop: () => true,
+}));
+
+import { NewsletterManagement } from "@/components/dashboard/backoffice/growth/NewsletterManagement";
+import {
+  describeAudience,
+  subscriberLine,
+} from "@/components/dashboard/backoffice/growth/newsletter-requests";
+
+const RENDERED = "<meta x><p>Hello</p><div>footer</div>";
+const mockFetch = jest.fn();
+
+const posts = () =>
+  mockFetch.mock.calls
+    .filter(([, init]) => init?.method === "POST")
+    .map(([, init]) => JSON.parse(init.body));
+
+function renderPage(search = "") {
+  window.history.replaceState(null, "", `/dashboard/admin/newsletter${search}`);
+  mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    const answer = () => {
+      if (body?.mode === "preview") {
+        return {
+          matching: 1300,
+          sendable: 1240,
+          skippedNoConsent: 40,
+          skippedSuppressed: 15,
+          skippedHeld: 5,
+          limit: 2000,
+        };
+      }
+      if (body?.mode === "render") return { html: RENDERED };
+      if (body) return { success: true, sent: 1, failed: 0, total: 1 };
+      return {
+        items: [
+          {
+            id: "m-1",
+            email: "ravi@example.test",
+            name: "Ravi",
+            status: "SUBSCRIBED",
+            source: "FOOTER",
+            tags: [],
+            confirmedAt: "2026-12-01T00:00:00.000Z",
+            unsubscribedAt: null,
+            createdAt: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+        total: 1,
+        page: 1,
+        perPage: 50,
+        stats: { SUBSCRIBED: 1240, PENDING: 86, UNSUBSCRIBED: 31, BOUNCED: 0 },
+      };
+    };
+    void url;
+    return { ok: true, json: async () => answer() };
+  });
+  global.fetch = mockFetch as unknown as typeof fetch;
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <NewsletterManagement />
+    </QueryClientProvider>,
+  );
+}
+
+async function writeMessage() {
+  fireEvent.change(screen.getByLabelText("Subject"), {
+    target: { value: "Launch" },
+  });
+  fireEvent.change(screen.getByLabelText("Body (HTML)"), {
+    target: { value: "<p>Hello</p>" },
+  });
+  // The preview is asked for once typing has paused.
+  await act(async () => {
+    jest.advanceTimersByTime(500);
+  });
+}
+
+beforeAll(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+});
+beforeEach(() => {
+  jest.useFakeTimers();
+  mockFetch.mockReset();
+  mockToast.mockReset();
+  mockCan.send = true;
+});
+afterEach(() => {
+  cleanup();
+  jest.useRealTimers();
+});
+
+describe("tabs", () => {
+  it("opens on Compose and keeps the chosen tab in the URL", async () => {
+    renderPage();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Compose",
+      "Subscribers",
+    ]);
+    expect(screen.getByLabelText("Subject")).toBeTruthy();
+
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Subscribers" }));
+    await waitFor(() =>
+      expect(window.location.search).toBe("?tab=subscribers"),
+    );
+    expect(await screen.findByLabelText("Search subscribers")).toBeTruthy();
+  });
+
+  it("opens straight on Subscribers from its URL", async () => {
+    renderPage("?tab=subscribers");
+    expect(await screen.findAllByText("ravi@example.test")).not.toHaveLength(0);
+    expect(screen.queryByLabelText("Subject")).toBeNull();
+  });
+
+  it("offers no Compose tab to a viewer who may not send", async () => {
+    mockCan.send = false;
+    renderPage();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Subscribers",
+    ]);
+    expect(posts()).toEqual([]);
+  });
+});
+
+describe("subscribers", () => {
+  it("says the totals in one line in place of the stat cards", async () => {
+    renderPage("?tab=subscribers");
+    expect(
+      await screen.findByText("1,240 confirmed, 86 pending, 31 unsubscribed"),
+    ).toBeTruthy();
+    expect(screen.queryByText("Awaiting confirmation")).toBeNull();
+  });
+
+  it("names bounced addresses only when there are some", () => {
+    const stats = { SUBSCRIBED: 1240, PENDING: 86, UNSUBSCRIBED: 31 };
+    expect(subscriberLine({ ...stats, BOUNCED: 0 })).toBe(
+      "1,240 confirmed, 86 pending, 31 unsubscribed",
+    );
+    expect(subscriberLine({ ...stats, BOUNCED: 4 })).toBe(
+      "1,240 confirmed, 86 pending, 31 unsubscribed, 4 bounced",
+    );
+  });
+
+  it("keeps the status filter and the page in the URL and sends them to the list", async () => {
+    renderPage("?tab=subscribers&status=PENDING&page=2");
+    await waitFor(() =>
+      expect(mockFetch.mock.calls.map(([url]) => String(url))).toContain(
+        "/api/admin/newsletter?status=PENDING&page=2&perPage=50",
+      ),
+    );
+    // The export downloads the same filtered set.
+    expect(
+      screen.getByRole("link", { name: /Export CSV/ }).getAttribute("href"),
+    ).toBe("/api/admin/newsletter?status=PENDING&format=csv");
+  });
+});
+
+describe("compose", () => {
+  it("shows the route's render in a frame that can run nothing", async () => {
+    renderPage();
+    await writeMessage();
+
+    const frame = await screen.findByTitle("Newsletter preview");
+    expect(frame.tagName).toBe("IFRAME");
+    expect(frame.hasAttribute("sandbox")).toBe(true);
+    expect(frame.getAttribute("sandbox")).toBe("");
+    expect(frame.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(frame.getAttribute("srcdoc")).toBe(RENDERED);
+    expect(frame.hasAttribute("src")).toBe(false);
+    expect(posts()).toContainEqual({
+      mode: "render",
+      htmlBody: "<p>Hello</p>",
+    });
+  });
+
+  it("offers a narrow width for the preview", async () => {
+    renderPage();
+    await writeMessage();
+    const frame = await screen.findByTitle("Newsletter preview");
+    expect(frame.className).not.toContain("max-w-sm");
+
+    fireEvent.click(screen.getByRole("button", { name: "Narrow" }));
+    expect(frame.className).toContain("max-w-sm");
+    expect(
+      screen
+        .getByRole("button", { name: "Narrow" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  it("never injects HTML into the page itself", () => {
+    const dir = join(process.cwd(), "components/dashboard/backoffice/growth");
+    for (const file of readdirSync(dir)) {
+      expect({
+        file,
+        injects: readFileSync(join(dir, file), "utf8").includes(
+          "dangerouslySetInnerHTML",
+        ),
+      }).toEqual({ file, injects: false });
+    }
+  });
+
+  it("says the audience and the server's count before anything is sent", async () => {
+    renderPage();
+    expect(
+      await screen.findByText(/1,240 people will receive it\./),
+    ).toBeTruthy();
+    expect(screen.getByText(/Every confirmed subscriber/)).toBeTruthy();
+    expect(describeAudience({ role: "EXPERT", tags: ["beta", "india"] })).toBe(
+      "Experts, tagged beta or india",
+    );
+    expect(describeAudience({ sources: ["BLOG"] })).toBe(
+      "Subscribers signed up through Blog",
+    );
+  });
+
+  it("sends a test to the admin at once, with no reason and no dialog", async () => {
+    renderPage();
+    await writeMessage();
+
+    fireEvent.click(screen.getByRole("button", { name: /Send test to me/ }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() =>
+      expect(posts()).toContainEqual({
+        mode: "test",
+        subject: "Launch",
+        htmlBody: "<p>Hello</p>",
+      }),
+    );
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Test sent to you" }),
+      ),
+    );
+  });
+
+  it("confirms a send to the list with the count and still asks for the reason", async () => {
+    renderPage();
+    await writeMessage();
+    await screen.findByText(/1,240 people will receive it\./);
+
+    fireEvent.click(screen.getByRole("button", { name: /Send newsletter/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Send to 1,240 people?")).toBeTruthy();
+    const confirm = within(dialog).getByRole("button", {
+      name: "Send newsletter",
+    });
+    expect(confirm).toBeDisabled();
+
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "December product update" },
+    });
+    fireEvent.click(confirm);
+
+    await waitFor(() =>
+      expect(posts()).toContainEqual({
+        mode: "all",
+        subject: "Launch",
+        htmlBody: "<p>Hello</p>",
+        reason: "December product update",
+        audience: {},
+      }),
+    );
+  });
+});

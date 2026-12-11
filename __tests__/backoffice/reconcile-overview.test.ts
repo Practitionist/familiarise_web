@@ -8,7 +8,6 @@ jest.mock("../../lib/auth-helpers", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    systemJobExecution: { findFirst: jest.fn(async () => null) },
     ledgerReconciliationReport: {
       findFirst: (...args: unknown[]) => findReport(...args),
     },
@@ -31,6 +30,11 @@ it.each(["RUNNING", "FAILED", "COMPLETED"])(
     const response = await GET();
     const body = reconcileOverviewSchema.parse(await response.json());
     expect(body.ledgerReport).toMatchObject({ status, ok: false });
+    // The one read the banner needs; each job's last run is on the jobs table.
+    expect(findReport).toHaveBeenCalledTimes(1);
+    expect(Object.keys(await GET().then((r) => r.json()))).toEqual([
+      "ledgerReport",
+    ]);
     expect(findReport).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { scope: "full" },

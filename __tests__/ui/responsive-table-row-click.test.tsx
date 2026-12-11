@@ -2,18 +2,11 @@
  * @jest-environment jsdom
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { OrgPayoutsTab } from "@/components/dashboard/backoffice/money/OrgPayoutsTab";
-import { PayoutListSection } from "@/components/dashboard/backoffice/payouts/sections/PayoutListSection";
-import PendingPayoutsSection from "@/components/dashboard/backoffice/payouts/sections/PendingPayoutsSection";
+import { OrgPayoutsTab } from "@/components/dashboard/backoffice/payouts/OrgPayoutsTab";
+import { PayoutsList } from "@/components/dashboard/backoffice/payouts/PayoutsList";
 import { DisputesPage } from "@/components/dashboard/shared/DisputesPage";
 import {
   ResponsiveTable,
@@ -23,7 +16,19 @@ import {
 const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
+  usePathname: () => "/dashboard/admin/money/disputes",
+  useSearchParams: () => new URLSearchParams(),
 }));
+
+// jsdom has no media queries; the shortcuts sheet reads one.
+beforeAll(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+});
 
 interface Row {
   id: string;
@@ -155,7 +160,7 @@ it("ignores copyable ID clicks on getRowHref tables while following plain row cl
   expect(linkClick).toHaveBeenCalledTimes(1);
 });
 
-it("keeps internal dispute ID clicks and double-clicks from opening the dispute row", async () => {
+it("keeps dispute ID clicks, double-clicks and copies from opening the dispute row", async () => {
   const writeText = jest.fn().mockResolvedValue(undefined);
   Object.assign(navigator, { clipboard: { writeText } });
   global.fetch = jest.fn().mockResolvedValue({
@@ -175,6 +180,7 @@ it("keeps internal dispute ID clicks and double-clicks from opening the dispute 
           payment: {
             id: "pay-1",
             paymentIntent: "pay_intent_999999",
+            gatewayPaymentId: null,
             buyer: { id: "user-1", name: "Priya Anderson", email: null },
             booking: null,
           },
@@ -184,14 +190,7 @@ it("keeps internal dispute ID clicks and double-clicks from opening the dispute 
       page: 1,
       limit: 20,
       totalPages: 1,
-      urgentDisputes: 0,
-      urgentEvidence: {
-        open: 0,
-        deadlinePassed: 0,
-        notOpen: 0,
-        otherGateway: 0,
-      },
-      stats: { underReviewCount: 0, wonCount: 0 },
+      dueThisWeek: 0,
     }),
   }) as unknown as typeof fetch;
 
@@ -214,26 +213,39 @@ it("keeps internal dispute ID clicks and double-clicks from opening the dispute 
     </QueryClientProvider>,
   );
 
-  const internalIds = await waitFor(() => screen.getAllByText("9876ABCD"));
-  for (const idButton of internalIds) {
-    window.getSelection()?.removeAllRanges();
-    fireEvent.click(idButton, { detail: 1 });
-    selectElementText(idButton);
-    fireEvent.click(idButton, { detail: 2 });
-    fireEvent.dblClick(idButton, { detail: 2 });
-  }
-
-  expect(mockPush).not.toHaveBeenCalled();
-  expect(writeText).toHaveBeenCalledWith("cm9dispute9876abcd");
-
-  window.getSelection()?.removeAllRanges();
-  fireEvent.click(screen.getAllByText("ernal_123456")[0]);
-  expect(mockPush).toHaveBeenCalledWith(
+  // The dispute id shows in full; selecting or copying it never opens the row.
+  const ids = await screen.findAllByText("dp_external_123456");
+  const link = document.querySelector<HTMLAnchorElement>("a[data-row-link]");
+  expect(link?.getAttribute("href")).toBe(
     "/dashboard/admin/disputes/cm9dispute9876abcd",
   );
+  const linkClick = jest.fn((e: MouseEvent) => e.preventDefault());
+  link?.addEventListener("click", linkClick);
+  for (const idText of ids) {
+    window.getSelection()?.removeAllRanges();
+    fireEvent.click(idText, { detail: 1 });
+    selectElementText(idText);
+    fireEvent.click(idText, { detail: 2 });
+    fireEvent.dblClick(idText, { detail: 2 });
+  }
+  window.getSelection()?.removeAllRanges();
+  for (const copy of screen.getAllByRole("button", {
+    name: "Copy dispute id",
+  })) {
+    fireEvent.click(copy);
+  }
+
+  expect(linkClick).not.toHaveBeenCalled();
+  expect(writeText).toHaveBeenCalledWith("dp_external_123456");
+
+  // A plain click on the row follows the row's own link.
+  const row = ids[0].closest("tr");
+  expect(row).not.toBeNull();
+  if (row) fireEvent.click(row);
+  expect(linkClick).toHaveBeenCalledTimes(1);
 });
 
-it("renders copyable short Payout IDs with full-ID titles across Payouts, Pending payouts, and Org payouts", async () => {
+it("shows each payout id in full with a copy button, on Payouts and on Organisation payouts", async () => {
   global.fetch = jest.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input.toString();
     if (url.startsWith("/api/admin/org-payouts")) {
@@ -257,6 +269,7 @@ it("renders copyable short Payout IDs with full-ID titles across Payouts, Pendin
             },
           ],
           pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
+          organization: null,
         }),
       } as Response;
     }
@@ -265,25 +278,24 @@ it("renders copyable short Payout IDs with full-ID titles across Payouts, Pendin
       json: async () => ({
         payouts: [
           {
-            id: url.includes("status=PENDING")
-              ? "cm9pendpayout3344ccdd"
-              : "cm9listpayout5566eeff",
+            id: "cm9pendpayout3344ccdd",
             expertProfileId: "cp-1",
             consultantUserId: "user-2",
             consultantName: "Aarav Anderson",
             consultantEmail: "aarav.anderson@gmail.com",
             amount: 75_000,
             currency: "INR",
-            status: url.includes("status=PENDING") ? "PENDING" : "COMPLETED",
+            status: "PENDING",
             method: "BANK_TRANSFER",
             provider: "RAZORPAY",
             earningsCount: 2,
             kind: null,
             mustPayByDate: null,
             createdAt: "2026-11-01T00:00:00.000Z",
-            approvedAt: "2026-11-01T00:00:00.000Z",
+            approvedAt: null,
             processedAt: null,
             failureReason: null,
+            gatewayUtr: null,
           },
         ],
         pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
@@ -305,25 +317,17 @@ it("renders copyable short Payout IDs with full-ID titles across Payouts, Pendin
         }}
         viewerId="admin-1"
       >
-        <PayoutListSection
-          statuses={["COMPLETED"]}
-          name="completed"
-          empty="None"
-        />
-        <PendingPayoutsSection />
+        <PayoutsList />
         <OrgPayoutsTab />
       </BackofficeCapabilityProvider>
     </QueryClientProvider>,
   );
 
-  const listIds = await waitFor(() => screen.getAllByText("5566EEFF"));
-  const pendingIds = await waitFor(() => screen.getAllByText("3344CCDD"));
-  const orgIds = await waitFor(() => screen.getAllByText("1122AABB"));
-
-  expect(listIds[0].getAttribute("title")).toBe("cm9listpayout5566eeff");
-  expect(listIds[0].hasAttribute("data-copyable")).toBe(true);
-  expect(pendingIds[0].getAttribute("title")).toBe("cm9pendpayout3344ccdd");
-  expect(pendingIds[0].hasAttribute("data-copyable")).toBe(true);
-  expect(orgIds[0].getAttribute("title")).toBe("cm9orgpayout1122aabb");
-  expect(orgIds[0].hasAttribute("data-copyable")).toBe(true);
+  const payoutIds = await screen.findAllByText("cm9pendpayout3344ccdd");
+  const orgIds = await screen.findAllByText("cm9orgpayout1122aabb");
+  expect(payoutIds[0].closest("[data-copyable]")).not.toBeNull();
+  expect(orgIds[0].closest("[data-copyable]")).not.toBeNull();
+  expect(
+    screen.getAllByRole("button", { name: "Copy payout id" }).length,
+  ).toBeGreaterThanOrEqual(2);
 });

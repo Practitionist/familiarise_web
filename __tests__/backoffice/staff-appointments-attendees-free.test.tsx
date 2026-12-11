@@ -16,6 +16,8 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (args: unknown) => mockFindMany(args),
       count: async () => 1,
     },
+    // No session to order by: the list is read as the undated bookings.
+    appointmentOccurrence: { groupBy: async () => [] },
     user: {
       findMany: async () => [
         { id: "u-host", name: "Bela", email: "b@x.test", image: null },
@@ -27,15 +29,22 @@ jest.mock("../../lib/prisma", () => ({
 jest.mock("next/navigation", () => ({
   usePathname: () => "/backoffice/appointments",
   useSearchParams: () => new URLSearchParams(""),
+  useRouter: () => ({ push: jest.fn() }),
 }));
 jest.mock("@/lib/navigation/history", () => ({ replaceUrl: jest.fn() }));
 jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
 jest.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
 }));
-jest.mock("@/components/dashboard/shared/AppointmentTimeline", () => ({
-  AppointmentTimeline: () => null,
-}));
+jest.mock(
+  "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
+  () => ({
+    useBackofficeCapability: () => ({
+      basePath: "/dashboard/staff",
+      can: () => false,
+    }),
+  }),
+);
 
 import { APPOINTMENT_HEADLINE_SELECT } from "../../lib/data/appointment-headline";
 import { getStaffAppointments } from "../../lib/data/staff-appointments";
@@ -96,15 +105,17 @@ it("counts consultee seats in a live status, never the host's row", async () => 
   });
   expect(JSON.stringify(where)).not.toContain("CANCELLED");
 
+  mockFindMany.mockResolvedValue([freeConsultation]);
   await getStaffAppointments({ scope: { kind: "all" } });
-  const args = mockFindMany.mock.calls[0]?.[0] as {
+  // The second read is the page's rows; the first only finds their ids.
+  const args = mockFindMany.mock.calls[1]?.[0] as {
     select: { _count: { select: { participants: { where: unknown } } } };
   };
   expect(args.select._count.select.participants.where).toEqual(where);
 });
 
 it("reads a ₹0 booking as Free in the reader and on the row", async () => {
-  mockFindMany.mockResolvedValueOnce([freeConsultation]);
+  mockFindMany.mockResolvedValue([freeConsultation]);
   const payload = await getStaffAppointments({ scope: { kind: "all" } });
   expect(payload.appointments[0]).toMatchObject({
     free: true,
@@ -125,10 +136,11 @@ it("reads a ₹0 booking as Free in the reader and on the row", async () => {
     </QueryClientProvider>,
   );
 
+  // The table and its small-screen cards both render the row.
   expect(
-    await screen.findByText("qa-S-08 free consultation"),
-  ).toBeInTheDocument();
-  // The row's meta line says Free and carries no amount at all.
-  const free = screen.getByText("Free");
-  expect(free.parentElement?.textContent).not.toMatch(/₹/);
+    (await screen.findAllByText("qa-S-08 free consultation")).length,
+  ).toBeGreaterThan(0);
+  // The row's Amount cell says Free and carries no amount at all.
+  const free = screen.getAllByText("Free")[0];
+  expect(free.textContent).not.toMatch(/₹/);
 });

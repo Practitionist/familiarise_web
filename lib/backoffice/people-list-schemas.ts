@@ -5,6 +5,7 @@
  */
 
 import {
+  ExpertVerificationStatus,
   FundingSource,
   LeadStatus,
   NewsletterMailingListMemberSource,
@@ -15,6 +16,12 @@ import {
   PlatformRole,
 } from "@prisma/client";
 import { z } from "zod";
+
+import {
+  ACCOUNT_STATES,
+  type AccountState,
+} from "@/lib/backoffice/account-status";
+import { ORG_NEEDS_ACTION_REASONS } from "@/lib/labels/backoffice-labels";
 
 const pageMeta = z.object({
   total: z.number().int().nonnegative(),
@@ -95,32 +102,59 @@ export type VerificationItem = z.infer<typeof verificationItemSchema>;
 
 export const verificationQueuePageSchema = z.object({
   verifications: z.array(verificationItemSchema),
-  counts: z.object({
-    total: z.number().int().nonnegative(),
-    pending: z.number().int().nonnegative(),
-    approved: z.number().int().nonnegative(),
-    rejected: z.number().int().nonnegative(),
-    needsInfo: z.number().int().nonnegative(),
-  }),
   pagination: pageMeta.extend({ hasMore: z.boolean() }),
 });
 export type VerificationQueuePage = z.infer<typeof verificationQueuePageSchema>;
+
+const pendingSsoProviderSchema = z.object({
+  providerId: z.string(),
+  issuer: z.string(),
+  domains: z.array(z.string()),
+});
+export type PendingSsoProvider = z.infer<typeof pendingSsoProviderSchema>;
 
 export const organizationListItemSchema = z.object({
   id: z.string(),
   name: z.string(),
   slug: z.string(),
   status: z.nativeEnum(OrgStatus),
-  canSponsor: z.boolean(),
-  canHost: z.boolean(),
   billingEmail: z.string().nullable(),
   createdAt: z.string(),
   billingAccount: z
-    .object({ id: z.string(), fundingSource: z.nativeEnum(FundingSource) })
+    .object({
+      id: z.string(),
+      fundingSource: z.nativeEnum(FundingSource),
+      currency: z.string(),
+      /** Null when the account has never held a wallet balance. */
+      walletBalancePaise: z.number().int().nullable(),
+    })
     .nullable(),
-  _count: z.object({ memberships: z.number(), contracts: z.number() }),
+  /** The longest-standing active owner; null when the organisation has none. */
+  owner: z
+    .object({
+      id: z.string(),
+      name: z.string().nullable(),
+      email: z.string().nullable(),
+    })
+    .nullable(),
+  /** When the organisation's latest booking was made; null when it has none. */
+  lastBookingAt: z.string().nullable(),
+  /** Also waiting on the Verification page. */
+  awaitingVerification: z.boolean(),
+  _count: z.object({ memberships: z.number() }),
+  /** Why the organisation waits on an operator; null outside the Needs action view. */
+  needsAction: z
+    .object({
+      reasons: z.array(z.enum(ORG_NEEDS_ACTION_REASONS)),
+      pendingSso: z.array(pendingSsoProviderSchema),
+      overdueInvoices: z.number().int().nonnegative(),
+    })
+    .nullable(),
 });
 export type OrganizationListItem = z.infer<typeof organizationListItemSchema>;
+export type OrganizationListItemInput = z.input<
+  typeof organizationListItemSchema
+>;
 
 export const organizationListPageSchema = z.object({
   data: z.array(organizationListItemSchema),
@@ -177,6 +211,9 @@ export const broadcastResultSchema = z.object({
   total: z.number(),
 });
 
+const leadCount = z.number().int().nonnegative();
+
+/** One page of `GET /api/admin/leads`, with how many leads each status holds under the same search. */
 export const leadPageSchema = z.object({
   leads: z.array(
     z.object({
@@ -192,7 +229,14 @@ export const leadPageSchema = z.object({
       createdAt: z.string(),
     }),
   ),
-  nextCursor: z.string().nullable(),
+  counts: z.object({
+    NEW: leadCount,
+    CONTACTED: leadCount,
+    QUALIFIED: leadCount,
+    CLOSED_WON: leadCount,
+    CLOSED_LOST: leadCount,
+  }),
+  pagination: pageMeta,
 });
 export type LeadRow = z.infer<typeof leadPageSchema>["leads"][number];
 
@@ -200,17 +244,40 @@ export type LeadRow = z.infer<typeof leadPageSchema>["leads"][number];
 export const userPersonaFilterSchema = z.enum(["EXPERT", "LEARNER"]);
 export type UserPersonaFilter = z.infer<typeof userPersonaFilterSchema>;
 
+/** The Users list's role filter: a persona the account holds, or its operator role. */
+export const userRoleFilterSchema = z.enum([
+  "LEARNER",
+  "EXPERT",
+  "STAFF",
+  "ADMIN",
+]);
+export type UserRoleFilter = z.infer<typeof userRoleFilterSchema>;
+
+/** The `verified` filter of `GET /api/admin/users`: experts who are, or are not, verified. */
+export const userVerifiedFilterSchema = z.enum(["yes", "no"]);
+export type UserVerifiedFilter = z.infer<typeof userVerifiedFilterSchema>;
+
+const accountStatusSchema = z.object({
+  state: z.enum(ACCOUNT_STATES),
+  until: z.string().nullable(),
+});
+
 /** The query the user directory sends to `GET /api/admin/users`. */
 export function userListSearchParams(filters: {
   page: number;
   search: string;
-  role: string | null;
-  persona: UserPersonaFilter | null;
+  role: UserRoleFilter | null;
+  status: AccountState | null;
+  verified: UserVerifiedFilter | null;
 }): URLSearchParams {
   const params = new URLSearchParams({ page: String(filters.page) });
   if (filters.search) params.set("search", filters.search);
-  if (filters.role) params.set("role", filters.role);
-  if (filters.persona) params.set("persona", filters.persona);
+  // Expert and Learner are profiles the account holds; Staff and Admin are stored roles.
+  const persona = userPersonaFilterSchema.safeParse(filters.role);
+  if (persona.success) params.set("persona", persona.data);
+  else if (filters.role) params.set("role", filters.role);
+  if (filters.status) params.set("status", filters.status);
+  if (filters.verified) params.set("verified", filters.verified);
   return params;
 }
 
@@ -223,7 +290,13 @@ export const userListPageSchema = z.object({
       email: z.string().nullable(),
       image: z.string().nullable(),
       role: z.nativeEnum(PlatformRole).nullable(),
-      onboardingCompleted: z.boolean().nullable(),
+      expertProfileId: z.string().nullable(),
+      learnerProfileId: z.string().nullable(),
+      status: accountStatusSchema,
+      /** The expert profile's verification state; null without an expert profile. */
+      verification: z.nativeEnum(ExpertVerificationStatus).nullable(),
+      /** The latest session's last refresh; null when no session is stored. */
+      lastActiveAt: z.string().nullable(),
       createdAt: z.string(),
     }),
   ),
@@ -231,6 +304,7 @@ export const userListPageSchema = z.object({
   page: z.number().int().positive(),
   totalPages: z.number().int().nonnegative(),
 });
+export type UserListPageInput = z.input<typeof userListPageSchema>;
 export type UserListItem = z.infer<typeof userListPageSchema>["users"][number];
 
 /** Feedback about the product, as the staff feedback list sends it. */
@@ -246,25 +320,25 @@ export const platformFeedbackSchema = z.object({
     name: z.string().nullable(),
     email: z.string().nullable(),
     image: z.string().nullable(),
+    role: z.string(),
   }),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 export type PlatformFeedback = z.infer<typeof platformFeedbackSchema>;
 
-export const feedbackCountsSchema = z.object({
-  total: z.number(),
-  pending: z.number(),
-  acknowledged: z.number(),
-  inProgress: z.number(),
-  resolved: z.number(),
-  closed: z.number(),
+/** How many feedback each display state holds under the list's search, category and rating. */
+const feedbackCountsSchema = z.object({
+  new: z.number().int().nonnegative(),
+  seen: z.number().int().nonnegative(),
+  done: z.number().int().nonnegative(),
 });
-export type FeedbackCounts = z.infer<typeof feedbackCountsSchema>;
 
 export const feedbackPageSchema = z.object({
   feedbacks: z.array(platformFeedbackSchema),
   counts: feedbackCountsSchema,
+  /** Every category in use, for the filter. */
+  categories: z.array(z.string()),
   pagination: pageMeta,
 });
 
@@ -317,6 +391,11 @@ export const feeScheduleSchema = z.object({
 });
 export type FeeSchedule = z.infer<typeof feeScheduleSchema>;
 
+const feeExampleRailSchema = z.object({
+  platformFeePaise: z.number().int().nonnegative(),
+  expertReceivesPaise: z.number().int().nonnegative(),
+});
+
 /** One page of `GET /api/admin/fee-schedules`, with the rates in force now. */
 export const feeSchedulePageSchema = z.object({
   schedules: z.array(feeScheduleSchema),
@@ -324,6 +403,15 @@ export const feeSchedulePageSchema = z.object({
     marketplaceBps: z.number().int(),
     ownLinkBps: z.number().int(),
   }),
+  /** One session priced at the rates in force; null while pricing refuses the GST setup. */
+  example: z
+    .object({
+      sessionPaise: z.number().int().positive(),
+      gstPaise: z.number().int().nonnegative(),
+      marketplace: feeExampleRailSchema,
+      ownLink: feeExampleRailSchema,
+    })
+    .nullable(),
   total: z.number().int().nonnegative(),
   page: z.number().int().positive(),
   limit: z.number().int().positive(),

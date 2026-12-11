@@ -3,19 +3,16 @@
  */
 
 /**
- * #997 secondary findings — the Disputes dashboard's "Under Review"/"Won"
- * stat cards used to `.filter()` the current *page* of disputes (≤20 rows)
- * instead of counting the whole table, so they silently undercounted at
- * scale. Pins that the route now returns a server-computed `stats` block
- * that ignores the current page/search/gateway filter, mirroring how
- * `urgentDisputes` was already computed.
+ * The Disputes list's counts are computed by the server over the whole table,
+ * never over the current page: the list total, capped for a fragment search,
+ * and the one summary line above the table.
  */
 
 import { NextRequest } from "next/server";
 import { GET } from "../../app/api/admin/disputes/route";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import prisma from "@/lib/prisma";
-import { disputeGroupBy } from "../fixtures/dispute-groupby";
+import { RESPONSE_DUE_DISPUTE_STATUSES } from "@/lib/backoffice/queue-predicates";
 
 jest.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
@@ -51,7 +48,7 @@ beforeEach(() => {
 });
 
 describe("GET /api/admin/disputes — a fragment search", () => {
-  it("caps the list count and the open/closed split count, and leaves the dashboard-wide stats exact", async () => {
+  it("caps the list count and the waiting-first split count, and leaves the summary count exact", async () => {
     mockedCount.mockResolvedValue(0);
     await GET(req("http://localhost/api/admin/disputes?search=Abc1"));
     const counts = mockedCount.mock.calls.map(([args]) => args);
@@ -76,77 +73,44 @@ describe("GET /api/admin/disputes — a fragment search", () => {
   });
 });
 
-describe("GET /api/admin/disputes — stats", () => {
-  it("returns dashboard-wide underReviewCount/wonCount independent of the page size", async () => {
-    // Page 1 of a filtered search only returns 2 rows, but the platform
-    // has far more UNDER_REVIEW/WON disputes overall.
-    mockedCount.mockImplementation(async ({ where }) => {
-      if (where?.status === "UNDER_REVIEW") return 37;
-      if (where?.status === "WON") return 112;
-      return 2;
-    });
+describe("GET /api/admin/disputes — the summary line", () => {
+  it("counts disputes waiting on a response that is overdue or due within seven days, whatever the list is filtered to", async () => {
+    const before = Date.now();
+    mockedCount.mockImplementation(async ({ where }) => (where?.dueBy ? 3 : 2));
 
     const res = await GET(
-      req("http://localhost/api/admin/disputes?search=acme&limit=20"),
+      req("http://localhost/api/admin/disputes?search=acme&state=won"),
     );
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.stats).toEqual({ underReviewCount: 37, wonCount: 112 });
-  });
+    expect(body.dueThisWeek).toBe(3);
+    expect(body.total).toBe(2);
 
-  it("computes underReviewCount/wonCount with a status-only where (no search/gateway leakage)", async () => {
-    mockedCount.mockResolvedValue(0);
-
-    await GET(
-      req("http://localhost/api/admin/disputes?search=acme&gateway=STRIPE"),
+    const due = mockedCount.mock.calls
+      .map(([args]) => args)
+      .filter((args) => args.where?.dueBy);
+    expect(due).toHaveLength(1);
+    // The same statuses the open view's deadline order reads, with no search or state.
+    expect(due[0].where.status).toEqual({ in: RESPONSE_DUE_DISPUTE_STATUSES });
+    expect(Object.keys(due[0].where)).toEqual(["status", "dueBy"]);
+    const week = 7 * 24 * 60 * 60 * 1000;
+    expect(due[0].where.dueBy.lte.getTime()).toBeGreaterThanOrEqual(
+      before + week,
     );
-
-    const wheres = mockedCount.mock.calls.map(([args]) => args);
-    expect(wheres).toContainEqual({ where: { status: "UNDER_REVIEW" } });
-    expect(wheres).toContainEqual({ where: { status: "WON" } });
+    expect(due[0].where.dueBy.lte.getTime()).toBeLessThanOrEqual(
+      Date.now() + week,
+    );
   });
 
-  it("splits the urgent disputes by whether the evidence door takes them", async () => {
+  it("sends no tiles and no alert counts", async () => {
     mockedCount.mockResolvedValue(0);
-    const day = 24 * 60 * 60 * 1000;
-    const urgent = [
-      // Razorpay, open, due in two days: the door takes evidence.
-      {
-        status: "NEEDS_RESPONSE",
-        paymentGateway: "RAZORPAY",
-        dueBy: new Date(Date.now() + 2 * day),
-      },
-      // Razorpay, open, a day overdue: the door answers 410.
-      {
-        status: "NEEDS_RESPONSE",
-        paymentGateway: "RAZORPAY",
-        dueBy: new Date(Date.now() - day),
-      },
-      // A Razorpay warning: the door takes evidence only on an open dispute.
-      {
-        status: "WARNING_NEEDS_RESPONSE",
-        paymentGateway: "RAZORPAY",
-        dueBy: new Date(Date.now() + day),
-      },
-      // Stripe: this door contests Razorpay disputes only.
-      {
-        status: "NEEDS_RESPONSE",
-        paymentGateway: "STRIPE",
-        dueBy: new Date(Date.now() + day),
-      },
-    ];
-    mockedGroupBy.mockImplementation(disputeGroupBy(urgent));
-
     const body = await (
       await GET(req("http://localhost/api/admin/disputes"))
     ).json();
-    expect(body.urgentDisputes).toBe(4);
-    expect(body.urgentEvidence).toEqual({
-      open: 1,
-      deadlinePassed: 1,
-      notOpen: 1,
-      otherGateway: 1,
-    });
+    expect(body).not.toHaveProperty("stats");
+    expect(body).not.toHaveProperty("urgentDisputes");
+    expect(body).not.toHaveProperty("urgentEvidence");
+    expect(mockedGroupBy).not.toHaveBeenCalled();
   });
 
   it("403s when the caller isn't privileged", async () => {

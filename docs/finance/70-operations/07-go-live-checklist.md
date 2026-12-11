@@ -534,7 +534,7 @@ Every money clock (a sales cutoff, a refund window, a payout hold) is a stored i
 
 ## Part 8: parked captures at the release that adds `ParkedCapture`
 
-Stuck work lists a capture no booking can take from its `ParkedCapture` row. A capture parked before the release has only its finding (a `system_events` row keyed `unapplied-capture:<pay_id>`), so until it has a row an operator does not see it on Stuck work; refund events and later deliveries of the capture are safe without it. The backfill inserts one `OPEN` row per such finding, skips a payment that already has a row, and can run any number of times ([capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md#captures-no-booking-can-take) gives the statement). In order:
+The Backlog tab of System health lists a capture no booking can take from its `ParkedCapture` row. A capture parked before the release has only its finding (a `system_events` row keyed `unapplied-capture:<pay_id>`), so until it has a row an operator does not see it on the Backlog tab; refund events and later deliveries of the capture are safe without it. The backfill inserts one `OPEN` row per such finding, skips a payment that already has a row, and can run any number of times ([capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md#captures-no-booking-can-take) gives the statement). In order:
 
 1. [ ] The owner applies the tables and their sidecar rules.
 2. [ ] Run the read-only count, `SELECT count(DISTINCT "correlationId") AS findings, count(*) FILTER (WHERE ("context"->>'amount')::bigint <= 0) AS non_positive FROM "system_events" WHERE "correlationId" LIKE 'unapplied-capture:%' AND "context" ? 'reason';`, and expect `non_positive` to be `0`. Then run the backfill.

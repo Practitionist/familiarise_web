@@ -16,6 +16,8 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 
+import { PAID_PAYOUT_GROUP } from "./payout-status-groups";
+
 /** A person as a money row names them; email is null where the viewer may not see it. */
 export const personRefSchema = z.object({
   id: z.string(),
@@ -52,6 +54,22 @@ const offsetPagination = z.object({
   hasMore: z.boolean(),
 });
 
+/** What a payment was for, as the Payments type filter splits them. */
+export const PAYMENT_TYPES = ["one_off", "mentorship", "org_funded"] as const;
+export type PaymentType = (typeof PAYMENT_TYPES)[number];
+
+export const REFUNDED_MARKERS = ["PART", "FULL"] as const;
+export type RefundedMarker = (typeof REFUNDED_MARKERS)[number];
+
+/** Succeeded refunds against the amount paid: all of it, part of it, or none. */
+export function refundedMarker(
+  amountPaise: number,
+  refundedPaise: number,
+): RefundedMarker | null {
+  if (refundedPaise <= 0) return null;
+  return refundedPaise >= amountPaise ? "FULL" : "PART";
+}
+
 export const paymentListItemSchema = z.object({
   id: z.string(),
   /** Paise. */
@@ -67,6 +85,12 @@ export const paymentListItemSchema = z.object({
   createdAt: z.string(),
   buyer: personRefSchema.nullable(),
   booking: bookingRefSchema.nullable(),
+  /** The digital product sold, on a payment that is not for a booking. */
+  productTitle: z.string().nullable(),
+  /** Whether succeeded refunds returned part of the amount or all of it; null for none. */
+  refunded: z.enum(REFUNDED_MARKERS).nullable(),
+  /** A dispute exists on this payment, in any state. */
+  disputed: z.boolean(),
   consumerInvoice: z
     .object({ id: z.string(), invoiceNumber: z.string(), issuedAt: z.string() })
     .nullable(),
@@ -83,6 +107,8 @@ const moneyRowPaymentSchema = z
   .object({
     id: z.string(),
     paymentIntent: z.string(),
+    /** The gateway payment id (`pay_…`); null until a capture exists. */
+    gatewayPaymentId: z.string().nullable(),
     buyer: personRefSchema.nullable(),
     booking: bookingRefSchema.nullable(),
   })
@@ -99,6 +125,12 @@ export const refundListItemSchema = z.object({
   paymentGateway: z.nativeEnum(PaymentGateway),
   createdAt: z.string(),
   payment: moneyRowPaymentSchema,
+  /** Who started the refund; null when the platform did, or the person is gone. */
+  requestedBy: personRefSchema.nullable(),
+  /** The support case the refund was sent from. */
+  supportCase: z
+    .object({ id: z.string(), referenceNumber: z.string().nullable() })
+    .nullable(),
 });
 export type RefundListItem = z.infer<typeof refundListItemSchema>;
 
@@ -107,7 +139,6 @@ export const refundListPageSchema = z.object({
   ...pageMeta,
   stats: z.object({
     pendingCount: z.number().int().nonnegative(),
-    succeededCount: z.number().int().nonnegative(),
     failedCount: z.number().int().nonnegative(),
   }),
 });
@@ -127,24 +158,41 @@ export const disputeListItemSchema = z.object({
 });
 export type DisputeListItem = z.infer<typeof disputeListItemSchema>;
 
-/** The urgent disputes by what the Razorpay evidence door answers for each. */
-export const urgentEvidenceSchema = z.object({
-  open: z.number().int().nonnegative(),
-  deadlinePassed: z.number().int().nonnegative(),
-  notOpen: z.number().int().nonnegative(),
-  otherGateway: z.number().int().nonnegative(),
-});
-export type UrgentEvidence = z.infer<typeof urgentEvidenceSchema>;
-
 export const disputeListPageSchema = z.object({
   disputes: z.array(disputeListItemSchema),
   ...pageMeta,
-  urgentDisputes: z.number().int().nonnegative(),
-  urgentEvidence: urgentEvidenceSchema,
+  /** Disputes waiting on a response that is overdue or due within seven days. */
+  dueThisWeek: z.number().int().nonnegative(),
+});
+
+/** One mentorship as the Mentorships tab lists it: the payment that bought the plan. */
+export const mentorshipListItemSchema = z.object({
+  id: z.string(),
+  paymentId: z.string(),
+  appointmentId: z.string().nullable(),
+  mentorshipId: z.string().nullable(),
+  userId: z.string(),
+  userName: z.string(),
+  userEmail: z.string(),
+  consultantUserId: z.string().nullable(),
+  consultantName: z.string().nullable().optional(),
+  planTitle: z.string(),
+  startDate: z.string().nullable().optional(),
+  endDate: z.string().nullable(),
+  /** `active`, `expiring_soon`, `expired` or `cancelled`. */
+  status: z.string(),
+  createdAt: z.string(),
+});
+export type MentorshipListItem = z.infer<typeof mentorshipListItemSchema>;
+
+export const mentorshipListPageSchema = z.object({
+  subscriptions: z.array(mentorshipListItemSchema),
   stats: z.object({
-    underReviewCount: z.number().int().nonnegative(),
-    wonCount: z.number().int().nonnegative(),
+    activeCount: z.number().int().nonnegative(),
+    expiringCount: z.number().int().nonnegative(),
+    expiredCount: z.number().int().nonnegative(),
   }),
+  pagination: offsetPagination,
 });
 
 /** One expert payout as `getOperatorPayouts` returns it. */
@@ -165,6 +213,8 @@ export const payoutListItemSchema = z.object({
   approvedAt: z.string().nullable(),
   processedAt: z.string().nullable(),
   failureReason: z.string().nullable(),
+  /** The bank's reference (UTR) for a paid transfer. */
+  gatewayUtr: z.string().nullable(),
   createdAt: z.string(),
   /** The MSME statutory pay-by date; null for a vendor that is not MSME. */
   mustPayByDate: z.string().nullable(),
@@ -197,44 +247,20 @@ export type OrgPayoutListItem = z.infer<typeof orgPayoutListItemSchema>;
 export const orgPayoutListPageSchema = z.object({
   payouts: z.array(orgPayoutListItemSchema),
   pagination: offsetPagination,
+  /** The organisation the list is filtered to; null with no filter or an unknown id. */
+  organization: z.object({ id: z.string(), name: z.string() }).nullable(),
 });
 
-/** A dispute list filter: one status, or `OPEN` for the open set the Home tile counts. */
-export const OPEN_DISPUTES_FILTER = "OPEN";
-export const disputeStatusFilterSchema = z.union([
-  z.literal(OPEN_DISPUTES_FILTER),
-  z.nativeEnum(DisputeStatus),
-]);
-export type DisputeStatusFilter = z.infer<typeof disputeStatusFilterSchema>;
-
-/** The status a money list link opens on (`?status=`); anything else is no filter. */
-export const paymentStatusParam = z
-  .nativeEnum(PaymentStatus)
-  .optional()
-  .catch(undefined);
-export const refundStatusParam = z
-  .nativeEnum(RefundStatus)
-  .optional()
-  .catch(undefined);
-export const disputeStatusParam = disputeStatusFilterSchema
-  .optional()
-  .catch(undefined);
-
-/** The list query each Home money tile opens on: exactly the set the tile counts. */
-export const HOME_TILE_LIST_QUERY = {
-  payments: `?status=${PaymentStatus.SUCCEEDED}`,
-  refunds: `?status=${RefundStatus.SUCCEEDED}`,
-  disputes: `?status=${OPEN_DISPUTES_FILTER}`,
-} as const;
-
-/** The expert an Earnings link opens on (`?expertProfileId=`); anything else is no filter. */
-export const earningsExpertParam = z
-  .string()
-  .trim()
-  .min(1)
-  .max(64)
-  .optional()
-  .catch(undefined);
+/** The query each Home "Today" figure opens its list on: the status it counts, on that India day. */
+export function todayListQuery(day: string) {
+  const range = `from=${day}&to=${day}`;
+  return {
+    payments: `?status=${PaymentStatus.SUCCEEDED}&${range}`,
+    refunds: `?tab=all&status=${RefundStatus.SUCCEEDED}&${range}`,
+    disputes: `?state=all&${range}`,
+    payouts: `?status=${PAID_PAYOUT_GROUP}&${range}`,
+  };
+}
 
 /** One expert earning, with the payment it came from and who paid for what. */
 export const earningListItemSchema = z.object({
@@ -265,6 +291,8 @@ export type EarningListItem = z.infer<typeof earningListItemSchema>;
 export const earningListPageSchema = z.object({
   earnings: z.array(earningListItemSchema),
   pagination: offsetPagination,
+  /** The expert the list is filtered to; null with no filter or when the person is not an expert. */
+  expert: personRefSchema.nullable(),
 });
 
 const namedUserSchema = z.object({ id: z.string(), name: z.string() });

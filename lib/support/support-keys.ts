@@ -41,6 +41,7 @@ export const supportKeys = {
   inbox: () => ["support", "inbox"] as const,
   inboxList: (qs: string) => [...supportKeys.inbox(), "list", qs] as const,
   inboxStats: () => [...supportKeys.inbox(), "stats"] as const,
+  inboxCounts: () => [...supportKeys.inbox(), "counts"] as const,
   operators: () => ["support", "operators"] as const,
   userSearch: (search: string) => ["support", "user-search", search] as const,
   org: () => ["support", "org"] as const,

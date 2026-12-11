@@ -4,8 +4,10 @@
  * Sends one newsletter through Resend's batch API (100 per call) to a filtered
  * audience of SUBSCRIBED addresses with a live MARKETING_COMMS consent, to the
  * calling admin only (`test`), or to the most recently confirmed N (`warmup`);
- * `preview` only counts. A send is an audited gateway door with a reason; every
- * message carries an unsubscribe footer and RFC 8058 one-click headers.
+ * `preview` only counts and `render` only returns the message as a recipient
+ * would get it. A send is an audited gateway door with a reason, which a test
+ * to the caller's own address may leave out; every message carries an
+ * unsubscribe footer and RFC 8058 one-click headers.
  */
 
 import * as Sentry from "@sentry/nextjs";
@@ -42,6 +44,14 @@ const message = {
 const audience = broadcastAudienceSchema.default({});
 
 const previewSchema = z.object({ mode: z.literal("preview"), audience });
+
+const renderSchema = z.object({
+  mode: z.literal("render"),
+  htmlBody: message.htmlBody,
+});
+
+/** The rendered message may load images and nothing else, and run no script. */
+const RENDER_POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'">`;
 
 /** A send, flat so the audited door can extend it with `reason`. */
 const sendShape = {
@@ -140,6 +150,29 @@ async function preview(body: unknown): Promise<NextResponse> {
       { status: 500 },
     );
   }
+}
+
+/**
+ * `render` returns the body with the footer every send appends, as JSON for a
+ * sandboxed frame: nothing is mailed and no row is written. The unsubscribe
+ * link is inert, so the copy on screen cannot unsubscribe anyone.
+ */
+async function render(body: unknown): Promise<NextResponse> {
+  const auth = await requireBackofficeSurface("newsletter.send");
+  if (auth.error) return auth.error;
+  const parsed = renderSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid input", details: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+  return NextResponse.json(
+    {
+      html: RENDER_POLICY + appendUnsubscribeFooter(parsed.data.htmlBody, "#"),
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 /** One send's content, for the audit row's target: the same message keeps one id. */
@@ -260,9 +293,16 @@ const sendDoor = withOpsAction(
       };
     },
   },
+  // A test goes only to the caller's own address, which the door reads from the session.
+  { reasonRequired: (body) => body.mode !== "test" },
 );
 
-/** Dispatches on `mode`: a preview counts, a send goes through the audited door. */
+const modeOf = (body: unknown): string | null => {
+  const parsed = z.object({ mode: z.string() }).safeParse(body);
+  return parsed.success ? parsed.data.mode : null;
+};
+
+/** Dispatches on `mode`: a preview counts, a render returns the message, a send goes through the audited door. */
 export async function POST(
   request: NextRequest,
   route: { params: Promise<unknown> },
@@ -271,9 +311,9 @@ export async function POST(
     .clone()
     .json()
     .catch(() => null);
-  if (previewSchema.pick({ mode: true }).safeParse(body).success) {
-    return preview(body);
-  }
+  const mode = modeOf(body);
+  if (mode === "preview") return preview(body);
+  if (mode === "render") return render(body);
   return sendDoor(request, route);
 }
 

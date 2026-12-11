@@ -35,13 +35,13 @@ const COPY: Record<
     confirm: "Refund",
   },
   override: {
-    title: "Refund at an overridden tier",
+    title: "Override the refund amount",
     description:
       "The cancellation quote, with every notice tier replaced by this percentage.",
     confirm: "Refund at this tier",
   },
   credits: {
-    title: "Return sessions of credits",
+    title: "Give the sessions back as credit",
     description:
       "For a class seat paid in credits. While the seat is live, only sessions the host cancelled and did not make up; once it is released, any undelivered session.",
     confirm: "Return credits",
@@ -64,12 +64,12 @@ async function fetchPayment(id: string): Promise<PaymentDetail> {
 }
 
 /**
- * #1771 K-5 — the three admin refund doors behind one dialog, opened empty
- * from the Refunds tab or pre-filled from a payment or a class seat.
+ * The three admin refund doors behind one dialog, opened empty from the
+ * Refunds tab or pre-filled from a payment or a class seat.
  *
- * #1527 Q10 — the refundable remainder is shown, a blank amount is no longer
- * a silent full refund (the operator ticks "Full refund of ₹X"), and a refund
- * at or above the threshold needs a typed confirmation.
+ * The refundable remainder is shown, a full refund is a ticked box ("Full
+ * refund of ₹X") and never a blank amount, and a refund at or above the
+ * threshold needs a typed confirmation.
  */
 export function RefundDoorDialog({
   door,
@@ -81,7 +81,7 @@ export function RefundDoorDialog({
 }: Readonly<{
   door: RefundDoor | null;
   presetPaymentId?: string;
-  /** #1834 — a held-seat item: the refund is keyed to this session. */
+  /** A held-seat item: the refund is keyed to this session. */
   presetOccurrenceId?: string;
   presetAmountRupees?: string;
   /** A held top-up's row: the refund records that it pays this top-up. */
@@ -132,7 +132,7 @@ export function RefundDoorDialog({
   if (door === "override") atStakePaise = remainder ?? 0;
   const typed = needsTypedConfirm(atStakePaise) ? "REFUND" : undefined;
 
-  // #1527 review — a full issue-refund or an override tier is judged
+  // A full issue-refund or an override tier is judged
   // against `remainder`; while it's unknown (still loading, or the lookup
   // failed) the typed-confirm threshold above silently reads as ₹0, so fail
   // closed here instead of letting either submit unchecked.

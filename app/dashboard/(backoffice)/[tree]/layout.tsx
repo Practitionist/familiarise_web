@@ -11,12 +11,11 @@ import {
   staffTwinHref,
 } from "@/lib/backoffice/capability";
 import { operatorHasBeenAskedForConsent } from "@/lib/compliance/operator-consent";
-import { ENABLE_TDS_ADMIN_VIEW } from "@/lib/feature-flags";
 import { OPERATOR_ZONE } from "@/lib/time/operator-zone";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
 /**
- * #1527 Q3 — one layout for both back-office trees. The tree segment is
+ * One layout for both back-office trees. The tree segment is
  * checked BEFORE any role check so `/dashboard/<anything else>` 404s for
  * every viewer, then only ADMIN/STAFF with enrolled 2FA pass (the rest go to
  * /auth/two-factor/setup). STAFF opening the admin tree get
@@ -48,8 +47,6 @@ export default async function BackofficeLayout({
       <OperatorDashboardShell
         userName={session.user.name ?? null}
         userImage={session.user.image ?? null}
-        // #863 — the TDS page 404s while the flag is off; hide its nav item.
-        showTds={ENABLE_TDS_ADMIN_VIEW}
       >
         {/* Every back-office time reads in India time, on the server and in the browser. */}
         <DisplayZoneProvider zone={OPERATOR_ZONE}>

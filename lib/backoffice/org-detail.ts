@@ -1,14 +1,19 @@
-import type { Prisma } from "@prisma/client";
-import prisma from "@/lib/prisma";
+import { ORG_OWNER_WHERE } from "@/lib/backoffice/org-list";
+import { OVERDUE_ORG_INVOICE_WHERE } from "@/lib/backoffice/queue-predicates";
+import { toPlain } from "@/lib/data/serialize";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";
+import prisma from "@/lib/prisma";
 import { providerDomains } from "@/lib/sso/domains";
 
 /**
- * #1527 — the back-office org detail: identity, KYB/GST satellites, billing
- * account and its wallet-freeze state, and its SSO providers. Sequential reads (PG_POOL_MAX=1).
+ * The organisation page's header and Overview: identity, owner, KYB and GST
+ * facts, the billing account with its wallet balance and freeze, the counts
+ * behind the tab labels, and the SSO providers. The list tabs are read on
+ * selection (lib/backoffice/org-sections.ts).
  */
 export async function readOrgDetail(orgId: string) {
-  const org = await prisma.organization.findUnique({
+  const found = await prisma.organization.findUnique({
+    relationLoadStrategy: "join",
     where: { id: orgId },
     select: {
       id: true,
@@ -34,12 +39,35 @@ export async function readOrgDetail(orgId: string) {
         },
       },
       kybVerification: { select: { kybVerifiedAt: true } },
-      billingAccount: { select: { id: true, fundingSource: true } },
+      billingAccount: {
+        select: {
+          id: true,
+          fundingSource: true,
+          currency: true,
+          walletBalancePaise: true,
+        },
+      },
       ssoSettings: { select: { enforceSSO: true } },
-      _count: { select: { memberships: true, contracts: true } },
+      // The longest-standing active owner, as the list names it.
+      memberships: {
+        where: ORG_OWNER_WHERE,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: 1,
+        select: {
+          user: { select: { id: true, name: true, email: true, role: true } },
+        },
+      },
+      _count: {
+        select: {
+          memberships: true,
+          contracts: true,
+          invoices: { where: OVERDUE_ORG_INVOICE_WHERE },
+        },
+      },
     },
   });
-  if (!org) return null;
+  if (!found) return null;
+  const { memberships, _count, ...org } = found;
   const walletFrozen = org.billingAccount
     ? await isWalletFrozen(prisma, org.billingAccount.id)
     : false;
@@ -69,70 +97,18 @@ export async function readOrgDetail(orgId: string) {
       verifiedDomains.has(d),
     ),
   }));
-  return { ...org, walletFrozen, ssoProviders };
+  // toPlain: the page hands this to client components.
+  return toPlain({
+    ...org,
+    owner: memberships.at(0)?.user ?? null,
+    counts: {
+      members: _count.memberships,
+      contracts: _count.contracts,
+      overdueInvoices: _count.invoices,
+    },
+    walletFrozen,
+    ssoProviders,
+  });
 }
 
 export type OrgDetail = NonNullable<Awaited<ReturnType<typeof readOrgDetail>>>;
-
-export const SSO_APPROVALS_PAGE_SIZE = 20;
-
-const PENDING_SSO_WHERE = {
-  domainVerified: false,
-  organizationId: { not: null },
-} satisfies Prisma.SsoProviderWhereInput;
-
-/**
- * One page of providers waiting for staff approval, oldest first, across every
- * org. Counted first, so a page that emptied reads as the last page with rows.
- */
-export async function readPendingSsoApprovals(requested = 1) {
-  const first = await readSsoPage(requested);
-  // An approval between the count and the read can empty a later page; re-read once.
-  if (first.rows.length > 0 || first.page === 1) return first;
-  return readSsoPage(first.page);
-}
-
-async function readSsoPage(requested: number) {
-  const total = await prisma.ssoProvider.count({ where: PENDING_SSO_WHERE });
-  const lastPage = Math.max(1, Math.ceil(total / SSO_APPROVALS_PAGE_SIZE));
-  const page = Math.min(Math.max(1, requested), lastPage);
-  const rows = await prisma.ssoProvider.findMany({
-    relationLoadStrategy: "join",
-    where: PENDING_SSO_WHERE,
-    select: {
-      providerId: true,
-      issuer: true,
-      domain: true,
-      createdAt: true,
-      organization: { select: { id: true, name: true } },
-    },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    skip: (page - 1) * SSO_APPROVALS_PAGE_SIZE,
-    take: SSO_APPROVALS_PAGE_SIZE,
-  });
-  return {
-    page,
-    pageSize: SSO_APPROVALS_PAGE_SIZE,
-    total,
-    rows: rows.flatMap((r) =>
-      r.organization
-        ? [
-            {
-              providerId: r.providerId,
-              issuer: r.issuer,
-              domains: providerDomains(r.domain),
-              submittedAt: r.createdAt.toISOString(),
-              orgId: r.organization.id,
-              orgName: r.organization.name,
-            },
-          ]
-        : [],
-    ),
-  };
-}
-
-export type PendingSsoPage = Awaited<
-  ReturnType<typeof readPendingSsoApprovals>
->;
-
-export type PendingSsoApproval = PendingSsoPage["rows"][number];

@@ -5,7 +5,7 @@
  * "Refunded" in the list too, and wording follows who the viewer is.
  */
 
-import { staffStatus } from "@/components/dashboard/shared/OperatorAppointmentsClient";
+import { staffStatus } from "@/components/dashboard/shared/staff-appointment-status";
 import {
   sessionTakesRating,
   slotStatus,

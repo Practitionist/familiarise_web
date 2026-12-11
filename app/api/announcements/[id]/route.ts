@@ -9,9 +9,40 @@ import { getSession } from "@/lib/auth-server";
 import { ANNOUNCEMENTS_TAG } from "@/lib/cache-tags";
 import { assertBodySize } from "@/lib/validation/limits";
 import { UpdateAnnouncementSchema } from "@/schemas/announcements";
+import { endsAfterStart } from "@/lib/announcements/announcement-state";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
+}
+
+interface WindowEdit {
+  startDate?: string | null;
+  endDate?: string | null;
+}
+
+/** An edit that moves one end of the window is checked against the stored other end. */
+function editedWindowEndsAfterStart(
+  edit: WindowEdit,
+  stored: { startDate: Date | null; endDate: Date | null },
+): boolean {
+  const { startDate, endDate } = edit;
+  if (startDate === undefined && endDate === undefined) return true;
+  return endsAfterStart(
+    startDate === undefined ? stored.startDate : startDate,
+    endDate === undefined ? stored.endDate : endDate,
+  );
+}
+
+/** The date columns an edit writes: only the ends it names, `null` clearing one. */
+function windowColumns({ startDate, endDate }: WindowEdit) {
+  return {
+    ...(startDate !== undefined && {
+      startDate: startDate ? new Date(startDate) : null,
+    }),
+    ...(endDate !== undefined && {
+      endDate: endDate ? new Date(endDate) : null,
+    }),
+  };
 }
 
 /**
@@ -73,17 +104,20 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const { startDate, endDate, ...fields } = parsed.data;
+    if (
+      !editedWindowEndsAfterStart({ startDate, endDate }, existingAnnouncement)
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "The end time must be after the start time.",
+        },
+        { status: 400 },
+      );
+    }
     const announcement = await prisma.announcement.update({
       where: { id },
-      data: {
-        ...fields,
-        ...(startDate !== undefined && {
-          startDate: startDate ? new Date(startDate) : null,
-        }),
-        ...(endDate !== undefined && {
-          endDate: endDate ? new Date(endDate) : null,
-        }),
-      },
+      data: { ...fields, ...windowColumns({ startDate, endDate }) },
     });
 
     // Invalidate the cached banner read so the edit shows immediately.

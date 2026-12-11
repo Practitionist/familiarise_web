@@ -1,0 +1,101 @@
+import { NewsletterMailingListMemberSource } from "@prisma/client";
+import { z } from "zod";
+
+import {
+  BROADCAST_ROLES,
+  type BroadcastAudience,
+} from "@/lib/newsletter/broadcast-audience";
+import { humanizeEnum } from "@/lib/ui/tone";
+
+export const NEWSLETTER_API = "/api/admin/newsletter";
+
+export type BroadcastRole = (typeof BROADCAST_ROLES)[number];
+
+export const ROLE_LABELS: Record<BroadcastRole, string> = {
+  LEARNER: "Learners (account, not an expert)",
+  EXPERT: "Experts",
+  NO_ACCOUNT: "No account",
+};
+
+/** `POST /api/admin/newsletter/broadcast` with `mode: "render"`. */
+export const renderedMessageSchema = z.object({ html: z.string() });
+
+const refusalSchema = z.object({ error: z.string() });
+
+/** Posts to the broadcast route and parses its answer; a refusal throws with the route's copy. */
+export async function postBroadcast<S extends z.ZodTypeAny>(
+  body: unknown,
+  schema: S,
+): Promise<z.infer<S>> {
+  const response = await fetch(`${NEWSLETTER_API}/broadcast`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const refusal = refusalSchema.safeParse(payload);
+    throw new Error(refusal.success ? refusal.data.error : "Failed to send");
+  }
+  const parsed = schema.safeParse(payload);
+  if (!parsed.success) throw new Error("The answer could not be read.");
+  return parsed.data;
+}
+
+/** The audience the compose controls describe; an unset control narrows nothing. */
+export function toAudience(
+  sources: NewsletterMailingListMemberSource[],
+  tags: string,
+  role: string,
+): BroadcastAudience {
+  const tagList = tags
+    .split(",")
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+  const chosenRole = BROADCAST_ROLES.find((value) => value === role);
+  return {
+    ...(sources.length > 0 ? { sources } : {}),
+    ...(tagList.length > 0 ? { tags: tagList } : {}),
+    ...(chosenRole ? { role: chosenRole } : {}),
+  };
+}
+
+/** The audience in words, e.g. "Experts, signed up through Blog, tagged beta or india". */
+export function describeAudience(audience: BroadcastAudience): string {
+  const parts: string[] = [];
+  if (audience.role) parts.push(ROLE_LABELS[audience.role]);
+  if (audience.sources?.length) {
+    parts.push(
+      `signed up through ${audience.sources.map(humanizeEnum).join(" or ")}`,
+    );
+  }
+  if (audience.tags?.length) {
+    parts.push(`tagged ${audience.tags.join(" or ")}`);
+  }
+  if (parts.length === 0) return "Every confirmed subscriber";
+  const [first, ...rest] = parts;
+  const lead = audience.role ? first : `Subscribers ${first}`;
+  return [lead, ...rest].join(", ");
+}
+
+const count = (value: number) => value.toLocaleString("en-IN");
+
+/** "1,240 confirmed, 86 pending, 31 unsubscribed", with the bounced count only when there is one. */
+export function subscriberLine(stats: {
+  SUBSCRIBED: number;
+  PENDING: number;
+  UNSUBSCRIBED: number;
+  BOUNCED: number;
+}): string {
+  const parts = [
+    `${count(stats.SUBSCRIBED)} confirmed`,
+    `${count(stats.PENDING)} pending`,
+    `${count(stats.UNSUBSCRIBED)} unsubscribed`,
+  ];
+  if (stats.BOUNCED > 0) parts.push(`${count(stats.BOUNCED)} bounced`);
+  return parts.join(", ");
+}
+
+/** "1 person" or "1,240 people". */
+export const people = (n: number): string =>
+  n === 1 ? "1 person" : `${count(n)} people`;

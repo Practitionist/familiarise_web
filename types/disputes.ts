@@ -3,6 +3,8 @@
  * Used by admin/disputes, staff/disputes and their detail pages.
  */
 
+import type { DisputeStatus } from "@prisma/client";
+
 import type { BookingRef } from "@/lib/data/booking-title";
 
 /**
@@ -18,7 +20,7 @@ export interface DisputeDetails {
   /** Paise. Was declared as `amount`, which the API never returned. */
   amountPaise: number;
   currency: string;
-  status: string;
+  status: DisputeStatus;
   reason: string | null;
   paymentGateway: string;
   paymentId: string;

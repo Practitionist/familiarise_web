@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { listDateRangeShape } from "@/lib/backoffice/list-date-range";
 import { getStaffAppointments } from "@/lib/data/staff-appointments";
 import type { Scope } from "@/lib/api/scope/parse";
 import { reportSentryError } from "@/lib/observability/report";
@@ -25,12 +26,8 @@ const PagingSchema = z.object({
   limit: positiveInt(20, 100),
 });
 
-/** A date bound must parse; an unparseable one is a 400, not a database error. */
-const dateBound = z
-  .string()
-  .refine((s) => !Number.isNaN(new Date(s).getTime()))
-  .optional();
-const DateRangeSchema = z.object({ dateFrom: dateBound, dateTo: dateBound });
+/** `from` and `to` are India days; one that is not a real date is a 400, not a database error. */
+const DateRangeSchema = z.object(listDateRangeShape);
 
 /**
  * `?orgId=` drills into one tenant; its absence is the platform-wide view.
@@ -47,8 +44,8 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const dates = DateRangeSchema.safeParse({
-      dateFrom: searchParams.get("dateFrom") || undefined,
-      dateTo: searchParams.get("dateTo") || undefined,
+      from: searchParams.get("from") || undefined,
+      to: searchParams.get("to") || undefined,
     });
     if (!dates.success) {
       return NextResponse.json(
@@ -58,10 +55,12 @@ export async function GET(req: NextRequest) {
     }
     const result = await getStaffAppointments({
       type: searchParams.get("type"),
+      tab: searchParams.get("tab"),
       status: searchParams.get("status"),
       search: searchParams.get("search"),
-      dateFrom: dates.data.dateFrom ?? null,
-      dateTo: dates.data.dateTo ?? null,
+      from: dates.data.from ?? null,
+      to: dates.data.to ?? null,
+      sort: searchParams.get("sort"),
       scope: staffScope(searchParams.get("orgId")),
       ...PagingSchema.parse({
         page: searchParams.get("page") ?? undefined,

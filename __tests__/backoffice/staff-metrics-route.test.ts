@@ -3,145 +3,90 @@
  */
 
 /**
- * The Metrics API. It counts "today", "this week" (the calendar week from
- * Sunday) and "this month" from 00:00 IST whatever zone the server runs in
- * (run under TZ=UTC and TZ=America/Los_Angeles); it counts open cases as the
- * support inbox does; and a failed totals read leaves the support figures up.
+ * The Metrics API. The period comes from `days` (7, 30 or 90; 7 when unset) and
+ * anything else is refused; the per-person rows and the self-serve figures are
+ * read only for a viewer who holds `systemJobs.manage`, so staff never get them.
  */
 
+import { NextRequest } from "next/server";
+
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-const mockReport = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: (...args: unknown[]) => mockReport(...args),
-}));
+
+const mockRole = { current: "STAFF" };
 jest.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
-    session: { user: { id: "staff-1", role: "STAFF" } },
+    session: { user: { id: "operator-1", role: mockRole.current } },
   }),
 }));
 
-type Call = { model: string; method: string; args: unknown };
-const mockCalls: Call[] = [];
-const mockFail = { model: "" };
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: new Proxy(
-    {},
-    {
-      get: (_target, model: string) =>
-        new Proxy(
-          {},
-          {
-            get: (_inner, method: string) => async (args?: unknown) => {
-              mockCalls.push({ model, method, args });
-              if (model === mockFail.model) throw new Error("read failed");
-              if (method === "findMany") return [];
-              if (method === "aggregate") return { _sum: {} };
-              return 0;
-            },
-          },
-        ),
-    },
-  ),
+const mockRead = jest.fn();
+jest.mock("../../lib/backoffice/support-metrics", () => ({
+  readSupportMetrics: (...args: unknown[]) => mockRead(...args),
 }));
 
 import { GET } from "../../app/api/staff/metrics/route";
-import { CASE_OPEN_WHERE } from "../../lib/support/inbox-query";
+
+const get = (query = "") =>
+  GET(new NextRequest(`http://test/api/staff/metrics${query}`));
 
 beforeEach(() => {
-  mockFail.model = "";
-  mockReport.mockClear();
+  mockRole.current = "STAFF";
+  mockRead.mockReset();
+  mockRead.mockImplementation(async (days: number) => ({ period: { days } }));
+  jest.spyOn(console, "error").mockImplementation(() => {});
 });
+afterEach(() => jest.restoreAllMocks());
 
-const gte = (c: Call, field: string): string | undefined => {
-  const where = (c.args as { where?: Record<string, { gte?: Date }> })?.where;
-  return where?.[field]?.gte?.toISOString();
-};
-const status = (c: Call) =>
-  (c.args as { where?: { status?: unknown } })?.where?.status;
-
-async function cutsAt(now: string) {
-  mockCalls.length = 0;
-  jest.useFakeTimers({
-    now: new Date(now),
-    doNotFake: ["nextTick", "setImmediate"],
-  });
-  const res = await GET();
-  jest.useRealTimers();
+it("reads the last 7 days when no period is named", async () => {
+  const res = await get();
   expect(res.status).toBe(200);
-  const body = await res.json();
-  const support = mockCalls.filter((c) => c.model === "supportCase");
-  return {
-    resolved: support
-      .filter((c) => c.method === "count" && status(c) === "RESOLVED")
-      .map((c) => gte(c, "updatedAt")),
-    weekReads: support
-      .filter((c) => c.method === "findMany")
-      .map((c) => gte(c, "updatedAt")),
-    activeUsers: mockCalls
-      .filter((c) => c.model === "payment" && c.method === "findMany")
-      .map((c) => gte(c, "createdAt")),
-    totalsMonth: body.platformTotals.monthStartsAt as string,
-  };
-}
+  expect(mockRead).toHaveBeenCalledWith(7, expect.any(Object));
+  expect(await res.json()).toEqual({ period: { days: 7 } });
+});
 
-it("cuts today, this week and this month at 00:00 IST mid-month", async () => {
-  // Thu 16 Apr 2026, 01:30 IST: still the 15th in UTC and in Los Angeles.
-  const day = "2026-04-15T18:30:00.000Z";
-  const week = "2026-04-11T18:30:00.000Z"; // Sun 12 Apr, 00:00 IST
-  const month = "2026-03-31T18:30:00.000Z"; // 1 Apr, 00:00 IST
-  expect(await cutsAt("2026-04-15T20:00:00.000Z")).toEqual({
-    resolved: [day, week, month],
-    weekReads: [week, week],
-    activeUsers: [month],
-    totalsMonth: month,
+it.each([7, 30, 90])("reads the %i-day period the URL names", async (days) => {
+  expect((await get(`?days=${days}`)).status).toBe(200);
+  expect(mockRead).toHaveBeenCalledWith(days, expect.any(Object));
+});
+
+it.each(["45", "0", "abc", "7.5", ""])(
+  "refuses the period %p without reading",
+  async (days) => {
+    const res = await get(`?days=${days}`);
+    expect(res.status).toBe(400);
+    expect(mockRead).not.toHaveBeenCalled();
+  },
+);
+
+it("reads team figures only for staff", async () => {
+  await get();
+  expect(mockRead).toHaveBeenCalledWith(7, {
+    selfServe: false,
+    byPerson: false,
   });
 });
 
-it("opens a new IST month while UTC is still in the old one", async () => {
-  // Wed 1 Apr 2026, 01:30 IST: still 31 Mar in UTC.
-  const start = "2026-03-31T18:30:00.000Z";
-  const week = "2026-03-28T18:30:00.000Z"; // Sun 29 Mar, 00:00 IST
-  expect(await cutsAt("2026-03-31T20:00:00.000Z")).toEqual({
-    resolved: [start, week, start],
-    weekReads: [week, week],
-    activeUsers: [start],
-    totalsMonth: start,
+it("also reads the per-person rows and the self-serve figures for an admin", async () => {
+  mockRole.current = "ADMIN";
+  await get("?days=30");
+  expect(mockRead).toHaveBeenCalledWith(30, {
+    selfServe: true,
+    byPerson: true,
   });
 });
 
-it("counts open cases with the support inbox's definition", async () => {
-  mockCalls.length = 0;
-  expect((await GET()).status).toBe(200);
-  const counts = mockCalls.filter(
-    (c) => c.model === "supportCase" && c.method === "count",
-  );
-  expect(counts.map((c) => c.args)).toContainEqual({ where: CASE_OPEN_WHERE });
-  expect(
-    counts.filter(
-      (c) =>
-        JSON.stringify(c.args).includes("IN_PROGRESS") ||
-        JSON.stringify(c.args).includes('"OPEN"'),
-    ),
-  ).toEqual([]);
-});
-
-it("answers the support figures with platformTotals null when the totals fail", async () => {
-  // Refunds are read only by the totals.
-  mockFail.model = "refund";
-  const res = await GET();
-  expect(res.status).toBe(200);
-  const body = await res.json();
-  expect(body.platformTotals).toBeNull();
-  expect(body.supportMetrics).toMatchObject({ openTickets: 0 });
-  expect(mockReport).toHaveBeenCalledTimes(1);
-  expect(mockReport).toHaveBeenCalledWith(expect.any(Error), {
-    subsystem: "staff",
-    op: "metrics.platform-totals",
+it("reads team figures only for a role it does not know", async () => {
+  mockRole.current = "SOMETHING_ELSE";
+  await get();
+  expect(mockRead).toHaveBeenCalledWith(7, {
+    selfServe: false,
+    byPerson: false,
   });
 });
 
-it("still fails whole when a support read fails", async () => {
-  mockFail.model = "supportCase";
-  expect((await GET()).status).toBe(500);
+it("answers 500 when the read fails", async () => {
+  mockRead.mockRejectedValue(new Error("read failed"));
+  const res = await get();
+  expect(res.status).toBe(500);
+  expect(await res.json()).toEqual({ error: "Failed to load metrics" });
 });

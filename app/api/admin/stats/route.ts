@@ -1,15 +1,18 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
-import { requireBackofficeSurface } from "@/lib/auth-helpers";
-import { getAdminStats } from "@/lib/data/admin-stats";
 
+import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { readTodayMoney } from "@/lib/backoffice/today-money";
+
+/** GET — Home's "Today" line: captured, refunded, disputes opened and payouts sent since the IST day began. */
 export async function GET() {
   try {
     const auth = await requireBackofficeSurface("analytics.read");
     if (auth.error) return auth.error;
 
-    const stats = await getAdminStats();
-    return NextResponse.json(stats);
+    return NextResponse.json(await readTodayMoney(), {
+      headers: { "Cache-Control": "private, no-store" },
+    });
   } catch (error) {
     console.error("Admin stats error:", error);
     Sentry.captureException(

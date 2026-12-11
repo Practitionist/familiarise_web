@@ -1,9 +1,8 @@
 /**
  * POST /api/contact
  *
- * #1132 — the lead-capture endpoint the /contactus form never had. Both
- * /enterprise CTAs point at that form, so until this existed every enterprise
- * lead was discarded by the browser's default form submit.
+ * The lead-capture endpoint behind the /contactus form, which both /enterprise
+ * CTAs point at.
  *
  * Public and unauthenticated by necessity — a prospect has no account yet — so
  * it carries the same protections as the other public write endpoints: a
@@ -37,6 +36,7 @@ import {
   DEMO_USE_CASE_VALUES,
 } from "@/app/enterprise/demo/constants";
 import { newId } from "@/lib/ids/new-id";
+import { LEAD_SOURCES } from "@/lib/labels/backoffice-labels";
 
 const CATEGORY_SET = new Set<string>(INQUIRY_CATEGORIES.map((c) => c.value));
 
@@ -73,7 +73,7 @@ const ContactBodySchema = z.object({
 
 type ContactBody = z.infer<typeof ContactBodySchema>;
 
-const LEAD_CATEGORIES = new Set(["enterprise", "team-training"]);
+const LEAD_CATEGORIES = new Set<string>(LEAD_SOURCES);
 
 /** The demo form's structured answers, appended so staff see them in the lead and the email. */
 function messageWithDemoDetails(data: ContactBody): string {

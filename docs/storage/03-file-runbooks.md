@@ -66,7 +66,7 @@ What could not be verified from code: the real answers of R2 to the listing and 
 
 ## A buyer cannot play a video
 
-1. Ask for the product and the file name. Open the back-office Products page (`/dashboard/<tree>/products`, needs `moderation.manage`) and open the product. The detail page lists every version of every file with its status, MIME type, size, length (`durationSeconds`) and reject reason, plus the product's status and any takedown.
+1. Ask for the product and the file name. Open Moderation's Products tab in the back office (`/dashboard/<tree>/moderation?tab=products`, needs `moderation.manage`), choose "All products", search for the product and open it. The detail page lists every version of every file with its status, type, size, length (`durationSeconds`) and reject reason, plus the product's status and any takedown.
 2. Match what the buyer sees to the play route's answer (`app/api/digital-products/[productId]/assets/[assetId]/play/route.ts`):
    - 401: the buyer is not signed in.
    - 403 `NOT_ENTITLED`: the buyer has no `SUCCEEDED` purchase of the product. Open the buyer's payment in the back office and check the purchase status: a full refund or a lost dispute moves it to `REFUNDED`, which ends access by design.

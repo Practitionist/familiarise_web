@@ -1,0 +1,187 @@
+import * as React from "react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+/**
+ * A class series at its own page: a header with its title, schedule and id,
+ * then the series actions, worded for what each does.
+ */
+
+const mockSurfaces = new Set<string>();
+const mockToast = jest.fn();
+
+jest.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
+jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+jest.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: mockToast }),
+}));
+jest.mock("@/lib/auth/reauth-client", () => ({
+  fetchWithReauth: (url: string, init: RequestInit) => fetch(url, init),
+}));
+jest.mock(
+  "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
+  () => ({
+    useBackofficeCapability: () => ({
+      basePath: "/dashboard/admin",
+      can: (surface: string) => mockSurfaces.has(surface),
+    }),
+  }),
+);
+
+import { ClassSeriesPage } from "@/components/dashboard/backoffice/appointments/ClassSeriesPage";
+import type { ClassSeriesView } from "@/lib/backoffice/class-series-types";
+
+const series: ClassSeriesView = {
+  classId: "class-9",
+  appointmentId: "appt-9",
+  title: "Guitar for beginners",
+  status: "SCHEDULED",
+  series: {
+    N: 8,
+    delivered: 2,
+    remaining: 5,
+    neverScheduled: 0,
+    misses: 1,
+    hostMisses: 1,
+    exitRight: false,
+    exitThreshold: 3,
+  },
+  reliability: { active: false, since: null },
+  upcoming: [{ id: "o4", ordinal: 4, startsAt: "2026-12-20T10:00:00.000Z" }],
+  cancelledSessions: [
+    {
+      id: "o3",
+      ordinal: 3,
+      startsAt: "2026-11-20T10:00:00.000Z",
+      hostCancelledAt: "2026-11-19T10:00:00.000Z",
+      voided: false,
+      seatsSettledAt: null,
+      makeUp: null,
+    },
+  ],
+  seats: [],
+};
+
+const fetchMock = jest.fn();
+
+function renderPage(url = "/x") {
+  window.history.replaceState(null, "", url);
+  return render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <ClassSeriesPage series={series} />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  mockToast.mockReset();
+  mockSurfaces.clear();
+  mockSurfaces.add("classSeries.support").add("classSeries.money");
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async (_input: string, init?: RequestInit) => ({
+    ok: true,
+    json: async () =>
+      init?.method
+        ? { result: { scanned: 1, stamped: 1, refunded: 4 } }
+        : series,
+  }));
+  global.fetch = fetchMock as unknown as typeof fetch;
+});
+
+it("heads the page with the class title, its schedule and a copyable id, from the server's own read", () => {
+  renderPage("/x?tab=past");
+  expect(
+    screen.getByRole("heading", { level: 1, name: "Guitar for beginners" }),
+  ).toBeInTheDocument();
+  const header = screen.getByRole("banner");
+  expect(within(header).getByText("Scheduled")).toBeInTheDocument();
+  expect(
+    within(header).getByText("2 of 8 sessions delivered"),
+  ).toBeInTheDocument();
+  expect(
+    within(header).getByText("20 Dec 2026, 3:30 pm IST"),
+  ).toBeInTheDocument();
+  expect(within(header).getByText("class-9")).toBeInTheDocument();
+  expect(
+    within(header).getByRole("button", { name: "Copy Class ID" }),
+  ).toBeInTheDocument();
+  // The breadcrumb: the list as the operator left it, the booking, then this page.
+  const crumbs = within(
+    within(header).getByRole("navigation", { name: "Breadcrumb" }),
+  );
+  expect(crumbs.getByRole("link", { name: "Appointments" })).toHaveAttribute(
+    "href",
+    "/dashboard/admin/appointments?tab=past",
+  );
+  expect(
+    crumbs.getByRole("link", { name: "Guitar for beginners" }),
+  ).toHaveAttribute("href", "/dashboard/admin/appointments/appt-9?tab=past");
+  expect(crumbs.getByText("Class series")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(within(header).queryByRole("link", { name: "Booking" })).toBeNull();
+  // The series is on screen before any request answers.
+  expect(screen.getByText("Upcoming sessions")).toBeInTheDocument();
+});
+
+it("refunding a missed session says what it does, posts the session, and words the route's answer", async () => {
+  renderPage();
+  expect(document.body.textContent).not.toMatch(/sweep|Settle now/i);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Refund missed session" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("Refund this missed session");
+  expect(dialog).toHaveTextContent(
+    "Every seat that held this session gets one session's price back, once 14 days have passed with no make-up. If the 14 days are not over yet, nothing changes.",
+  );
+  expect(dialog.textContent).not.toMatch(/sweep/i);
+  fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
+    target: { value: "No make-up was ever offered" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Refund seats" }));
+
+  await waitFor(() =>
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method)).toBe(true),
+  );
+  const [url, init] = fetchMock.mock.calls.find(([, i]) => i?.method) as [
+    string,
+    RequestInit,
+  ];
+  expect(url).toBe("/api/admin/class-series/sweeps/settle-session");
+  expect(JSON.parse(String(init.body))).toEqual({
+    occurrenceId: "o3",
+    reason: "No make-up was ever offered",
+  });
+  await waitFor(() => expect(mockToast).toHaveBeenCalledTimes(1));
+  expect(mockToast).toHaveBeenCalledWith({
+    title: "Missed session refunded to 4 seats",
+  });
+});
+
+it("keeps the money actions from a viewer without them", () => {
+  mockSurfaces.delete("classSeries.money");
+  renderPage();
+  expect(
+    screen.queryByRole("button", { name: "Refund missed session" }),
+  ).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Cancel whole series" }),
+  ).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Grant make-up" }),
+  ).toBeInTheDocument();
+});

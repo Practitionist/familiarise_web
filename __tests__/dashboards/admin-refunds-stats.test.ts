@@ -3,10 +3,9 @@
  */
 
 /**
- * #997 secondary findings — the Refunds dashboard's Pending/Succeeded/Failed
- * stat cards used to `.filter()` the current *page* of refunds (≤20 rows)
- * instead of the whole table. Pins that the route now returns a
- * server-computed `stats` block independent of the current page.
+ * The Refunds list's Pending/Succeeded/Failed figures count the whole table,
+ * not the current page: the route returns a server-computed `stats` block
+ * independent of the page asked for.
  */
 
 import { NextRequest } from "next/server";
@@ -52,11 +51,10 @@ beforeEach(() => {
 });
 
 describe("GET /api/admin/refunds — stats", () => {
-  it("returns dashboard-wide pending/succeeded/failed counts independent of the page size", async () => {
+  it("returns dashboard-wide pending and failed counts independent of the page size", async () => {
     mockedCount
       .mockResolvedValueOnce(3) // total (filtered)
       .mockResolvedValueOnce(9) // pendingCount (unfiltered)
-      .mockResolvedValueOnce(240) // succeededCount (unfiltered)
       .mockResolvedValueOnce(5); // failedCount (unfiltered)
 
     const res = await GET(
@@ -64,11 +62,8 @@ describe("GET /api/admin/refunds — stats", () => {
     );
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.stats).toEqual({
-      pendingCount: 9,
-      succeededCount: 240,
-      failedCount: 5,
-    });
+    // The list shows no Succeeded tile, so the route counts none.
+    expect(body.stats).toEqual({ pendingCount: 9, failedCount: 5 });
   });
 
   it("scopes the status-breakdown counts by status only (not the request's search/gateway)", async () => {
@@ -81,11 +76,9 @@ describe("GET /api/admin/refunds — stats", () => {
       where: { status: "PENDING" },
     });
     expect(mockedCount.mock.calls[2][0]).toEqual({
-      where: { status: "SUCCEEDED" },
-    });
-    expect(mockedCount.mock.calls[3][0]).toEqual({
       where: { status: "FAILED" },
     });
+    expect(mockedCount).toHaveBeenCalledTimes(3);
   });
 
   it("403s when the caller isn't privileged", async () => {

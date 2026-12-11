@@ -65,6 +65,8 @@ const ID_SUBSTRING =
 type Surface = {
   label: string;
   model: string;
+  /** The read that carries the search filter; `findMany` unless the list pages another way. */
+  method?: string;
   run: (q: string) => Promise<unknown>;
   idFields: string[];
 };
@@ -106,15 +108,17 @@ const surfaces: Surface[] = [
   {
     label: "staff appointments",
     model: "appointment",
+    // The list pages by session time, so its filter rides the tab counts.
+    method: "count",
     run: (q) => getStaffAppointments({ search: q, scope: { kind: "all" } }),
     idFields: ["id"],
   },
 ];
 
-function wheresOf(model: string): string {
+function wheresOf(model: string, method = "findMany"): string {
   return JSON.stringify(
     calls
-      .filter((c) => c.model === model && c.method === "findMany")
+      .filter((c) => c.model === model && c.method === method)
       .map((c) => (c.args as { where?: unknown }).where),
   );
 }
@@ -123,10 +127,10 @@ beforeEach(() => {
   calls.length = 0;
 });
 
-describe.each(surfaces)("$label search", ({ model, run, idFields }) => {
+describe.each(surfaces)("$label search", ({ model, method, run, idFields }) => {
   it("matches a typed id exactly on each id field", async () => {
     await run(UUID);
-    const where = wheresOf(model);
+    const where = wheresOf(model, method);
     expect(where).not.toMatch(ID_SUBSTRING);
     for (const field of idFields) {
       expect(where).toContain(`{"${field}":"${UUID}"}`);
@@ -135,7 +139,7 @@ describe.each(surfaces)("$label search", ({ model, run, idFields }) => {
 
   it("keeps any other term off the id fields", async () => {
     await run("acme");
-    const where = wheresOf(model);
+    const where = wheresOf(model, method);
     expect(where).toContain("acme");
     expect(where).not.toMatch(ID_SUBSTRING);
     for (const field of idFields) {
@@ -146,10 +150,10 @@ describe.each(surfaces)("$label search", ({ model, run, idFields }) => {
 
 describe.each(surfaces)(
   "$label search, uuid in capitals",
-  ({ model, run, idFields }) => {
+  ({ model, method, run, idFields }) => {
     it("matches the stored lowercase form", async () => {
       await run(UUID.toUpperCase());
-      const where = wheresOf(model);
+      const where = wheresOf(model, method);
       for (const field of idFields) {
         expect(where).toContain(`{"${field}":"${UUID}"}`);
       }
@@ -162,9 +166,9 @@ describe("a Better Auth user id", () => {
   const USER_ID = "Xk9aQ2mPz7LrT4bN8vWc3HdY6sFj1GeU";
   it.each(surfaces.filter((s) => s.idFields.includes("userId")))(
     "matches userId exactly on $label, and no other id field",
-    async ({ model, run, idFields }) => {
+    async ({ model, method, run, idFields }) => {
       await run(USER_ID);
-      const where = wheresOf(model);
+      const where = wheresOf(model, method);
       expect(where).toContain(`{"userId":"${USER_ID}"}`);
       for (const field of idFields.filter((f) => f !== "userId")) {
         expect(where).not.toContain(`{"${field}":"${USER_ID}"}`);

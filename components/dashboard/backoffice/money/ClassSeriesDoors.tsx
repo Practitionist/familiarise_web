@@ -11,6 +11,7 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { DoorDialog, type Door } from "./DoorDialog";
 import { RefundDoorDialog, type RefundDoor } from "./RefundDoorDialog";
+import { refundMissedSessionDoor } from "./settlement-doors";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 
 function seatLabel(s: ClassSeriesView["seats"][number]): string {
@@ -25,14 +26,28 @@ async function getJson<T>(url: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/** One class's series read; `initial` is the server's own read of it. */
+export function useClassSeries(classId: string, initial?: ClassSeriesView) {
+  return useQuery({
+    queryKey: ["class-series", classId],
+    queryFn: () =>
+      getJson<ClassSeriesView>(`/api/admin/class-series/${classId}`),
+    initialData: initial,
+    staleTime: 10_000,
+  });
+}
+
 /**
- * #1771 K-6 — the #1780 manual doors for one class, in its booking's Ops
- * actions panel. Staff cancel a session for the host, grant a make-up, flag
- * reliability and leave notes; admins also skip a make-up for a learner,
- * cancel the whole series, run the 14-day sweep for one session, and refund
- * one seat — every door that moves money.
+ * The actions on one class series, on its own page. Staff cancel a session
+ * for the host, grant a make-up, flag reliability and leave notes; admins also
+ * refund a learner in place of a make-up, cancel the whole series, refund a
+ * missed session once its make-up window is over, and refund one seat: every
+ * action that moves money.
  */
-export function ClassSeriesDoors({ classId }: Readonly<{ classId: string }>) {
+export function ClassSeriesDoors({
+  classId,
+  initial,
+}: Readonly<{ classId: string; initial?: ClassSeriesView }>) {
   // Every door that moves money is `classSeries.money` (admin tree only).
   const canMoveMoney = useBackofficeCapability().can("classSeries.money");
   const [door, setDoor] = useState<Door | null>(null);
@@ -41,12 +56,7 @@ export function ClassSeriesDoors({ classId }: Readonly<{ classId: string }>) {
     paymentId: string;
   } | null>(null);
 
-  const view = useQuery({
-    queryKey: ["class-series", classId],
-    queryFn: () =>
-      getJson<ClassSeriesView>(`/api/admin/class-series/${classId}`),
-    staleTime: 10_000,
-  });
+  const view = useClassSeries(classId, initial);
   const base = `/api/admin/class-series/${classId}`;
   const v = view.data;
 
@@ -56,7 +66,7 @@ export function ClassSeriesDoors({ classId }: Readonly<{ classId: string }>) {
         <>
           <Card>
             <CardHeader>
-              <CardTitle className="text-lg">Class series</CardTitle>
+              <CardTitle className="text-lg">Series</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <p>
@@ -88,6 +98,10 @@ export function ClassSeriesDoors({ classId }: Readonly<{ classId: string }>) {
                         "The latest flag event on this class decides whether it is on.",
                       confirm: v.reliability.active ? "Clear" : "Apply",
                       body: { state: v.reliability.active ? "clear" : "apply" },
+                      success: () =>
+                        v.reliability.active
+                          ? "Reliability flag cleared"
+                          : "Reliability flag applied",
                     })
                   }
                 >
@@ -99,9 +113,10 @@ export function ClassSeriesDoors({ classId }: Readonly<{ classId: string }>) {
                   onClick={() =>
                     setDoor({
                       url: `${base}/note`,
-                      title: "Add an ops note",
+                      title: "Add a note",
                       description: "The note is kept in the audit log.",
                       confirm: "Save note",
+                      success: () => "Note saved",
                     })
                   }
                 >
@@ -116,8 +131,9 @@ export function ClassSeriesDoors({ classId }: Readonly<{ classId: string }>) {
                         url: `${base}/cancel-series`,
                         title: "Cancel the whole series",
                         description:
-                          "Every seat is refunded what was not delivered, through the normal cancel path.",
+                          "Every seat is refunded for the sessions not delivered.",
                         confirm: "Cancel series",
+                        success: () => "Series cancelled",
                       })
                     }
                   >
@@ -145,6 +161,7 @@ export function ClassSeriesDoors({ classId }: Readonly<{ classId: string }>) {
                         "It counts as a host miss and must be made up within 14 days or refunded.",
                       confirm: "Cancel session",
                       body: { occurrenceId: o.id },
+                      success: () => "Session cancelled for the host",
                     })
                   }
                 >
@@ -173,10 +190,11 @@ export function ClassSeriesDoors({ classId }: Readonly<{ classId: string }>) {
                         url: `${base}/make-up`,
                         title: "Grant a make-up",
                         description:
-                          "Same session number, new time. Past the 14-day window only with the bypass.",
+                          "Same session number, new time. A time past the 14-day window needs the box below ticked.",
                         confirm: "Schedule make-up",
                         body: { occurrenceId: o.id },
                         extra: "make-up",
+                        success: () => "Make-up scheduled",
                       })
                     }
                   >
@@ -187,18 +205,9 @@ export function ClassSeriesDoors({ classId }: Readonly<{ classId: string }>) {
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() =>
-                      setDoor({
-                        url: "/api/admin/class-series/sweeps/settle-session",
-                        title: "Run the 14-day sweep for this session",
-                        description:
-                          "Refunds one unit to every seat that held it, if the window is over and no make-up exists.",
-                        confirm: "Run sweep",
-                        body: { occurrenceId: o.id },
-                      })
-                    }
+                    onClick={() => setDoor(refundMissedSessionDoor(o.id))}
                   >
-                    Settle now
+                    Refund missed session
                   </Button>
                 )}
               </Row>
@@ -218,15 +227,16 @@ export function ClassSeriesDoors({ classId }: Readonly<{ classId: string }>) {
                       onClick={() =>
                         setDoor({
                           url: `${base}/skip-make-up`,
-                          title: `Skip make-up #${o.ordinal} for this learner`,
+                          title: `Refund session #${o.ordinal} to this learner in place of its make-up`,
                           description:
-                            "The session comes back as one unit, under the same key as the day-14 sweep.",
-                          confirm: "Skip make-up",
+                            "This learner gets one session's price back for this session. The same session is never refunded twice.",
+                          confirm: "Refund session",
                           body: { occurrenceId: o.id, userId: s.userId },
+                          success: () => "Session refunded to the learner",
                         })
                       }
                     >
-                      Skip #{o.ordinal}
+                      Refund #{o.ordinal}, no make-up
                     </Button>
                   ))}
                 {canMoveMoney && s.paymentId && (

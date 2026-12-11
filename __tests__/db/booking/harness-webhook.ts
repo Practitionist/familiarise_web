@@ -11,6 +11,7 @@ import { handleCheckout } from "../../../lib/payments/checkout";
 import { seatCheckoutInput, seedSeatBuyer, seedWebinar } from "./harness-seats";
 import { refundedPaise } from "./harness-refunds";
 import { seedHost } from "./harness";
+import { backlogQueueItems } from "./harness-backlog";
 import { classCheckoutInput, seedClassUnderWay } from "./harness-class-series";
 
 const WEBHOOK_SECRET = "dbtier_razorpay_webhook_secret";
@@ -297,16 +298,8 @@ export const refundEventOf = (
   },
 });
 
-/** Every row Stuck work lists under "Captures no booking can take". */
-export async function unappliedQueueItems() {
-  const { readNeedsAttention } =
-    await import("../../../lib/backoffice/needs-attention");
-  const queue = (await readNeedsAttention()).find(
-    (q) => q.key === "unappliedCaptures",
-  );
-  if (!queue?.items) throw new Error("unappliedCaptures read failed");
-  return [...queue.items.oldest, ...queue.items.newest];
-}
+/** Every row the Backlog lists under "Captures no booking can take". */
+export const unappliedQueueItems = () => backlogQueueItems("unappliedCaptures");
 
 /** The stored rows of one gateway refund's events. */
 export const storedRefundRows = (gatewayRefundId: string) =>

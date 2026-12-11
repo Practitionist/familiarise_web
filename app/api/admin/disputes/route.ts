@@ -1,58 +1,35 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import {
-  Prisma,
-  DisputeStatus,
-  PaymentGateway,
-  PlatformRole,
-} from "@prisma/client";
+import { Prisma, PlatformRole } from "@prisma/client";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import {
-  disputeSearch,
-  PARTIAL_SEARCH_COUNT_CAP,
-} from "@/lib/backoffice/money-search";
+  CSV_EXPORT_ROW_CAP,
+  csvExportResponse,
+  csvOperatorTime,
+  csvRupees,
+  type CsvColumn,
+} from "@/lib/backoffice/csv-export";
 import {
-  disputeStatusFilterSchema,
-  OPEN_DISPUTES_FILTER,
-  type DisputeListItem,
-  type UrgentEvidence,
-} from "@/lib/backoffice/money-list-schemas";
+  DISPUTE_STATE_BADGE,
+  disputeStateOf,
+} from "@/lib/backoffice/dispute-states";
+import { readPageParams } from "@/lib/backoffice/list-paging";
 import {
-  evidenceRefusal,
-  type EvidenceRefusalCode,
-} from "@/lib/payments/dispute-status";
+  disputeListQuerySchema,
+  disputeListWhere,
+  disputesDueThisWeekWhere,
+  type DisputeOrder,
+} from "@/lib/backoffice/money-list-filters";
+import { PARTIAL_SEARCH_COUNT_CAP } from "@/lib/backoffice/money-search";
+import type { DisputeListItem } from "@/lib/backoffice/money-list-schemas";
+import { RESPONSE_DUE_DISPUTE_STATUSES } from "@/lib/backoffice/queue-predicates";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
-import {
-  OPEN_DISPUTE_STATUSES,
-  OPEN_DISPUTE_WHERE,
-} from "@/lib/backoffice/queue-predicates";
+import { disputeReasonText } from "@/lib/labels/money-labels";
 import { z } from "zod";
 
-const adminDisputesQuerySchema = z.object({
-  status: disputeStatusFilterSchema.optional(),
-  gateway: z
-    .enum([
-      "STRIPE",
-      "RAZORPAY",
-      "DODO_PAYMENTS",
-      "CARD",
-    ] as const satisfies readonly PaymentGateway[])
-    .optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce
-    .number()
-    .int()
-    .transform((n) => Math.min(100, Math.max(1, n)))
-    .default(20),
-});
-
-const ACTIONABLE_OPEN_STATUSES: DisputeStatus[] = OPEN_DISPUTE_STATUSES.filter(
-  (s) => s !== "UNDER_REVIEW",
-);
-
-/** List rows never carry evidence, billing details or internal notes; the buyer's email follows the detail view's `disputes.manage` gate. */
+/** List rows never carry evidence, billing details or internal notes; the payer's email follows the detail view's `disputes.manage` gate. */
 const disputeListSelect = (withEmail: boolean) =>
   ({
     id: true,
@@ -62,147 +39,140 @@ const disputeListSelect = (withEmail: boolean) =>
     status: true,
     reason: true,
     paymentGateway: true,
-    paymentId: true,
     dueBy: true,
-    isChargeRefundable: true,
-    evidenceSubmittedAt: true,
-    assignedToUserId: true,
     createdAt: true,
-    updatedAt: true,
     payment: {
       select: {
         id: true,
         paymentIntent: true,
+        gatewayPaymentId: true,
         user: { select: { id: true, name: true, email: withEmail } },
         appointment: { select: BOOKING_TITLE_SELECT },
       },
     },
   }) satisfies Prisma.DisputeSelect;
 
-const EVIDENCE_BUCKET = {
-  NOT_RAZORPAY: "otherGateway",
-  EVIDENCE_DEADLINE_PASSED: "deadlinePassed",
-  DISPUTE_NOT_OPEN: "notOpen",
-} as const satisfies Record<EvidenceRefusalCode, keyof UrgentEvidence>;
+const BY_DEADLINE: Prisma.DisputeOrderByWithRelationInput[] = [
+  { dueBy: { sort: "asc", nulls: "last" } },
+  { createdAt: "desc" },
+  { id: "desc" },
+];
+const NEWEST_FIRST: Prisma.DisputeOrderByWithRelationInput[] = [
+  { createdAt: "desc" },
+  { id: "desc" },
+];
 
-const URGENT_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
-
-/**
- * The open disputes due within three days, overdue included, counted by status and gateway and split by the
- * evidence door's own answer, so the banner never promises what it refuses.
- */
-async function urgentByEvidence(): Promise<{
-  total: number;
-  evidence: UrgentEvidence;
-}> {
-  const now = new Date();
-  const groups = (dueBy: Prisma.DateTimeNullableFilter) =>
-    prisma.dispute.groupBy({
-      by: ["status", "paymentGateway"],
-      where: {
-        ...OPEN_DISPUTE_WHERE,
-        status: { in: ACTIONABLE_OPEN_STATUSES },
-        dueBy,
-      },
-      _count: { _all: true },
-    });
-  const [overdue, dueSoon] = await Promise.all([
-    groups({ lt: now }),
-    groups({ gte: now, lte: new Date(now.getTime() + URGENT_WINDOW_MS) }),
-  ]);
-  const evidence: UrgentEvidence = {
-    open: 0,
-    deadlinePassed: 0,
-    notOpen: 0,
-    otherGateway: 0,
-  };
-  let total = 0;
-  // A group's due date stands for its whole bucket: just past for the overdue ones, now for the rest.
-  const fold = (rows: typeof overdue, dueBy: Date) => {
-    for (const row of rows) {
-      const refusal = evidenceRefusal({ ...row, dueBy }, now.getTime());
-      evidence[refusal ? EVIDENCE_BUCKET[refusal] : "open"] += row._count._all;
-      total += row._count._all;
-    }
-  };
-  fold(overdue, new Date(now.getTime() - 1));
-  fold(dueSoon, now);
-  return { total, evidence };
-}
-
-async function loadDisputePage(params: {
+interface DisputeRead {
   where: Prisma.DisputeWhereInput;
-  status: DisputeStatus | null;
+  order: DisputeOrder;
   skip: number;
-  limit: number;
+  take: number;
   withEmail: boolean;
-  /** Set for a fragment search, which scans: the open/closed split count stops here. */
+  /** Set for a fragment search, which scans: the waiting-first count stops here. */
   countCap?: number;
-}) {
-  const { where, status, skip, limit } = params;
-  const select = disputeListSelect(params.withEmail);
-  if (status) {
-    const isActionableOpen = ACTIONABLE_OPEN_STATUSES.includes(status);
-    return prisma.dispute.findMany({
-      where,
-      skip,
-      take: limit,
-      orderBy: isActionableOpen
-        ? [
-            { dueBy: { sort: "asc", nulls: "last" } },
-            { createdAt: "desc" },
-            { id: "desc" },
-          ]
-        : [{ createdAt: "desc" }, { id: "desc" }],
-      relationLoadStrategy: "join",
-      select,
-    });
-  }
-
-  // AND, not spread: the caller's own status set must survive the split.
-  const openWhere: Prisma.DisputeWhereInput = {
-    AND: [where, { status: { in: ACTIONABLE_OPEN_STATUSES } }],
-  };
-  const closedWhere: Prisma.DisputeWhereInput = {
-    AND: [where, { status: { notIn: ACTIONABLE_OPEN_STATUSES } }],
-  };
-  const openCount = await prisma.dispute.count({
-    where: openWhere,
-    ...(params.countCap ? { take: params.countCap } : {}),
-  });
-  const openTake = Math.max(0, Math.min(limit, openCount - skip));
-  const closedTake = limit - openTake;
-  const closedSkip = Math.max(0, skip - openCount);
-
-  const [openDisputes, closedDisputes] = await Promise.all([
-    openTake > 0
-      ? prisma.dispute.findMany({
-          where: openWhere,
-          skip,
-          take: openTake,
-          orderBy: [
-            { dueBy: { sort: "asc", nulls: "last" } },
-            { createdAt: "desc" },
-            { id: "desc" },
-          ],
-          relationLoadStrategy: "join",
-          select,
-        })
-      : Promise.resolve([]),
-    closedTake > 0
-      ? prisma.dispute.findMany({
-          where: closedWhere,
-          skip: closedSkip,
-          take: closedTake,
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          relationLoadStrategy: "join",
-          select,
-        })
-      : Promise.resolve([]),
-  ]);
-
-  return [...openDisputes, ...closedDisputes];
 }
+
+const readOrdered = (
+  read: Pick<DisputeRead, "where" | "withEmail">,
+  orderBy: Prisma.DisputeOrderByWithRelationInput[],
+  range: { skip: number; take: number },
+) =>
+  prisma.dispute.findMany({
+    relationLoadStrategy: "join",
+    where: read.where,
+    ...range,
+    orderBy,
+    select: disputeListSelect(read.withEmail),
+  });
+
+/** One page in the list's order: disputes waiting on a response first by deadline, the rest newest first. */
+async function readDisputes(read: DisputeRead) {
+  const { where, skip, take } = read;
+  if (read.order !== "split") {
+    return readOrdered(
+      read,
+      read.order === "deadline" ? BY_DEADLINE : NEWEST_FIRST,
+      { skip, take },
+    );
+  }
+  // AND, not spread: the caller's own status set must survive the split.
+  const waiting: Prisma.DisputeWhereInput = {
+    AND: [where, { status: { in: RESPONSE_DUE_DISPUTE_STATUSES } }],
+  };
+  const rest: Prisma.DisputeWhereInput = {
+    AND: [where, { status: { notIn: RESPONSE_DUE_DISPUTE_STATUSES } }],
+  };
+  const waitingCount = await prisma.dispute.count({
+    where: waiting,
+    ...(read.countCap ? { take: read.countCap } : {}),
+  });
+  const waitingTake = Math.max(0, Math.min(take, waitingCount - skip));
+  const restTake = take - waitingTake;
+  const [first, after] = await Promise.all([
+    waitingTake > 0
+      ? readOrdered({ ...read, where: waiting }, BY_DEADLINE, {
+          skip,
+          take: waitingTake,
+        })
+      : [],
+    restTake > 0
+      ? readOrdered({ ...read, where: rest }, NEWEST_FIRST, {
+          skip: Math.max(0, skip - waitingCount),
+          take: restTake,
+        })
+      : [],
+  ]);
+  return [...first, ...after];
+}
+
+type DisputeRow = Awaited<ReturnType<typeof readOrdered>>[number];
+
+/** Field by field, so the body is the allowlist whatever the row carries. */
+function toDisputeListItem({ payment, ...d }: DisputeRow): DisputeListItem {
+  return {
+    id: d.id,
+    disputeId: d.disputeId,
+    amountPaise: Number(d.amountPaise),
+    currency: d.currency,
+    status: d.status,
+    reason: d.reason,
+    paymentGateway: d.paymentGateway,
+    dueBy: d.dueBy?.toISOString() ?? null,
+    createdAt: d.createdAt.toISOString(),
+    payment: payment && {
+      id: payment.id,
+      paymentIntent: payment.paymentIntent,
+      gatewayPaymentId: payment.gatewayPaymentId,
+      buyer: {
+        id: payment.user.id,
+        name: payment.user.name,
+        email: payment.user.email ?? null,
+      },
+      booking: bookingRefOf(payment.appointment),
+    },
+  };
+}
+
+/** Every column reads the list item, so a file holds nothing the list does not send. */
+const DISPUTE_CSV_COLUMNS: CsvColumn<DisputeListItem>[] = [
+  { header: "Opened (IST)", cell: (d) => csvOperatorTime(d.createdAt) },
+  { header: "Respond by (IST)", cell: (d) => csvOperatorTime(d.dueBy) },
+  { header: "Payer name", cell: (d) => d.payment?.buyer?.name },
+  { header: "Payer email", cell: (d) => d.payment?.buyer?.email },
+  { header: "Booking", cell: (d) => d.payment?.booking?.title },
+  { header: "Amount", cell: (d) => csvRupees(d.amountPaise) },
+  { header: "Currency", cell: (d) => d.currency },
+  {
+    header: "State",
+    cell: (d) => DISPUTE_STATE_BADGE[disputeStateOf(d.status)].label,
+  },
+  { header: "Reason", cell: (d) => disputeReasonText(d.reason) },
+  { header: "Dispute ID", cell: (d) => d.disputeId },
+  { header: "Payment ID", cell: (d) => d.payment?.gatewayPaymentId },
+  { header: "Order ID", cell: (d) => d.payment?.paymentIntent },
+  { header: "Payment record ID", cell: (d) => d.payment?.id },
+  { header: "Record ID", cell: (d) => d.id },
+];
 
 export async function GET(req: NextRequest) {
   try {
@@ -210,99 +180,59 @@ export async function GET(req: NextRequest) {
     if (auth.error) return auth.error;
 
     const searchParams = req.nextUrl.searchParams;
-    const parsedQuery = adminDisputesQuerySchema.safeParse({
-      status: searchParams.get("status") ?? undefined,
-      gateway: searchParams.get("gateway") ?? undefined,
-      page: searchParams.get("page") ?? undefined,
-      limit: searchParams.get("limit") ?? undefined,
+    const query = disputeListQuerySchema.safeParse({
+      state: searchParams.get("state") || undefined,
+      search: searchParams.get("search") || undefined,
+      orgId: searchParams.get("orgId") || undefined,
+      format: searchParams.get("format") || undefined,
+      from: searchParams.get("from") || undefined,
+      to: searchParams.get("to") || undefined,
     });
-    if (!parsedQuery.success) {
+    if (!query.success) {
       return NextResponse.json(
-        {
-          error: "Invalid query parameters",
-          details: parsedQuery.error.issues,
-        },
+        { error: "Invalid query parameters", code: "INVALID_QUERY" },
         { status: 400 },
       );
     }
-    const { page, limit } = parsedQuery.data;
-    const filter = parsedQuery.data.status ?? null;
-    const status = filter === OPEN_DISPUTES_FILTER ? null : filter;
-    const gateway = parsedQuery.data.gateway ?? null;
-    const search = searchParams.get("search");
-    const orgId = searchParams.get("orgId");
 
-    const where: Prisma.DisputeWhereInput = {};
-
-    if (filter === OPEN_DISPUTES_FILTER) {
-      where.status = { in: OPEN_DISPUTE_STATUSES };
-    } else if (status) {
-      where.status = status;
-    }
-
-    if (gateway) {
-      where.paymentGateway = gateway;
-    }
-
-    if (orgId) {
-      where.payment = { is: { organizationId: orgId } };
-    }
-
-    const skip = (page - 1) * limit;
     const role = z.nativeEnum(PlatformRole).safeParse(auth.session.user.role);
     const withEmail =
       role.success && hasBackofficePermission(role.data, "disputes.manage");
-
     // A viewer who is not sent payer emails cannot search by them either.
-    const found = search ? disputeSearch(search, { email: withEmail }) : null;
-    if (found) where.AND = [found.where];
+    const { where, partial, order } = disputeListWhere(query.data, {
+      email: withEmail,
+    });
+    const countCap = partial ? PARTIAL_SEARCH_COUNT_CAP : undefined;
 
-    const [total, urgent, underReviewCount, wonCount, disputes] =
-      await Promise.all([
-        // A fragment search scans, so its count stops at the cap.
-        prisma.dispute.count({
-          where,
-          ...(found?.partial ? { take: PARTIAL_SEARCH_COUNT_CAP } : {}),
-        }),
-        urgentByEvidence(),
-        prisma.dispute.count({ where: { status: "UNDER_REVIEW" } }),
-        prisma.dispute.count({ where: { status: "WON" } }),
-        loadDisputePage({
-          where,
-          status,
-          skip,
-          limit,
-          withEmail,
-          countCap: found?.partial ? PARTIAL_SEARCH_COUNT_CAP : undefined,
-        }),
-      ]);
+    // The list's own filter and order with no paging; one row past the cap shows the export is incomplete.
+    if (query.data.format === "csv") {
+      const rows = await readDisputes({
+        where,
+        order,
+        skip: 0,
+        take: CSV_EXPORT_ROW_CAP + 1,
+        withEmail,
+        countCap,
+      });
+      return csvExportResponse(
+        "disputes",
+        rows.map(toDisputeListItem),
+        DISPUTE_CSV_COLUMNS,
+      );
+    }
+
+    const { page, limit, skip } = readPageParams(searchParams);
+    const [total, dueThisWeek, rows] = await Promise.all([
+      // A fragment search scans, so its count stops at the cap.
+      prisma.dispute.count({ where, ...(countCap ? { take: countCap } : {}) }),
+      prisma.dispute.count({ where: disputesDueThisWeekWhere(new Date()) }),
+      readDisputes({ where, order, skip, take: limit, withEmail, countCap }),
+    ]);
 
     return NextResponse.json({
-      disputes: disputes.map(({ payment, ...d }): DisputeListItem => ({
-        id: d.id,
-        disputeId: d.disputeId,
-        amountPaise: Number(d.amountPaise),
-        currency: d.currency,
-        status: d.status,
-        reason: d.reason,
-        paymentGateway: d.paymentGateway,
-        dueBy: d.dueBy?.toISOString() ?? null,
-        createdAt: d.createdAt.toISOString(),
-        payment: payment && {
-          id: payment.id,
-          paymentIntent: payment.paymentIntent,
-          buyer: {
-            id: payment.user.id,
-            name: payment.user.name,
-            email: payment.user.email ?? null,
-          },
-          booking: bookingRefOf(payment.appointment),
-        },
-      })),
+      disputes: rows.map(toDisputeListItem),
       total,
-      urgentDisputes: urgent.total,
-      urgentEvidence: urgent.evidence,
-      stats: { underReviewCount, wonCount },
+      dueThisWeek,
       page,
       limit,
       totalPages: Math.ceil(total / limit),

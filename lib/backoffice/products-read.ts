@@ -9,7 +9,10 @@ import { z } from "zod";
 
 import { DIGITAL_PRODUCT_MAX_FILES } from "@/lib/digital-products/constants";
 import prisma, { type PrismaLike } from "@/lib/prisma";
+import { searchId } from "@/schemas/common/id";
+import { OPEN_PRODUCT_REPORT_WHERE } from "./queue-predicates";
 import type { PersonLike } from "./person";
+import { DEFAULT_PRODUCT_VIEW, PRODUCT_VIEWS } from "./product-list-schema";
 
 export const PRODUCTS_PAGE_SIZE = 50;
 /** The detail view's file-version and report lists each show at most this many rows, newest first. */
@@ -18,17 +21,25 @@ export const PRODUCT_DETAIL_LIMIT = 100;
 const first = (value: unknown) => (Array.isArray(value) ? value[0] : value);
 const optionalEnum = <T extends Record<string, string>>(values: T) =>
   z.preprocess(first, z.nativeEnum(values).optional().catch(undefined));
-const flag = z
-  .preprocess(first, z.literal("1").optional().catch(undefined))
-  .transform((v) => v === "1");
 
-/** `?status`, `?category`, `?reported=1`, `?takenDown=1` and `?reviewReported=1`; an unknown value is no filter. */
+/**
+ * `?q`, `?view`, `?status` and `?category`. An unknown status or category is no
+ * filter; a missing or unknown view is the queue of products with an open report.
+ */
 export const productFiltersSchema = z.object({
+  q: z.preprocess(
+    first,
+    z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .catch(undefined)
+      .transform((q) => q || undefined),
+  ),
+  view: z.preprocess(first, z.enum(PRODUCT_VIEWS).catch(DEFAULT_PRODUCT_VIEW)),
   status: optionalEnum(DigitalProductStatus),
   category: optionalEnum(DigitalProductCategory),
-  reported: flag,
-  takenDown: flag,
-  reviewReported: flag,
 });
 export type ProductFilters = z.infer<typeof productFiltersSchema>;
 
@@ -45,11 +56,26 @@ export function productsWhere(
   const and: Prisma.DigitalProductWhereInput[] = [];
   if (filters.status) and.push({ status: filters.status });
   if (filters.category) and.push({ category: filters.category });
-  if (filters.reported) and.push({ reports: { some: { resolvedAt: null } } });
-  if (filters.takenDown) and.push({ takenDownAt: { not: null } });
-  if (filters.reviewReported) {
+  if (filters.view === "reported") {
+    and.push({ reports: { some: OPEN_PRODUCT_REPORT_WHERE } });
+  }
+  if (filters.view === "takenDown") and.push({ takenDownAt: { not: null } });
+  if (filters.view === "reviewReported") {
     and.push({
       reviews: { some: { reportedAt: { not: null }, reportResolvedAt: null } },
+    });
+  }
+  if (filters.q) {
+    // An id matches exactly and only when the text is id-shaped; names match anywhere.
+    const id = searchId(filters.q);
+    const contains = { contains: filters.q, mode: "insensitive" } as const;
+    and.push({
+      OR: [
+        ...(id ? [{ id }] : []),
+        { title: contains },
+        { expertProfile: { user: { name: contains } } },
+        { organization: { name: contains } },
+      ],
     });
   }
   return and.length > 0 ? { AND: and } : {};
@@ -79,7 +105,7 @@ const SUMMARY_SELECT = {
       purchases: {
         where: { status: DigitalProductPurchaseStatus.SUCCEEDED },
       },
-      reports: { where: { resolvedAt: null } },
+      reports: { where: OPEN_PRODUCT_REPORT_WHERE },
     },
   },
 } satisfies Prisma.DigitalProductSelect;
@@ -117,6 +143,11 @@ export interface BackofficeProduct {
   openReports: number;
 }
 
+/** A list row: the reported view also says when its longest-waiting open report was filed. */
+export interface BackofficeProductRow extends BackofficeProduct {
+  oldestOpenReportAt: Date | null;
+}
+
 function summaryOf(row: SummaryRow): BackofficeProduct {
   return {
     id: row.id,
@@ -138,12 +169,58 @@ function summaryOf(row: SummaryRow): BackofficeProduct {
   };
 }
 
-/** One page of products, the most recently changed first. */
+type ProductsDb = Pick<PrismaLike, "digitalProduct" | "digitalProductReport">;
+interface ProductsPage {
+  rows: BackofficeProductRow[];
+  total: number;
+  page: number;
+}
+
+/** The reported queue: the product whose open report has waited longest comes first. */
+async function readReportedProducts(
+  where: Prisma.DigitalProductWhereInput,
+  page: number,
+  db: ProductsDb,
+): Promise<ProductsPage> {
+  const [total, waiting] = await Promise.all([
+    db.digitalProduct.count({ where }),
+    db.digitalProductReport.groupBy({
+      by: ["productId"],
+      where: { ...OPEN_PRODUCT_REPORT_WHERE, product: where },
+      _min: { createdAt: true },
+      orderBy: [{ _min: { createdAt: "asc" } }, { productId: "asc" }],
+      skip: (page - 1) * PRODUCTS_PAGE_SIZE,
+      take: PRODUCTS_PAGE_SIZE,
+    }),
+  ]);
+  if (waiting.length === 0) return { rows: [], total, page };
+  const found = await db.digitalProduct.findMany({
+    where: { id: { in: waiting.map((group) => group.productId) } },
+    select: SUMMARY_SELECT,
+    relationLoadStrategy: "join",
+  });
+  const byId = new Map(found.map((row) => [row.id, row]));
+  const rows = waiting.flatMap((group) => {
+    const row = byId.get(group.productId);
+    return row
+      ? [{ ...summaryOf(row), oldestOpenReportAt: group._min.createdAt }]
+      : [];
+  });
+  return { rows, total, page };
+}
+
+/**
+ * One page of products. The reported view is ordered by its oldest open
+ * report; every other view shows the most recently changed first.
+ */
 export async function readProducts(
   { filters, page }: { filters: ProductFilters; page: number },
-  db: Pick<PrismaLike, "digitalProduct"> = prisma,
-): Promise<{ rows: BackofficeProduct[]; total: number; page: number }> {
+  db: ProductsDb = prisma,
+): Promise<ProductsPage> {
   const where = productsWhere(filters);
+  if (filters.view === "reported") {
+    return readReportedProducts(where, page, db);
+  }
   const [total, found] = await Promise.all([
     db.digitalProduct.count({ where }),
     db.digitalProduct.findMany({
@@ -155,7 +232,11 @@ export async function readProducts(
       relationLoadStrategy: "join",
     }),
   ]);
-  return { rows: found.map(summaryOf), total, page };
+  return {
+    rows: found.map((row) => ({ ...summaryOf(row), oldestOpenReportAt: null })),
+    total,
+    page,
+  };
 }
 
 const FILE_SELECT = {
@@ -222,6 +303,8 @@ export interface BackofficeProductReport {
 
 export interface BackofficeProductDetail extends BackofficeProduct {
   takedownReason: string | null;
+  /** Whether a video file may be downloaded as well as played. */
+  allowVideoDownload: boolean;
   publishedAt: Date | null;
   createdAt: Date;
   /** File versions by position, the newest version first, at most {@link PRODUCT_DETAIL_LIMIT} rows. */
@@ -252,6 +335,7 @@ export async function readProductDetail(
       select: {
         ...SUMMARY_SELECT,
         takedownReason: true,
+        allowVideoDownload: true,
         publishedAt: true,
         createdAt: true,
         assets: {
@@ -291,11 +375,19 @@ export async function readProductDetail(
   ]);
   if (!row) return null;
   const reportedIds = new Set(reported.map((review) => review.id));
-  const { assets, reports, reviews, takedownReason, publishedAt, createdAt } =
-    row;
+  const {
+    assets,
+    reports,
+    reviews,
+    takedownReason,
+    allowVideoDownload,
+    publishedAt,
+    createdAt,
+  } = row;
   return {
     ...summaryOf({ ...row, assets: current }),
     takedownReason,
+    allowVideoDownload,
     publishedAt,
     createdAt,
     files: assets,

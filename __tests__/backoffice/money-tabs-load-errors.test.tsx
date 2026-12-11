@@ -33,19 +33,18 @@ jest.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 jest.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
+  // A test that sets the address is read from it; the rest read an empty one.
+  useSearchParams: () => new URLSearchParams(window.location.search),
   useRouter: () => ({ push: jest.fn() }),
+  usePathname: () => "/dashboard/admin/system-jobs",
 }));
 
-import { ApprovalsTab } from "../../components/dashboard/backoffice/money/ApprovalsTab";
+import { ApprovalsTab } from "../../components/dashboard/backoffice/payouts/ApprovalsTab";
 import { AuditTab } from "../../components/dashboard/backoffice/money/AuditTab";
-import { IncidentsTab } from "../../components/dashboard/backoffice/money/IncidentsTab";
-import { SupportSpendTab } from "../../components/dashboard/backoffice/money/SupportSpendTab";
-import AdminTDSPage, {
-  collectConsultantPages,
-} from "../../app/dashboard/(backoffice)/[tree]/tds/TdsPageClient";
+import { IncidentsTab } from "../../components/dashboard/backoffice/system-health/IncidentsTab";
+import { TdsTab } from "../../components/dashboard/backoffice/tds/TdsTab";
+import { collectConsultantPages } from "../../components/dashboard/backoffice/tds/year-summary-export";
 import { keepPreviousPageOnly } from "../../components/dashboard/shared/paged-list-filters";
-import type { SupportSpendReport } from "../../lib/backoffice/support-spend-types";
 
 const failing = () =>
   jest.fn().mockResolvedValue({ ok: false, json: async () => ({}) });
@@ -93,13 +92,17 @@ it("Audit says a failed load failed, not that nothing matches", async () => {
         pageSize: 50,
         fetchedAt: new Date().toISOString(),
       }}
+      // The server read other filters than the address holds, so its page does not stand in.
+      initialFilters={{ action: "refund.issue" }}
+      options={{ actions: ["refund.issue"], targetKinds: ["Payment"] }}
+      operators={[]}
     />,
   );
-  fireEvent.change(screen.getByLabelText("Action"), {
-    target: { value: "refund.issue" },
-  });
-  expect(await screen.findByText("The audit log could not load.")).toBeTruthy();
-  expect(screen.queryByText("No actions match these filters.")).toBeNull();
+  await screen.findByText("We couldn't load this");
+  const alert = alertWith("We couldn't load this");
+  expect(within(alert).getByRole("button", { name: /Try again/ })).toBeTruthy();
+  expect(screen.queryByText("No actions recorded yet")).toBeNull();
+  expect(screen.queryByText("Nothing matches these filters")).toBeNull();
 });
 
 it("Incidents says a failed load failed, not that nothing happened", async () => {
@@ -109,32 +112,57 @@ it("Incidents says a failed load failed, not that nothing happened", async () =>
   expect(screen.queryByText("No incident has been declared.")).toBeNull();
 });
 
-it("Support spend shows an error for a failed page, not page 1's operators", async () => {
-  const initial: SupportSpendReport = {
-    operators: [],
-    total: 25,
-    page: 1,
-    pageSize: 10,
-    windows: {
-      istDayStart: "2026-11-16T18:30:00.000Z",
-      rolling24hStart: "2026-11-16T04:00:00.000Z",
-      rolling30dStart: "2026-10-18T04:00:00.000Z",
-    },
-    caps: { perPaymentPaise: 500_000, rolling24hPaise: 5_000_000 },
-    fetchedAt: new Date().toISOString(),
-  };
-  global.fetch = failing();
-  renderWithQuery(<SupportSpendTab initial={initial} />);
-  expect(screen.getByText("No operators to show.")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /Next/ }));
-  expect(
-    await screen.findByText("This page of support spend could not load."),
-  ).toBeTruthy();
-  expect(screen.queryByText("No operators to show.")).toBeNull();
+/** A page of the quarter view as the route sends it. */
+const quarterPage = (rows: unknown[] = []) => ({
+  financialYear: "2026-27",
+  quarter: 1,
+  rows,
+  total: rows.length,
+  page: 1,
+  pageSize: 20,
 });
 
-describe("TDS export", () => {
-  it("reads every page by the page size the server answered, and stops at an empty page", async () => {
+const quarterOne = {
+  financialYear: "2026-27",
+  quarter: 1,
+  totalConsultants: 1,
+  totalAmountCredited: 5_000_000,
+  totalTDSDeducted: 50_000,
+  totalRecords: 3,
+  unfiledRecords: 3,
+};
+
+/** Serves the TDS tab's four reads; `answer` returns a body, or null for a failed read. */
+function serveTds(answer: {
+  summary?: () => unknown;
+  quarter?: () => unknown;
+  yearPage?: () => unknown;
+}) {
+  const body = (url: string): unknown => {
+    if (url.includes("view=consultants"))
+      return (answer.yearPage ?? (() => null))();
+    if (url.includes("view=quarter")) {
+      return (answer.quarter ?? (() => quarterPage()))();
+    }
+    if (url.includes("view=due")) return { quarters: [] };
+    return (
+      answer.summary ??
+      (() => ({ financialYear: "2026-27", quarters: [quarterOne] }))
+    )();
+  };
+  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+    const answered = body(String(input));
+    return { ok: answered !== null, json: async () => answered ?? {} };
+  }) as unknown as typeof fetch;
+}
+
+describe("TDS", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "?tab=tds&fy=2026-27&quarter=1");
+  });
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("reads every year-summary page by the page size the server answered, and stops at an empty page", async () => {
     const pages = [
       { consultants: [{ id: 1 }, { id: 2 }], total: 9, pageSize: 2 },
       { consultants: [{ id: 3 }], total: 9, pageSize: 2 },
@@ -146,31 +174,12 @@ describe("TDS export", () => {
     expect(read).toHaveBeenCalledTimes(3);
   });
 
-  it("tells the operator when an export page fails", async () => {
-    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("pageSize=100"))
-        return { ok: false, json: async () => ({}) };
-      if (url.includes("view=consultants")) {
-        return {
-          ok: true,
-          json: async () => ({
-            financialYear: "2026-27",
-            consultants: [],
-            total: 3,
-            deducteeCount: 3,
-            page: 1,
-            pageSize: 25,
-          }),
-        };
-      }
-      return {
-        ok: true,
-        json: async () => ({ financialYear: "2026-27", quarters: [] }),
-      };
-    }) as unknown as typeof fetch;
-    renderWithQuery(<AdminTDSPage />);
-    const button = await screen.findByRole("button", { name: /Export CSV/ });
+  it("tells the operator when a year-summary page fails", async () => {
+    serveTds({ yearPage: () => null });
+    renderWithQuery(<TdsTab />);
+    const button = await screen.findByRole("button", {
+      name: /Export year summary/,
+    });
     await waitFor(() => expect(button).not.toBeDisabled());
     fireEvent.click(button);
     await waitFor(() =>
@@ -179,97 +188,46 @@ describe("TDS export", () => {
       ),
     );
   });
-});
 
-it("TDS says the quarterly summary failed, never ₹0.00 or All filed", async () => {
-  let quartersOk = false;
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.includes("view=consultants"))
-      return { ok: false, json: async () => ({}) };
-    if (!quartersOk) return { ok: false, json: async () => ({}) };
-    return {
-      ok: true,
-      json: async () => ({
-        financialYear: "2026-27",
-        quarters: [
-          {
-            financialYear: "2026-27",
-            quarter: 1,
-            totalConsultants: 1,
-            totalAmountCredited: 5_000_000,
-            totalTDSDeducted: 50_000,
-            totalRecords: 3,
-            unfiledRecords: 3,
-          },
-        ],
-      }),
-    };
-  }) as unknown as typeof fetch;
-  renderWithQuery(<AdminTDSPage />);
-  expect(
-    await screen.findByText("Couldn't load the quarterly TDS summary"),
-  ).toBeTruthy();
-  expect(screen.queryByText("All filed")).toBeNull();
-  expect(screen.queryByText("₹0.00")).toBeNull();
-  expect(screen.getAllByText("Unavailable")).toHaveLength(4);
+  it("says the quarter's totals failed, never ₹0.00 or Filed", async () => {
+    let summaryOk = false;
+    serveTds({
+      summary: () =>
+        summaryOk ? { financialYear: "2026-27", quarters: [quarterOne] } : null,
+    });
+    renderWithQuery(<TdsTab />);
+    expect(
+      await screen.findByText("Couldn't load the quarter's totals"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Filed/)).toBeNull();
+    expect(screen.queryByText(/₹0\.00/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Record filing" })).toBeNull();
 
-  quartersOk = true;
-  fireEvent.click(
-    within(alertWith("Couldn't load the quarterly TDS summary")).getByRole(
-      "button",
-      { name: /Try again/ },
-    ),
-  );
-  expect(await screen.findByText("3 unfiled")).toBeTruthy();
-  expect(screen.getByText("Q1 (Apr–Jun)")).toBeTruthy();
-  expect(screen.getByText("Action needed")).toBeTruthy();
-  expect(
-    screen.queryByText("Couldn't load the quarterly TDS summary"),
-  ).toBeNull();
-  // The consultant read is still failing, so only its card stays unavailable.
-  expect(screen.getAllByText("Unavailable")).toHaveLength(1);
-  const consultantsCard = screen.getByRole("heading", {
-    name: "Consultants with TDS",
-  }).parentElement?.parentElement;
-  if (!consultantsCard) throw new Error("no Consultants with TDS card");
-  expect(within(consultantsCard).getByText("Unavailable")).toBeTruthy();
-});
+    summaryOk = true;
+    fireEvent.click(
+      within(alertWith("Couldn't load the quarter's totals")).getByRole(
+        "button",
+        { name: /Try again/ },
+      ),
+    );
+    expect(await screen.findByText(/3 records not filed/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Record filing" })).toBeTruthy();
+    expect(screen.queryByText("Couldn't load the quarter's totals")).toBeNull();
+  });
 
-it("TDS consultant breakdown failure offers Try again, which reads it again", async () => {
-  let consultantsOk = false;
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.includes("view=consultants")) {
-      if (!consultantsOk) return { ok: false, json: async () => ({}) };
-      return {
-        ok: true,
-        json: async () => ({
-          financialYear: "2026-27",
-          consultants: [],
-          total: 0,
-          deducteeCount: 0,
-          page: 1,
-          pageSize: 25,
-        }),
-      };
-    }
-    return {
-      ok: true,
-      json: async () => ({ financialYear: "2026-27", quarters: [] }),
-    };
-  }) as unknown as typeof fetch;
-  renderWithQuery(<AdminTDSPage />);
-  await screen.findByText("Couldn't load the consultant breakdown");
-  const alert = alertWith("Couldn't load the consultant breakdown");
-  expect(screen.queryByText(/No TDS deductions recorded/)).toBeNull();
+  it("a failed read of the quarter's deductees offers Try again, which reads it again", async () => {
+    let quarterOk = false;
+    serveTds({ quarter: () => (quarterOk ? quarterPage() : null) });
+    renderWithQuery(<TdsTab />);
+    await screen.findByText("We couldn't load this");
+    const alert = alertWith("We couldn't load this");
+    expect(screen.queryByText(/No TDS was withheld/)).toBeNull();
 
-  consultantsOk = true;
-  fireEvent.click(within(alert).getByRole("button", { name: /Try again/ }));
-  expect(await screen.findByText(/No TDS deductions recorded/)).toBeTruthy();
-  expect(
-    screen.queryByText("Couldn't load the consultant breakdown"),
-  ).toBeNull();
+    quarterOk = true;
+    fireEvent.click(within(alert).getByRole("button", { name: /Try again/ }));
+    expect(await screen.findByText(/No TDS was withheld/)).toBeTruthy();
+    expect(screen.queryByText("We couldn't load this")).toBeNull();
+  });
 });
 
 describe("keepPreviousPageOnly", () => {

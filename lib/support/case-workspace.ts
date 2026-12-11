@@ -102,7 +102,7 @@ const BOOKING_SELECT = {
 
 /**
  * `requesterName` fills the learner for a class or webinar: those hold no
- * per-seat requester, and the case's requester is the attendee (#1527).
+ * per-seat requester, and the case's requester is the attendee.
  */
 export async function readCaseBooking(
   appointmentId: string,
@@ -298,6 +298,8 @@ export function removalReviewDueAt(c: {
 export interface WorkspaceGrants {
   showContact: boolean;
   showPayment: boolean;
+  /** The requester's recent application errors: read and sent only to a viewer who can escalate to engineering. */
+  showErrors: boolean;
 }
 
 export async function readCaseWorkspace(
@@ -358,7 +360,9 @@ export async function readCaseWorkspace(
         take: 5,
         select: { id: true, title: true, status: true, createdAt: true },
       }),
-      findUserIssues({ userId: c.requesterUserId, limit: 5 }),
+      grants.showErrors
+        ? findUserIssues({ userId: c.requesterUserId, limit: 5 })
+        : undefined,
       c.appointmentId || paymentId
         ? prisma.supportCase.findMany({
             where: {

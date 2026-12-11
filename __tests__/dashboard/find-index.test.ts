@@ -1,5 +1,5 @@
 /**
- * #1527 — Find lists exactly the sidebar plus the settings sections the
+ * Find lists exactly the sidebar plus the settings sections the
  * viewer can open, never a page the rail would hide; synonyms match, but a
  * label match ranks first.
  */
@@ -50,6 +50,91 @@ describe("Find index", () => {
     expect(results[0].href).toBe(`${nav.basePath}/invoices`);
     expect(results.map((e) => e.label)).toContain("Payments");
   });
+
+  it('an operator\'s "products" finds Moderation, where reported products are a tab', () => {
+    for (const [role, tree] of [
+      ["ADMIN", "admin"],
+      ["STAFF", "staff"],
+    ] as const) {
+      const nav = buildBackofficeDashboardNav(
+        resolveBackofficeCapability(role, tree)!,
+      );
+      const index = buildFindIndex({ nav });
+      expect(index.map((e) => e.href)).not.toContain(
+        `${nav.basePath}/products`,
+      );
+      expect(filterFind(index, "products").map((e) => e.href)).toContain(
+        `${nav.basePath}/moderation`,
+      );
+      expect(filterFind(index, "takedown")[0].href).toBe(
+        `${nav.basePath}/moderation`,
+      );
+    }
+  });
+
+  it("an operator's Find still reaches Settings through the avatar menu's link", () => {
+    const nav = buildBackofficeDashboardNav(
+      resolveBackofficeCapability("ADMIN", "admin")!,
+    );
+    const settingsHref = `${nav.basePath}/settings`;
+    expect(buildFindIndex({ nav }).map((e) => e.href)).not.toContain(
+      settingsHref,
+    );
+    const account = accountSettingsLinks({
+      name: null,
+      image: null,
+      roleLabel: "Admin",
+      settingsHref,
+    });
+    const hits = filterFind(buildFindIndex({ nav, account }), "settings");
+    expect(hits).toEqual([
+      expect.objectContaining({ href: settingsHref, group: "Account" }),
+    ]);
+  });
+
+  it("an operator's Find lists the audit log and System health under Platform", () => {
+    const nav = buildBackofficeDashboardNav(
+      resolveBackofficeCapability("ADMIN", "admin")!,
+    );
+    const index = buildFindIndex({ nav });
+    const groupOf = (path: string) =>
+      index.find((e) => e.href === `${nav.basePath}/${path}`)?.group;
+    expect(groupOf("money/audit")).toBe("Platform");
+    expect(groupOf("system-jobs")).toBe("Platform");
+    expect(groupOf("money/incidents")).toBeUndefined();
+    expect(groupOf("money/payments")).toBe("Money");
+    expect(groupOf("feedback")).toBe("Growth");
+    expect(groupOf("compliance")).toBe("Queues");
+  });
+
+  it.each(["stuck", "jobs", "reconcile", "incidents", "backlog"])(
+    "an operator who types %s finds System health first",
+    (word) => {
+      const nav = buildBackofficeDashboardNav(
+        resolveBackofficeCapability("ADMIN", "admin")!,
+      );
+      const [first] = filterFind(buildFindIndex({ nav }), word);
+      expect(first).toMatchObject({
+        label: "System health",
+        href: "/dashboard/admin/system-jobs",
+      });
+    },
+  );
+
+  it.each(["tds", "gst", "invoices", "tax"])(
+    "an operator who types %s finds Invoices & tax",
+    (word) => {
+      const nav = buildBackofficeDashboardNav(
+        resolveBackofficeCapability("ADMIN", "admin")!,
+      );
+      expect(filterFind(buildFindIndex({ nav }), word)).toContainEqual(
+        expect.objectContaining({
+          label: "Invoices & tax",
+          href: "/dashboard/admin/invoices",
+        }),
+      );
+    },
+  );
 
   it("lists the account menu's My library once, and the workspace settings once", () => {
     const nav = buildWorkspaceNav("ow-1");

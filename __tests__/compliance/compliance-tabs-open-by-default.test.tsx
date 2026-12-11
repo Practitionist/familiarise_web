@@ -1,7 +1,8 @@
 /**
  * The erasure and breach tabs open on the open work the Compliance badge
- * counts, and History is a choice the operator makes: an old open item is
- * never hidden behind a page of newer, decided ones.
+ * counts, and anything decided is a choice the operator makes: an old open
+ * item is never hidden behind a page of newer, decided ones. The erasure
+ * tab's status filter is covered in compliance-page.test.tsx.
  */
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -68,21 +69,27 @@ beforeEach(() => {
   global.fetch = mockFetch;
 });
 
-it.each([
-  ["erasure requests", "", "/api/admin/erasure-requests"],
-  ["data breaches", "tab=breaches", "/api/admin/data-breaches"],
-])(
-  "%s open on the badge's open work, and History asks for the decided ones",
-  async (_name, query, route) => {
-    renderPage(query);
-    await waitFor(() =>
-      expect(requested()).toContain(`${route}?open=1&page=1&limit=20`),
-    );
-    expect(requested().some((url) => url.includes("open=0"))).toBe(false);
+it("erasure requests open on the badge's open work", async () => {
+  renderPage("");
+  await waitFor(() =>
+    expect(requested()).toContain(
+      "/api/admin/erasure-requests?open=1&page=1&limit=20",
+    ),
+  );
+  expect(requested().some((url) => url.includes("open=0"))).toBe(false);
+  expect(requested().some((url) => url.includes("status="))).toBe(false);
+});
 
-    await showHistory();
-    await waitFor(() =>
-      expect(requested()).toContain(`${route}?open=0&page=1&limit=20`),
-    );
-  },
-);
+it("data breaches open on the badge's open work, and History asks for the decided ones", async () => {
+  const route = "/api/admin/data-breaches";
+  renderPage("tab=breaches");
+  await waitFor(() =>
+    expect(requested()).toContain(`${route}?open=1&page=1&limit=20`),
+  );
+  expect(requested().some((url) => url.includes("open=0"))).toBe(false);
+
+  await showHistory();
+  await waitFor(() =>
+    expect(requested()).toContain(`${route}?open=0&page=1&limit=20`),
+  );
+});

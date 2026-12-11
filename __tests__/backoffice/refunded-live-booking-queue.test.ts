@@ -1,9 +1,9 @@
 /** @jest-environment node */
 
 /**
- * Stuck work's queue of bookings still live after a refund made outside the app covered their
+ * The Backlog's queue of bookings still live after a refund made outside the app covered their
  * payment: each row names the buyer, the amount and the booking, says what to do next, and links
- * the booking's Ops actions, the payment and its trace. The selection itself is pinned on real
+ * the booking's Actions, the payment and its trace. The selection itself is pinned on real
  * Postgres in `__tests__/db/booking/refunded-live-booking-visibility.db.test.ts`.
  */
 
@@ -103,7 +103,7 @@ jest.mock("@/lib/prisma", () => ({
 
 import { readNeedsAttention } from "@/lib/backoffice/needs-attention";
 
-it("says who was refunded what for which booking, how much outside the app, what to do, and links the booking's Ops actions", async () => {
+it("says who was refunded what for which booking, how much outside the app, what to do, and links the booking's Actions", async () => {
   const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
   const queues = await readNeedsAttention(NOW);
   expect(warn).not.toHaveBeenCalled();
@@ -111,22 +111,20 @@ it("says who was refunded what for which booking, how much outside the app, what
   const queue = queues.find((q) => q.key === "refundedLiveBookings");
   expect(queue).toMatchObject({
     label: "Fully refunded, booking still live",
-    money: true,
-    limitMs: 0,
   });
   expect(queue?.items).toEqual({
     total: 2,
-    newest: [],
-    oldest: [
+    page: 1,
+    rows: [
       {
         id: "pay-1to1",
         state:
-          "Asha Rao was refunded ₹500.00 in full outside the app for Career consult, and the booking is still live. If it should end, cancel it from the booking's Ops actions; no further refund is due.",
+          "Asha Rao was refunded ₹500.00 in full outside the app for Career consult, and the booking is still live. If it should end, cancel it from the booking's Actions; no further refund is due.",
         ageMs: 90 * MIN,
         attempts: null,
         lastError: null,
         links: [
-          { label: "Booking", path: "appointments?open=appt-1to1" },
+          { label: "Booking", path: "appointments/appt-1to1" },
           { label: "Payment", path: "payments/pay-1to1" },
           { label: "Entity trace", path: "trace?kind=payment&id=pay-1to1" },
         ],
@@ -139,7 +137,7 @@ it("says who was refunded what for which booking, how much outside the app, what
         attempts: null,
         lastError: null,
         links: [
-          { label: "Booking", path: "appointments?open=appt-webinar" },
+          { label: "Booking", path: "appointments/appt-webinar" },
           { label: "Payment", path: "payments/pay-seat" },
           { label: "Entity trace", path: "trace?kind=payment&id=pay-seat" },
         ],

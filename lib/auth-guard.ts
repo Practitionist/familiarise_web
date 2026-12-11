@@ -167,10 +167,13 @@ export async function requireOperatorAwaitingTwoFactor() {
 }
 
 /**
- * Require back-office access to a specific surface in one tree.
+ * Require back-office access in one tree: to one surface, or, for a page of
+ * tabs, to whatever its own gate admits from the surfaces the viewer holds.
  */
 export async function requireBackofficePage(
-  surface: BackofficeSurface,
+  gate:
+    | BackofficeSurface
+    | ((holds: (surface: BackofficeSurface) => boolean) => boolean),
   tree: string,
 ) {
   const session = await requireOperator();
@@ -178,7 +181,9 @@ export async function requireBackofficePage(
     ? resolveBackofficeCapability(session.user.role, tree)
     : null;
   if (!cap) redirect("/dashboard");
-  if (!can(cap, surface)) redirect(backofficeLandingHref(cap));
+  const holds = (surface: BackofficeSurface) => can(cap, surface);
+  const admitted = typeof gate === "string" ? holds(gate) : gate(holds);
+  if (!admitted) redirect(backofficeLandingHref(cap));
   return { session, cap };
 }
 

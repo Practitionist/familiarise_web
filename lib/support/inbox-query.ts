@@ -11,6 +11,8 @@ import {
 } from "./case-topic";
 import { slaStateOf, type SlaClock } from "./sla";
 import { fromOperatorWallTime } from "@/lib/time/operator-zone";
+import { callbackPhoneSchema } from "@/lib/validation/phone";
+import { searchId } from "@/schemas/common/id";
 
 /**
  * Back-office Support inbox filters over the canonical SupportCase table.
@@ -31,15 +33,35 @@ export type InboxView = (typeof INBOX_VIEWS)[number];
 
 export const INBOX_VIEW_LABEL: Record<InboxView, string> = {
   "needs-reply": "Needs reply",
-  "sla-at-risk": "SLA at risk",
+  "sla-at-risk": "Deadline near or past",
   "evidence-overdue": "Evidence overdue",
-  "financial-pending": "Financial recommendation pending",
+  "financial-pending": "Refund recommendation waiting",
   appeals: "Appeals",
   mine: "Mine",
   unassigned: "Unassigned",
   "self-serve": "Self-serve only",
   all: "All",
 };
+
+/** The views shown as tabs; every other view is a chip, shown while it holds a case. */
+export const INBOX_TABS = [
+  "needs-reply",
+  "mine",
+  "unassigned",
+  "all",
+] as const satisfies readonly InboxView[];
+
+export const INBOX_CHIPS = [
+  "sla-at-risk",
+  "evidence-overdue",
+  "appeals",
+  "financial-pending",
+] as const satisfies readonly InboxView[];
+
+/** The views the inbox shows a count for, each counted as its `?view=` link opens it. */
+export const INBOX_COUNTED_VIEWS = [...INBOX_TABS, ...INBOX_CHIPS] as const;
+export type InboxCountedView = (typeof INBOX_COUNTED_VIEWS)[number];
+export type InboxCounts = Record<InboxCountedView, number>;
 
 export const INBOX_SORTS = ["activity", "sla"] as const;
 export type InboxSort = (typeof INBOX_SORTS)[number];
@@ -216,14 +238,28 @@ function inboxViewWhere(
   }
 }
 
+/** How a search term names a payment: a gateway payment id, an order id, or the row id itself. */
+export type InboxPaymentKey =
+  { gatewayPaymentId: string } | { paymentIntent: string } | { id: string };
+
+export function inboxPaymentKey(q: string | null): InboxPaymentKey | null {
+  if (!q) return null;
+  if (q.startsWith("pay_")) return { gatewayPaymentId: q };
+  if (q.startsWith("order_")) return { paymentIntent: q };
+  const id = searchId(q);
+  return id ? { id } : null;
+}
+
 /**
  * `statutoryBinds` narrows the statutory arm to cases the date still binds; the
  * server reader passes the column comparison, which needs the Prisma client.
+ * `searchPaymentId` is the payment the search term names, resolved by the reader.
  */
 export function inboxCaseWhere(
   f: InboxFilters,
   now: Date = new Date(),
   statutoryBinds: Prisma.SupportCaseWhereInput = {},
+  searchPaymentId: string | null = null,
 ): Prisma.SupportCaseWhereInput {
   const and: Prisma.SupportCaseWhereInput[] = [
     { deletedAt: null },
@@ -240,6 +276,8 @@ export function inboxCaseWhere(
   if (window) and.push(window);
   if (f.q) {
     const contains = { contains: f.q, mode: "insensitive" as const };
+    // A phone or a payment id is matched whole, in its stored form.
+    const phone = callbackPhoneSchema.safeParse(f.q);
     and.push({
       OR: [
         { title: contains },
@@ -247,6 +285,24 @@ export function inboxCaseWhere(
         { referenceNumber: contains },
         { id: contains },
         { requester: { OR: [{ name: contains }, { email: contains }] } },
+        ...(phone.success
+          ? [
+              { requester: { phone: phone.data } },
+              { callbackPhone: phone.data },
+            ]
+          : []),
+        ...(searchPaymentId
+          ? [
+              {
+                subjects: {
+                  some: {
+                    subjectType: "PAYMENT" as const,
+                    subjectId: searchPaymentId,
+                  },
+                },
+              },
+            ]
+          : []),
       ],
     });
   }
@@ -256,6 +312,14 @@ export function inboxCaseWhere(
 /** The nav badge: the default view, with no filters. */
 export function inboxBadgeFilters(viewerId: string): InboxFilters {
   return parseInboxFilters(() => null, viewerId);
+}
+
+/** One view with no other filter, exactly as its `?view=` link opens it. */
+export function inboxViewFilters(
+  viewerId: string,
+  view: InboxView,
+): InboxFilters {
+  return parseInboxFilters((key) => (key === "view" ? view : null), viewerId);
 }
 
 // ── Inbox ordering ────────────────────────────────────────────

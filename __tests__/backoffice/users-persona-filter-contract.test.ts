@@ -3,8 +3,9 @@
  */
 
 /**
- * The user directory's persona control sends what GET /api/admin/users
- * parses: the profile filter reaches the query, an unknown value is ignored.
+ * The user directory sends what GET /api/admin/users parses: the role, status
+ * and verified filters reach the query, a search is read as a user id, a
+ * phone number or part of a name or email, and an unknown value is ignored.
  */
 
 import { NextRequest } from "next/server";
@@ -27,48 +28,184 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { GET } from "@/app/api/admin/users/route";
+import { accountStateWhere } from "@/lib/backoffice/account-state-where";
 import {
+  ACCOUNT_STATES,
+  type AccountState,
+} from "@/lib/backoffice/account-status";
+import {
+  userListPageSchema,
   userListSearchParams,
-  type UserPersonaFilter,
+  type UserRoleFilter,
+  type UserVerifiedFilter,
 } from "@/lib/backoffice/people-list-schemas";
 
-async function whereFor(params: URLSearchParams) {
-  mockFindMany.mockResolvedValue([]);
-  mockCount.mockResolvedValue(0);
+const NOW = new Date("2026-12-10T06:30:00.000Z");
+const NO_FILTERS = {
+  page: 1,
+  search: "",
+  role: null,
+  status: null,
+  verified: null,
+};
+
+async function call(params: URLSearchParams) {
   const res = await GET(
     new NextRequest(`https://x.test/api/admin/users?${params}`),
   );
   expect(res.status).toBe(200);
+  return res;
+}
+
+async function whereFor(params: URLSearchParams) {
+  await call(params);
   return mockFindMany.mock.calls[0][0].where;
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.useFakeTimers().setSystemTime(NOW);
+  mockFindMany.mockResolvedValue([]);
+  mockCount.mockResolvedValue(0);
+});
+afterEach(() => jest.useRealTimers());
 
-describe("persona filter contract", () => {
-  it.each<[UserPersonaFilter, Record<string, unknown>]>([
+describe("role filter", () => {
+  it.each<[UserRoleFilter, Record<string, unknown>]>([
     ["EXPERT", { expertProfile: { isNot: null } }],
     ["LEARNER", { learnerProfile: { isNot: null } }],
-  ])("the control's %s reaches the profile filter", async (persona, filter) => {
-    const params = userListSearchParams({
-      page: 1,
-      search: "",
-      role: null,
-      persona,
-    });
-    expect(params.get("persona")).toBe(persona);
+    ["STAFF", { role: "STAFF" }],
+    ["ADMIN", { role: "ADMIN" }],
+  ])("%s reaches the query", async (role, filter) => {
+    const params = userListSearchParams({ ...NO_FILTERS, role });
     expect(await whereFor(params)).toEqual(filter);
   });
 
-  it("sends no persona for Any, and the route ignores an unknown one", async () => {
-    const any = userListSearchParams({
-      page: 1,
-      search: "",
-      role: null,
-      persona: null,
-    });
-    expect(any.has("persona")).toBe(false);
+  it("a persona is sent as a profile filter, never as a stored role", () => {
+    const params = userListSearchParams({ ...NO_FILTERS, role: "EXPERT" });
+    expect(params.get("persona")).toBe("EXPERT");
+    expect(params.has("role")).toBe(false);
+  });
+
+  it("sends nothing for no filter, and the route ignores unknown values", async () => {
+    const none = userListSearchParams(NO_FILTERS);
+    expect([...none.keys()]).toEqual(["page"]);
     expect(
-      await whereFor(new URLSearchParams({ persona: "CONSULTANT" })),
+      await whereFor(
+        new URLSearchParams({
+          persona: "CONSULTANT",
+          status: "GONE",
+          verified: "maybe",
+        }),
+      ),
     ).toEqual({});
+  });
+});
+
+describe("status filter", () => {
+  it.each<[AccountState]>(ACCOUNT_STATES.map((state) => [state]))(
+    "%s filters by the status rule",
+    async (status) => {
+      const params = userListSearchParams({ ...NO_FILTERS, status });
+      expect(params.get("status")).toBe(status);
+      expect(await whereFor(params)).toEqual({
+        AND: [accountStateWhere(status, NOW)],
+      });
+    },
+  );
+});
+
+describe("verified filter", () => {
+  it.each<[UserVerifiedFilter, unknown]>([
+    ["yes", "VERIFIED"],
+    ["no", { not: "VERIFIED" }],
+  ])("%s keeps experts by their verification state", async (verified, is) => {
+    const params = userListSearchParams({ ...NO_FILTERS, verified });
+    expect(await whereFor(params)).toEqual({
+      AND: [{ expertProfile: { is: { verificationStatus: is } } }],
+    });
+  });
+});
+
+describe("search", () => {
+  const searchWhere = async (search: string) =>
+    (await whereFor(userListSearchParams({ ...NO_FILTERS, search }))).AND[0];
+
+  it.each(["+91 98765 43210", "9876543210", "09876543210", "919876543210"])(
+    "the phone number %s matches each form it may be stored in",
+    async (typed) => {
+      const where = await searchWhere(typed);
+      expect(Object.keys(where)).toEqual(["phone"]);
+      expect(where.phone.in).toEqual(
+        expect.arrayContaining([
+          "+919876543210",
+          "9876543210",
+          "09876543210",
+          "919876543210",
+        ]),
+      );
+    },
+  );
+
+  it.each([
+    ["a cuid", "cm3k2j1x80000abcd1234efgh"],
+    [
+      "a uuid, in its stored lower case",
+      "0193A8F2-7B1C-7C3E-9F00-1A2B3C4D5E6F",
+    ],
+    ["a 32-character auth id", "Ab3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0dF"],
+  ])("%s is matched as the user id alone", async (_name, id) => {
+    const where = await searchWhere(id);
+    expect(Object.keys(where)).toEqual(["id"]);
+    expect(where.id.toLowerCase()).toBe(id.toLowerCase());
+  });
+
+  it("anything else is part of a name or an email, never an id", async () => {
+    expect(await searchWhere("priya")).toEqual({
+      OR: [
+        { name: { contains: "priya", mode: "insensitive" } },
+        { email: { contains: "priya", mode: "insensitive" } },
+      ],
+    });
+  });
+});
+
+describe("the page", () => {
+  it("reads each person's status, verification and last session in the one joined statement", async () => {
+    mockCount.mockResolvedValue(1);
+    mockFindMany.mockResolvedValue([
+      {
+        id: "u-1",
+        name: "Ravi",
+        email: "ravi@example.test",
+        image: null,
+        role: "CONSULTANT",
+        createdAt: new Date("2026-03-03T04:00:00.000Z"),
+        banned: true,
+        banExpires: new Date("2026-12-20T00:00:00.000Z"),
+        erasedAt: null,
+        expertProfile: { id: "ep-1", verificationStatus: "VERIFIED" },
+        learnerProfile: null,
+        erasureRequests: [],
+        sessions: [{ updatedAt: new Date("2026-12-09T10:00:00.000Z") }],
+      },
+    ]);
+    const body = userListPageSchema.parse(
+      await (await call(new URLSearchParams())).json(),
+    );
+    expect(mockFindMany).toHaveBeenCalledTimes(1);
+    const query = mockFindMany.mock.calls[0][0];
+    expect(query.relationLoadStrategy).toBe("join");
+    expect(query.select.sessions).toMatchObject({
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      take: 1,
+    });
+    expect(body.users[0]).toMatchObject({
+      expertProfileId: "ep-1",
+      learnerProfileId: null,
+      status: { state: "SUSPENDED", until: "2026-12-20T00:00:00.000Z" },
+      verification: "VERIFIED",
+      lastActiveAt: "2026-12-09T10:00:00.000Z",
+    });
   });
 });

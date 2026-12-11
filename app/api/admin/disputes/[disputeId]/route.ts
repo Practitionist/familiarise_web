@@ -16,18 +16,18 @@ interface RouteParams {
   }>;
 }
 
-/** Attendance evidence in words; a session still waiting on Stream's record is pending, never absence. */
+/** Attendance evidence in words; a session whose call record is not stored yet is pending, never absence. */
 function attendanceSummary(present: number, pending: number): string {
   const pendingNote =
     pending > 0
-      ? ` Attendance for ${pending} session(s) is still being read from Stream, so absence cannot be inferred for them yet.`
+      ? ` Attendance for ${pending} session(s) is still being read from the call record, so absence cannot be inferred for them yet.`
       : "";
   if (present > 0) {
-    return `${present} participant attendance telemetry record(s) logged across session occurrences.${pendingNote}`;
+    return `${present} attendance record(s) across the booking's sessions.${pendingNote}`;
   }
   return pending > 0
     ? pendingNote.trim()
-    : "No meeting attendance telemetry records were recorded for this booking.";
+    : "No attendance was recorded for this booking.";
 }
 
 export async function GET(req: NextRequest, { params }: RouteParams) {

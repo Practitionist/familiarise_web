@@ -1,0 +1,385 @@
+/**
+ * The Compliance page after failed emails moved to System health: erasure
+ * requests list when they were asked, who asked, why and their status, with
+ * the status filter in the URL; a breach names the people it affected by
+ * picking them, not by typing ids.
+ */
+import * as React from "react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+const listeners = new Set<() => void>();
+const urlStore = {
+  subscribe: (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  snapshot: () => window.location.search,
+};
+jest.mock("next/navigation", () => ({
+  usePathname: () => "/dashboard/admin/compliance",
+  useSearchParams: () => {
+    const search = React.useSyncExternalStore(
+      urlStore.subscribe,
+      urlStore.snapshot,
+    );
+    return React.useMemo(() => new URLSearchParams(search), [search]);
+  },
+}));
+jest.mock("@/lib/navigation/history", () => ({
+  replaceUrl: (target: string) => {
+    window.history.replaceState(null, "", target);
+    listeners.forEach((listener) => listener());
+  },
+}));
+
+import { CompliancePageClient } from "@/app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
+import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+
+const USER_ID = "cm3k2j1x80000abcd1234efgh";
+
+const ERASURE = {
+  id: "er-1",
+  status: "PENDING",
+  requestedAt: "2026-12-01T08:40:00.000Z",
+  reason: "I no longer use the service",
+  user: { id: USER_ID, name: "Olivia Rao", email: "olivia@example.test" },
+};
+
+const mockFetch = jest.fn();
+const gets = () =>
+  mockFetch.mock.calls
+    .filter(([, init]) => !init?.method)
+    .map(([url]) => String(url));
+const posts = () =>
+  mockFetch.mock.calls
+    .filter(([, init]) => init?.method === "POST")
+    .map(([url, init]) => ({ url: String(url), body: JSON.parse(init.body) }));
+
+function renderPage(search = "") {
+  window.history.replaceState(null, "", `/dashboard/admin/compliance${search}`);
+  mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    const path = String(url);
+    const answer = () => {
+      if (init?.method) return {};
+      if (path.startsWith("/api/backoffice/lookup")) {
+        return {
+          results: [
+            {
+              kind: "person",
+              id: USER_ID,
+              title: "Olivia Rao",
+              detail: "olivia@example.test",
+              href: `/dashboard/admin/users/${USER_ID}`,
+            },
+          ],
+        };
+      }
+      if (path.startsWith("/api/admin/erasure-requests")) {
+        return { data: [ERASURE], total: 1, page: 1, pageSize: 20 };
+      }
+      return { data: [], total: 0, page: 1, pageSize: 20 };
+    };
+    return { ok: true, json: async () => answer() };
+  });
+  global.fetch = mockFetch as unknown as typeof fetch;
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <BackofficeCapabilityProvider
+        value={{
+          tree: "admin",
+          basePath: "/dashboard/admin",
+          role: "ADMIN",
+          audience: "ADMIN",
+        }}
+        viewerId="admin-1"
+      >
+        <CompliancePageClient />
+      </BackofficeCapabilityProvider>
+    </QueryClientProvider>,
+  );
+}
+
+beforeAll(() => {
+  window.HTMLElement.prototype.hasPointerCapture = jest.fn();
+  window.HTMLElement.prototype.scrollIntoView = jest.fn();
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+});
+beforeEach(() => mockFetch.mockReset());
+afterEach(cleanup);
+
+describe("tabs", () => {
+  it("are erasure requests, data breaches and the grievance summary; failed emails are not here", async () => {
+    renderPage("?tab=emails");
+
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Erasure requests",
+      "Data breaches",
+      "Grievance summary",
+    ]);
+    // The old tab's URL falls back to the first tab and reads no email list.
+    await screen.findByRole("table");
+    expect(gets().some((url) => url.includes("failed-emails"))).toBe(false);
+    expect(document.body.textContent).not.toMatch(/dead.?letter/i);
+  });
+});
+
+describe("erasure requests", () => {
+  it("list when it was asked, who asked, why and the status, with no invented due date", async () => {
+    renderPage();
+    const table = await screen.findByRole("table");
+
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent)
+        .filter(Boolean),
+    ).toEqual(["Requested", "Person", "Reason", "Status"]);
+    const row = within(table);
+    expect(row.getByText("1 Dec 2026, 2:10 pm IST")).toBeTruthy();
+    expect(row.getByText("I no longer use the service")).toBeTruthy();
+    expect(row.getByText("Pending")).toBeTruthy();
+    expect(
+      row.getByRole("link", { name: /Olivia Rao/ }).getAttribute("href"),
+    ).toBe(`/dashboard/admin/users/${USER_ID}`);
+    expect(document.body.textContent).not.toMatch(/due by/i);
+    // The existing actions are still on an open request.
+    expect(row.getByRole("button", { name: "Process" })).toBeTruthy();
+    expect(row.getByRole("button", { name: "Reject" })).toBeTruthy();
+  });
+
+  it("opens on the open requests and keeps a picked status in the URL", async () => {
+    renderPage();
+    await waitFor(() =>
+      expect(gets()).toContain(
+        "/api/admin/erasure-requests?open=1&page=1&limit=20",
+      ),
+    );
+
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Status" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("option", { name: "Completed" }));
+
+    await waitFor(() =>
+      expect(window.location.search).toBe("?status=COMPLETED"),
+    );
+    await waitFor(() =>
+      expect(gets()).toContain(
+        "/api/admin/erasure-requests?status=COMPLETED&page=1&limit=20",
+      ),
+    );
+  });
+
+  it("reads the status and the page from the URL it is opened with", async () => {
+    renderPage("?status=all&page=2");
+    await waitFor(() =>
+      expect(gets()).toContain("/api/admin/erasure-requests?page=2&limit=20"),
+    );
+  });
+});
+
+describe("breach intake", () => {
+  it("picks the affected people by name and posts their ids", async () => {
+    renderPage("?tab=breaches");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Report a breach" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByLabelText(/user ids/i)).toBeNull();
+
+    const picker = within(dialog).getByRole("combobox", {
+      name: "Affected people",
+    });
+    fireEvent.focus(picker);
+    fireEvent.change(picker, { target: { value: "olivia" } });
+    fireEvent.mouseDown(await within(dialog).findByRole("option"));
+    expect(
+      within(
+        within(dialog).getByRole("list", { name: "Affected people chosen" }),
+      ).getByText("Olivia Rao"),
+    ).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Now" }));
+    fireEvent.change(within(dialog).getByLabelText("Root cause"), {
+      target: { value: "A misconfigured export bucket" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Record breach" }),
+    );
+
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const [{ url, body }] = posts();
+    expect(url).toBe("/api/admin/data-breaches");
+    expect(body).toMatchObject({
+      affectedUserIds: [USER_ID],
+      rootCause: "A misconfigured export bucket",
+    });
+    expect(typeof body.detectedAt).toBe("string");
+  });
+
+  /** Opens the intake dialog with the time and the root cause filled in. */
+  async function openIntake() {
+    renderPage("?tab=breaches");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Report a breach" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Now" }));
+    fireEvent.change(within(dialog).getByLabelText("Root cause"), {
+      target: { value: "A misconfigured export bucket" },
+    });
+    return within(dialog);
+  }
+
+  async function pickOlivia(dialog: ReturnType<typeof within>) {
+    const picker = dialog.getByRole("combobox", { name: "Affected people" });
+    fireEvent.focus(picker);
+    fireEvent.change(picker, { target: { value: "olivia" } });
+    fireEvent.mouseDown(await dialog.findByRole("option"));
+  }
+
+  function paste(dialog: ReturnType<typeof within>, text: string) {
+    if (!dialog.queryByLabelText("User ids")) {
+      fireEvent.click(
+        dialog.getByRole("button", { name: "Paste ids for many people" }),
+      );
+    }
+    fireEvent.change(dialog.getByLabelText("User ids"), {
+      target: { value: text },
+    });
+  }
+
+  const record = (dialog: ReturnType<typeof within>) =>
+    fireEvent.click(dialog.getByRole("button", { name: "Record breach" }));
+
+  const UUID = "0198C0DE-7A1B-7C2D-8E3F-0123456789AB";
+  const CUID = "cm9pendpayout3344ccddeeff";
+  const AUTH_ID = "AbCdEfGhIjKlMnOpQrStUvWxYz012345";
+
+  it("keeps the paste box closed until it is asked for", async () => {
+    const dialog = await openIntake();
+
+    expect(dialog.queryByLabelText("User ids")).toBeNull();
+    expect(
+      dialog.getByRole("button", { name: "Paste ids for many people" }),
+    ).toBeTruthy();
+  });
+
+  it("sends pasted ids and picked people together, in the body the id box used to send", async () => {
+    const dialog = await openIntake();
+    await pickOlivia(dialog);
+    // One per line and comma-separated, with a uuid typed in capitals.
+    paste(dialog, `${UUID}\n${CUID}, ${AUTH_ID}`);
+
+    expect(dialog.getByText("3 valid ids.")).toBeTruthy();
+    expect(
+      dialog.getByText("4 people will be recorded as affected."),
+    ).toBeTruthy();
+    record(dialog);
+
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const [{ url, body }] = posts();
+    expect(url).toBe("/api/admin/data-breaches");
+    expect(Object.keys(body).sort()).toEqual([
+      "affectedUserIds",
+      "detectedAt",
+      "rootCause",
+    ]);
+    expect(body.affectedUserIds).toEqual([
+      USER_ID,
+      UUID.toLowerCase(),
+      CUID,
+      AUTH_ID,
+    ]);
+    expect(body.rootCause).toBe("A misconfigured export bucket");
+  });
+
+  it("names an entry that is not a user id and sends nothing until it is fixed", async () => {
+    const dialog = await openIntake();
+    paste(dialog, `${CUID}\nnot-an-id\nolivia@example.test`);
+
+    expect(dialog.getByText("1 valid id.")).toBeTruthy();
+    const problem = within(dialog.getByRole("alert"));
+    expect(problem.getByText(/2 entries are not a user id/)).toBeTruthy();
+    expect(
+      problem.getAllByRole("listitem").map((item) => item.textContent),
+    ).toEqual(["not-an-id", "olivia@example.test"]);
+
+    record(dialog);
+    expect(
+      await dialog.findByText(
+        "Fix or remove the pasted entries that are not user ids.",
+      ),
+    ).toBeTruthy();
+    expect(posts()).toEqual([]);
+
+    paste(dialog, `${CUID}\n${AUTH_ID}`);
+    expect(dialog.queryByText(/not a user id/)).toBeNull();
+    record(dialog);
+
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body.affectedUserIds).toEqual([CUID, AUTH_ID]);
+    expect(JSON.stringify(posts()[0].body)).not.toContain("not-an-id");
+  });
+
+  it("counts a person once when they are picked and pasted, or pasted twice", async () => {
+    const dialog = await openIntake();
+    await pickOlivia(dialog);
+    paste(
+      dialog,
+      `${USER_ID}\n${CUID}\n${CUID}, ${UUID}, ${UUID.toLowerCase()}`,
+    );
+
+    expect(
+      dialog.getByText("3 valid ids, 1 already picked above and counted once."),
+    ).toBeTruthy();
+    expect(
+      dialog.getByText("3 people will be recorded as affected."),
+    ).toBeTruthy();
+    record(dialog);
+
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body.affectedUserIds).toEqual([
+      USER_ID,
+      CUID,
+      UUID.toLowerCase(),
+    ]);
+  });
+
+  it("refuses to record a breach with no one picked", async () => {
+    renderPage("?tab=breaches");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Report a breach" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Now" }));
+    fireEvent.change(within(dialog).getByLabelText("Root cause"), {
+      target: { value: "A misconfigured export bucket" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Record breach" }),
+    );
+
+    expect(
+      await within(dialog).findByText("Add at least one affected person."),
+    ).toBeTruthy();
+    expect(posts()).toEqual([]);
+  });
+});

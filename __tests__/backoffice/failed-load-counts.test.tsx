@@ -1,22 +1,47 @@
 /**
  * A list whose read failed shows its error state, never a count of zero it
- * did not read ("0 people on the platform").
+ * did not read.
  */
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn() }),
+  usePathname: () => "/dashboard/admin/users",
+  useSearchParams: () => new URLSearchParams(),
+}));
+jest.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: jest.fn() }),
+}));
 jest.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
-    useBackofficeCapability: () => ({ basePath: "/dashboard/admin" }),
+    useBackofficeCapability: () => ({
+      basePath: "/dashboard/admin",
+      can: () => true,
+    }),
   }),
+);
+jest.mock(
+  "@/components/dashboard/backoffice/support/StaffSupportComposeDialog",
+  () => ({ StaffSupportComposeDialog: () => null }),
 );
 
 import { OperatorUsersPage } from "@/components/dashboard/shared/OperatorUsersPage";
 import { countLabel } from "@/lib/ui/count-label";
 
-it("the Users header names the failed load instead of 0 people", async () => {
+// jsdom has no media queries; the shortcuts sheet reads one.
+beforeAll(() => {
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+});
+
+it("the Users list shows its error state for a failed load, never an empty list or a pager", async () => {
   globalThis.fetch = jest.fn().mockResolvedValue({
     ok: false,
     status: 500,
@@ -31,12 +56,13 @@ it("the Users header names the failed load instead of 0 people", async () => {
       <OperatorUsersPage />
     </QueryClientProvider>,
   );
-  expect(
-    await screen.findByText(/The people on the platform couldn't be loaded/),
-  ).toBeInTheDocument();
-  expect(screen.queryByText(/^0 people on the platform/)).toBeNull();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "We couldn't load this",
+  );
+  expect(screen.queryByText("Nobody has signed up yet")).toBeNull();
   // A pager over a read that never answered would count rows it did not read.
   expect(screen.queryByText(/0–0 of 0/)).toBeNull();
+  expect(screen.queryByRole("navigation", { name: "Pagination" })).toBeNull();
 });
 
 it("countLabel prints a count only once the read answered", () => {

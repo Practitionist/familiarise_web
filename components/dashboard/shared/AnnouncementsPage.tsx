@@ -1,661 +1,352 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Megaphone, Plus } from "lucide-react";
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { useToast } from "@/hooks/use-toast";
-import { Plus, Trash2, Pencil, Megaphone, Loader2 } from "lucide-react";
+
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { EmptyState } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import {
   keepPreviousPageOnly,
   usePageWithinTotal,
 } from "@/components/dashboard/shared/paged-list-filters";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useToast } from "@/hooks/use-toast";
+import { useListParams } from "@/hooks/useListParams";
+import {
+  changeConfirm,
+  createAnnouncementBody,
+  draftWindow,
+  updateAnnouncementBody,
+  type AnnouncementDraft,
+  type ChangeConfirm,
+} from "@/lib/announcements/announcement-draft";
+import {
+  ANNOUNCEMENT_STATE_BADGE,
+  ANNOUNCEMENT_STATES,
+  announcementState,
+  type AnnouncementState,
+} from "@/lib/announcements/announcement-state";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import {
   announcementPageSchema,
   type Announcement,
 } from "@/lib/backoffice/people-list-schemas";
-import { OperatorTime } from "@/lib/time/operator-time";
+
+import { AnnouncementCard } from "./announcements/AnnouncementCard";
+import {
+  ANNOUNCEMENTS_API,
+  AnnouncementForm,
+} from "./announcements/AnnouncementForm";
 
 const PAGE_SIZE = 20;
+const QUERY_KEY = "admin-announcements";
+const ALL = "all";
+const DEFAULT_TAB: AnnouncementState = "live";
+const FILTER_KEYS = ["state"] as const;
 
-const ApiErrorSchema = z.object({ error: z.string().optional() });
-const InboxAudienceSchema = z.object({
-  data: z.object({ eligible: z.number().nullable(), cap: z.number() }),
-});
+type AnnouncementTab = AnnouncementState | typeof ALL;
+const tabParam = z.enum([...ANNOUNCEMENT_STATES, ALL]).catch(DEFAULT_TAB);
 
-export interface AnnouncementsPageProps {
-  /** API base path for announcements, defaults to "/api/announcements" */
-  apiBasePath?: string;
-  /** Query key prefix for React Query caching */
-  queryKeyPrefix?: string;
-  /** Page title, defaults to "Announcements" */
-  title?: string;
-  /** Page description, defaults to "Manage site-wide announcements" */
-  description?: string;
+const TABS: { value: AnnouncementTab; label: string }[] = [
+  ...ANNOUNCEMENT_STATES.map((state) => ({
+    value: state,
+    label: ANNOUNCEMENT_STATE_BADGE[state].label,
+  })),
+  { value: ALL, label: "All" },
+];
+
+const EMPTY_TITLE: Record<AnnouncementTab, string> = {
+  live: "No banner is showing right now",
+  scheduled: "No announcements are scheduled",
+  draft: "No drafts",
+  ended: "No announcements have ended",
+  all: "No announcements yet",
+};
+
+const errorSchema = z.object({ error: z.string() });
+
+async function fetchAnnouncements(tab: AnnouncementTab, page: number) {
+  const params = new URLSearchParams({
+    page: String(page),
+    limit: String(PAGE_SIZE),
+  });
+  if (tab !== ALL) params.set("state", tab);
+  return readListBody(
+    await fetch(`${ANNOUNCEMENTS_API}/manage?${params}`),
+    announcementPageSchema,
+    "Could not load announcements.",
+  );
 }
 
-export function AnnouncementsPage({
-  apiBasePath = "/api/announcements",
-  queryKeyPrefix = "announcements",
-  title = "Announcements",
-  description = "Manage site-wide announcements",
-}: AnnouncementsPageProps) {
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [editingAnnouncement, setEditingAnnouncement] =
-    useState<Announcement | null>(null);
-  const [postToInbox, setPostToInbox] = useState(false);
-  const [confirmedRuns, setConfirmedRuns] = useState(false);
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
-
-  const [page, setPage] = useState(1);
-  const queryKey = [queryKeyPrefix];
-  const listKey = [queryKeyPrefix, page] as const;
-
-  const list = useQuery({
-    queryKey: listKey,
-    queryFn: async () => {
-      const params = new URLSearchParams({
-        page: String(page),
-        limit: String(PAGE_SIZE),
-      });
-      const response = await fetch(`${apiBasePath}/manage?${params}`);
-      return readListBody(
-        response,
-        announcementPageSchema,
-        "Could not load announcements.",
-      );
+/** A create (no id) or an edit; a refusal throws with the route's own words. */
+async function sendAnnouncement(input: {
+  id: string | null;
+  body: Record<string, unknown>;
+}): Promise<void> {
+  const response = await fetch(
+    input.id ? `${ANNOUNCEMENTS_API}/${input.id}` : ANNOUNCEMENTS_API,
+    {
+      method: input.id ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input.body),
     },
-    placeholderData: keepPreviousPageOnly(listKey, 1),
-  });
-  const announcements = list.data?.data ?? [];
-  // Only this page's own answer may clamp it, not the previous page's placeholder.
-  usePageWithinTotal(
-    page,
-    setPage,
-    list.isPlaceholderData ? undefined : list.data?.total,
-    PAGE_SIZE,
   );
-  const isLoading = list.isLoading;
-
-  // Counted only when an inbox post is being considered. The hook stays mounted,
-  // so an earlier count is kept while it refetches and must not be confirmable.
-  const inboxAudience = useQuery({
-    queryKey: [queryKeyPrefix, "inbox-audience"],
-    enabled: isCreateOpen && postToInbox,
-    gcTime: 0,
-    queryFn: async () => {
-      const response = await fetch(`${apiBasePath}/audience`);
-      const parsed = InboxAudienceSchema.safeParse(
-        await response.json().catch(() => null),
-      );
-      if (!response.ok || !parsed.success) {
-        throw new Error("Could not count the inbox audience.");
-      }
-      return parsed.data.data;
-    },
-  });
-  const eligible = inboxAudience.data?.eligible;
-  const inboxPostReady =
-    !postToInbox ||
-    (confirmedRuns &&
-      !inboxAudience.isFetching &&
-      eligible !== undefined &&
-      eligible !== null);
-
-  const openCreate = (open: boolean) => {
-    setIsCreateOpen(open);
-    if (!open) {
-      setPostToInbox(false);
-      setConfirmedRuns(false);
-    }
-  };
-
-  const createMutation = useMutation({
-    mutationFn: async (
-      data: Partial<Announcement> & { postToInbox: boolean },
-    ) => {
-      const response = await fetch(apiBasePath, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      const result = await response.json().catch(() => null);
-      if (!response.ok) {
-        const parsed = ApiErrorSchema.safeParse(result);
-        throw new Error(
-          parsed.success && parsed.data.error
-            ? parsed.data.error
-            : "The announcement was not created.",
-        );
-      }
-      return result;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey });
-      openCreate(false);
-      toast({ title: "Announcement created" });
-    },
-    onError: (error) => {
-      toast({
-        title: "Failed to create announcement",
-        description: error.message,
-        variant: "destructive",
-      });
-    },
-  });
-
-  const updateMutation = useMutation({
-    mutationFn: async ({
-      id,
-      data,
-    }: {
-      id: string;
-      data: Partial<Announcement>;
-    }) => {
-      const response = await fetch(`${apiBasePath}/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      const result = await response.json().catch(() => null);
-      if (!response.ok) {
-        const parsed = ApiErrorSchema.safeParse(result);
-        throw new Error(
-          parsed.success && parsed.data.error
-            ? parsed.data.error
-            : "The announcement was not updated.",
-        );
-      }
-      return result;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey });
-      setEditingAnnouncement(null);
-      toast({ title: "Announcement updated" });
-    },
-    onError: (error) => {
-      toast({
-        title: "Failed to update announcement",
-        description: error.message,
-        variant: "destructive",
-      });
-    },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const response = await fetch(`${apiBasePath}/${id}`, {
-        method: "DELETE",
-      });
-      // Shown inside the confirm dialog, which stays open.
-      if (!response.ok) throw new Error("The announcement was not deleted.");
-      return response.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey });
-      toast({ title: "Announcement deleted" });
-    },
-  });
-
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const formData = new FormData(e.currentTarget);
-    const data = {
-      title: formData.get("title") as string,
-      content: formData.get("content") as string,
-      isActive: formData.get("isActive") === "on",
-      backgroundColor: formData.get("backgroundColor") as string,
-      textColor: formData.get("textColor") as string,
-      linkUrl: (formData.get("linkUrl") as string) || null,
-      linkText: (formData.get("linkText") as string) || null,
-    };
-
-    if (editingAnnouncement) {
-      updateMutation.mutate({ id: editingAnnouncement.id, data });
-    } else {
-      createMutation.mutate({ ...data, postToInbox });
-    }
-  };
-
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">{title}</h1>
-          <p className="text-muted-foreground">{description}</p>
-        </div>
-        <Dialog open={isCreateOpen} onOpenChange={openCreate}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="mr-2 h-4 w-4" />
-              New Announcement
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <form onSubmit={handleSubmit}>
-              <DialogHeader>
-                <DialogTitle>Create Announcement</DialogTitle>
-                <DialogDescription>
-                  Create a new site-wide announcement
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 py-4">
-                <div className="space-y-2">
-                  <Label htmlFor="title">Title</Label>
-                  <Input id="title" name="title" required />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="content">Content</Label>
-                  <Textarea id="content" name="content" required />
-                </div>
-                <div className="flex items-center gap-2">
-                  <Switch id="isActive" name="isActive" defaultChecked />
-                  <Label htmlFor="isActive">Active</Label>
-                </div>
-                <div className="flex items-start gap-2">
-                  <Checkbox
-                    id="postToInbox"
-                    checked={postToInbox}
-                    onCheckedChange={(checked) => {
-                      setPostToInbox(checked === true);
-                      setConfirmedRuns(false);
-                    }}
-                    aria-describedby="postToInbox-help"
-                    className="mt-0.5"
-                  />
-                  <div className="space-y-1">
-                    <Label htmlFor="postToInbox">
-                      Also post to every user&apos;s notification inbox
-                    </Label>
-                    <p
-                      id="postToInbox-help"
-                      className="text-xs text-muted-foreground"
-                    >
-                      Rings the bell for every user who allows in-app
-                      notifications, right away. An inbox post cannot be
-                      recalled, and later edits change only the banner.
-                    </p>
-                  </div>
-                </div>
-                {postToInbox && (
-                  <div
-                    className="space-y-2 rounded-md border p-3 text-sm"
-                    aria-live="polite"
-                  >
-                    {inboxAudience.isPending || inboxAudience.isFetching ? (
-                      <p className="text-muted-foreground">
-                        Counting eligible users…
-                      </p>
-                    ) : inboxAudience.isError ? (
-                      <p className="text-destructive">
-                        {inboxAudience.error.message}
-                      </p>
-                    ) : inboxAudience.data.eligible === null ? (
-                      <p className="text-destructive">
-                        More than {inboxAudience.data.cap.toLocaleString()}{" "}
-                        users are eligible, which is over the inbox limit.
-                        Create the announcement without posting to inboxes.
-                      </p>
-                    ) : (
-                      <div className="flex items-start gap-2">
-                        <Checkbox
-                          id="confirmInboxRuns"
-                          checked={confirmedRuns}
-                          onCheckedChange={(checked) =>
-                            setConfirmedRuns(checked === true)
-                          }
-                          className="mt-0.5"
-                        />
-                        <Label htmlFor="confirmInboxRuns" className="leading-5">
-                          Post to {inboxAudience.data.eligible.toLocaleString()}{" "}
-                          eligible{" "}
-                          {inboxAudience.data.eligible === 1 ? "user" : "users"}
-                          . Each recipient uses one Novu workflow run from the
-                          monthly quota.
-                        </Label>
-                      </div>
-                    )}
-                  </div>
-                )}
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="backgroundColor">Background Color</Label>
-                    <Input
-                      id="backgroundColor"
-                      name="backgroundColor"
-                      type="color"
-                      defaultValue="#000000"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="textColor">Text Color</Label>
-                    <Input
-                      id="textColor"
-                      name="textColor"
-                      type="color"
-                      defaultValue="#FFFFFF"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="linkUrl">Link URL (optional)</Label>
-                    <Input id="linkUrl" name="linkUrl" type="url" />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="linkText">Link Text</Label>
-                    <Input
-                      id="linkText"
-                      name="linkText"
-                      placeholder="Learn more"
-                    />
-                  </div>
-                </div>
-              </div>
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => openCreate(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={createMutation.isPending || !inboxPostReady}
-                >
-                  {createMutation.isPending && (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  )}
-                  Create
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
-      </div>
-
-      <AnnouncementList
-        isLoading={isLoading}
-        isError={list.isError}
-        onRetry={() => void list.refetch()}
-        announcements={announcements}
-        renderCard={(announcement) => (
-          <AnnouncementCard
-            key={announcement.id}
-            announcement={announcement}
-            onEdit={() => setEditingAnnouncement(announcement)}
-            onToggle={() =>
-              updateMutation.mutate({
-                id: announcement.id,
-                data: { isActive: !announcement.isActive },
-              })
-            }
-            onDelete={async () => {
-              await deleteMutation.mutateAsync(announcement.id);
-            }}
-          />
-        )}
-      />
-      {/* Kept mounted on an empty page, so the operator can always page back. */}
-      {!list.isError && (list.data?.total ?? 0) > 0 && (
-        <TablePagination
-          page={list.data?.page ?? page}
-          pageSize={list.data?.limit ?? PAGE_SIZE}
-          total={list.data?.total ?? 0}
-          onPageChange={setPage}
-        />
-      )}
-
-      {/* Edit Dialog */}
-      <Dialog
-        open={!!editingAnnouncement}
-        onOpenChange={() => setEditingAnnouncement(null)}
-      >
-        <DialogContent>
-          {editingAnnouncement && (
-            <form onSubmit={handleSubmit}>
-              <DialogHeader>
-                <DialogTitle>Edit Announcement</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-4 py-4">
-                <div className="space-y-2">
-                  <Label htmlFor="edit-title">Title</Label>
-                  <Input
-                    id="edit-title"
-                    name="title"
-                    defaultValue={editingAnnouncement.title}
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="edit-content">Content</Label>
-                  <Textarea
-                    id="edit-content"
-                    name="content"
-                    defaultValue={editingAnnouncement.content}
-                    required
-                  />
-                </div>
-                <div className="flex items-center gap-2">
-                  <Switch
-                    id="edit-isActive"
-                    name="isActive"
-                    defaultChecked={editingAnnouncement.isActive}
-                  />
-                  <Label htmlFor="edit-isActive">Active</Label>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="edit-backgroundColor">
-                      Background Color
-                    </Label>
-                    <Input
-                      id="edit-backgroundColor"
-                      name="backgroundColor"
-                      type="color"
-                      defaultValue={
-                        editingAnnouncement.backgroundColor ?? "#000000"
-                      }
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="edit-textColor">Text Color</Label>
-                    <Input
-                      id="edit-textColor"
-                      name="textColor"
-                      type="color"
-                      defaultValue={editingAnnouncement.textColor ?? "#FFFFFF"}
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="edit-linkUrl">Link URL</Label>
-                    <Input
-                      id="edit-linkUrl"
-                      name="linkUrl"
-                      type="url"
-                      defaultValue={editingAnnouncement.linkUrl || ""}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="edit-linkText">Link Text</Label>
-                    <Input
-                      id="edit-linkText"
-                      name="linkText"
-                      defaultValue={editingAnnouncement.linkText || ""}
-                    />
-                  </div>
-                </div>
-              </div>
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setEditingAnnouncement(null)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={updateMutation.isPending}>
-                  {updateMutation.isPending && (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  )}
-                  Save
-                </Button>
-              </DialogFooter>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
-    </div>
+  if (response.ok) return;
+  const refusal = errorSchema.safeParse(
+    await response.json().catch(() => null),
   );
+  throw new Error(
+    refusal.success ? refusal.data.error : "The announcement was not saved.",
+  );
+}
+
+async function deleteAnnouncement(id: string): Promise<void> {
+  const response = await fetch(`${ANNOUNCEMENTS_API}/${id}`, {
+    method: "DELETE",
+  });
+  // Shown inside the confirm dialog, which stays open.
+  if (!response.ok) throw new Error("The announcement was not deleted.");
+}
+
+/** A change waiting on its confirmation. */
+interface PendingChange {
+  ask: ChangeConfirm;
+  run: () => Promise<void>;
 }
 
 /** The list's one state at a time: loading, failed, empty or the cards. */
 function AnnouncementList({
+  tab,
   isLoading,
   isError,
   onRetry,
   announcements,
-  renderCard,
-}: Readonly<{
-  isLoading: boolean;
-  isError: boolean;
-  onRetry: () => void;
-  announcements: Announcement[];
-  renderCard: (announcement: Announcement) => React.ReactNode;
-}>) {
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center py-8">
-        <Loader2 className="h-6 w-6 animate-spin" />
-      </div>
-    );
-  }
-  if (isError) {
-    return (
-      <Card>
-        <CardContent className="flex flex-col items-center gap-3 py-12">
-          <p role="alert" className="text-sm text-destructive">
-            Announcements could not load.
-          </p>
-          <Button variant="outline" size="sm" onClick={onRetry}>
-            Retry
-          </Button>
-        </CardContent>
-      </Card>
-    );
-  }
-  if (announcements.length === 0) {
-    return (
-      <Card>
-        <CardContent className="flex flex-col items-center justify-center py-12">
-          <Megaphone className="h-12 w-12 text-muted-foreground mb-4" />
-          <p className="text-muted-foreground">No announcements yet</p>
-        </CardContent>
-      </Card>
-    );
-  }
-  return <div className="space-y-4">{announcements.map(renderCard)}</div>;
-}
-
-/** One announcement, with its edit, activate and confirmed delete. */
-function AnnouncementCard({
-  announcement,
   onEdit,
   onToggle,
   onDelete,
 }: Readonly<{
-  announcement: Announcement;
-  onEdit: () => void;
-  onToggle: () => void;
-  onDelete: () => Promise<void>;
+  tab: AnnouncementTab;
+  isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
+  announcements: Announcement[];
+  onEdit: (announcement: Announcement) => void;
+  onToggle: (announcement: Announcement) => void;
+  onDelete: (announcement: Announcement) => Promise<void>;
 }>) {
+  if (isLoading) {
+    return (
+      <output aria-busy="true" className="block space-y-4">
+        <span className="sr-only">Loading…</span>
+        <Skeleton className="h-40 rounded-xl" />
+        <Skeleton className="h-40 rounded-xl" />
+      </output>
+    );
+  }
+  if (isError) {
+    return (
+      <ErrorState title="Announcements could not load" onRetry={onRetry} />
+    );
+  }
+  if (announcements.length === 0) {
+    return <EmptyState icon={Megaphone} title={EMPTY_TITLE[tab]} />;
+  }
+  const now = new Date();
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <div className="flex items-start justify-between">
-          <div>
-            <CardTitle className="text-lg">{announcement.title}</CardTitle>
-            <CardDescription>
-              Created{" "}
-              <OperatorTime value={announcement.createdAt} kind="date" />
-            </CardDescription>
-          </div>
-          <div className="flex items-center gap-2">
-            <StatusBadge
-              label={announcement.isActive ? "Active" : "Inactive"}
-              tone={announcement.isActive ? "success" : "neutral"}
-            />
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <div
-          className="p-3 rounded-lg mb-4 text-sm"
-          style={{
-            backgroundColor: announcement.backgroundColor ?? undefined,
-            color: announcement.textColor ?? undefined,
-          }}
-        >
-          {announcement.content}
-          {announcement.linkUrl && (
-            <span className="ml-2 underline">
-              {announcement.linkText || "Learn more"}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={onEdit}>
-            <Pencil className="h-4 w-4 mr-1" />
-            Edit
+    <div className="space-y-4">
+      {announcements.map((announcement) => (
+        <AnnouncementCard
+          key={announcement.id}
+          announcement={announcement}
+          state={announcementState(announcement, now)}
+          onEdit={() => onEdit(announcement)}
+          onToggle={() => onToggle(announcement)}
+          onDelete={() => onDelete(announcement)}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** The site banner's announcements by state, with one form to create or edit one. */
+export function AnnouncementsPage() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const list = useListParams({ filterKeys: FILTER_KEYS });
+  const tab = tabParam.parse(list.filters.state ?? DEFAULT_TAB);
+  const { page, setPage } = list;
+  // The row being edited, "new" for a new one, null while the form is closed.
+  const [editing, setEditing] = useState<Announcement | "new" | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingChange | null>(null);
+
+  const listKey = [QUERY_KEY, tab, page] as const;
+  const query = useQuery({
+    queryKey: listKey,
+    queryFn: () => fetchAnnouncements(tab, page),
+    placeholderData: keepPreviousPageOnly(listKey, 2),
+  });
+  // Only this page's own answer may clamp it, not the previous page's placeholder.
+  usePageWithinTotal(
+    page,
+    setPage,
+    query.isPlaceholderData ? undefined : query.data?.total,
+    PAGE_SIZE,
+  );
+
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
+  const save = useMutation({
+    mutationFn: sendAnnouncement,
+    onSuccess: refresh,
+  });
+  const remove = useMutation({
+    mutationFn: deleteAnnouncement,
+    onSuccess: () => {
+      void refresh();
+      toast({ title: "Announcement deleted" });
+    },
+  });
+
+  const showTab = (next: AnnouncementTab) =>
+    list.setFilter("state", next === DEFAULT_TAB ? null : next);
+  const closeForm = () => {
+    setEditing(null);
+    setFormError(null);
+  };
+
+  const submitForm = (draft: AnnouncementDraft, postToInbox: boolean) => {
+    const before = editing === "new" ? null : editing;
+    const after = draftWindow(draft);
+    const now = new Date();
+    const run = async () => {
+      await save.mutateAsync(
+        before
+          ? { id: before.id, body: updateAnnouncementBody(draft) }
+          : { id: null, body: createAnnouncementBody(draft, postToInbox) },
+      );
+      closeForm();
+      toast({
+        title: before ? "Announcement updated" : "Announcement created",
+      });
+      // The saved row may have left this tab; follow it unless every state is listed.
+      if (tab !== ALL) showTab(announcementState(after, now));
+    };
+    setFormError(null);
+    const ask = changeConfirm(before, after, now);
+    if (ask) setPending({ ask, run });
+    else run().catch((error: Error) => setFormError(error.message));
+  };
+
+  const toggle = (announcement: Announcement) => {
+    const isActive = !announcement.isActive;
+    const run = async () => {
+      await save.mutateAsync({ id: announcement.id, body: { isActive } });
+      toast({
+        title: isActive ? "Announcement activated" : "Announcement deactivated",
+      });
+    };
+    const ask = changeConfirm(
+      announcement,
+      { ...announcement, isActive },
+      new Date(),
+    );
+    if (ask) {
+      setPending({ ask, run });
+      return;
+    }
+    run().catch((error: Error) =>
+      toast({
+        title: "The announcement was not changed",
+        description: error.message,
+        variant: "destructive",
+      }),
+    );
+  };
+
+  const total = query.data?.total ?? 0;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Announcements"
+        actions={
+          <Button onClick={() => setEditing("new")}>
+            <Plus className="mr-2 h-4 w-4" />
+            New announcement
           </Button>
-          <Button variant="outline" size="sm" onClick={onToggle}>
-            {announcement.isActive ? "Deactivate" : "Activate"}
-          </Button>
-          {/* A platform-wide delete is confirmed. */}
-          <ConfirmDialog
-            trigger={
-              <Button variant="destructive" size="sm">
-                <Trash2 className="h-4 w-4 mr-1" />
-                Delete
-              </Button>
-            }
-            title="Delete this announcement?"
-            description={`"${announcement.title}" disappears for every user. This cannot be undone.`}
-            confirmLabel="Delete"
-            tone="destructive"
-            onConfirm={onDelete}
+        }
+      />
+      <Tabs
+        value={tab}
+        onValueChange={(value) => showTab(tabParam.parse(value))}
+      >
+        <TabsList>
+          {TABS.map((item) => (
+            <TabsTrigger key={item.value} value={item.value}>
+              {item.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <TabsContent value={tab} className="space-y-4">
+          <AnnouncementList
+            tab={tab}
+            isLoading={query.isLoading}
+            isError={query.isError}
+            onRetry={() => void query.refetch()}
+            announcements={query.data?.data ?? []}
+            onEdit={setEditing}
+            onToggle={toggle}
+            onDelete={(announcement) => remove.mutateAsync(announcement.id)}
           />
-        </div>
-      </CardContent>
-    </Card>
+          {/* Kept mounted on an empty page, so the operator can always page back. */}
+          {!query.isError && total > 0 && (
+            <TablePagination
+              page={query.data?.page ?? page}
+              pageSize={query.data?.limit ?? PAGE_SIZE}
+              total={total}
+              onPageChange={setPage}
+            />
+          )}
+        </TabsContent>
+      </Tabs>
+
+      <Dialog
+        open={editing !== null}
+        onOpenChange={(open) => !open && closeForm()}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          {editing !== null && (
+            <AnnouncementForm
+              // A fresh form for each announcement opened.
+              key={editing === "new" ? "new" : editing.id}
+              announcement={editing === "new" ? null : editing}
+              pending={save.isPending}
+              error={formError}
+              onCancel={closeForm}
+              onSubmit={submitForm}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={pending !== null}
+        onOpenChange={(open) => !open && setPending(null)}
+        title={pending?.ask.title ?? ""}
+        description={pending?.ask.description}
+        confirmLabel={pending?.ask.confirmLabel}
+        tone={pending?.ask.tone}
+        onConfirm={() => pending?.run()}
+      />
+    </div>
   );
 }

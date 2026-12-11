@@ -360,14 +360,13 @@ it("the verification decision purges and attempts the notices only after commit"
 });
 
 describe("what the controls send is what the doors accept", () => {
-  it("a suspension from the moderation page or User 360", async () => {
+  it("a suspension from a report's page or User 360", async () => {
     const res = await reportAction(
       req(
         "POST",
         moderationActionBody({
           actionType: "USER_SUSPENDED",
           reason: REASON,
-          note: "Second warning this month",
           suspensionDays: 7,
         }),
       ),
@@ -377,9 +376,23 @@ describe("what the controls send is what the doors accept", () => {
     expect(auditRow()).toMatchObject({ reason: REASON });
   });
 
+  it("a decision carries its one reason as the audit reason and the action's note", () => {
+    expect(
+      moderationActionBody({ actionType: "WARNING_ISSUED", reason: REASON }),
+    ).toEqual({ actionType: "WARNING_ISSUED", notes: REASON, reason: REASON });
+    // The suspension length rides only with a suspension.
+    expect(
+      moderationActionBody({
+        actionType: "USER_BANNED",
+        reason: REASON,
+        suspensionDays: 30,
+      }),
+    ).not.toHaveProperty("suspensionDays");
+  });
+
   it("lifting a ban", async () => {
     const res = await reportUnban(
-      req("POST", unbanBody({ reason: REASON, note: "Appeal upheld" })),
+      req("POST", unbanBody({ reason: REASON })),
       params("reportId"),
     );
     expect(res.status).toBe(200);

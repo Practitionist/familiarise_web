@@ -4,7 +4,7 @@ import { requireBackofficePage } from "@/lib/auth-guard";
 import { readOrgDetail } from "@/lib/backoffice/org-detail";
 import { OrgDetailClient } from "./OrgDetailClient";
 
-/** #1527 — one organization: status, KYB/GST, billing, lifecycle, invoicing. */
+/** One organisation: its header and Overview, with a tab per list. */
 export default async function BackofficeOrgDetailPage({
   params,
 }: Readonly<{ params: Promise<{ tree: string; orgId: string }> }>) {

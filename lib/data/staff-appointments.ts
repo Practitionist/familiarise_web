@@ -4,400 +4,227 @@
  * the call site.
  */
 
-import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";
+import { lapsedReleaseWhere } from "@/lib/appointments/lapsed-move-where";
 import {
-  lapsedMoveWhere,
-  lapsedReleaseWhere,
-} from "@/lib/appointments/lapsed-move-where";
-import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
+  isDeadOccurrence,
+  liveOccurrenceWhere,
+} from "@/lib/appointments/occurrences";
 import prisma from "@/lib/prisma";
-import { searchId } from "@/schemas/common/id";
 import { runBounded } from "@/lib/db/bounded";
-import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
-import { AppointmentsType, Prisma } from "@prisma/client";
+import { AppointmentsType, type Prisma } from "@prisma/client";
 import { z } from "zod";
 import { toPlain } from "@/lib/data/serialize";
 import type { Scope } from "@/lib/api/scope/parse";
 import { scopeToWhereOrgId } from "@/lib/api/scope/parse";
+import { istDayOf, istDayRange } from "@/lib/backoffice/list-date-range";
+import { headlineUserIds } from "@/lib/data/appointment-headline";
 import {
-  APPOINTMENT_HEADLINE_SELECT,
-  appointmentHeadline,
-  headlineUserIds,
-  trialPricePaise,
-} from "@/lib/data/appointment-headline";
-import type {
-  StaffAppointmentsPayload,
-  StaffAppointmentType,
-  STAFF_ISSUE_TYPES,
+  buildStatusWhere,
+  CANCELLED_WHERE,
+  searchWhere,
+} from "@/lib/data/staff-appointment-filters";
+import {
+  formatStaffAppointment,
+  readStaffRows,
+  staffRowSelect,
+  type ShownSession,
+} from "@/lib/data/staff-appointment-row";
+import {
+  STAFF_APPOINTMENT_TABS,
+  type StaffAppointment,
+  type StaffAppointmentTab,
+  type StaffAppointmentsPayload,
 } from "@/lib/data/staff-appointments-schema";
-import { PARKED_SESSIONS_COUNT } from "@/lib/booking/awaiting-decision";
-import { planEndedOf } from "@/lib/appointments/list-status-facts";
-import { AWAITING_HUMAN } from "@/lib/booking/misses";
 
-type StaffIssueType = (typeof STAFF_ISSUE_TYPES)[number];
-
-const STAFF_TYPE: Record<AppointmentsType, StaffAppointmentType> = {
-  CONSULTATION: "consultation",
-  MENTORSHIP: "subscription",
-  WEBINAR: "webinar",
-  CLASS: "class",
-  TRIAL: "trial",
-};
+type BookingWhere = Prisma.AppointmentWhereInput;
+type SessionWhere = Prisma.AppointmentOccurrenceWhereInput;
 
 export type StaffAppointmentsParams = {
   type?: string | null;
+  /** The tab; an unknown one reads as All. */
+  tab?: string | null;
+  /** The status filter within the tab; an unknown one is no filter. */
   status?: string | null;
   search?: string | null;
-  dateFrom?: string | null;
-  dateTo?: string | null;
+  /** India days as `YYYY-MM-DD`, both inclusive, on the session's start. */
+  from?: string | null;
+  to?: string | null;
+  /** The order of When; unset is the tab's own order. */
+  sort?: string | null;
   /**
-   * #674 defect 13 — required, not optional. This surface reads EVERY tenant
-   * by default, so "no scope passed" and "the operator deliberately wants the
-   * platform view" used to look identical at the call site. Naming
-   * `{ kind: "all" }` makes that a decision someone wrote down.
+   * Required, not optional: this read covers every tenant, so the caller
+   * states `{ kind: "all" }` rather than getting it by leaving a field out.
    */
   scope: Scope;
   page?: number;
   limit?: number;
 };
 
-/** A trial priced above zero, at request or (rows from before the column) on its plan. */
-const PRICED_TRIAL = {
-  OR: [
-    { agreedPricePaise: { gt: 0 } },
-    {
-      agreedPricePaise: null,
-      mentorshipPlan: { trialPricePaise: { gt: 0 } },
-    },
-  ],
-} satisfies Prisma.TrialWhereInput;
+/** Every part that is set, as one condition; undefined when none is. */
+function sessionsMatching(
+  parts: ReadonlyArray<SessionWhere | undefined>,
+): SessionWhere | undefined {
+  const set = parts.filter((part): part is SessionWhere => part !== undefined);
+  if (set.length <= 1) return set[0];
+  return { AND: set };
+}
 
-/**
- * The staff tabs (scheduled / completed / issue) as a DB condition across the
- * five booking kinds, so filtering and tab counts run in the query. "issue"
- * mirrors the row's `hasIssue`: removed, cancelled (a trial wrapper whose trial
- * row is gone reads cancelled), or unpaid while not a pending request.
- * Returns null for "all" or an unknown tab.
- */
-export function buildStatusWhere(
-  status: string | null,
-  now: Date = new Date(),
-): Prisma.AppointmentWhereInput | null {
-  if (status === "scheduled") {
-    // A confirmed 1:1 or plan is stored APPROVED; events and trials are SCHEDULED.
-    return {
-      OR: [
-        { consultation: { status: "APPROVED" } },
-        { mentorship: { status: "APPROVED" } },
-        // A lapsed move reads its consultation or plan back at its origin status.
-        {
-          AND: [
-            {
-              OR: [
-                { consultationId: { not: null } },
-                { mentorshipId: { not: null } },
-              ],
-            },
-            lapsedMoveWhere(now, "APPROVED"),
-          ],
-        },
-        { webinar: { status: "SCHEDULED" } },
-        { class: { status: "SCHEDULED" } },
-        { trial: { status: "SCHEDULED" } },
-      ],
-    };
-  }
-  if (status === "completed") {
-    // A stored COMPLETED booking with a parked session reads "Waiting on a decision"; a converted trial is done.
-    return {
-      OR: [
-        { trial: { status: "CONVERTED" } },
-        {
-          AND: [
-            { occurrences: { none: AWAITING_HUMAN } },
-            {
-              OR: [
-                { consultation: { status: "COMPLETED" } },
-                { mentorship: { status: "COMPLETED" } },
-                { webinar: { status: "COMPLETED" } },
-                { class: { status: "COMPLETED" } },
-                { trial: { status: "COMPLETED" } },
-              ],
-            },
-          ],
-        },
-      ],
-    };
-  }
-  if (status === "issue") {
-    return {
-      OR: [
-        { deletedAt: { not: null } },
-        { consultation: { status: "CANCELLED" } },
-        { mentorship: { status: "CANCELLED" } },
-        { webinar: { status: "CANCELLED" } },
-        { class: { status: "CANCELLED" } },
-        { trial: { status: "CANCELLED" } },
-        { appointmentType: "TRIAL", trial: { is: null } },
-        {
-          AND: [
-            { payment: { none: {} } },
-            {
-              OR: [
-                { consultation: { status: { not: "PENDING" } } },
-                { mentorship: { status: { not: "PENDING" } } },
-                { webinarId: { not: null } },
-                { classId: { not: null } },
-                { trial: PRICED_TRIAL },
-              ],
-            },
-          ],
-        },
-      ],
-    };
-  }
-  return null;
+interface TabView {
+  /** The bookings the tab lists, within the filters. */
+  bookings: BookingWhere;
+  /** The sessions the tab reads, and which one each row shows. */
+  shown: ShownSession;
+  /** The order of When the tab opens in. */
+  dir: Prisma.SortOrder;
+  /** Every listed booking has a session to show, so none trails the dated rows. */
+  datedOnly: boolean;
 }
 
 /**
- * Fetch the staff appointments table as a JSON-safe payload.
- *
- * Single source of truth for both the route and the prefetch — the returned
- * object is the exact shape the client useQuery(["staff-appointments", ...])
- * caches. Date fields are pre-serialized to ISO strings here so the
- * SSR-dehydrated cache matches the client fetch verbatim.
+ * Each tab as a DB condition and the sessions it reads. One session predicate
+ * filters the rows, picks the session each row shows and orders the list.
  */
-export async function getStaffAppointments(
-  params: StaffAppointmentsParams,
-): Promise<StaffAppointmentsPayload> {
-  const type = z.nativeEnum(AppointmentsType).safeParse(params.type).data;
-  const status = params.status ?? null;
-  const search = params.search ?? null;
-  const dateFrom = params.dateFrom ?? null;
-  const dateTo = params.dateTo ?? null;
-  // #674 comment 7 — org-scope filter for support staff drilling into a single
-  // tenant's appointments. Uses Appointment.organizationId.
-  const orgWhere = scopeToWhereOrgId(params.scope);
-  const page = params.page ?? 1;
-  const limit = params.limit ?? 20;
-  const offset = (page - 1) * limit;
-  const now = new Date();
-
-  // Base where (type / org / date / search) — NOT status. #897: status is a
-  // derived value (per-type sub-entity status + payment presence), so it's
-  // resolved to DB conditions and AND-ed in below, instead of post-filtering a
-  // single page (which broke page sizes and totals).
-  const baseWhere: Prisma.AppointmentWhereInput = { ...orgWhere };
-
-  if (type) {
-    baseWhere.appointmentType = type;
-  }
-
-  // One range predicate both filters the rows and picks the occurrence each row displays.
-  // Both bounds share one `startsAt`: a second key would replace the first.
-  const occurrenceInRange: Prisma.AppointmentOccurrenceWhereInput | undefined =
-    dateFrom || dateTo
-      ? {
-          startsAt: {
-            ...(dateFrom && { gte: new Date(dateFrom) }),
-            ...(dateTo && { lte: new Date(dateTo) }),
-          },
-        }
-      : undefined;
-  if (occurrenceInRange) {
-    baseWhere.occurrences = { some: occurrenceInRange };
-  }
-  // Scheduled matches and shows only standing sessions: live, or released by a move that lapsed.
-  const scheduledOccurrence: Prisma.AppointmentOccurrenceWhereInput = {
-    ...occurrenceInRange,
+function tabView(
+  tab: StaffAppointmentTab,
+  filters: BookingWhere,
+  inRange: SessionWhere | undefined,
+  now: Date,
+): TabView {
+  // Standing: live, or released by a move that lapsed.
+  const standing: SessionWhere = {
     OR: [liveOccurrenceWhere, lapsedReleaseWhere(now)],
   };
-
-  // Handle search across multiple fields
-  if (search) {
-    const people = {
-      OR: [
-        { name: { contains: search, mode: "insensitive" } },
-        { email: { contains: search, mode: "insensitive" } },
-      ],
-    } satisfies Prisma.UserWhereInput;
-    const searchedId = searchId(search);
-    baseWhere.OR = [
-      ...(searchedId ? [{ id: searchedId }] : []),
-      // Consultation search
-      {
-        consultation: {
-          consultationPlan: {
-            title: { contains: search, mode: "insensitive" },
-          },
-        },
+  const held: SessionWhere = { ...liveOccurrenceWhere, isTentative: false };
+  if (tab === "upcoming") {
+    const sessions = sessionsMatching([
+      inRange,
+      standing,
+      { endsAt: { gte: now } },
+    ]);
+    return {
+      bookings: {
+        AND: [
+          filters,
+          { occurrences: { some: sessions } },
+          buildStatusWhere("scheduled", now) ?? {},
+        ],
       },
-      {
-        consultation: {
-          consultationPlan: {
-            expertProfile: {
-              user: {
-                OR: [
-                  { name: { contains: search, mode: "insensitive" } },
-                  { email: { contains: search, mode: "insensitive" } },
-                ],
-              },
-            },
-          },
-        },
-      },
-      {
-        consultation: {
-          requestedBy: {
-            user: {
-              OR: [
-                { name: { contains: search, mode: "insensitive" } },
-                { email: { contains: search, mode: "insensitive" } },
-              ],
-            },
-          },
-        },
-      },
-      // Subscription search
-      {
-        mentorship: {
-          mentorshipPlan: {
-            title: { contains: search, mode: "insensitive" },
-          },
-        },
-      },
-      // Webinar search
-      {
-        webinar: {
-          webinarPlan: {
-            title: { contains: search, mode: "insensitive" },
-          },
-        },
-      },
-      // Class search
-      {
-        class: {
-          classPlan: {
-            title: { contains: search, mode: "insensitive" },
-          },
-        },
-      },
-      // Trial search: its plan, its expert and its learner
-      {
-        trial: {
-          mentorshipPlan: {
-            title: { contains: search, mode: "insensitive" },
-          },
-        },
-      },
-      { trial: { expertProfile: { user: people } } },
-      { trial: { learnerProfile: { user: people } } },
-    ];
+      shown: { where: sessions, pick: "first" },
+      dir: "asc",
+      datedOnly: true,
+    };
   }
-
-  // #897 — AND the resolved status condition onto the base for the list query
-  // so pagination + total reflect the filtered set.
-  const statusCond = buildStatusWhere(status, now);
-  // A booking whose every session is cancelled has nothing scheduled, with or without a range.
-  const scheduledBaseWhere: Prisma.AppointmentWhereInput = {
-    ...baseWhere,
-    occurrences: { some: scheduledOccurrence },
+  if (tab === "today") {
+    const sessions = sessionsMatching([
+      inRange,
+      held,
+      { startsAt: istDayOf(now) },
+    ]);
+    return {
+      bookings: { AND: [filters, { occurrences: { some: sessions } }] },
+      shown: { where: sessions, pick: "first" },
+      dir: "asc",
+      datedOnly: true,
+    };
+  }
+  if (tab === "past") {
+    const sessions = sessionsMatching([inRange, held, { endsAt: { lt: now } }]);
+    const ahead: SessionWhere = { AND: [standing, { endsAt: { gte: now } }] };
+    return {
+      bookings: {
+        AND: [
+          filters,
+          { deletedAt: null },
+          { occurrences: { some: sessions } },
+          { occurrences: { none: ahead } },
+        ],
+      },
+      shown: { where: sessions, pick: "last" },
+      dir: "desc",
+      datedOnly: true,
+    };
+  }
+  // A date range lists only bookings with a session inside it.
+  const ranged: BookingWhere[] = inRange
+    ? [{ occurrences: { some: inRange } }]
+    : [];
+  return {
+    bookings: {
+      AND: [
+        filters,
+        ...ranged,
+        ...(tab === "cancelled" ? [CANCELLED_WHERE] : []),
+      ],
+    },
+    shown: { where: inRange, pick: "first" },
+    dir: "desc",
+    datedOnly: inRange !== undefined,
   };
-  const isScheduled = status === "scheduled";
-  const listWhere: Prisma.AppointmentWhereInput = statusCond
-    ? { AND: [isScheduled ? scheduledBaseWhere : baseWhere, statusCond] }
-    : baseWhere;
+}
 
-  // One paginated list query + the tab counts within the base filter; the
-  // current view's `total` is the count of its own tab.
-  const [appointments, allCount, scheduledCount, completedCount, issuesCount] =
-    await runBounded([
-      () =>
-        prisma.appointment.findMany({
-          relationLoadStrategy: "join",
-          where: listWhere,
-          select: {
-            id: true,
-            createdAt: true,
-            ...APPOINTMENT_HEADLINE_SELECT,
-            // A session parked for ops: the row reads "Waiting on a decision".
-            _count: {
-              select: {
-                ...APPOINTMENT_HEADLINE_SELECT._count.select,
-                ...PARKED_SESSIONS_COUNT,
-              },
-            },
-            // Read-only: a reschedule still waiting on a party.
-            rescheduleRequests: {
-              where: { status: { in: RESCHEDULE_OPEN_STATUSES } },
-              orderBy: { createdAt: "desc" },
-              take: 1,
-              select: {
-                status: true,
-                initiatorRole: true,
-                expiresAt: true,
-                originStatus: true,
-              },
-            },
-            occurrences: {
-              where: isScheduled ? scheduledOccurrence : occurrenceInRange,
-              orderBy: { startsAt: "asc" },
-              take: 1,
-              select: {
-                id: true,
-                startsAt: true,
-                endsAt: true,
-                isTentative: true,
-                // Read by the lapsed-move restore below.
-                completionStatus: true,
-                deletedAt: true,
-              },
-            },
-            payment: {
-              select: {
-                id: true,
-                amountPaise: true,
-                currency: true,
-                paymentStatus: true,
-                paymentGateway: true,
-                // The pay window, so a pending order past it reads as lapsed.
-                expiresAt: true,
-                createdAt: true,
-              },
-              take: 1,
-              orderBy: { createdAt: "desc" },
-            },
-          },
-          orderBy: { createdAt: "desc" },
-          take: limit,
-          skip: offset,
-        }),
-      () => prisma.appointment.count({ where: baseWhere }),
-      () =>
-        prisma.appointment.count({
-          where: {
-            AND: [scheduledBaseWhere, buildStatusWhere("scheduled", now) ?? {}],
-          },
-        }),
-      () =>
-        prisma.appointment.count({
-          where: { AND: [baseWhere, buildStatusWhere("completed") ?? {}] },
-        }),
-      () =>
-        prisma.appointment.count({
-          where: { AND: [baseWhere, buildStatusWhere("issue") ?? {}] },
-        }),
-    ] as const);
-  // listWhere is exactly one tab's filter: buildStatusWhere is null for any other status.
-  const total =
-    new Map([
-      ["scheduled", scheduledCount],
-      ["completed", completedCount],
-      ["issue", issuesCount],
-    ]).get(status ?? "") ?? allCount;
+/** The bookings of one page in When order, by the session each tab shows. */
+function datedPage(
+  view: TabView,
+  dir: Prisma.SortOrder,
+  skip: number,
+  take: number,
+) {
+  const where: SessionWhere = {
+    AND: [view.shown.where ?? {}, { appointment: view.bookings }],
+  };
+  if (view.shown.pick === "last") {
+    return prisma.appointmentOccurrence.groupBy({
+      by: ["appointmentId"],
+      where,
+      _max: { startsAt: true },
+      orderBy: [{ _max: { startsAt: dir } }, { appointmentId: "asc" }],
+      skip,
+      take,
+    });
+  }
+  return prisma.appointmentOccurrence.groupBy({
+    by: ["appointmentId"],
+    where,
+    _min: { startsAt: true },
+    orderBy: [{ _min: { startsAt: dir } }, { appointmentId: "asc" }],
+    skip,
+    take,
+  });
+}
 
-  // One batched user read for the page's people, not one per relation path.
-  const userIds = headlineUserIds(appointments);
+/**
+ * One page of booking ids: bookings with a session to show in When order,
+ * then those with no session at all, newest first.
+ */
+async function pageOfIds(
+  view: TabView,
+  dir: Prisma.SortOrder,
+  offset: number,
+  limit: number,
+): Promise<string[]> {
+  const dated = await datedPage(view, dir, offset, limit);
+  const ids = dated.map((group) => group.appointmentId);
+  if (view.datedOnly || ids.length === limit) return ids;
+  // How many dated rows precede this page's undated ones; counted only when the page holds none.
+  const datedTotal =
+    ids.length > 0 || offset === 0
+      ? offset + ids.length
+      : await prisma.appointment.count({
+          where: { AND: [view.bookings, { occurrences: { some: {} } }] },
+        });
+  const undated = await prisma.appointment.findMany({
+    where: { AND: [view.bookings, { occurrences: { none: {} } }] },
+    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+    skip: Math.max(0, offset - datedTotal),
+    take: limit - ids.length,
+    select: { id: true },
+  });
+  return [...ids, ...undated.map((row) => row.id)];
+}
+
+/** One batched user read for a page's people, not one per relation path. */
+async function usersOf(rows: Parameters<typeof headlineUserIds>[0]) {
+  const userIds = headlineUserIds(rows);
   const users =
     userIds.length > 0
       ? await prisma.user.findMany({
@@ -405,125 +232,88 @@ export async function getStaffAppointments(
           select: { id: true, name: true, email: true, image: true },
         })
       : [];
-  const usersById = new Map(users.map((u) => [u.id, u]));
+  return new Map(users.map((u) => [u.id, u]));
+}
 
-  // Format appointments for frontend
-  const formattedAppointments = appointments.map((row) => {
-    // A move past its deadline reads as the original until the sweep ends it.
-    const apt = withLapsedMoveRestored(row, now);
-    const headline = appointmentHeadline(apt, usersById);
-    const consultant = headline.expert;
-    const consultee = headline.attendeeLabel
-      ? { id: "", name: headline.attendeeLabel, email: "", image: null }
-      : headline.learner;
-    const aptStatus = headline.lifecycleStatus;
+/**
+ * Fetch the staff appointments table as a JSON-safe payload.
+ *
+ * Single source of truth for both the route and the prefetch: the returned
+ * object is the exact shape the client's list query caches, with every date
+ * an ISO string.
+ */
+export async function getStaffAppointments(
+  params: StaffAppointmentsParams,
+): Promise<StaffAppointmentsPayload> {
+  const type = z.nativeEnum(AppointmentsType).safeParse(params.type).data;
+  const tab = z
+    .enum(STAFF_APPOINTMENT_TABS)
+    .catch("all")
+    .parse(params.tab ?? "all");
+  const page = params.page ?? 1;
+  const limit = params.limit ?? 20;
+  const offset = (page - 1) * limit;
+  const now = new Date();
 
-    const slot = apt.occurrences[0];
-    const payment = apt.payment[0];
-
-    // A wrapper whose lifecycle row is gone (a trial re-requested by the pair)
-    // has nothing live, so it reads cancelled rather than claiming a state.
-    let displayStatus = "cancelled";
-    if (aptStatus) {
-      const statusStr = String(aptStatus).toLowerCase();
-      if (statusStr === "cancelled") displayStatus = "cancelled";
-      else if (statusStr === "completed") displayStatus = "completed";
-      else if (statusStr === "in_progress") displayStatus = "in_progress";
-      else if (statusStr === "scheduled") displayStatus = "scheduled";
-      else displayStatus = statusStr;
-    }
-
-    // Free: a ₹0 payment, or no payment on a booking priced at zero.
-    let free: boolean;
-    if (payment) free = Number(payment.amountPaise) === 0;
-    else if (apt.trial) free = trialPricePaise(apt.trial) === 0;
-    else
-      free =
-        Number(
-          apt.consultation?.consultationPlan.pricePaise ??
-            apt.mentorship?.mentorshipPlan.pricePaise ??
-            -1,
-        ) === 0;
-    // A removed booking is listed as removed, never hidden.
-    const removed = apt.deletedAt !== null;
-    const hasIssue =
-      removed ||
-      displayStatus === "cancelled" ||
-      (!payment && !free && aptStatus !== "PENDING");
-    let issueType: StaffIssueType | null = null;
-    if (removed) issueType = "Removed";
-    else if (displayStatus === "cancelled") issueType = "Cancelled";
-    else if (hasIssue) issueType = "Payment pending";
-
-    // Date→ISO so the payload is JSON-safe verbatim (matches NextResponse.json)
-    const scheduledAtDate = slot?.startsAt || apt.createdAt;
-
-    return {
-      id: apt.id,
-      type: STAFF_TYPE[apt.appointmentType],
-      title: headline.title,
-      consultant: consultant
-        ? {
-            id: consultant.id,
-            name: consultant.name,
-            email: consultant.email,
-            avatar: consultant.image,
-          }
-        : null,
-      consultee: consultee
-        ? {
-            id: consultee.id,
-            name: consultee.name,
-            email: consultee.email,
-            avatar: consultee.image,
-          }
-        : null,
-      scheduledAt: scheduledAtDate.toISOString(),
-      endsAt: slot?.endsAt ? slot.endsAt.toISOString() : undefined,
-      duration: headline.durationMinutes,
-      status: displayStatus,
-      bookingSource: headline.bookingSource,
-      free,
-      removed,
-      parkedSessions: row._count.occurrences,
-      planEnded: planEndedOf(apt.mentorship, now) ?? false,
-      hasIssue,
-      issueType,
-      payment: payment
-        ? {
-            id: payment.id,
-            amountPaise: payment.amountPaise,
-            currency: payment.currency,
-            status: payment.paymentStatus,
-            gateway: payment.paymentGateway,
-            expiresAt: payment.expiresAt?.toISOString() ?? null,
-          }
-        : null,
-      reschedule: apt.rescheduleRequests[0]
-        ? {
-            status: apt.rescheduleRequests[0].status,
-            initiatorRole: apt.rescheduleRequests[0].initiatorRole,
-            expiresAt: apt.rescheduleRequests[0].expiresAt.toISOString(),
-          }
-        : null,
-      createdAt: apt.createdAt.toISOString(),
-    };
+  const range = istDayRange({
+    from: params.from ?? undefined,
+    to: params.to ?? undefined,
   });
-
-  // #897 — status filtering and counts now run in the DB above, so the page is
-  // already the correct slice and the tab badges are global, not page-scoped.
-  const counts = {
-    all: allCount,
-    issues: issuesCount,
-    scheduled: scheduledCount,
-    completed: completedCount,
+  const inRange: SessionWhere | undefined = range
+    ? { startsAt: range }
+    : undefined;
+  // `?orgId=` narrows the read to one tenant's bookings.
+  const orgWhere = scopeToWhereOrgId(params.scope);
+  const statusWhere = buildStatusWhere(params.status ?? null, now);
+  const search = params.search?.trim();
+  // Status is derived (per-kind lifecycle status), so it is a DB condition here, never a filter over one page.
+  const filters: BookingWhere = {
+    AND: [
+      ...(orgWhere ? [orgWhere] : []),
+      ...(type ? [{ appointmentType: type }] : []),
+      ...(statusWhere ? [statusWhere] : []),
+      ...(search ? [searchWhere(search)] : []),
+    ],
   };
 
-  // toPlain — payment rows carry the #780/#781 money result extension's inspect
-  // symbol, so the payload must be plainified before crossing the RSC→Client
-  // HydrationBoundary.
+  const views = {
+    upcoming: tabView("upcoming", filters, inRange, now),
+    today: tabView("today", filters, inRange, now),
+    past: tabView("past", filters, inRange, now),
+    cancelled: tabView("cancelled", filters, inRange, now),
+    all: tabView("all", filters, inRange, now),
+  } satisfies Record<StaffAppointmentTab, TabView>;
+  const view = views[tab];
+  const dir =
+    params.sort === "asc" || params.sort === "desc" ? params.sort : view.dir;
+  const count = (where: BookingWhere) => () =>
+    prisma.appointment.count({ where });
+
+  // The page's ids and the tab counts within the filters; the view's `total` is its own tab's count.
+  const [ids, upcoming, today, past, cancelled, all] = await runBounded([
+    () => pageOfIds(view, dir, offset, limit),
+    count(views.upcoming.bookings),
+    count(views.today.bookings),
+    count(views.past.bookings),
+    count(views.cancelled.bookings),
+    count(views.all.bookings),
+  ] as const);
+  const counts = { upcoming, today, past, cancelled, all };
+  const total = counts[tab];
+
+  const rows = ids.length > 0 ? await readStaffRows(ids, view.shown) : [];
+  const usersById = await usersOf(rows);
+  const rowsById = new Map(rows.map((row) => [row.id, row]));
+  const appointments: StaffAppointment[] = [];
+  for (const id of ids) {
+    const row = rowsById.get(id);
+    if (row) appointments.push(formatStaffAppointment(row, usersById, now));
+  }
+
+  // Payment rows carry the money result extension's inspect symbol, so the
+  // payload is made plain before it crosses to a client component.
   return toPlain({
-    appointments: formattedAppointments,
+    appointments,
     counts,
     pagination: {
       total,
@@ -533,4 +323,45 @@ export async function getStaffAppointments(
       hasMore: offset + limit < total,
     },
   });
+}
+
+/** The session a booking's own page leads with: the next one still to end, else the last one held. */
+function sessionToShow<
+  S extends { endsAt: Date; completionStatus: string; deletedAt: Date | null },
+>(sessions: S[], now: Date): S | undefined {
+  const standing = sessions.filter((session) => !isDeadOccurrence(session));
+  return (
+    standing.find((session) => session.endsAt >= now) ??
+    standing.at(-1) ??
+    sessions.at(-1)
+  );
+}
+
+/** One booking as a list row, for its own page; null when no booking has the id. */
+export async function getStaffAppointment(
+  appointmentId: string,
+  now: Date = new Date(),
+): Promise<StaffAppointment | null> {
+  const select = staffRowSelect({ where: undefined, pick: "first" });
+  const row = await prisma.appointment.findUnique({
+    relationLoadStrategy: "join",
+    where: { id: appointmentId },
+    select: {
+      ...select,
+      occurrences: {
+        orderBy: { startsAt: "asc" },
+        select: select.occurrences.select,
+      },
+    },
+  });
+  if (!row) return null;
+  const session = sessionToShow(row.occurrences, now);
+  const usersById = await usersOf([row]);
+  return toPlain(
+    formatStaffAppointment(
+      { ...row, occurrences: session ? [session] : [] },
+      usersById,
+      now,
+    ),
+  );
 }

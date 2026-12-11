@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type PrismaPromise } from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import {
@@ -7,7 +7,12 @@ import {
 } from "@/lib/cron/pending-ages";
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
 import type { PendingAges } from "@/lib/observability/betterstack-telemetry";
+import {
+  EMAIL_REPLAY_EXPLANATIONS,
+  emailReplayRefusal,
+} from "@/lib/email/replay-policy";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
+import { isTerminalWebhookError } from "@/lib/webhooks/event-log";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import {
   DEAD_LETTER_BELL_WHERE,
@@ -29,8 +34,8 @@ import {
 } from "@/lib/payments/parked-capture-retry";
 import { UNAPPLIED_CAPTURE_STATE } from "@/lib/payments/webhooks/unapplied-capture";
 
-/** Oldest rows shown per queue, and newest rows when the queue holds more. */
-export const ATTENTION_ROW_CAP = 25;
+/** Rows on one page of a queue. */
+export const BACKLOG_PAGE_SIZE = 25;
 const LAST_ERROR_MAX_CHARS = 200;
 
 /** Queues listed with no Better Stack gauge: nothing clears them but an operator, so each is due at once. */
@@ -48,13 +53,17 @@ const LIMITS_MS: Readonly<Record<AttentionQueueKey, number>> = {
   ...UNGAUGED_LIMITS_MS,
 };
 
+/** The money runbooks on the default branch; a queue links the section that covers it. */
+const RUNBOOKS_URL =
+  "https://github.com/Practitionist/familiarise_web/blob/dev/docs/finance/70-operations/05-money-runbooks.md";
+
 export interface AttentionLink {
   label: string;
   /** Relative to the console's base path, e.g. `money/refunds`. */
   path: string;
 }
 
-/** The one action a row offers in place: a parked capture's refund to source. */
+/** A parked capture's refund to source. */
 export interface ParkedCaptureRefundAction {
   kind: "parkedCaptureRefund";
   gatewayPaymentId: string;
@@ -64,71 +73,99 @@ export interface ParkedCaptureRefundAction {
   step: Exclude<ConsoleRefundStep, "refunded">;
 }
 
+/** Puts a gateway event the retries gave up on back in line. */
+export interface WebhookRequeueAction {
+  kind: "webhookRequeue";
+  webhookEventId: string;
+}
+
+/** Sends an email that gave up again, as it was rendered. */
+export interface EmailRetryAction {
+  kind: "emailRetry";
+  emailId: string;
+}
+
+/** The one action a row offers in place. */
+export type AttentionAction =
+  ParkedCaptureRefundAction | WebhookRequeueAction | EmailRetryAction;
+
 export interface AttentionItem {
   id: string;
+  /** What the row is, in words. */
   state: string;
   /** Milliseconds past the item's due point; negative while a deadline is ahead. */
   ageMs: number;
   attempts: number | null;
   lastError: string | null;
   links: AttentionLink[];
-  action?: ParkedCaptureRefundAction;
+  /** Why the row offers no action, where there is a reason to give. */
+  note?: string;
+  action?: AttentionAction;
 }
 
-export interface AttentionItems {
-  /** The oldest items in the queue's own order. */
-  oldest: AttentionItem[];
-  /** The newest items, oldest first, when the queue overflows `oldest`; disjoint from it. */
-  newest: AttentionItem[];
-  /** Every item in the queue, shown or not. */
+export interface AttentionPage {
+  /** One page of the queue, oldest first. */
+  rows: AttentionItem[];
+  /** Every item in the queue, on this page or not. */
   total: number;
+  /** 1-based. */
+  page: number;
 }
 
 export interface AttentionQueue {
   key: AttentionQueueKey;
   label: string;
-  money: boolean;
+  /** What the operator does about the queue. */
+  todo: string;
+  /** The runbook section that covers the queue, where the money runbooks have one. */
+  runbookUrl: string | null;
   /** Ages count from a hard deadline, shown as "due in" or "overdue by". */
   deadline: boolean;
-  limitMs: number;
-  /** What the queue lists beyond items past the limit. */
-  note?: string;
   /** Null when the read failed; the other queues still render. */
-  items: AttentionItems | null;
+  items: AttentionPage | null;
 }
 
-interface AttentionSource {
+interface QueueReads {
+  /** One count per table the queue reads; the queue's size is their sum. */
+  counts: (now: Date, limitMs: number) => PrismaPromise<unknown>[];
+  /** Rows `skip` to `skip + take` of the queue, oldest first. */
+  rows: (
+    now: Date,
+    limitMs: number,
+    skip: number,
+    take: number,
+  ) => Promise<AttentionItem[]>;
+}
+
+interface AttentionSource extends QueueReads {
   key: AttentionQueueKey;
   label: string;
-  money: boolean;
+  todo: string;
+  /** The heading anchor of the queue's section in the money runbooks. */
+  runbook?: string;
   deadline?: true;
-  note?: string;
-  read: (now: Date, limitMs: number) => Promise<AttentionItems>;
 }
 
-/** An item with the value its table orders by, so windows of several tables merge. */
+/** A queue over one table: its count and its pages share one `where`. */
+function tableQueue<W, R>(table: {
+  where: (now: Date, limitMs: number) => W;
+  count: (where: W) => PrismaPromise<number>;
+  find: (where: W, skip: number, take: number) => Promise<R[]>;
+  item: (row: R, now: Date) => AttentionItem;
+}): QueueReads {
+  return {
+    counts: (now, limitMs) => [table.count(table.where(now, limitMs))],
+    rows: async (now, limitMs, skip, take) =>
+      (await table.find(table.where(now, limitMs), skip, take)).map((row) =>
+        table.item(row, now),
+      ),
+  };
+}
+
+/** An item with the value its table orders by, so pages of two tables merge. */
 interface KeyedItem {
   key: number;
   item: AttentionItem;
-}
-
-/**
- * One table's oldest rows; when they overflow the cap, also its newest rows and
- * its exact count. One statement for a short queue, three for a long one.
- */
-async function windowOf<R>(
-  read: (order: Prisma.SortOrder, take: number) => Promise<R[]>,
-  count: () => Promise<number>,
-): Promise<{ rows: R[]; total: number }> {
-  const oldest = await read("asc", ATTENTION_ROW_CAP + 1);
-  if (oldest.length <= ATTENTION_ROW_CAP) {
-    return { rows: oldest, total: oldest.length };
-  }
-  const [newest, total] = await Promise.all([
-    read("desc", ATTENTION_ROW_CAP),
-    count(),
-  ]);
-  return { rows: [...oldest, ...newest], total };
 }
 
 const byKeyThenId = (a: KeyedItem, b: KeyedItem): number => {
@@ -137,24 +174,14 @@ const byKeyThenId = (a: KeyedItem, b: KeyedItem): number => {
   return a.item.id < b.item.id ? -1 : 1;
 };
 
-/** The oldest and newest of the merged windows, deduplicated; the count is not a snapshot of the reads. */
-function splitWindow(rows: KeyedItem[], total: number): AttentionItems {
-  const unique = [...new Map(rows.map((r) => [r.item.id, r])).values()].sort(
-    byKeyThenId,
-  );
-  return {
-    oldest: unique.slice(0, ATTENTION_ROW_CAP).map((r) => r.item),
-    newest: unique
-      .slice(ATTENTION_ROW_CAP)
-      .slice(-ATTENTION_ROW_CAP)
-      .map((r) => r.item),
-    total: Math.max(total, unique.length),
-  };
-}
-
 const before = (now: Date, ms: number) => new Date(now.getTime() - ms);
 const lastError = (text: string | null): string | null =>
   text ? scrubStringValue(text).slice(0, LAST_ERROR_MAX_CHARS) : null;
+/** A stored status as lower-case words. */
+const words = (value: string): string => value.replace(/_/g, " ").toLowerCase();
+const sentence = (text: string): string =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
 interface ParkedCaptureListed {
   gatewayPaymentId: string;
   gatewayOrderId: string;
@@ -281,17 +308,16 @@ type RefundedLivePayment = Awaited<
   ReturnType<typeof findRefundedLivePayments>
 >[number];
 
-/** One window of the selection, then the payments it names. */
+/** One page of the selection, oldest refund first, then the payments it names. */
 async function readRefundedLiveBookings(
-  order: Prisma.SortOrder,
+  skip: number,
   take: number,
 ): Promise<
   { payment: RefundedLivePayment; refundedAt: Date; outsidePaise: number }[]
 > {
-  const dir = Prisma.raw(order === "asc" ? "ASC" : "DESC");
   const selected = refundedLiveRowsSchema.parse(
     await prisma.$queryRaw(
-      Prisma.sql`${REFUNDED_LIVE_BOOKINGS} ORDER BY "refundedAt" ${dir}, p.id ${dir} LIMIT ${take}`,
+      Prisma.sql`${REFUNDED_LIVE_BOOKINGS} ORDER BY "refundedAt" ASC, p.id ASC LIMIT ${take} OFFSET ${skip}`,
     ),
   );
   if (selected.length === 0) return [];
@@ -325,626 +351,615 @@ function refundedLiveSentence(
       : `${who} was refunded ${total} in full for ${booking}, ${formatCurrencyAmount(outsidePaise, "INR")} of it outside the app`;
   return p.appointment && SEAT_TYPES.has(p.appointment.appointmentType)
     ? `${refunded}, and their seat is still confirmed. If the seat should end, ask the host to remove them; no further refund is due.`
-    : `${refunded}, and the booking is still live. If it should end, cancel it from the booking's Ops actions; no further refund is due.`;
+    : `${refunded}, and the booking is still live. If it should end, cancel it from the booking's Actions; no further refund is due.`;
 }
+
+const stuckPayoutWhere = (now: Date, limitMs: number) => ({
+  OR: [
+    {
+      status: { in: [...STUCK_PAYOUT_STATUSES] },
+      updatedAt: { lte: before(now, limitMs) },
+    },
+    { status: "FAILED" as const },
+  ],
+});
+
+/** A stored state the retries still own, against one they gave up on. */
+const retryState = (status: string): string =>
+  status === "DEAD_LETTER" ? "gave up" : "retry overdue";
+
+/** The retry queues share one shape: overdue retries past the limit, and every row that gave up. */
+const retryDue = (cutoff: Date) => [
+  { status: { in: [...RETRYING] }, nextRetryAt: { lte: cutoff } },
+  {
+    status: { in: [...RETRYING] },
+    nextRetryAt: null,
+    createdAt: { lte: cutoff },
+  },
+];
 
 /** Each queue the gauges watch, in the order the page lists them; reads are bounded and read-only. */
 const SOURCES: readonly AttentionSource[] = [
   {
     key: "refundsOwed",
     label: "Refunds the bookings owe",
-    money: true,
-    read: async (now, limitMs) => {
-      const where: Prisma.PaymentWhereInput = {
+    todo: "Send each refund from Refunds.",
+    runbook: "3-a-refund-is-not-landing",
+    ...tableQueue({
+      where: (now, limitMs): Prisma.PaymentWhereInput => ({
         refundOwedKey: { not: null },
         deletedAt: null,
         refundOwedAt: { lte: before(now, limitMs) },
-      };
-      const { rows, total } = await windowOf(
-        (order, take) =>
-          prisma.payment.findMany({
-            where,
-            orderBy: [{ refundOwedAt: order }, { id: order }],
-            take,
-            select: {
-              id: true,
-              refundOwedAt: true,
-              refundOwedAttempts: true,
-              refundOwedReason: true,
-            },
-          }),
-        () => prisma.payment.count({ where }),
-      );
-      return splitWindow(
-        rows.map((r) => {
-          const owedAt = (r.refundOwedAt ?? now).getTime();
-          return {
-            key: owedAt,
-            item: {
-              id: r.id,
-              state: "Refund owed",
-              ageMs: now.getTime() - owedAt,
-              attempts: r.refundOwedAttempts,
-              lastError: lastError(r.refundOwedReason),
-              links: [
-                tracePayment(r.id),
-                { label: "Refunds", path: "money/refunds" },
-              ],
-            },
-          };
+      }),
+      count: (where) => prisma.payment.count({ where }),
+      find: (where, skip, take) =>
+        prisma.payment.findMany({
+          where,
+          orderBy: [{ refundOwedAt: "asc" }, { id: "asc" }],
+          skip,
+          take,
+          select: {
+            id: true,
+            refundOwedAt: true,
+            refundOwedAttempts: true,
+            refundOwedReason: true,
+          },
         }),
-        total,
-      );
-    },
+      item: (r, now) => ({
+        id: r.id,
+        state: "Refund owed",
+        ageMs: now.getTime() - (r.refundOwedAt ?? now).getTime(),
+        attempts: r.refundOwedAttempts,
+        lastError: lastError(r.refundOwedReason),
+        links: [
+          tracePayment(r.id),
+          { label: "Refunds", path: "money/refunds" },
+        ],
+      }),
+    }),
   },
   {
     key: "parkedCaptures",
     label: "Captures parked for manual recovery",
-    money: true,
-    note: "A payment with a refund owed, pending or paid, or an open or lost dispute, is not listed here.",
-    read: async (now) => {
-      const where = PARKED_CAPTURE_WHERE;
-      const { rows, total } = await windowOf(
-        (order, take) =>
-          prisma.payment.findMany({
-            where,
-            orderBy: parkedCaptureOrder(order),
-            take,
-            select: {
-              id: true,
-              appointmentId: true,
-              description: true,
-              capturedAt: true,
-              createdAt: true,
-            },
-          }),
-        () => prisma.payment.count({ where }),
-      );
-      return splitWindow(
-        rows.map((p) => ({
-          key: p.createdAt.getTime(),
-          item: {
-            id: p.id,
-            state: p.appointmentId
-              ? "Parked, booking exists"
-              : "Parked, no booking",
-            ageMs: now.getTime() - parkedCaptureSince(p).getTime(),
-            attempts: null,
-            lastError: lastError(p.description),
-            links: [
-              {
-                label: "Payment",
-                path: `payments/${encodeURIComponent(p.id)}`,
-              },
-              tracePayment(p.id),
-            ],
+    todo: "Open the payment, then recover its booking or refund it.",
+    runbook: "1-a-buyer-paid-but-has-no-booking",
+    ...tableQueue({
+      where: () => PARKED_CAPTURE_WHERE,
+      count: (where) => prisma.payment.count({ where }),
+      find: (where, skip, take) =>
+        prisma.payment.findMany({
+          where,
+          orderBy: parkedCaptureOrder("asc"),
+          skip,
+          take,
+          select: {
+            id: true,
+            appointmentId: true,
+            description: true,
+            capturedAt: true,
+            createdAt: true,
           },
-        })),
-        total,
-      );
-    },
+        }),
+      item: (p, now) => ({
+        id: p.id,
+        state: p.appointmentId
+          ? "Parked, booking exists"
+          : "Parked, no booking",
+        ageMs: now.getTime() - parkedCaptureSince(p).getTime(),
+        attempts: null,
+        lastError: lastError(p.description),
+        links: [
+          { label: "Payment", path: `payments/${encodeURIComponent(p.id)}` },
+          tracePayment(p.id),
+        ],
+      }),
+    }),
   },
   {
     key: "unappliedCaptures",
     label: "Captures no booking can take",
-    money: true,
-    note: "Parked once per gateway payment and never refunded on their own. Refund to source returns what is still held to the card or UPI it came from; a row leaves when the gateway says its refund is processed.",
-    read: async (now) => {
-      const where: Prisma.ParkedCaptureWhereInput = {
+    todo: "Refund each one to the card or UPI it came from.",
+    ...tableQueue({
+      where: (): Prisma.ParkedCaptureWhereInput => ({
         status: { in: ["OPEN", "REFUND_PENDING"] },
-      };
-      const { rows, total } = await windowOf(
-        (order, take) =>
-          prisma.parkedCapture.findMany({
-            where,
-            orderBy: [{ createdAt: order }, { id: order }],
-            take,
-            select: {
-              gatewayPaymentId: true,
-              gatewayOrderId: true,
-              paymentId: true,
-              reason: true,
-              currency: true,
-              amountMinor: true,
-              refundedMinor: true,
-              status: true,
-              claimAmountMinor: true,
-              claimedAt: true,
-              createdAt: true,
-              refunds: {
-                where: { status: "PENDING" },
-                select: { amountMinor: true },
-              },
+      }),
+      count: (where) => prisma.parkedCapture.count({ where }),
+      find: (where, skip, take) =>
+        prisma.parkedCapture.findMany({
+          where,
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          skip,
+          take,
+          select: {
+            gatewayPaymentId: true,
+            gatewayOrderId: true,
+            paymentId: true,
+            reason: true,
+            currency: true,
+            amountMinor: true,
+            refundedMinor: true,
+            status: true,
+            claimAmountMinor: true,
+            claimedAt: true,
+            createdAt: true,
+            refunds: {
+              where: { status: "PENDING" },
+              select: { amountMinor: true },
             },
-          }),
-        () => prisma.parkedCapture.count({ where }),
-      );
-      return splitWindow(
-        rows.map((c) => {
-          const { state, action } = parkedCaptureAction(c, now);
-          return {
-            key: c.createdAt.getTime(),
-            item: {
-              id: c.gatewayPaymentId,
-              state,
-              ageMs: now.getTime() - c.createdAt.getTime(),
-              attempts: null,
-              lastError: parkedCaptureLine(c),
-              // The trace opens by the gateway payment id, which every parked capture has.
-              links: [
-                ...(c.paymentId
-                  ? [
-                      {
-                        label: "Payment",
-                        path: `payments/${encodeURIComponent(c.paymentId)}`,
-                      },
-                    ]
-                  : []),
-                tracePayment(c.gatewayPaymentId),
-              ],
-              action,
-            },
-          };
+          },
         }),
-        total,
-      );
-    },
+      item: (c, now) => {
+        const { state, action } = parkedCaptureAction(c, now);
+        return {
+          id: c.gatewayPaymentId,
+          state,
+          ageMs: now.getTime() - c.createdAt.getTime(),
+          attempts: null,
+          lastError: parkedCaptureLine(c),
+          // The trace opens by the gateway payment id, which every parked capture has.
+          links: [
+            ...(c.paymentId
+              ? [
+                  {
+                    label: "Payment",
+                    path: `payments/${encodeURIComponent(c.paymentId)}`,
+                  },
+                ]
+              : []),
+            tracePayment(c.gatewayPaymentId),
+          ],
+          action,
+        };
+      },
+    }),
   },
   {
     key: "stuckAutoRefunds",
     label: "Automatic refunds that gave up",
-    money: true,
-    note: "The retry sweep stopped after its attempts failed; refund by hand. A payment with a refund pending or paid is not listed here.",
-    read: async (now) => {
-      const where = STUCK_AUTO_REFUND_WHERE;
-      const { rows, total } = await windowOf(
-        (order, take) =>
-          prisma.payment.findMany({
-            where,
-            orderBy: parkedCaptureOrder(order),
-            take,
-            select: {
-              id: true,
-              description: true,
-              capturedAt: true,
-              createdAt: true,
-              _count: { select: { refunds: true } },
-            },
-          }),
-        () => prisma.payment.count({ where }),
-      );
-      return splitWindow(
-        rows.map((p) => ({
-          key: p.createdAt.getTime(),
-          item: {
-            id: p.id,
-            state: "Refund by hand",
-            ageMs: now.getTime() - parkedCaptureSince(p).getTime(),
-            attempts: p._count.refunds,
-            lastError: lastError(p.description),
-            links: [
-              {
-                label: "Payment",
-                path: `payments/${encodeURIComponent(p.id)}`,
-              },
-              tracePayment(p.id),
-              { label: "Refunds", path: "money/refunds" },
-            ],
+    todo: "Refund each payment by hand from Refunds.",
+    runbook: "3-a-refund-is-not-landing",
+    ...tableQueue({
+      where: () => STUCK_AUTO_REFUND_WHERE,
+      count: (where) => prisma.payment.count({ where }),
+      find: (where, skip, take) =>
+        prisma.payment.findMany({
+          where,
+          orderBy: parkedCaptureOrder("asc"),
+          skip,
+          take,
+          select: {
+            id: true,
+            description: true,
+            capturedAt: true,
+            createdAt: true,
+            _count: { select: { refunds: true } },
           },
-        })),
-        total,
-      );
-    },
+          relationLoadStrategy: "join",
+        }),
+      item: (p, now) => ({
+        id: p.id,
+        state: "Refund by hand",
+        ageMs: now.getTime() - parkedCaptureSince(p).getTime(),
+        attempts: p._count.refunds,
+        lastError: lastError(p.description),
+        links: [
+          { label: "Payment", path: `payments/${encodeURIComponent(p.id)}` },
+          tracePayment(p.id),
+          { label: "Refunds", path: "money/refunds" },
+        ],
+      }),
+    }),
   },
   {
     key: "refundedLiveBookings",
     label: "Fully refunded, booking still live",
-    money: true,
-    note: "A payment refunded in full only from the app is not listed here, and a booking leaves the list once it is cancelled or its sessions are over.",
-    read: async (now) => {
-      const { rows, total } = await windowOf(
-        readRefundedLiveBookings,
-        async () =>
-          countRowSchema.parse(
-            await prisma.$queryRaw(
-              Prisma.sql`SELECT count(*)::int AS total FROM (${REFUNDED_LIVE_BOOKINGS}) q`,
-            ),
-          )[0].total,
-      );
-      return splitWindow(
-        rows.map(({ payment: p, refundedAt, outsidePaise }) => ({
-          key: refundedAt.getTime(),
-          item: {
-            id: p.id,
-            state: refundedLiveSentence(p, outsidePaise),
-            ageMs: now.getTime() - refundedAt.getTime(),
-            attempts: null,
-            lastError: null,
-            links: [
-              ...(p.appointmentId
-                ? [
-                    {
-                      label: "Booking",
-                      path: `appointments?open=${encodeURIComponent(p.appointmentId)}`,
-                    },
-                  ]
-                : []),
-              {
-                label: "Payment",
-                path: `payments/${encodeURIComponent(p.id)}`,
-              },
-              tracePayment(p.id),
-            ],
-          },
-        })),
-        total,
-      );
-    },
+    todo: "End the booking if it should not go ahead; no further refund is due.",
+    counts: () => [
+      prisma.$queryRaw(
+        Prisma.sql`SELECT count(*)::int AS total FROM (${REFUNDED_LIVE_BOOKINGS}) q`,
+      ),
+    ],
+    rows: async (now, _limitMs, skip, take) =>
+      (await readRefundedLiveBookings(skip, take)).map(
+        ({ payment: p, refundedAt, outsidePaise }) => ({
+          id: p.id,
+          state: refundedLiveSentence(p, outsidePaise),
+          ageMs: now.getTime() - refundedAt.getTime(),
+          attempts: null,
+          lastError: null,
+          links: [
+            ...(p.appointmentId
+              ? [
+                  {
+                    label: "Booking",
+                    path: `appointments/${encodeURIComponent(p.appointmentId)}`,
+                  },
+                ]
+              : []),
+            { label: "Payment", path: `payments/${encodeURIComponent(p.id)}` },
+            tracePayment(p.id),
+          ],
+        }),
+      ),
   },
   {
     key: "payoutsStuck",
     label: "Payouts approved, in flight or failed",
-    money: true,
-    note: "Failed payouts are listed at any age.",
-    read: async (now, limitMs) => {
-      const where = {
-        OR: [
-          {
-            status: { in: [...STUCK_PAYOUT_STATUSES] },
-            updatedAt: { lte: before(now, limitMs) },
+    todo: "Open Payouts and read why each one has not been paid.",
+    runbook: "4-a-payout-was-not-paid",
+    counts: (now, limitMs) => {
+      const where = stuckPayoutWhere(now, limitMs);
+      return [
+        prisma.expertPayout.count({ where }),
+        prisma.organizationPayout.count({ where }),
+      ];
+    },
+    // Two tables share one order, so each gives its first `skip + take` rows and the merge is cut to the page.
+    rows: async (now, limitMs, skip, take) => {
+      const where = stuckPayoutWhere(now, limitMs);
+      const expert = await prisma.expertPayout.findMany({
+        where,
+        orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+        take: skip + take,
+        select: {
+          id: true,
+          status: true,
+          updatedAt: true,
+          retryCount: true,
+          failureReason: true,
+        },
+      });
+      const org = await prisma.organizationPayout.findMany({
+        where,
+        orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+        take: skip + take,
+        select: {
+          id: true,
+          status: true,
+          updatedAt: true,
+          failureReason: true,
+        },
+      });
+      const merged: KeyedItem[] = [
+        ...expert.map((p) => ({
+          key: p.updatedAt.getTime(),
+          item: {
+            id: p.id,
+            state: `Expert payout, ${words(p.status)}`,
+            ageMs: now.getTime() - p.updatedAt.getTime(),
+            attempts: p.retryCount,
+            lastError: lastError(p.failureReason),
+            // Every status, narrowed to this payout: the list opens on the ones awaiting approval.
+            links: [
+              {
+                label: "Payouts",
+                path: `money/payouts?status=all&q=${encodeURIComponent(p.id)}`,
+              },
+            ],
           },
-          { status: "FAILED" as const },
-        ],
-      };
-      const consultant = await windowOf(
-        (order, take) =>
-          prisma.expertPayout.findMany({
-            where,
-            orderBy: [{ updatedAt: order }, { id: order }],
-            take,
-            select: {
-              id: true,
-              status: true,
-              updatedAt: true,
-              retryCount: true,
-              failureReason: true,
-            },
-          }),
-        () => prisma.expertPayout.count({ where }),
-      );
-      const org = await windowOf(
-        (order, take) =>
-          prisma.organizationPayout.findMany({
-            where,
-            orderBy: [{ updatedAt: order }, { id: order }],
-            take,
-            select: {
-              id: true,
-              status: true,
-              updatedAt: true,
-              failureReason: true,
-            },
-          }),
-        () => prisma.organizationPayout.count({ where }),
-      );
-      return splitWindow(
-        [
-          ...consultant.rows.map((p) => ({
-            key: p.updatedAt.getTime(),
-            item: {
-              id: p.id,
-              state: `Expert payout ${p.status}`,
-              ageMs: now.getTime() - p.updatedAt.getTime(),
-              attempts: p.retryCount,
-              lastError: lastError(p.failureReason),
-              links: [{ label: "Payouts", path: "money/payouts" }],
-            },
-          })),
-          ...org.rows.map((p) => ({
-            key: p.updatedAt.getTime(),
-            item: {
-              id: p.id,
-              state: `Organisation payout ${p.status}`,
-              ageMs: now.getTime() - p.updatedAt.getTime(),
-              attempts: null,
-              lastError: lastError(p.failureReason),
-              links: [{ label: "Org payouts", path: "money/org-payouts" }],
-            },
-          })),
-        ],
-        consultant.total + org.total,
-      );
+        })),
+        ...org.map((p) => ({
+          key: p.updatedAt.getTime(),
+          item: {
+            id: p.id,
+            state: `Organisation payout, ${words(p.status)}`,
+            ageMs: now.getTime() - p.updatedAt.getTime(),
+            attempts: null,
+            lastError: lastError(p.failureReason),
+            links: [
+              {
+                label: "Organisation payouts",
+                path: "money/payouts?tab=organisations",
+              },
+            ],
+          },
+        })),
+      ];
+      return merged
+        .toSorted(byKeyThenId)
+        .slice(skip, skip + take)
+        .map((r) => r.item);
     },
   },
   {
     key: "dunningNotices",
     label: "Overdue invoice notices not sent",
-    money: true,
-    read: async (now, limitMs) => {
-      const reminderDue = before(now, REMINDER_INTERVAL_MS + limitMs);
-      const where: Prisma.OrganizationInvoiceWhereInput = {
-        organization: { status: { in: [...DUNNABLE_ORG_STATUSES] } },
-        OR: [
-          {
-            status: "ISSUED",
-            markedOverdueAt: null,
-            dueDate: { lte: before(now, limitMs) },
-          },
-          {
-            status: "OVERDUE",
-            dunningReminderCount: { lt: MAX_REMINDERS },
-            OR: [
-              { lastDunningReminderAt: { lte: reminderDue } },
-              {
-                lastDunningReminderAt: null,
-                markedOverdueAt: { lte: reminderDue },
-              },
-            ],
-          },
-        ],
-      };
-      const { rows, total } = await windowOf(
-        (order, take) =>
-          prisma.organizationInvoice.findMany({
-            where,
-            orderBy: [{ dueDate: order }, { id: order }],
-            take,
-            select: {
-              id: true,
-              invoiceNumber: true,
-              status: true,
-              dueDate: true,
-              markedOverdueAt: true,
-              lastDunningReminderAt: true,
-              dunningReminderCount: true,
+    todo: "Run the Dunning job from All jobs.",
+    runbook: "7-an-invoice-is-overdue-escalating-wrongly-or-not-generated",
+    ...tableQueue({
+      where: (now, limitMs): Prisma.OrganizationInvoiceWhereInput => {
+        const reminderDue = before(now, REMINDER_INTERVAL_MS + limitMs);
+        return {
+          organization: { status: { in: [...DUNNABLE_ORG_STATUSES] } },
+          OR: [
+            {
+              status: "ISSUED",
+              markedOverdueAt: null,
+              dueDate: { lte: before(now, limitMs) },
             },
-          }),
-        () => prisma.organizationInvoice.count({ where }),
-      );
-      return splitWindow(
-        rows.map((i) => {
-          const anchor = i.lastDunningReminderAt ?? i.markedOverdueAt;
-          const duePoint =
-            i.status === "ISSUED" || !anchor
-              ? i.dueDate.getTime()
-              : anchor.getTime() + REMINDER_INTERVAL_MS;
-          return {
-            key: i.dueDate.getTime(),
-            item: {
-              id: i.id,
-              state:
-                i.status === "ISSUED"
-                  ? `${i.invoiceNumber}: overdue notice not sent`
-                  : `${i.invoiceNumber}: reminder ${i.dunningReminderCount + 1} not sent`,
-              ageMs: now.getTime() - duePoint,
-              attempts: i.dunningReminderCount,
-              lastError: null,
-              links: [{ label: "Invoices", path: "invoices" }],
+            {
+              status: "OVERDUE",
+              dunningReminderCount: { lt: MAX_REMINDERS },
+              OR: [
+                { lastDunningReminderAt: { lte: reminderDue } },
+                {
+                  lastDunningReminderAt: null,
+                  markedOverdueAt: { lte: reminderDue },
+                },
+              ],
             },
-          };
+          ],
+        };
+      },
+      count: (where) => prisma.organizationInvoice.count({ where }),
+      find: (where, skip, take) =>
+        prisma.organizationInvoice.findMany({
+          where,
+          orderBy: [{ dueDate: "asc" }, { id: "asc" }],
+          skip,
+          take,
+          select: {
+            id: true,
+            invoiceNumber: true,
+            status: true,
+            dueDate: true,
+            markedOverdueAt: true,
+            lastDunningReminderAt: true,
+            dunningReminderCount: true,
+          },
         }),
-        total,
-      );
-    },
+      item: (i, now) => {
+        const anchor = i.lastDunningReminderAt ?? i.markedOverdueAt;
+        const duePoint =
+          i.status === "ISSUED" || !anchor
+            ? i.dueDate.getTime()
+            : anchor.getTime() + REMINDER_INTERVAL_MS;
+        return {
+          id: i.id,
+          state:
+            i.status === "ISSUED"
+              ? `${i.invoiceNumber}: overdue notice not sent`
+              : `${i.invoiceNumber}: reminder ${i.dunningReminderCount + 1} not sent`,
+          ageMs: now.getTime() - duePoint,
+          attempts: i.dunningReminderCount,
+          lastError: null,
+          links: [
+            { label: "Invoices", path: "invoices" },
+            { label: "All jobs", path: "system-jobs?tab=jobs" },
+          ],
+        };
+      },
+    }),
   },
   {
     key: "disputesDue",
     label: "Disputes inside their response window",
-    money: true,
+    todo: "Respond to each dispute before its deadline.",
     deadline: true,
-    read: async (now) => {
-      const where: Prisma.DisputeWhereInput = {
+    ...tableQueue({
+      where: (now): Prisma.DisputeWhereInput => ({
         status: { in: [...RESPONSE_DUE_DISPUTE_STATUSES] },
         dueBy: { lte: new Date(now.getTime() + DISPUTE_RESPONSE_LEAD_MS) },
-      };
-      const { rows, total } = await windowOf(
-        (order, take) =>
-          prisma.dispute.findMany({
-            where,
-            orderBy: [{ dueBy: order }, { id: order }],
-            take,
-            select: { id: true, paymentId: true, status: true, dueBy: true },
-          }),
-        () => prisma.dispute.count({ where }),
-      );
-      // Measured from the deadline itself; only the listing opens 48 h early.
-      return splitWindow(
-        rows.map((d) => {
-          const dueBy = (d.dueBy ?? now).getTime();
-          return {
-            key: dueBy,
-            item: {
-              id: d.id,
-              state: d.status,
-              ageMs: now.getTime() - dueBy,
-              attempts: null,
-              lastError: null,
-              links: [
-                tracePayment(d.paymentId),
-                { label: "Disputes", path: "money/disputes" },
-              ],
-            },
-          };
+      }),
+      count: (where) => prisma.dispute.count({ where }),
+      find: (where, skip, take) =>
+        prisma.dispute.findMany({
+          where,
+          orderBy: [{ dueBy: "asc" }, { id: "asc" }],
+          skip,
+          take,
+          select: { id: true, paymentId: true, status: true, dueBy: true },
         }),
-        total,
-      );
-    },
+      // Measured from the deadline itself; only the listing opens 48 h early.
+      item: (d, now) => ({
+        id: d.id,
+        state: `Dispute, ${words(d.status)}`,
+        ageMs: now.getTime() - (d.dueBy ?? now).getTime(),
+        attempts: null,
+        lastError: null,
+        links: [
+          { label: "Dispute", path: `disputes/${encodeURIComponent(d.id)}` },
+          tracePayment(d.paymentId),
+        ],
+      }),
+    }),
   },
   {
     key: "webhookEvents",
     label: "Gateway webhooks not processed",
-    money: false,
-    note: "Events the sweep gave up on after 7 days, or marked permanent, stay listed until the audited requeue door puts them back in the queue.",
-    read: async (now, limitMs) => {
-      const where: Prisma.WebhookEventWhereInput = {
+    todo: "Requeue the events that gave up; the rest are still being retried.",
+    ...tableQueue({
+      where: (now, limitMs): Prisma.WebhookEventWhereInput => ({
         processed: false,
         receivedAt: { lte: before(now, limitMs) },
-      };
-      const { rows, total } = await windowOf(
-        (order, take) =>
-          prisma.webhookEvent.findMany({
-            where,
-            orderBy: [{ receivedAt: order }, { id: order }],
-            take,
-            select: {
-              id: true,
-              eventType: true,
-              receivedAt: true,
-              deferCount: true,
-              error: true,
-            },
-          }),
-        () => prisma.webhookEvent.count({ where }),
-      );
-      return splitWindow(
-        rows.map((w) => ({
-          key: w.receivedAt.getTime(),
-          item: {
-            id: w.id,
-            state: w.eventType,
-            ageMs: now.getTime() - w.receivedAt.getTime(),
-            attempts: w.deferCount,
-            lastError: lastError(w.error),
-            links: [{ label: "System jobs", path: "system-jobs" }],
+      }),
+      count: (where) => prisma.webhookEvent.count({ where }),
+      find: (where, skip, take) =>
+        prisma.webhookEvent.findMany({
+          where,
+          orderBy: [{ receivedAt: "asc" }, { id: "asc" }],
+          skip,
+          take,
+          select: {
+            id: true,
+            eventType: true,
+            receivedAt: true,
+            deferCount: true,
+            error: true,
           },
-        })),
-        total,
-      );
-    },
+        }),
+      item: (w, now) => ({
+        id: w.id,
+        state: `${w.eventType} event`,
+        ageMs: now.getTime() - w.receivedAt.getTime(),
+        attempts: w.deferCount,
+        lastError: lastError(w.error),
+        links: [{ label: "All jobs", path: "system-jobs?tab=jobs" }],
+        // The requeue route takes only an event the retries no longer own.
+        action: isTerminalWebhookError(w.error)
+          ? { kind: "webhookRequeue", webhookEventId: w.id }
+          : undefined,
+      }),
+    }),
   },
   {
     key: "emailRetries",
-    label: "Emails overdue or dead-lettered",
-    money: false,
-    note: "Dead letters are listed at any age; holds and recipient refusals are not.",
-    read: async (now, limitMs) => {
-      const cutoff = before(now, limitMs);
-      const where: Prisma.EmailOutboxWhereInput = {
-        OR: [
-          { status: { in: [...RETRYING] }, nextRetryAt: { lte: cutoff } },
-          {
-            status: { in: [...RETRYING] },
-            nextRetryAt: null,
-            createdAt: { lte: cutoff },
+    label: "Emails that failed or are overdue",
+    todo: "Retry the emails that gave up; the rest are still being retried.",
+    ...tableQueue({
+      where: (now, limitMs): Prisma.EmailOutboxWhereInput => ({
+        OR: [...retryDue(before(now, limitMs)), DEAD_LETTER_EMAIL_WHERE],
+      }),
+      count: (where) => prisma.emailOutbox.count({ where }),
+      find: (where, skip, take) =>
+        prisma.emailOutbox.findMany({
+          where,
+          orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+          skip,
+          take,
+          select: {
+            id: true,
+            recipient: true,
+            emailType: true,
+            status: true,
+            attempts: true,
+            lastError: true,
+            nextRetryAt: true,
+            resendId: true,
+            sentAt: true,
+            firstAttemptAt: true,
+            createdAt: true,
+            updatedAt: true,
           },
-          DEAD_LETTER_EMAIL_WHERE,
-        ],
-      };
-      const { rows, total } = await windowOf(
-        (order, take) =>
-          prisma.emailOutbox.findMany({
-            where,
-            orderBy: [{ updatedAt: order }, { id: order }],
-            take,
-            select: {
-              id: true,
-              emailType: true,
-              status: true,
-              attempts: true,
-              lastError: true,
-              nextRetryAt: true,
-              createdAt: true,
-              updatedAt: true,
-            },
-          }),
-        () => prisma.emailOutbox.count({ where }),
-      );
-      return splitWindow(
-        rows.map((e) => ({
-          key: e.updatedAt.getTime(),
-          item: {
-            id: e.id,
-            state: `${e.emailType} ${e.status}`,
-            ageMs:
-              now.getTime() -
-              (e.status === "DEAD_LETTER"
-                ? e.updatedAt
-                : (e.nextRetryAt ?? e.createdAt)
-              ).getTime(),
-            attempts: e.attempts,
-            lastError: lastError(e.lastError),
-            links: [{ label: "Compliance", path: "compliance" }],
-          },
-        })),
-        total,
-      );
-    },
+        }),
+      item: (e, now) => {
+        const refusal = emailReplayRefusal(e, now);
+        const gaveUp = e.status === "DEAD_LETTER";
+        return {
+          id: e.id,
+          state: sentence(
+            `${words(e.emailType)} email to ${e.recipient}, ${retryState(e.status)}`,
+          ),
+          ageMs:
+            now.getTime() -
+            (gaveUp ? e.updatedAt : (e.nextRetryAt ?? e.createdAt)).getTime(),
+          attempts: e.attempts,
+          lastError: lastError(e.lastError),
+          links: [{ label: "All jobs", path: "system-jobs?tab=jobs" }],
+          // The replay route refuses the rest; a message that gave up says why.
+          ...(gaveUp && refusal
+            ? { note: EMAIL_REPLAY_EXPLANATIONS[refusal] }
+            : {}),
+          action:
+            refusal === null
+              ? { kind: "emailRetry", emailId: e.id }
+              : undefined,
+        };
+      },
+    }),
   },
   {
     key: "notificationRetries",
-    label: "Bell notifications overdue or dead-lettered",
-    money: false,
-    note: "Dead letters are listed at any age.",
-    read: async (now, limitMs) => {
-      const cutoff = before(now, limitMs);
-      const where: Prisma.NotificationOutboxWhereInput = {
-        OR: [
-          { status: { in: [...RETRYING] }, nextRetryAt: { lte: cutoff } },
-          {
-            status: { in: [...RETRYING] },
-            nextRetryAt: null,
-            createdAt: { lte: cutoff },
+    label: "In-app notifications that failed or are overdue",
+    todo: "Run Send in-app notifications from All jobs to retry the overdue ones.",
+    ...tableQueue({
+      where: (now, limitMs): Prisma.NotificationOutboxWhereInput => ({
+        OR: [...retryDue(before(now, limitMs)), DEAD_LETTER_BELL_WHERE],
+      }),
+      count: (where) => prisma.notificationOutbox.count({ where }),
+      find: (where, skip, take) =>
+        prisma.notificationOutbox.findMany({
+          where,
+          orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+          skip,
+          take,
+          select: {
+            id: true,
+            workflowId: true,
+            status: true,
+            attempts: true,
+            lastError: true,
+            nextRetryAt: true,
+            createdAt: true,
+            updatedAt: true,
           },
-          DEAD_LETTER_BELL_WHERE,
-        ],
-      };
-      const { rows, total } = await windowOf(
-        (order, take) =>
-          prisma.notificationOutbox.findMany({
-            where,
-            orderBy: [{ updatedAt: order }, { id: order }],
-            take,
-            select: {
-              id: true,
-              workflowId: true,
-              status: true,
-              attempts: true,
-              lastError: true,
-              nextRetryAt: true,
-              createdAt: true,
-              updatedAt: true,
-            },
-          }),
-        () => prisma.notificationOutbox.count({ where }),
-      );
-      return splitWindow(
-        rows.map((n) => ({
-          key: n.updatedAt.getTime(),
-          item: {
-            id: n.id,
-            state: `${n.workflowId} ${n.status}`,
-            ageMs:
-              now.getTime() -
-              (n.status === "DEAD_LETTER"
-                ? n.updatedAt
-                : (n.nextRetryAt ?? n.createdAt)
-              ).getTime(),
-            attempts: n.attempts,
-            lastError: lastError(n.lastError),
-            links: [{ label: "System jobs", path: "system-jobs" }],
-          },
-        })),
-        total,
-      );
-    },
+        }),
+      item: (n, now) => ({
+        id: n.id,
+        state: sentence(
+          `${n.workflowId.replace(/[-_]+/g, " ")} notification, ${retryState(n.status)}`,
+        ),
+        ageMs:
+          now.getTime() -
+          (n.status === "DEAD_LETTER"
+            ? n.updatedAt
+            : (n.nextRetryAt ?? n.createdAt)
+          ).getTime(),
+        attempts: n.attempts,
+        lastError: lastError(n.lastError),
+        links: [{ label: "All jobs", path: "system-jobs?tab=jobs" }],
+      }),
+    }),
   },
 ];
 
+const queueSizeSchema = z.union([
+  z.number(),
+  countRowSchema.transform(([row]) => row.total),
+]);
+
+/** A queue's size: the sum of its count statements' answers. */
+const sizeOf = (values: unknown[]): number =>
+  values.reduce<number>((sum, v) => sum + queueSizeSchema.parse(v), 0);
+
 /**
- * The stuck items of every watched queue, read-only and in sequence for
- * `PG_POOL_MAX=1`: eleven statements while each table fits the cap, two more
- * (newest rows and a count) for each table that overflows it, and one more for
- * each window of refunded live bookings that names a payment.
+ * One page of a queue. A first page that fits is its own total, in one
+ * statement per table; any other page also runs the queue's counts. A page
+ * past the end of a queue that has shrunk reads as its last page.
+ */
+async function readPage(
+  source: AttentionSource,
+  now: Date,
+  page: number,
+): Promise<AttentionPage> {
+  const limitMs = LIMITS_MS[source.key];
+  const skip = (page - 1) * BACKLOG_PAGE_SIZE;
+  const rows = await source.rows(now, limitMs, skip, BACKLOG_PAGE_SIZE + 1);
+  if (page === 1 && rows.length <= BACKLOG_PAGE_SIZE) {
+    return { rows, total: rows.length, page };
+  }
+  const counted: unknown[] = [];
+  for (const count of source.counts(now, limitMs)) counted.push(await count);
+  const total = sizeOf(counted);
+  if (rows.length === 0) {
+    const lastPage = Math.max(1, Math.ceil(total / BACKLOG_PAGE_SIZE));
+    return readPage(source, now, Math.min(page - 1, lastPage));
+  }
+  const shown = rows.slice(0, BACKLOG_PAGE_SIZE);
+  // The count is not a snapshot of the page read, so it never says fewer than the page shows.
+  return { rows: shown, total: Math.max(total, skip + shown.length), page };
+}
+
+const QUEUE_KEYS: ReadonlySet<string> = new Set(SOURCES.map((s) => s.key));
+
+/** Whether a `?queue=` value names a watched queue. */
+export function isAttentionQueueKey(value: string): value is AttentionQueueKey {
+  return QUEUE_KEYS.has(value);
+}
+
+/**
+ * Every watched queue's stuck items, oldest first, read-only and in sequence
+ * for `PG_POOL_MAX=1`. `pages` names the page of any queue not on its first.
  */
 export async function readNeedsAttention(
   now = new Date(),
+  pages: Partial<Record<AttentionQueueKey, number>> = {},
 ): Promise<AttentionQueue[]> {
   const queues: AttentionQueue[] = [];
   for (const source of SOURCES) {
-    const limitMs = LIMITS_MS[source.key];
-    let items: AttentionItems | null;
+    let items: AttentionPage | null;
     try {
-      items = await source.read(now, limitMs);
+      items = await readPage(source, now, pages[source.key] ?? 1);
     } catch (err) {
       console.warn(
         `[needs-attention] ${source.key} read failed:`,
@@ -955,12 +970,27 @@ export async function readNeedsAttention(
     queues.push({
       key: source.key,
       label: source.label,
-      money: source.money,
+      todo: source.todo,
+      runbookUrl: source.runbook ? `${RUNBOOKS_URL}#${source.runbook}` : null,
       deadline: source.deadline ?? false,
-      limitMs,
-      note: source.note,
       items,
     });
   }
   return queues;
+}
+
+/**
+ * The size of the whole backlog as statements a caller batches, with the fold
+ * of their answers: the same `where` per queue as the pages above.
+ */
+export function backlogCountReads(now = new Date()): {
+  reads: PrismaPromise<unknown>[];
+  total: (values: unknown[]) => number;
+} {
+  return {
+    reads: SOURCES.flatMap((source) =>
+      source.counts(now, LIMITS_MS[source.key]),
+    ),
+    total: sizeOf,
+  };
 }

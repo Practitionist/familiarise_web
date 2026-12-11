@@ -1866,7 +1866,7 @@ The route records the lead before sending the sales inquiry through guarded emai
 
 #### 6.7.2. Backoffice lead component
 
-The page at `app/dashboard/(backoffice)/[tree]/leads/page.tsx` calls `requireBackofficePage("leads.manage", tree)` and renders `components/admin/LeadsManagement.tsx`. The list API, `app/api/admin/leads/route.ts`, checks privileged authentication, validates an optional status, and returns a newest-first cursor page of up to fifty leads. The mutation API, `app/api/admin/leads/[leadId]/route.ts`, validates the requested status, rate-limits the privileged operator, and conditionally changes only an allowed prior state.
+Leads are the Leads tab of the back-office Organizations page (`components/dashboard/backoffice/organizations/LeadsTab.tsx`), shown to a viewer who holds `leads.manage`. The list API, `app/api/admin/leads/route.ts`, checks privileged authentication, validates an optional status and a search over organisation, contact name and email, and returns a newest-first page with the count of leads in each status under that search. The mutation API, `app/api/admin/leads/[leadId]/route.ts`, validates the requested status, rate-limits the privileged operator, and conditionally changes only an allowed prior state.
 
 | Current state             | Permitted next state      | Meaning                                                                |
 | ------------------------- | ------------------------- | ---------------------------------------------------------------------- |

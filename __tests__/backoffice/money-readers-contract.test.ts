@@ -53,7 +53,6 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     dispute: {
       count: async () => 1,
-      groupBy: async () => [],
       findMany: mockSpy("dispute", () => [
         {
           id: "d1",
@@ -68,6 +67,7 @@ jest.mock("../../lib/prisma", () => ({
           payment: {
             id: "pay-1",
             paymentIntent: "order_1",
+            gatewayPaymentId: "pay_1",
             user: mockBuyer,
             appointment: mockAppointment,
           },
@@ -230,14 +230,14 @@ beforeEach(() => {
   mockViewer.role = "STAFF";
 });
 
-/** The page read; the urgent-banner read beside it takes no page. */
+/** The page read. */
 const disputePageCall = () =>
   mockCalls.dispute.find((args) => (args as { take?: number }).take);
 
 describe("disputes list", () => {
   it("names the buyer and booking and withholds the email from staff", async () => {
     const page = disputeListPageSchema.parse(
-      await get(disputesGet, "/api/admin/disputes?status=WON"),
+      await get(disputesGet, "/api/admin/disputes?state=won"),
     );
     expect(page.disputes[0].payment).toMatchObject({
       buyer: { name: "Priya Anderson" },
@@ -255,7 +255,7 @@ describe("disputes list", () => {
 
   it("sends the email to a viewer holding disputes.manage", async () => {
     mockViewer.role = "ADMIN";
-    await get(disputesGet, "/api/admin/disputes?status=WON");
+    await get(disputesGet, "/api/admin/disputes?state=won");
     const select = (
       disputePageCall() as {
         select: {
@@ -362,7 +362,7 @@ it("ties on the pay-by date and creation break by id, so payout pages never over
 });
 
 it("disputes order each page with an id tie-break", async () => {
-  await get(disputesGet, "/api/admin/disputes?status=WON");
+  await get(disputesGet, "/api/admin/disputes?state=won");
   expect((disputePageCall() as { orderBy: unknown[] }).orderBy).toEqual([
     { createdAt: "desc" },
     { id: "desc" },

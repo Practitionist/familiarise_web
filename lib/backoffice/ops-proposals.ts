@@ -7,6 +7,7 @@
 import type { OpsActionProposalStatus, Prisma } from "@prisma/client";
 
 import prisma, { type Tx } from "@/lib/prisma";
+import { can, type BackofficeCapability } from "./capability";
 import type { ProposalPage } from "./money-list-schemas";
 import { OpsRefusal } from "./ops-refusal-error";
 import { resolveTargets, targetKey } from "./target-refs";
@@ -17,6 +18,29 @@ export const PROPOSAL_TTL_MS = 24 * 60 * 60 * 1000;
 /** Active ADMINs, counted as the fee-schedule approval counts them. */
 export function countActiveAdmins(db: Pick<Tx, "user">): Promise<number> {
   return db.user.count({ where: { role: "ADMIN", banned: false } });
+}
+
+/**
+ * Whether Approvals has a use: a second admin exists to approve, or a proposal
+ * is still open. One count while two admins are active, two otherwise.
+ */
+export async function approvalsInUse(
+  db: Pick<Tx, "user" | "opsActionProposal">,
+  now: Date,
+): Promise<boolean> {
+  if ((await countActiveAdmins(db)) >= 2) return true;
+  const open = await db.opsActionProposal.count({
+    where: proposalStatusWhere("PROPOSED", now),
+  });
+  return open > 0;
+}
+
+/** Whether this viewer is shown the Approvals tab: they may decide a proposal, and Approvals has a use. */
+export async function approvalsShownTo(
+  cap: Pick<BackofficeCapability, "role" | "audience">,
+  now: Date,
+): Promise<boolean> {
+  return can(cap, "payments.manage") ? approvalsInUse(prisma, now) : false;
 }
 
 /** True when the amount needs a second ADMIN; a NaN amount fails closed. */

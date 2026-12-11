@@ -45,6 +45,8 @@ export interface ResponsiveTableProps<T> {
   rows: T[];
   getRowId: (row: T) => string;
   selectable?: boolean;
+  /** With `selectable`: the rows that get a checkbox; every row when absent. */
+  isRowSelectable?: (row: T) => boolean;
   selectedIds?: Set<string>;
   onToggle?: (id: string) => void;
   onToggleAll?: () => void;
@@ -190,7 +192,7 @@ function LoadingBody({
 }
 
 /**
- * The dashboard list primitive (#1527 §15, "DataTable"): a real table at the
+ * The dashboard list primitive ("DataTable"): a real table at the
  * breakpoint and stacked cards below it, with loading, error and empty states,
  * keyboard-operable rows, optional sorting and a bulk bar.
  */
@@ -199,6 +201,7 @@ export function ResponsiveTable<T>({
   rows,
   getRowId,
   selectable,
+  isRowSelectable,
   selectedIds,
   onToggle,
   onToggleAll,
@@ -220,6 +223,7 @@ export function ResponsiveTable<T>({
 }: ResponsiveTableProps<T>) {
   const sw = SWITCH[breakpoint];
   const isSelected = (id: string) => selectedIds?.has(id) ?? false;
+  const canSelect = (row: T) => isRowSelectable?.(row) ?? true;
 
   const primary = columns.find((c) => c.primary);
   const linkColumnKey = (primary ?? columns[0])?.key;
@@ -332,11 +336,13 @@ export function ResponsiveTable<T>({
                   >
                     {selectable && (
                       <TableCell onClick={(e) => e.stopPropagation()}>
-                        <Checkbox
-                          checked={isSelected(id)}
-                          onCheckedChange={() => onToggle?.(id)}
-                          aria-label="Select row"
-                        />
+                        {canSelect(row) && (
+                          <Checkbox
+                            checked={isSelected(id)}
+                            onCheckedChange={() => onToggle?.(id)}
+                            aria-label="Select row"
+                          />
+                        )}
                       </TableCell>
                     )}
                     {columns.map((col) => (
@@ -381,7 +387,7 @@ export function ResponsiveTable<T>({
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-start gap-3">
-                      {selectable && (
+                      {selectable && canSelect(row) && (
                         <span
                           className="pt-0.5"
                           onClick={(e) => e.stopPropagation()}
@@ -443,7 +449,7 @@ export function ResponsiveTable<T>({
   );
 }
 
-/** The #1527 name for the same primitive. */
+/** Another name for the same primitive. */
 export const DataTable = ResponsiveTable;
 export type DataTableProps<T> = ResponsiveTableProps<T>;
 export type DataTableColumn<T> = ResponsiveColumn<T>;

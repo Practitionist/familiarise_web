@@ -4,13 +4,29 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma, RefundStatus, PaymentGateway } from "@prisma/client";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import {
+  CSV_EXPORT_ROW_CAP,
+  csvExportResponse,
+  csvOperatorTime,
+  csvRupees,
+  type CsvColumn,
+} from "@/lib/backoffice/csv-export";
+import { listDateRangeShape } from "@/lib/backoffice/list-date-range";
 import { readPageParams } from "@/lib/backoffice/list-paging";
-import type { RefundListItem } from "@/lib/backoffice/money-list-schemas";
+import { refundStatusDayWhere } from "@/lib/backoffice/money-list-filters";
+import type {
+  PersonRef,
+  RefundListItem,
+} from "@/lib/backoffice/money-list-schemas";
 import {
   PARTIAL_SEARCH_COUNT_CAP,
   refundSearch,
 } from "@/lib/backoffice/money-search";
+import { refundRequesters } from "@/lib/backoffice/refund-requesters";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
+import { gatewayLabel } from "@/lib/labels/money-labels";
+import { SESSION_TYPE_LABEL } from "@/lib/labels/org-labels";
+import { refundStatusBadge } from "@/lib/labels/session-labels";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
 import {
@@ -43,6 +59,8 @@ const RefundFiltersSchema = z.object({
   status: z.nativeEnum(RefundStatus).optional(),
   gateway: z.nativeEnum(PaymentGateway).optional(),
   search: z.string().trim().max(200).optional(),
+  format: z.enum(["csv"]).optional(),
+  ...listDateRangeShape,
 });
 
 /** Allowlist: gateway metadata and failure text never leave the server. */
@@ -55,15 +73,92 @@ const REFUND_LIST_SELECT = {
   reason: true,
   paymentGateway: true,
   createdAt: true,
+  // Read for who started the refund; the object itself is never sent.
+  metadata: true,
+  supportRecommendation: {
+    select: { supportCase: { select: { id: true, referenceNumber: true } } },
+  },
   payment: {
     select: {
       id: true,
       paymentIntent: true,
+      gatewayPaymentId: true,
       user: { select: { id: true, name: true, email: true } },
       appointment: { select: BOOKING_TITLE_SELECT },
     },
   },
 } satisfies Prisma.RefundSelect;
+
+/** The one joined read behind a list page and its CSV export, newest first. */
+const readRefunds = (
+  where: Prisma.RefundWhereInput,
+  range: { skip?: number; take: number },
+) =>
+  prisma.refund.findMany({
+    relationLoadStrategy: "join",
+    where,
+    ...range,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: REFUND_LIST_SELECT,
+  });
+
+/** Field by field, so the body is the allowlist whatever the row carries. */
+function toRefundListItem(
+  { payment, ...r }: Awaited<ReturnType<typeof readRefunds>>[number],
+  requesters: Map<string, PersonRef>,
+): RefundListItem {
+  return {
+    id: r.id,
+    refundId: r.refundId,
+    amountPaise: Number(r.amountPaise),
+    currency: r.currency,
+    status: r.status,
+    reason: r.reason,
+    paymentGateway: r.paymentGateway,
+    createdAt: r.createdAt.toISOString(),
+    requestedBy: requesters.get(r.id) ?? null,
+    supportCase: r.supportRecommendation?.supportCase ?? null,
+    payment: payment && {
+      id: payment.id,
+      paymentIntent: payment.paymentIntent,
+      gatewayPaymentId: payment.gatewayPaymentId,
+      buyer: payment.user && {
+        id: payment.user.id,
+        name: payment.user.name,
+        email: payment.user.email,
+      },
+      booking: bookingRefOf(payment.appointment),
+    },
+  };
+}
+
+/** Every column reads the list item, so a file holds nothing the list does not send. */
+const REFUND_CSV_COLUMNS: CsvColumn<RefundListItem>[] = [
+  { header: "Created (IST)", cell: (r) => csvOperatorTime(r.createdAt) },
+  { header: "Buyer name", cell: (r) => r.payment?.buyer?.name },
+  { header: "Buyer email", cell: (r) => r.payment?.buyer?.email },
+  { header: "Booking", cell: (r) => r.payment?.booking?.title },
+  {
+    header: "Booking type",
+    cell: (r) =>
+      r.payment?.booking && SESSION_TYPE_LABEL[r.payment.booking.type],
+  },
+  { header: "Amount", cell: (r) => csvRupees(r.amountPaise) },
+  { header: "Currency", cell: (r) => r.currency },
+  { header: "Status", cell: (r) => refundStatusBadge(r.status).label },
+  { header: "Reason", cell: (r) => r.reason },
+  {
+    header: "Requested by",
+    cell: (r) => r.requestedBy?.name ?? r.requestedBy?.email,
+  },
+  { header: "Support case", cell: (r) => r.supportCase?.referenceNumber },
+  { header: "Gateway", cell: (r) => gatewayLabel(r.paymentGateway) },
+  { header: "Refund ID", cell: (r) => r.refundId },
+  { header: "Payment ID", cell: (r) => r.payment?.gatewayPaymentId },
+  { header: "Order ID", cell: (r) => r.payment?.paymentIntent },
+  { header: "Payment record ID", cell: (r) => r.payment?.id },
+  { header: "Record ID", cell: (r) => r.id },
+];
 
 export async function GET(req: NextRequest) {
   try {
@@ -75,6 +170,9 @@ export async function GET(req: NextRequest) {
       status: searchParams.get("status") || undefined,
       gateway: searchParams.get("gateway") || undefined,
       search: searchParams.get("search") || undefined,
+      format: searchParams.get("format") || undefined,
+      from: searchParams.get("from") || undefined,
+      to: searchParams.get("to") || undefined,
     });
     if (!filters.success) {
       return NextResponse.json(
@@ -82,63 +180,46 @@ export async function GET(req: NextRequest) {
         { status: 400 },
       );
     }
-    const { status, gateway, search } = filters.data;
-    const { page, limit, skip } = readPageParams(searchParams);
+    const { status, gateway, search, format, from, to } = filters.data;
 
     const found = search ? refundSearch(search) : null;
     const where: Prisma.RefundWhereInput = {
-      ...(status ? { status } : {}),
+      ...refundStatusDayWhere({ status, from, to }),
       ...(gateway ? { paymentGateway: gateway } : {}),
       ...found?.where,
     };
 
-    // The status counts are dashboard-wide, unfiltered by search or gateway.
-    const [rows, total, pendingCount, succeededCount, failedCount] =
-      await Promise.all([
-        prisma.refund.findMany({
-          relationLoadStrategy: "join",
-          where,
-          skip,
-          take: limit,
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          select: REFUND_LIST_SELECT,
-        }),
-        // A fragment search scans, so its count stops at the cap.
-        prisma.refund.count({
-          where,
-          ...(found?.partial ? { take: PARTIAL_SEARCH_COUNT_CAP } : {}),
-        }),
-        prisma.refund.count({ where: { status: "PENDING" } }),
-        prisma.refund.count({ where: { status: "SUCCEEDED" } }),
-        prisma.refund.count({ where: { status: "FAILED" } }),
-      ]);
+    // The list's own filter and order with no paging; one row past the cap shows the export is incomplete.
+    if (format === "csv") {
+      const rows = await readRefunds(where, { take: CSV_EXPORT_ROW_CAP + 1 });
+      const requesters = await refundRequesters(rows);
+      return csvExportResponse(
+        "refunds",
+        rows.map((row) => toRefundListItem(row, requesters)),
+        REFUND_CSV_COLUMNS,
+      );
+    }
 
-    // Field by field, so the body is the allowlist whatever the row carries.
-    const refunds = rows.map(({ payment, ...r }): RefundListItem => ({
-      id: r.id,
-      refundId: r.refundId,
-      amountPaise: Number(r.amountPaise),
-      currency: r.currency,
-      status: r.status,
-      reason: r.reason,
-      paymentGateway: r.paymentGateway,
-      createdAt: r.createdAt.toISOString(),
-      payment: payment && {
-        id: payment.id,
-        paymentIntent: payment.paymentIntent,
-        buyer: payment.user && {
-          id: payment.user.id,
-          name: payment.user.name,
-          email: payment.user.email,
-        },
-        booking: bookingRefOf(payment.appointment),
-      },
-    }));
+    const { page, limit, skip } = readPageParams(searchParams);
+    // The status counts are dashboard-wide, unfiltered by search or gateway.
+    const [rows, total, pendingCount, failedCount] = await Promise.all([
+      readRefunds(where, { skip, take: limit }),
+      // A fragment search scans, so its count stops at the cap.
+      prisma.refund.count({
+        where,
+        ...(found?.partial ? { take: PARTIAL_SEARCH_COUNT_CAP } : {}),
+      }),
+      prisma.refund.count({ where: { status: "PENDING" } }),
+      prisma.refund.count({ where: { status: "FAILED" } }),
+    ]);
+
+    const requesters = await refundRequesters(rows);
+    const refunds = rows.map((row) => toRefundListItem(row, requesters));
 
     return NextResponse.json({
       refunds,
       total,
-      stats: { pendingCount, succeededCount, failedCount },
+      stats: { pendingCount, failedCount },
       page,
       limit,
       totalPages: Math.ceil(total / limit),

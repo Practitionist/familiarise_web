@@ -233,3 +233,56 @@ it("counts a recent idle skip as a healthy no-work tick", () => {
   expect(job?.idleSkips).toBe(96);
   expect(job?.lastSuccessAt).toBe(ago(10).toISOString());
 });
+
+it("carries each job's newest run, its failures since the last finished run and that run's error, failing jobs first", () => {
+  const metrics = buildJobRunMetrics({
+    now,
+    environment: "production",
+    counts: [],
+    percentiles: [],
+    daily: [],
+    lastSuccess: [
+      { jobName: "cleanup-abandoned-payments", endedAt: ago(5) },
+      { jobName: "reconcile-payment-status", endedAt: ago(5) },
+    ],
+    latest: [
+      {
+        jobName: "reconcile-payment-status",
+        lastStatus: "FAILED",
+        lastOutcome: "failed",
+        lastRunAt: ago(2),
+        lastError: "Razorpay 502 for user asha@example.com",
+        consecutiveFailures: 3,
+      },
+      {
+        jobName: "cleanup-abandoned-payments",
+        lastStatus: "COMPLETED",
+        lastOutcome: "completed",
+        lastRunAt: ago(5),
+        // A finished run's log is not an error to show.
+        lastError: "note from a finished run",
+        consecutiveFailures: 0,
+      },
+    ],
+  });
+  expect(metrics.jobs[0]).toMatchObject({
+    jobName: "reconcile-payment-status",
+    consecutiveFailures: 3,
+    lastRun: {
+      at: ago(2).toISOString(),
+      status: "FAILED",
+      outcome: "failed",
+    },
+  });
+  // The error text is scrubbed of personal data before it reaches the page.
+  expect(metrics.jobs[0].lastError).toContain("Razorpay 502");
+  expect(metrics.jobs[0].lastError).not.toContain("asha@example.com");
+  const healthy = metrics.jobs.find(
+    (j) => j.jobName === "cleanup-abandoned-payments",
+  );
+  expect(healthy).toMatchObject({ consecutiveFailures: 0, lastError: null });
+  // A job with no run in the window has no newest run and no streak.
+  expect(
+    metrics.jobs.find((j) => j.jobName === "tds-26q-draft-export"),
+  ).toMatchObject({ lastRun: null, consecutiveFailures: 0, lastError: null });
+});

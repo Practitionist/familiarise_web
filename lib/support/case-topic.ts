@@ -5,7 +5,7 @@ import type {
 } from "@prisma/client";
 
 /**
- * #1527 — one topic vocabulary across tickets and conversations. A ticket
+ * One topic vocabulary across tickets and conversations. A ticket
  * carries a free `category` (escalations copy the thread's category into it)
  * and an `issueType`; a conversation carries a SupportThreadCategory. The
  * inbox filter, the category chip, the suggested articles and the saved
@@ -90,6 +90,42 @@ const ISSUE_TOPIC: Record<SupportIssueType, CaseTopic> = {
   GENERAL_INQUIRY: "general",
   OTHER: "other",
 };
+
+/**
+ * The issue types staff may open an outbound request under. An allowlist, not
+ * every issue type: the rest describe something that happened in a session and
+ * are raised from the booking.
+ */
+export const OUTBOUND_ISSUE_TYPES = [
+  "GENERAL_INQUIRY",
+  "ACCOUNT_ISSUE",
+  "BILLING_QUESTION",
+  "REFUND_REQUEST",
+  "TAX_GST",
+  "TDS_CERTIFICATE",
+  "PAN_CARD_MISMATCH",
+  "DOCUMENT_ISSUE",
+  "TECHNICAL_ISSUES",
+  "OTHER",
+] as const satisfies readonly SupportIssueType[];
+export type OutboundIssueType = (typeof OUTBOUND_ISSUE_TYPES)[number];
+
+export function isOutboundIssueType(value: string): value is OutboundIssueType {
+  return (OUTBOUND_ISSUE_TYPES as readonly string[]).includes(value);
+}
+
+/** The outbound issue types under the inbox topic each one files as, in the topics' order. */
+export function outboundIssueTypesByTopic(): {
+  topic: CaseTopic;
+  issueTypes: OutboundIssueType[];
+}[] {
+  return CASE_TOPICS.map((topic) => ({
+    topic,
+    issueTypes: OUTBOUND_ISSUE_TYPES.filter(
+      (issueType) => ISSUE_TOPIC[issueType] === topic,
+    ),
+  })).filter((group) => group.issueTypes.length > 0);
+}
 
 const THREAD_CATEGORIES = Object.keys(THREAD_TOPIC) as SupportThreadCategory[];
 

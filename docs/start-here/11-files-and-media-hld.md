@@ -158,7 +158,7 @@ Each block landed with its first consumer and never alone, because the repo's de
 - **Documents for review.** No redesign. The privacy export gains session document metadata (`lib/compliance/privacy-files-export.ts`), and the sweeps that clean these files do not run while the job fleet is paused.
 - **Digital products.** Video files, a flat list of up to 20 files and 10 GiB per product, up to 2 GiB each. Organisation-owned products, sold with the organisation as the seller and a single organisation earnings party instead of a consultant share. Details: [digital products](../digital-products/01-architecture.md).
 - **Compliance.** Linked verification documents are deleted 180 days after an `APPROVED` or `REJECTED` decision, recorded in [data retention windows](../decisions/2026-11-01-data-retention-windows.md). See the next section for erasure.
-- **Back office.** A Products page (status, owner, open reports, takedown) and a Recordings page (status, storage type, origin, transfer attempts and last error, live upload sessions). [File runbooks](../storage/03-file-runbooks.md) say when to open each.
+- **Back office.** The Products tab of Moderation with a decision page per product (status, owner, open reports, takedown) and a Recordings page (status, storage type, origin, transfer attempts and last error, live upload sessions). [File runbooks](../storage/03-file-runbooks.md) say when to open each.
 
 ## Erasure fan-out over every file store
 

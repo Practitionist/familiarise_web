@@ -628,15 +628,15 @@ no-show claim, writes one reliability strike in the same transaction: a
 (`recordExpertStrike` in `lib/booking/expert-reliability.ts`). A platform-caused
 miss records nothing. Strikes never reach a public page: the expert reads their
 own through `GET /api/user/consultants/[id]/strikes` (`readOwnStrikes`), and ops
-reads them from `GET /api/admin/sessions/expert-strikes`, where 3 in 90 days
-(`EXPERT_STRIKE_THRESHOLD`) marks an expert for review. No money is taken from
-the expert.
+reads one expert's on User 360's Expert tab (the same `readOwnStrikes`), where 3
+in 90 days (`EXPERT_STRIKE_THRESHOLD`) marks the expert for review. No money is
+taken from the expert.
 
 No strike lands inside a declared platform incident. `classifySessionOutcome`
 returns `PLATFORM_OUTAGE` first when the booked interval overlaps a declared
 window at all (`overlapsDeclaredIncident` in `lib/booking/session-outcome.ts`);
 the no-show detector claims only `HOST_ABSENT`, and `countExpertStrikes` and
-`readExpertStrikeReview` drop any strike on an appointment that has a session
+`readOwnStrikes` drop any strike on an appointment that has a session
 overlapping a declared incident, even one recorded before the declaration.
 
 ## 12. A doubtful session holds its money for a human

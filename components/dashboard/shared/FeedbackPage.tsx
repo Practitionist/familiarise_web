@@ -1,602 +1,399 @@
 "use client";
 
-import { useState } from "react";
 import {
   keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { FilterBar } from "@/components/dashboard/FilterBar";
+import { useState } from "react";
+import { z } from "zod";
+
+import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  FeedbackBatchBar,
+  FeedbackBatchNotice,
+} from "@/components/dashboard/backoffice/feedback/FeedbackBatchBar";
+import {
+  FEEDBACK_ACTIONS,
+  FeedbackRowAction,
+  feedbackCategoryLabel,
+  feedbackColumns,
+  type FeedbackAction,
+} from "@/components/dashboard/backoffice/feedback/feedback-columns";
+import { StaffSupportComposeDialog } from "@/components/dashboard/backoffice/support/StaffSupportComposeDialog";
+import {
+  AllCaughtUp,
+  EmptyState,
+  NoResults,
+} from "@/components/dashboard/EmptyState";
+import { FilterBar } from "@/components/dashboard/FilterBar";
+import { PageHeader } from "@/components/dashboard/PageScaffold";
+import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
+import { TablePagination } from "@/components/dashboard/TablePagination";
 import {
   ResponsiveTable,
-  type ResponsiveColumn,
+  useRowSelection,
 } from "@/components/ui/responsive-table";
-import { DashboardHeader } from "@/components/dashboard/PageScaffold";
-import {
-  ResponsiveModal,
-  ResponsiveModalContent,
-  ResponsiveModalDescription,
-  ResponsiveModalHeader,
-  ResponsiveModalTitle,
-} from "@/components/ui/responsive-modal";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  MessageSquare,
-  Clock,
-  CheckCircle2,
-  AlertCircle,
-  MoreHorizontal,
-  RefreshCw,
-  Star,
-  Loader2,
-  Eye,
-  Mail,
-} from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
-import { PlatformFeedbackStatus } from "@prisma/client";
+import { useListParams, type ListSort } from "@/hooks/useListParams";
+import {
+  FEEDBACK_STATES,
+  FEEDBACK_STATE_LABEL,
+  type FeedbackState,
+} from "@/lib/backoffice/feedback-states";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import {
   feedbackPageSchema,
-  type FeedbackCounts,
   type PlatformFeedback,
 } from "@/lib/backoffice/people-list-schemas";
-import { feedbackStatus } from "@/lib/labels/backoffice-labels";
-import { OperatorTime } from "@/lib/time/operator-time";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { TablePagination } from "@/components/dashboard/TablePagination";
-import { PersonCell } from "@/components/dashboard/backoffice/PersonCell";
+import { MAX_TITLE_LENGTH } from "@/lib/validation/input-limits";
+import {
+  feedbackBatchResponseSchema,
+  type FeedbackBatchResult,
+} from "@/schemas/backoffice/feedback";
 
+const API = "/api/staff/feedbacks";
+const QUERY_KEY = ["admin-feedbacks"] as const;
 const PAGE_SIZE = 20;
+const FILTER_KEYS = ["state", "category", "rating"] as const;
+const NEWEST_FIRST: ListSort = { key: "createdAt", dir: "desc" };
+const ALL = "all";
 
-const EMPTY_COUNTS: FeedbackCounts = {
-  total: 0,
-  pending: 0,
-  acknowledged: 0,
-  inProgress: 0,
-  resolved: 0,
-  closed: 0,
-};
+const stateParam = z.enum(FEEDBACK_STATES).catch("new");
+const ratingParam = z.enum(["1", "2", "3", "4", "5"]).nullable().catch(null);
+const refusalSchema = z.object({ error: z.string() });
 
-const STATUS_OPTIONS: {
-  value: PlatformFeedbackStatus | "all";
-  label: string;
-}[] = [
-  { value: "all", label: "All Status" },
-  { value: "PENDING", label: "Pending" },
-  { value: "ACKNOWLEDGED", label: "Acknowledged" },
-  { value: "IN_PROGRESS", label: "In Progress" },
-  { value: "RESOLVED", label: "Resolved" },
-  { value: "CLOSED", label: "Closed" },
+const RATING_OPTIONS = [
+  { value: ALL, label: "Any rating" },
+  ...["5", "4", "3", "2", "1"].map((rating) => ({
+    value: rating,
+    label: `${rating} out of 5`,
+  })),
 ];
 
-const getStatusIcon = (status: PlatformFeedbackStatus) => {
-  switch (status) {
-    case "PENDING":
-      return <AlertCircle className="h-4 w-4 text-amber-500" />;
-    case "ACKNOWLEDGED":
-      return <Eye className="h-4 w-4 text-blue-500" />;
-    case "IN_PROGRESS":
-      return <Clock className="h-4 w-4 text-purple-500" />;
-    case "RESOLVED":
-    case "CLOSED":
-      return <CheckCircle2 className="h-4 w-4 text-green-500" />;
-    default:
-      return <AlertCircle className="h-4 w-4 text-muted-foreground" />;
-  }
-};
+const withCount = (label: string, count: number | undefined) =>
+  count === undefined ? label : `${label} (${count})`;
 
-export interface FeedbackPageProps {
-  /** API endpoint for fetching/updating feedback (e.g. "/api/staff/feedbacks") */
-  apiEndpoint?: string;
-  /** Page title */
-  title?: string;
-  /** Page description */
-  description?: string;
+async function refusalOf(response: Response, fallback: string) {
+  const body = refusalSchema.safeParse(await response.json().catch(() => null));
+  return new Error(body.success ? body.data.error : fallback);
 }
 
-export function FeedbackPage({
-  apiEndpoint = "/api/staff/feedbacks",
-  title = "User Feedback",
-  description = "Manage and respond to user feedback across the platform",
-}: FeedbackPageProps) {
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
+/** What an empty tab says: a filtered list offers Clear, an empty New tab is good news. */
+function EmptyFeedback({
+  state,
+  filtered,
+  onClear,
+}: Readonly<{ state: FeedbackState; filtered: boolean; onClear: () => void }>) {
+  if (filtered) return <NoResults onClear={onClear} />;
+  if (state === "new") return <AllCaughtUp />;
+  return (
+    <EmptyState
+      title={
+        state === "seen"
+          ? "No feedback is marked as seen"
+          : "No feedback is marked as done"
+      }
+    />
+  );
+}
 
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [page, setPage] = useState(1);
+/** The list the URL describes: its tab, filters, sort and page, and the one page of rows behind them. */
+function useFeedbackList() {
+  const list = useListParams({
+    filterKeys: FILTER_KEYS,
+    defaultSort: NEWEST_FIRST,
+  });
+  const state = stateParam.parse(list.filters.state ?? undefined);
+  const category = list.filters.category;
+  const rating = ratingParam.parse(list.filters.rating);
 
-  // Detail view state
-  const [selectedFeedback, setSelectedFeedback] =
-    useState<PlatformFeedback | null>(null);
+  const request = new URLSearchParams({
+    state,
+    order: list.sort?.dir ?? NEWEST_FIRST.dir,
+    page: String(list.page),
+    limit: String(PAGE_SIZE),
+  });
+  if (category) request.set("category", category);
+  if (rating) request.set("rating", rating);
+  if (list.q) request.set("search", list.q);
+  const requestQuery = request.toString();
 
-  const [searchQuery, setSearchQuery] = useState("");
-
-  const { data, isPending, isFetching, isError, refetch } = useQuery({
-    queryKey: ["admin-feedbacks", apiEndpoint, page, statusFilter, searchQuery],
+  const query = useQuery({
+    queryKey: [...QUERY_KEY, requestQuery],
     queryFn: async () => {
-      const params = new URLSearchParams({
-        page: page.toString(),
-        limit: String(PAGE_SIZE),
-        ...(statusFilter !== "all" && { status: statusFilter }),
-        ...(searchQuery && { search: searchQuery }),
-      });
-
-      const response = await fetch(`${apiEndpoint}?${params}`);
+      const response = await fetch(`${API}?${requestQuery}`);
       return readListBody(
         response,
         feedbackPageSchema,
-        "Failed to fetch feedbacks",
+        "Failed to fetch feedback",
       );
     },
     placeholderData: keepPreviousData,
   });
-
-  const feedbacks = data?.feedbacks ?? [];
-  const counts = data?.counts ?? EMPTY_COUNTS;
-
-  const updateStatus = useMutation({
-    mutationFn: async ({
-      feedbackId,
-      newStatus,
-    }: {
-      feedbackId: string;
-      newStatus: PlatformFeedbackStatus;
-    }) => {
-      const response = await fetch(`${apiEndpoint}/${feedbackId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: newStatus }),
-      });
-      if (!response.ok) throw new Error("Failed to update status");
-      return { feedbackId, newStatus };
-    },
-    onSuccess: ({ feedbackId, newStatus }) => {
-      toast({ title: "Success", description: "Status updated successfully" });
-      queryClient.invalidateQueries({ queryKey: ["admin-feedbacks"] });
-      // Keep the open detail modal in sync without waiting for the refetch.
-      setSelectedFeedback((current) =>
-        current?.id === feedbackId
-          ? { ...current, status: newStatus }
-          : current,
-      );
-    },
-    onError: () => {
-      toast({
-        title: "Couldn't update the status",
-        description: "Failed to update status",
-        variant: "destructive",
-      });
-    },
-  });
-
-  const handleUpdateStatus = (
-    feedbackId: string,
-    newStatus: PlatformFeedbackStatus,
-  ) => updateStatus.mutate({ feedbackId, newStatus });
-
-  const renderRowActions = (feedback: PlatformFeedback) => (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
-        <Button variant="ghost" size="icon" className="h-8 w-8">
-          <MoreHorizontal className="h-4 w-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem
-          onClick={(e) => {
-            e.stopPropagation();
-            setSelectedFeedback(feedback);
-          }}
-        >
-          View Details
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={(e) => {
-            e.stopPropagation();
-            handleUpdateStatus(feedback.id, "ACKNOWLEDGED");
-          }}
-        >
-          Mark Acknowledged
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={(e) => {
-            e.stopPropagation();
-            handleUpdateStatus(feedback.id, "RESOLVED");
-          }}
-        >
-          Mark Resolved
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={(e) => {
-            e.stopPropagation();
-            handleUpdateStatus(feedback.id, "CLOSED");
-          }}
-        >
-          Close
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+  // Only this page's own answer may clamp it, not the previous page's placeholder.
+  usePageWithinTotal(
+    list.page,
+    list.setPage,
+    query.isPlaceholderData ? undefined : query.data?.pagination.total,
+    PAGE_SIZE,
   );
 
-  const columns: ResponsiveColumn<PlatformFeedback>[] = [
-    {
-      key: "id",
-      header: "ID",
-      className: "font-mono text-xs text-muted-foreground",
-      headClassName: "w-24",
-      cell: (feedback) => feedback.id.slice(0, 8).toUpperCase(),
+  return { list, state, category, rating, query };
+}
+
+/** One feedback's status change, and Mark seen for the ticked rows; both refresh the list. */
+function useFeedbackWrites(
+  onBatchDone: (results: FeedbackBatchResult[]) => void,
+) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const refresh = () =>
+    void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+  const failed = (error: Error) =>
+    toast({
+      title: "The feedback was not updated",
+      description: error.message,
+      variant: "destructive",
+    });
+
+  const setStatus = useMutation({
+    mutationFn: async ({
+      feedback,
+      action,
+    }: {
+      feedback: PlatformFeedback;
+      action: FeedbackAction;
+    }) => {
+      const response = await fetch(`${API}/${feedback.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: FEEDBACK_ACTIONS[action].status }),
+      });
+      if (!response.ok) {
+        throw await refusalOf(response, "Try again in a moment.");
+      }
     },
-    {
-      key: "title",
-      header: "Title",
-      primary: true,
-      cell: (feedback) => (
-        <div className="flex items-center gap-2">
-          {getStatusIcon(feedback.status)}
-          <span className="font-medium truncate max-w-[200px]">
-            {feedback.title}
-          </span>
-        </div>
-      ),
+    onSuccess: (_, { action }) => {
+      toast({ title: FEEDBACK_ACTIONS[action].done });
+      refresh();
     },
-    {
-      key: "user",
-      header: "User",
-      cell: (feedback) => (
-        <PersonCell
-          person={feedback.user}
-          leading={
-            <Avatar className="h-7 w-7">
-              <AvatarImage src={feedback.user.image || ""} />
-              <AvatarFallback className="text-xs">
-                {feedback.user.name?.charAt(0) || "U"}
-              </AvatarFallback>
-            </Avatar>
-          }
-        />
-      ),
+    onError: failed,
+  });
+
+  const markSeen = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const response = await fetch(`${API}/batch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, status: "ACKNOWLEDGED" }),
+      });
+      if (!response.ok) {
+        throw await refusalOf(response, "Try again in a moment.");
+      }
+      return feedbackBatchResponseSchema.parse(await response.json()).results;
     },
-    {
-      key: "rating",
-      header: "Rating",
-      cell: (feedback) =>
-        feedback.rating ? (
-          <div className="flex items-center gap-1">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <Star
-                key={i}
-                className={`h-3.5 w-3.5 ${
-                  i < feedback.rating!
-                    ? "text-amber-500 fill-amber-500"
-                    : "text-muted-foreground/40"
-                }`}
-              />
-            ))}
-          </div>
-        ) : (
-          <span className="text-muted-foreground/70 text-sm">-</span>
-        ),
+    onSuccess: (results) => {
+      onBatchDone(results);
+      refresh();
     },
-    {
-      key: "status",
-      header: "Status",
-      cell: (feedback) => <StatusBadge {...feedbackStatus(feedback.status)} />,
-    },
-    {
-      key: "submitted",
-      header: "Submitted",
-      className: "text-muted-foreground text-sm",
-      cell: (feedback) => <OperatorTime value={feedback.createdAt} />,
-    },
+    onError: failed,
+  });
+
+  return {
+    busy: setStatus.isPending || markSeen.isPending,
+    act: (feedback: PlatformFeedback, action: FeedbackAction) =>
+      setStatus.mutate({ feedback, action }),
+    markSeen: (ids: string[]) => markSeen.mutate(ids),
+  };
+}
+
+/** The table's renderer for the one action a row shows. */
+function feedbackRowAction(
+  busy: boolean,
+  onAction: (feedback: PlatformFeedback, action: FeedbackAction) => void,
+) {
+  return (feedback: PlatformFeedback) => (
+    <FeedbackRowAction feedback={feedback} busy={busy} onAction={onAction} />
+  );
+}
+
+/**
+ * Product feedback in three tabs (New, Seen, Done) over the five stored
+ * statuses. A row opens its full text in place; the list's tab, filters, sort
+ * and page live in the URL.
+ */
+export function FeedbackPage() {
+  const { basePath, can } = useBackofficeCapability();
+  const { list, state, category, rating, query } = useFeedbackList();
+  const { data, isPending, isError, refetch } = query;
+
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [caseFor, setCaseFor] = useState<PlatformFeedback | null>(null);
+  const [batchResults, setBatchResults] = useState<
+    FeedbackBatchResult[] | null
+  >(null);
+
+  const rows = data?.feedbacks ?? [];
+  const selection = useRowSelection(rows.map((row) => row.id));
+  const { busy, act, markSeen } = useFeedbackWrites((results) => {
+    setBatchResults(results);
+    selection.clear();
+  });
+  const toggleExpand = (id: string) =>
+    setExpandedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const filtered = Boolean(list.q) || category !== null || rating !== null;
+  const categoryOptions = [
+    { value: ALL, label: "All categories" },
+    ...(data?.categories ?? []).map((value) => ({
+      value,
+      label: feedbackCategoryLabel(value),
+    })),
   ];
+  const setSelect = (key: "category" | "rating") => (value: string) =>
+    list.setFilter(key, value === ALL ? null : value);
+  // Clear keeps the tab: it is where the operator is, not a filter.
+  const clear = () =>
+    list.setParams({
+      q: "",
+      sort: null,
+      filters: { category: null, rating: null },
+    });
+
+  const columns = feedbackColumns({
+    basePath,
+    canOpenUsers: can("users.read"),
+    canOpenCase: can("tickets.manage"),
+    expandedIds,
+    busy,
+    onToggleExpand: toggleExpand,
+    onAction: act,
+    onOpenCase: setCaseFor,
+  });
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <DashboardHeader
-        title={title}
-        subtitle={description}
-        actions={
-          <Button
-            onClick={() => refetch()}
-            variant="outline"
-            size="sm"
-            disabled={isFetching}
-          >
-            <RefreshCw
-              className={`h-4 w-4 mr-2 ${isFetching ? "animate-spin" : ""}`}
-            />
-            Refresh
-          </Button>
-        }
-      />
-
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wide">
-                  Pending
-                </p>
-                <p className="text-2xl font-bold text-amber-600">
-                  {counts.pending}
-                </p>
-              </div>
-              <AlertCircle className="h-8 w-8 text-amber-200" />
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wide">
-                  Acknowledged
-                </p>
-                <p className="text-2xl font-bold text-blue-600">
-                  {counts.acknowledged}
-                </p>
-              </div>
-              <Eye className="h-8 w-8 text-blue-200" />
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wide">
-                  In Progress
-                </p>
-                <p className="text-2xl font-bold text-purple-600">
-                  {counts.inProgress}
-                </p>
-              </div>
-              <Clock className="h-8 w-8 text-purple-200" />
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wide">
-                  Resolved
-                </p>
-                <p className="text-2xl font-bold text-green-600">
-                  {counts.resolved}
-                </p>
-              </div>
-              <CheckCircle2 className="h-8 w-8 text-green-200" />
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-0 shadow-sm">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wide">
-                  Total
-                </p>
-                <p className="text-2xl font-bold text-foreground">
-                  {counts.total}
-                </p>
-              </div>
-              <MessageSquare className="h-8 w-8 text-muted-foreground/40" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Filters */}
-      <Card className="border-0 shadow-sm">
-        <CardContent className="p-4">
-          <FilterBar
-            search={{
-              label: "Search feedback",
-              placeholder: "Search by title, description, or user...",
-              value: searchQuery,
-              onChange: (value) => {
-                setSearchQuery(value);
-                setPage(1);
-              },
-            }}
-            selects={[
-              {
-                key: "status",
-                label: "Filter by status",
-                value: statusFilter,
-                options: STATUS_OPTIONS,
-                onChange: (v) => {
-                  setStatusFilter(v);
-                  setPage(1);
-                },
-              },
-            ]}
-            canClear={Boolean(searchQuery) || statusFilter !== "all"}
-            onClear={() => {
-              setSearchQuery("");
-              setStatusFilter("all");
-              setPage(1);
-            }}
-          />
-        </CardContent>
-      </Card>
-
-      {/* Feedback Table */}
-      <Card className="border-0 shadow-sm">
-        <CardContent className="p-0 sm:p-6">
-          {isError && !data ? (
-            <div className="flex flex-col items-center justify-center py-12 gap-3 text-center">
-              <div className="flex items-center gap-2 text-destructive">
-                <AlertCircle className="h-5 w-5" />
-                <span>Failed to load feedback.</span>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-2"
-                onClick={() => refetch()}
-              >
-                <RefreshCw className="h-4 w-4" />
-                Retry
-              </Button>
-            </div>
-          ) : isPending ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground/70" />
-            </div>
-          ) : (
-            <ResponsiveTable<PlatformFeedback>
-              columns={columns}
-              rows={feedbacks}
-              getRowId={(f) => f.id}
-              onRowClick={(f) => setSelectedFeedback(f)}
-              rowActions={renderRowActions}
-              empty={
-                <div className="text-center py-12">
-                  <MessageSquare className="h-12 w-12 text-muted-foreground/40 mx-auto mb-4" />
-                  <p className="text-muted-foreground">No feedback found</p>
-                </div>
-              }
-            />
-          )}
-        </CardContent>
-      </Card>
-
-      <TablePagination
-        page={data?.pagination.page ?? page}
-        pageSize={data?.pagination.limit ?? PAGE_SIZE}
-        total={data?.pagination.total ?? 0}
-        onPageChange={setPage}
-      />
-
-      {/* Detail Dialog */}
-      <ResponsiveModal
-        open={!!selectedFeedback}
-        onOpenChange={(open) => !open && setSelectedFeedback(null)}
+      <PageHeader title="Feedback" />
+      <Tabs
+        value={state}
+        onValueChange={(value) => {
+          setBatchResults(null);
+          list.setFilter("state", value === "new" ? null : value);
+        }}
       >
-        <ResponsiveModalContent className="sm:max-w-lg">
-          {selectedFeedback && (
-            <>
-              <ResponsiveModalHeader>
-                <ResponsiveModalTitle className="flex items-center gap-2">
-                  {getStatusIcon(selectedFeedback.status)}
-                  {selectedFeedback.title}
-                </ResponsiveModalTitle>
-                <ResponsiveModalDescription>
-                  Submitted <OperatorTime value={selectedFeedback.createdAt} />
-                </ResponsiveModalDescription>
-              </ResponsiveModalHeader>
-
-              <div className="space-y-4">
-                {/* User Info */}
-                <div className="flex items-center gap-3 p-3 rounded-lg bg-muted">
-                  <Avatar>
-                    <AvatarImage src={selectedFeedback.user.image || ""} />
-                    <AvatarFallback>
-                      {selectedFeedback.user.name?.charAt(0) || "U"}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="flex-1">
-                    <p className="font-medium">
-                      {selectedFeedback.user.name || "Unknown"}
-                    </p>
-                    <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                      {selectedFeedback.user.email && (
-                        <span className="flex items-center gap-1">
-                          <Mail className="h-3 w-3" />
-                          {selectedFeedback.user.email}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Rating */}
-                {selectedFeedback.rating && (
-                  <div>
-                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
-                      Rating
-                    </p>
-                    <div className="flex items-center gap-1">
-                      {Array.from({ length: 5 }).map((_, i) => (
-                        <Star
-                          key={i}
-                          className={`h-5 w-5 ${
-                            i < selectedFeedback.rating!
-                              ? "text-amber-500 fill-amber-500"
-                              : "text-muted-foreground/40"
-                          }`}
-                        />
-                      ))}
-                      <span className="ml-2 text-sm text-muted-foreground">
-                        {selectedFeedback.rating} / 5
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Description */}
-                <div>
-                  <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
-                    Description
-                  </p>
-                  <p className="text-sm text-foreground whitespace-pre-wrap">
-                    {selectedFeedback.description}
-                  </p>
-                </div>
-
-                {/* Status Update */}
-                <div>
-                  <p className="text-xs text-muted-foreground uppercase tracking-wide mb-2">
-                    Update Status
-                  </p>
-                  <Select
-                    value={selectedFeedback.status}
-                    onValueChange={(value) =>
-                      handleUpdateStatus(
-                        selectedFeedback.id,
-                        value as PlatformFeedbackStatus,
-                      )
-                    }
-                    disabled={updateStatus.isPending}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="PENDING">Pending</SelectItem>
-                      <SelectItem value="ACKNOWLEDGED">Acknowledged</SelectItem>
-                      <SelectItem value="IN_PROGRESS">In Progress</SelectItem>
-                      <SelectItem value="RESOLVED">Resolved</SelectItem>
-                      <SelectItem value="CLOSED">Closed</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </>
+        <TabsList>
+          {FEEDBACK_STATES.map((tab) => (
+            <TabsTrigger key={tab} value={tab}>
+              {withCount(FEEDBACK_STATE_LABEL[tab], data?.counts[tab])}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <TabsContent value={state} className="space-y-4">
+          {batchResults && (
+            <FeedbackBatchNotice
+              results={batchResults}
+              onDismiss={() => setBatchResults(null)}
+            />
           )}
-        </ResponsiveModalContent>
-      </ResponsiveModal>
+          <ResponsiveTable<PlatformFeedback>
+            toolbar={
+              <FilterBar
+                search={{
+                  label: "Search feedback",
+                  placeholder: "Search feedback",
+                  value: list.q,
+                  onChange: list.setQ,
+                }}
+                selects={[
+                  {
+                    key: "category",
+                    label: "Category",
+                    value: category ?? ALL,
+                    options: categoryOptions,
+                    onChange: setSelect("category"),
+                  },
+                  {
+                    key: "rating",
+                    label: "Rating",
+                    value: rating ?? ALL,
+                    options: RATING_OPTIONS,
+                    onChange: setSelect("rating"),
+                  },
+                ]}
+                canClear={filtered}
+                onClear={clear}
+              />
+            }
+            columns={columns}
+            rows={rows}
+            getRowId={(feedback) => feedback.id}
+            onRowClick={(feedback) => toggleExpand(feedback.id)}
+            rowActions={feedbackRowAction(busy, act)}
+            // Only new feedback can be marked seen, so only the New tab ticks rows.
+            selectable={state === "new"}
+            selectedIds={selection.selectedIds}
+            allSelected={selection.allSelected}
+            onToggle={selection.onToggle}
+            onToggleAll={selection.onToggleAll}
+            bulkBar={
+              <FeedbackBatchBar
+                count={selection.selectedIds.size}
+                busy={busy}
+                onMarkSeen={() => markSeen([...selection.selectedIds])}
+                onClear={selection.clear}
+              />
+            }
+            sort={list.sort}
+            onSortChange={list.setSort}
+            isLoading={isPending && !data}
+            error={isError && !data}
+            onRetry={() => void refetch()}
+            empty={
+              <EmptyFeedback
+                state={state}
+                filtered={filtered}
+                onClear={clear}
+              />
+            }
+          />
+          {data && data.pagination.total > 0 && (
+            <TablePagination
+              page={data.pagination.page}
+              pageSize={data.pagination.limit}
+              total={data.pagination.total}
+              onPageChange={list.setPage}
+            />
+          )}
+        </TabsContent>
+      </Tabs>
+
+      {caseFor && (
+        <StaffSupportComposeDialog
+          // A fresh dialog per feedback: its author and title are read once.
+          key={caseFor.id}
+          open
+          onOpenChange={(open) => !open && setCaseFor(null)}
+          initial={{
+            user: {
+              id: caseFor.user.id,
+              name: caseFor.user.name,
+              email: caseFor.user.email,
+              role: caseFor.user.role,
+            },
+            title: caseFor.title.slice(0, MAX_TITLE_LENGTH),
+          }}
+        />
+      )}
     </div>
   );
 }

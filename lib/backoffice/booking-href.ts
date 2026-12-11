@@ -1,11 +1,11 @@
 import { isOperatorRole } from "@/lib/auth/operator-session-policy";
 
-/** Where a booking opens in the console: the Appointments page, opened on it. */
+/** Where a booking opens in the console: its own page. */
 export const bookingHref = (basePath: string, appointmentId: string) =>
-  `${basePath}/appointments?open=${encodeURIComponent(appointmentId)}`;
+  `${basePath}/appointments/${encodeURIComponent(appointmentId)}`;
 
 /**
- * The booking's back-office Ops panel for an ADMIN or STAFF who is not a party
+ * The booking's back-office page for an ADMIN or STAFF who is not a party
  * to it, whom the participant reschedule and cancel routes refuse; null for
  * anyone else.
  */

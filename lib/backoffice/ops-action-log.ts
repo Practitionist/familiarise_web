@@ -167,7 +167,12 @@ interface OpsActionOptions<B> {
   }) => Promise<void>;
   /** Old body key → current key, applied only to a stored proposal's body before its replay re-parses it. */
   renamedBodyKeys?: Readonly<Record<string, keyof B & string>>;
+  /** Whether this body must carry a reason; a body that need not, and sends none, is logged with NO_REASON_GIVEN. Absent: every body must. */
+  reasonRequired?: (body: B) => boolean;
 }
+
+/** The audit row's reason when a door did not require one and none was sent. */
+export const NO_REASON_GIVEN = "No reason given";
 
 const SERIALIZABLE_TX = {
   isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -230,6 +235,16 @@ export function withOpsAction<S extends z.ZodRawShape>(
   type Ctx = OpsDoorContext<Body<S>>;
   const actionFor = (body: Body<S>) =>
     typeof actionOf === "string" ? actionOf : actionOf(body);
+
+  /** Adds NO_REASON_GIVEN to a body that sends no reason and need not; a reason that is sent is left for the schema to judge. */
+  const withDefaultReason = (raw: unknown): unknown => {
+    if (!options.reasonRequired || !isJsonObject(raw) || "reason" in raw) {
+      return raw;
+    }
+    const body = z.object(shape).safeParse(raw);
+    if (!body.success || options.reasonRequired(body.data)) return raw;
+    return { ...raw, reason: NO_REASON_GIVEN };
+  };
 
   /** Runs the door and writes its audit row; a replayed proposal is linked and marked EXECUTED. */
   const execute = async (
@@ -320,7 +335,9 @@ export function withOpsAction<S extends z.ZodRawShape>(
       const stale = requireFreshSession(auth.session);
       if (stale) return stale;
     }
-    const parsed = schema.safeParse(await req.json().catch(() => ({})));
+    const parsed = schema.safeParse(
+      withDefaultReason(await req.json().catch(() => ({}))),
+    );
     if (!parsed.success) {
       return NextResponse.json(
         {

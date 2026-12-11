@@ -46,9 +46,8 @@ describe("dispute views by role", () => {
     async (role) => {
       asRole(role);
       await listDisputes(
-        new NextRequest("http://localhost/api/admin/disputes?status=WON"),
+        new NextRequest("http://localhost/api/admin/disputes?state=won"),
       );
-      // The page read; the urgent-banner read beside it selects no row fields.
       const { select } = (prisma.dispute.findMany as jest.Mock).mock.calls
         .map(([args]) => args)
         .find((args) => args.take);
@@ -58,7 +57,6 @@ describe("dispute views by role", () => {
         status: true,
         amountPaise: true,
         dueBy: true,
-        evidenceSubmittedAt: true,
       });
     },
   );

@@ -1,5 +1,5 @@
 /**
- * #1527 — the "Find" quick-jump index: every page the sidebar offers plus the
+ * The "Find" quick-jump index: every page the sidebar offers plus the
  * settings sections the viewer can open, built from the same nav builder
  * output and settings registries, so Find can never offer a page the sidebar
  * would hide. Pages only; no record search. Pure, so tests walk it.
@@ -32,6 +32,7 @@ const SYNONYMS: Record<string, string[]> = {
   payouts: ["earnings", "withdraw", "bank"],
   earnings: ["income", "payouts", "revenue", "money"],
   payments: ["invoice", "receipts", "charges"],
+  invoices: ["tds", "gst", "gst register", "credit notes"],
   members: ["people", "team", "users", "invite"],
   support: ["help", "ticket", "requests", "support requests", "cases"],
   requests: ["bookings", "pending", "approvals"],
@@ -49,6 +50,7 @@ const SYNONYMS: Record<string, string[]> = {
   sessions: ["offerings", "consultations", "subscriptions", "1:1"],
   programs: ["offerings", "webinars", "classes", "cohorts"],
   products: ["offerings", "digital products", "downloads", "ebooks", "files"],
+  moderation: ["reports", "flagged", "products", "takedown"],
   collaborations: ["co-host", "invitations", "collaborators"],
   analytics: ["reports", "metrics", "stats"],
   audit: ["log", "history"],
@@ -64,6 +66,16 @@ const SYNONYMS: Record<string, string[]> = {
   webhooks: ["integrations", "api"],
   "data-exports": ["export", "download", "dpdp"],
   "get-paid": ["bank", "payouts", "tax"],
+  "system-jobs": [
+    "jobs",
+    "system jobs",
+    "stuck",
+    "stuck work",
+    "backlog",
+    "reconcile",
+    "incidents",
+    "outage",
+  ],
   availability: ["schedule", "hours", "calendar"],
 };
 
@@ -138,7 +150,7 @@ export function buildFindIndex({
 /**
  * Rank of an entry for the query, lower first; null when a typed word matches
  * nothing. Exact label, then label prefix, then every word in the label, then
- * synonyms, then the group caption (#1527 QA G10: "invoice" must lead with
+ * synonyms, then the group caption ("invoice" must lead with
  * Invoices, not a page that lists it as a synonym).
  */
 function rank(entry: FindEntry, query: string, words: string[]): number | null {

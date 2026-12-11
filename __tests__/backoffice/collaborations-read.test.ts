@@ -1,32 +1,30 @@
 /** @jest-environment node */
 
-// The back-office list of collaborations reads a page of rows, newest change
-// first, and names the plan, the expert and whoever ended each one.
+// User 360 reads one expert's collaborations in a single joined statement,
+// newest change first, and names the plan and whoever ended each one.
 
 const mockFindMany = jest.fn();
-const mockCount = jest.fn();
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     collaborator: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
-      count: (...args: unknown[]) => mockCount(...args),
     },
   },
 }));
 
 import {
-  COLLABORATIONS_PAGE_SIZE,
-  readCollaborations,
+  EXPERT_COLLABORATIONS_TAKE,
+  readExpertCollaborations,
 } from "@/lib/backoffice/collaborations-read";
 
 const ACCEPTED_AT = new Date("2026-11-01T10:00:00Z");
 const ENDED_AT = new Date("2026-11-09T10:00:00Z");
-const expert = { id: "u-ravi", name: "Ravi", email: "ravi@example.com" };
 const admin = { id: "u-asha", name: "Asha", email: "asha@example.com" };
 
-it("reads one page in a stable order and maps each row for the table", async () => {
-  mockCount.mockResolvedValue(120);
+beforeEach(() => jest.clearAllMocks());
+
+it("reads only the expert's rows in a stable order, joined, and maps each for the table", async () => {
   mockFindMany.mockResolvedValue([
     {
       id: "c-1",
@@ -37,10 +35,8 @@ it("reads one page in a stable order and maps each row for the table", async () 
       endedAt: ENDED_AT,
       webinarPlanId: "wp-1",
       classPlanId: null,
-      expertProfileId: "cp-ravi",
       webinarPlan: { title: "Systems", organization: { name: "Academy" } },
       classPlan: null,
-      expertProfile: { user: expert },
       endedBy: admin,
     },
     {
@@ -52,33 +48,29 @@ it("reads one page in a stable order and maps each row for the table", async () 
       endedAt: null,
       webinarPlanId: null,
       classPlanId: "cl-1",
-      expertProfileId: "cp-ravi",
       webinarPlan: null,
       classPlan: { title: "Algebra", organization: null },
-      expertProfile: { user: expert },
       endedBy: null,
     },
   ]);
 
-  const result = await readCollaborations({ page: 3 });
+  const rows = await readExpertCollaborations("cp-ravi");
 
+  expect(mockFindMany).toHaveBeenCalledTimes(1);
   expect(mockFindMany).toHaveBeenCalledWith(
     expect.objectContaining({
+      relationLoadStrategy: "join",
+      where: { expertProfileId: "cp-ravi" },
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-      skip: 2 * COLLABORATIONS_PAGE_SIZE,
-      take: COLLABORATIONS_PAGE_SIZE,
+      take: EXPERT_COLLABORATIONS_TAKE,
     }),
   );
-  expect(result).toMatchObject({ total: 120, page: 3 });
-  expect(result.rows).toEqual([
+  expect(rows).toEqual([
     {
       id: "c-1",
       planType: "webinar",
-      planId: "wp-1",
       planTitle: "Systems",
       organizationName: "Academy",
-      expert,
-      expertProfileId: "cp-ravi",
       roleLabel: "Co-host",
       sharePercent: 25,
       status: "REMOVED",
@@ -89,11 +81,8 @@ it("reads one page in a stable order and maps each row for the table", async () 
     {
       id: "c-2",
       planType: "class",
-      planId: "cl-1",
       planTitle: "Algebra",
       organizationName: null,
-      expert,
-      expertProfileId: "cp-ravi",
       roleLabel: "Teaching assistant",
       sharePercent: 10,
       status: "PENDING",
@@ -105,9 +94,8 @@ it("reads one page in a stable order and maps each row for the table", async () 
 });
 
 it("selects no field beyond what the table shows", async () => {
-  mockCount.mockResolvedValue(0);
   mockFindMany.mockResolvedValue([]);
-  await readCollaborations({ page: 1 });
+  await readExpertCollaborations("cp-ravi");
   const [{ select }] = mockFindMany.mock.calls[0] as [
     { select: Record<string, unknown> },
   ];
@@ -117,8 +105,6 @@ it("selects no field beyond what the table shows", async () => {
     "classPlanId",
     "endedAt",
     "endedBy",
-    "expertProfile",
-    "expertProfileId",
     "id",
     "revenueShareBps",
     "role",

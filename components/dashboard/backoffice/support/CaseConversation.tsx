@@ -130,7 +130,7 @@ export function CaseConversation({
       {data.handoffSummary && (
         <div className="border-b border-border bg-muted/40 px-4 py-3 text-xs">
           <p className="mb-1 font-semibold uppercase tracking-wide text-muted-foreground">
-            Case Summary
+            Case summary
           </p>
           <p className="whitespace-pre-line text-foreground">
             {data.handoffSummary}

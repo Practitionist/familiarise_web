@@ -1,11 +1,16 @@
-import { ModerationPage } from "@/components/dashboard/shared/ModerationPage";
+import type { Metadata } from "next";
+
 import { requireBackofficePage } from "@/lib/auth-guard";
 
-/** Content moderation, for both trees; see the component. */
+import { ModerationPageClient } from "./ModerationPageClient";
+
+export const metadata: Metadata = { title: "Moderation — Familiarise" };
+
+/** Moderation, for both trees: reports and reported products. */
 export default async function BackofficeModerationPage({
   params,
 }: Readonly<{ params: Promise<{ tree: string }> }>) {
-  // Page-level back-office gate (C5): sidebar hiding is not access control.
+  // The page gate: hiding the sidebar item is not access control.
   await requireBackofficePage("moderation.manage", (await params).tree);
-  return <ModerationPage />;
+  return <ModerationPageClient />;
 }

@@ -10,17 +10,13 @@
 
 import { z } from "zod";
 
-import {
-  breachSchema,
-  erasureSchema,
-  failedEmailSchema,
-  pageOf,
-} from "@/app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
-import { consultantsPageSchema } from "@/app/dashboard/(backoffice)/[tree]/tds/TdsPageClient";
+import { breachSchema } from "@/app/dashboard/(backoffice)/[tree]/compliance/BreachesTab";
+import { pageOf } from "@/app/dashboard/(backoffice)/[tree]/compliance/compliance-list";
+import { erasureSchema } from "@/app/dashboard/(backoffice)/[tree]/compliance/ErasureTab";
+import { systemBacklogSchema } from "@/schemas/backoffice/system-backlog";
+import { consultantsPageSchema } from "@/components/dashboard/backoffice/tds/year-summary-export";
 import { opsLogPageSchema } from "@/components/dashboard/backoffice/money/AuditTab";
-import { incidentsPageSchema } from "@/components/dashboard/backoffice/money/IncidentsTab";
-import { supportSpendReportSchema } from "@/components/dashboard/backoffice/money/SupportSpendTab";
-import { payoutTrendSchema } from "@/components/dashboard/backoffice/payouts/PayoutsBoard";
+import { incidentsPageSchema } from "@/components/dashboard/backoffice/system-health/IncidentsTab";
 import {
   payoutListPageSchema,
   readListBody,
@@ -44,10 +40,10 @@ const CASES: [string, z.ZodTypeAny, unknown, unknown][] = [
     { data: [], total: -1, page: 1, pageSize: 20 },
   ],
   [
-    "failed emails",
-    pageOf(failedEmailSchema),
-    { data: [], ...page },
-    { data: [{ id: "m1", replayRefusal: "WHATEVER" }], ...page },
+    "system backlog, which lists the failed emails",
+    systemBacklogSchema,
+    { queues: [], pageSize: 25 },
+    { queues: [{ key: "emailRetries", items: { rows: [{ id: "m1" }] } }] },
   ],
   [
     "TDS consultants",
@@ -66,24 +62,6 @@ const CASES: [string, z.ZodTypeAny, unknown, unknown][] = [
     incidentsPageSchema,
     { incidents: [], suggestions: [], ...page },
     { incidents: [], suggestions: [{ startsAt: 1 }], ...page },
-  ],
-  [
-    "support spend",
-    supportSpendReportSchema,
-    {
-      operators: [],
-      windows: { istDayStart: "a", rolling24hStart: "b", rolling30dStart: "c" },
-      caps: { perPaymentPaise: 500_000, rolling24hPaise: 5_000_000 },
-      fetchedAt: "d",
-      ...page,
-    },
-    { operators: [{ userId: "u1" }], ...page },
-  ],
-  [
-    "payouts trend",
-    payoutTrendSchema,
-    { series: [{ day: "2026-11-17", label: "17 Nov", totalPaise: 0 }] },
-    { series: [{ day: "2026-11-17", totalPaise: "0" }] },
   ],
   [
     "payouts",
@@ -111,7 +89,7 @@ describe.each(CASES)("%s", (_name, schema, good, bad) => {
 
 it("a non-2xx answer takes the error path before parsing", async () => {
   const res = { ok: false, json: jest.fn() } as unknown as Response;
-  await expect(readListBody(res, payoutTrendSchema, "nope")).rejects.toThrow(
+  await expect(readListBody(res, payoutListPageSchema, "nope")).rejects.toThrow(
     "nope",
   );
   expect(res.json).not.toHaveBeenCalled();

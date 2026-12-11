@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 export const MIN_REASON_LENGTH = 5;
 
 /**
- * #1771 K-1 — every console door asks why before it acts; the reason lands
+ * Every console door asks why before it acts; the reason lands
  * in the OpsActionLog row. Extra fields (an amount, a date) ride as children.
  */
 export function ReasonDialog({
@@ -26,6 +26,7 @@ export function ReasonDialog({
   title,
   description,
   confirmLabel,
+  reasonLabel = "Reason (kept in the audit log)",
   pending,
   canConfirm = true,
   onConfirm,
@@ -36,6 +37,8 @@ export function ReasonDialog({
   title: string;
   description: string;
   confirmLabel: string;
+  /** The reason field's label, when the action words its own question. */
+  reasonLabel?: string;
   pending: boolean;
   canConfirm?: boolean;
   onConfirm: (reason: string) => void;
@@ -58,7 +61,7 @@ export function ReasonDialog({
         <div className="space-y-4">
           {children}
           <div className="space-y-1.5">
-            <Label htmlFor="ops-reason">Reason (kept in the audit log)</Label>
+            <Label htmlFor="ops-reason">{reasonLabel}</Label>
             <Textarea
               id="ops-reason"
               value={reason}

@@ -18,7 +18,7 @@ jest.mock("@/hooks/use-media-query", () => ({
   useIsDesktop: () => true,
 }));
 
-import { ReferralCreditsPageClient } from "@/components/dashboard/backoffice/referrals/ReferralCreditsPageClient";
+import { CreditsTab } from "@/components/dashboard/backoffice/referrals/CreditsTab";
 
 const fetchMock = jest.fn();
 
@@ -50,7 +50,7 @@ it("the credits search reaches the API after the pause, and Clear resets it", as
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ReferralCreditsPageClient />
+      <CreditsTab />
     </QueryClientProvider>,
   );
 

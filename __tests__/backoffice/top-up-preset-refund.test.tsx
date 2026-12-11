@@ -1,17 +1,34 @@
 /**
- * A held top-up's row opens the issue door with its preset, and the refund it
+ * A held top-up's row opens the refund dialog with its preset, and the refund it
  * sends names the top-up it pays, so the writer records the attribution.
  */
 import * as React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { TOP_UP_PRESET_BODY } from "../fixtures/top-up-preset";
 
 jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({ tree: "admin" }),
+  usePathname: () => "/dashboard/admin/money/refunds",
+  useRouter: () => ({ push: jest.fn() }),
 }));
+jest.mock(
+  "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
+  () => ({
+    useBackofficeCapability: () => ({
+      tree: "admin",
+      basePath: "/dashboard/admin",
+      can: () => true,
+    }),
+  }),
+);
 jest.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
 }));
@@ -25,7 +42,7 @@ jest.mock("../../components/dashboard/backoffice/money/ops-door", () => ({
   PROPOSED_TOAST: "proposed",
 }));
 
-import { RefundDoorsPanel } from "../../components/dashboard/backoffice/money/RefundsTab";
+import { RefundsPage } from "../../components/dashboard/shared/RefundsPage";
 
 // jsdom has neither; the dialog reads a media query and its checkbox measures itself.
 beforeAll(() => {
@@ -79,13 +96,15 @@ it("the held top-up's Issue refund sends its preset and names the top-up it pays
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <RefundDoorsPanel />
+      <RefundsPage />
     </QueryClientProvider>,
   );
-  await screen.findByText(/refund the top-up by hand/);
-  // The panel's own Issue refund comes first; the row's is the last.
+  await screen.findAllByText(/refund the top-up by hand/);
+  // The row's own Issue refund, not the page header's.
   fireEvent.click(
-    screen.getAllByRole("button", { name: "Issue refund" }).at(-1)!,
+    within(screen.getByRole("table")).getByRole("button", {
+      name: "Issue refund",
+    }),
   );
   fireEvent.change(screen.getByLabelText("Reason"), {
     target: { value: "the held session's top-up" },

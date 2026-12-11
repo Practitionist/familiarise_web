@@ -37,12 +37,10 @@ jest.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/compliance",
 }));
 
-import { SubscriptionsPage } from "../../components/dashboard/shared/SubscriptionsPage";
+import { MentorshipsTab } from "../../components/dashboard/backoffice/payments/MentorshipsTab";
 import { DisputeDetailPage } from "../../components/dashboard/shared/DisputeDetailPage";
 import { EntityTraceView } from "../../components/dashboard/backoffice/EntityTraceView";
-import { CompliancePageClient } from "../../app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
-import { SupportSpendTab } from "../../components/dashboard/backoffice/money/SupportSpendTab";
-import PendingPayoutsSection from "../../components/dashboard/backoffice/payouts/sections/PendingPayoutsSection";
+import { PayoutsList } from "../../components/dashboard/backoffice/payouts/PayoutsList";
 import type { EntityTrace } from "../../lib/backoffice/entity-trace-types";
 
 const APPT = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
@@ -81,7 +79,7 @@ function withQuery(ui: React.ReactElement) {
   );
 }
 
-it("Subscriptions opens the booking on Appointments, never the missing /bookings page", async () => {
+it("Mentorships opens the booking on Appointments, never the missing /bookings page", async () => {
   serve(() => ({
     subscriptions: [
       {
@@ -92,7 +90,10 @@ it("Subscriptions opens the booking on Appointments, never the missing /bookings
         gateway: "RAZORPAY",
         userName: "Priya Anderson",
         userEmail: "priya@example.test",
+        userId: "user-1",
+        consultantUserId: "user-2",
         consultantName: "Aarav Anderson",
+        planTitle: "Career coaching, monthly",
         startDate: null,
         endDate: null,
         status: "active",
@@ -104,12 +105,12 @@ it("Subscriptions opens the booking on Appointments, never the missing /bookings
     stats: { activeCount: 1, expiringCount: 0, expiredCount: 0 },
     pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
   }));
-  withQuery(<SubscriptionsPage />);
-  const ops = await screen.findAllByRole("link", { name: "Ops" });
+  withQuery(<MentorshipsTab />);
+  const ops = await screen.findAllByRole("link", { name: "Open booking" });
   for (const link of ops) {
     expect(link).toHaveAttribute(
       "href",
-      `/dashboard/admin/appointments?open=${APPT}`,
+      `/dashboard/admin/appointments/${APPT}`,
     );
   }
   expect(document.querySelector('a[href*="/bookings"]')).toBeNull();
@@ -162,15 +163,15 @@ function disputeDetail(overrides: Record<string, unknown> = {}) {
   };
 }
 
-it("Dispute detail names the gateway, the method and the booking, and goes back to the Money tab", async () => {
+it("Dispute detail names the method and the booking in words, and goes back to the Money tab", async () => {
   serve(() => disputeDetail());
   withQuery(<DisputeDetailPage disputeId="d1" />);
   await screen.findAllByText("Career coaching");
-  expect(screen.getByText("Razorpay")).toBeTruthy();
   expect(screen.getByText("Card")).toBeTruthy();
   expect(screen.queryByText("RAZORPAY")).toBeNull();
+  expect(screen.queryByText("UNDER_REVIEW")).toBeNull();
   expect(screen.queryByText(/CONSULTATION \(/)).toBeNull();
-  expect(screen.getByRole("link", { name: /Back/ })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "Disputes" })).toHaveAttribute(
     "href",
     "/dashboard/admin/money/disputes",
   );
@@ -189,7 +190,7 @@ it.each([
   withQuery(<DisputeDetailPage disputeId="d1" />);
   await screen.findAllByText("Career coaching");
   expect(
-    screen.queryByRole("button", { name: "Submit Evidence" }) !== null,
+    screen.queryByRole("button", { name: "Submit evidence" }) !== null,
   ).toBe(offered);
 });
 
@@ -206,111 +207,21 @@ const paymentTrace = (paymentIds: string[]): EntityTrace => ({
 });
 
 it("a payment trace lists the traced payment once", () => {
-  render(
-    <EntityTraceView
-      mode="trace"
-      trace={paymentTrace(["pay_1"])}
-      seesSystemEvents={false}
-    />,
-  );
+  render(<EntityTraceView mode="trace" trace={paymentTrace(["pay_1"])} />);
   expect(screen.getAllByText("pay_1")).toHaveLength(1);
   expect(screen.queryByText("Side charges")).toBeNull();
 });
 
 it("a payment trace lists its side charges under their own label", () => {
   render(
-    <EntityTraceView
-      mode="trace"
-      trace={paymentTrace(["pay_1", "pay_2"])}
-      seesSystemEvents={false}
-    />,
+    <EntityTraceView mode="trace" trace={paymentTrace(["pay_1", "pay_2"])} />,
   );
   expect(screen.getAllByText("pay_1")).toHaveLength(1);
   expect(screen.getByText("Side charges")).toBeTruthy();
   expect(screen.getByText("pay_2")).toBeTruthy();
 });
 
-it("failed emails name the email type in words", async () => {
-  mockSearch = new URLSearchParams("tab=emails");
-  serve(() => ({
-    data: [
-      {
-        id: "m1",
-        recipient: "olivia@example.test",
-        subject: "Your session moved",
-        emailType: "APPOINTMENT_RESCHEDULED",
-        status: "DEAD_LETTER",
-        attempts: 3,
-        lastError: null,
-        createdAt: "2026-11-01T00:00:00Z",
-        replayRefusal: null,
-      },
-    ],
-    total: 1,
-    page: 1,
-    pageSize: 20,
-  }));
-  withQuery(<CompliancePageClient />);
-  expect(
-    await screen.findAllByText(
-      /olivia@example\.test · Appointment Rescheduled/,
-    ),
-  ).not.toHaveLength(0);
-  expect(screen.queryByText(/APPOINTMENT_RESCHEDULED/)).toBeNull();
-});
-
-it("support spend labels the operator's role in words", () => {
-  withQuery(
-    <SupportSpendTab
-      initial={{
-        operators: [
-          {
-            userId: "staff-1",
-            name: "Asha",
-            role: "STAFF",
-            capped: true,
-            refunds: {
-              istDayPaise: 0,
-              rolling24hPaise: 0,
-              rolling30dPaise: 0,
-              count30d: 0,
-              platformCancel30dPaise: 0,
-              platformCancelUnsplit30dPaise: 0,
-            },
-            remainingDailyCapPaise: 0,
-            holds: {
-              appliedIstDay: 0,
-              applied30d: 0,
-              released30d: 0,
-              heldPaise30d: 0,
-              appliedWithoutAmount30d: 0,
-            },
-            payments: [],
-            audit: {
-              supportRefunds: {},
-              platformCancels: {},
-              holdsApplied: {},
-            },
-          },
-        ],
-        total: 1,
-        page: 1,
-        pageSize: 10,
-        windows: {
-          istDayStart: "2026-11-16T18:30:00.000Z",
-          rolling24hStart: "2026-11-16T04:00:00.000Z",
-          rolling30dStart: "2026-10-18T04:00:00.000Z",
-        },
-        caps: { perPaymentPaise: 500_000, rolling24hPaise: 5_000_000 },
-        fetchedAt: new Date().toISOString(),
-      }}
-    />,
-  );
-  expect(screen.getByText("Staff")).toBeTruthy();
-  expect(screen.queryByText("STAFF")).toBeNull();
-});
-
-it("pending payouts count one earning in the singular", async () => {
+it("a payout waiting for approval counts one earning in the singular", async () => {
   serve(() => ({
     payouts: [
       {
@@ -329,15 +240,18 @@ it("pending payouts count one earning in the singular", async () => {
         approvedAt: null,
         processedAt: null,
         failureReason: null,
+        gatewayUtr: null,
         createdAt: "2026-11-01T00:00:00.000Z",
         mustPayByDate: null,
       },
     ],
     pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
   }));
-  withQuery(<PendingPayoutsSection />);
+  withQuery(<PayoutsList />);
   await waitFor(() =>
-    expect(screen.getAllByText("1 earning").length).toBeGreaterThan(0),
+    expect(
+      screen.getAllByText("1 earning · Bank transfer").length,
+    ).toBeGreaterThan(0),
   );
-  expect(screen.queryByText("1 earnings")).toBeNull();
+  expect(screen.queryByText(/1 earnings/)).toBeNull();
 });

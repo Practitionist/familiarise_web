@@ -1,5 +1,6 @@
 import type { Tone } from "@/lib/ui/tone";
 
+import { SLA_ACK_AT_RISK_MS, SLA_RESOLUTION_AT_RISK_MS } from "./inbox-query";
 import type { SlaState } from "./sla";
 
 const HOUR_MS = 3_600_000;
@@ -14,60 +15,65 @@ function countdown(ms: number): string {
   return rest ? `${days}d ${rest}h` : `${days}d`;
 }
 
-/** Statutory SLA status badge (`Breached` / `Waiting on customer` / `Due soon` / `On track`). */
-export function slaStatusBadge(sla: SlaState | null | undefined): {
-  label: "Breached" | "Waiting on customer" | "Due soon" | "On track";
+export type DeadlineKind = "reply" | "resolution" | "decision";
+
+/** One running deadline on a case; `ms` is the time left, negative once it has passed. */
+export interface CaseDeadline {
+  kind: DeadlineKind;
+  ms: number;
+}
+
+const WORDS: Record<DeadlineKind, { ahead: string; past: string }> = {
+  reply: { ahead: "Reply in", past: "Reply past by" },
+  resolution: { ahead: "Resolve in", past: "Resolution past by" },
+  decision: { ahead: "Decide in", past: "Decision past by" },
+};
+
+const SOON_MS: Record<DeadlineKind, number> = {
+  reply: SLA_ACK_AT_RISK_MS,
+  resolution: SLA_RESOLUTION_AT_RISK_MS,
+  decision: SLA_RESOLUTION_AT_RISK_MS,
+};
+
+/** The case's running deadlines, nearest first. `decisionMs` is a conduct removal's decision clock. */
+export function caseDeadlines(
+  sla: SlaState | null | undefined,
+  decisionMs: number | null = null,
+): CaseDeadline[] {
+  const all: CaseDeadline[] = [];
+  if (sla && sla.msToAckDue !== null)
+    all.push({ kind: "reply", ms: sla.msToAckDue });
+  if (sla && sla.msToResolutionDue !== null)
+    all.push({ kind: "resolution", ms: sla.msToResolutionDue });
+  if (decisionMs !== null) all.push({ kind: "decision", ms: decisionMs });
+  return all.sort((a, b) => a.ms - b.ms);
+}
+
+/** A deadline in words: "Reply in 2h", "Reply past by 1h". */
+export function deadlineChip(deadline: CaseDeadline): {
+  label: string;
   tone: Tone;
-} | null {
-  if (!sla) return null;
-  if (sla.ackBreached || sla.resolutionBreached) {
-    return { label: "Breached", tone: "critical" };
-  }
-  const ackSoon = sla.msToAckDue !== null && sla.msToAckDue <= 6 * HOUR_MS;
-  const resolutionSoon =
-    sla.msToResolutionDue !== null && sla.msToResolutionDue <= 12 * HOUR_MS;
-  if (ackSoon || resolutionSoon) {
-    return { label: "Due soon", tone: "warning" };
-  }
-  if (sla.paused) {
-    return { label: "Waiting on customer", tone: "neutral" };
-  }
-  if (sla.msToAckDue !== null || sla.msToResolutionDue !== null) {
-    return { label: "On track", tone: "neutral" };
-  }
-  return null;
-}
-
-/** The tighter clock that is still running, as a short countdown label. */
-export function slaHint(
-  sla: SlaState | null | undefined,
-): { label: string; tone: Tone } | null {
-  if (!sla) return null;
-  if (sla.ackBreached) return { label: "Reply overdue", tone: "critical" };
-  if (sla.resolutionBreached) {
-    return { label: "Resolution overdue", tone: "critical" };
-  }
-  if (sla.paused) {
-    return { label: "Waiting on customer", tone: "neutral" };
-  }
-  if (sla.msToAckDue !== null) {
-    return { label: `Reply in ${countdown(sla.msToAckDue)}`, tone: "warning" };
-  }
-  if (sla.msToResolutionDue !== null) {
+} {
+  const words = WORDS[deadline.kind];
+  if (deadline.ms < 0)
     return {
-      label: `Due in ${countdown(sla.msToResolutionDue)}`,
-      tone: "neutral",
+      label: `${words.past} ${countdown(deadline.ms)}`,
+      tone: "critical",
     };
-  }
-  return null;
+  return {
+    label: `${words.ahead} ${countdown(deadline.ms)}`,
+    tone: deadline.ms <= SOON_MS[deadline.kind] ? "warning" : "neutral",
+  };
 }
 
-/** The resolution deadline line beside the case badges; overdue once the clock has run out. */
-export function resolutionDeadline(
+/** The one chip a case shows: its nearest deadline, or that its clock waits on the customer. */
+export function nearestDeadlineChip(
   sla: SlaState | null | undefined,
-): { prefix: string; tone: Tone } | null {
-  if (!sla || sla.msToResolutionDue === null) return null;
-  return sla.resolutionBreached
-    ? { prefix: "Resolution overdue since", tone: "critical" }
-    : { prefix: "Resolve by", tone: "neutral" };
+  decisionMs: number | null = null,
+): { label: string; tone: Tone } | null {
+  const [nearest] = caseDeadlines(sla, decisionMs);
+  if (!nearest) return null;
+  if (nearest.ms >= 0 && sla?.paused)
+    return { label: "Waiting on customer", tone: "neutral" };
+  return deadlineChip(nearest);
 }
