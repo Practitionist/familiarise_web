@@ -862,7 +862,7 @@ export async function releaseErasedUserUploads(
 
 /**
  * The erasure retry: aborts any session opened meanwhile, releases the R2 storage of every
- * ABORTED one, then deletes the rows R2 confirmed. A row younger than the late-write window
+ * ABORTED or REJECTED one, then deletes the ABORTED rows R2 confirmed. A row younger than the late-write window
  * stays: only it names the object a completion still in flight could publish.
  */
 export async function retryErasedUserUploads(
@@ -873,7 +873,9 @@ export async function retryErasedUserUploads(
   const sessions = await db.multipartUpload.findMany({
     where: {
       ...erasedUserUploads(userId),
-      status: MultipartUploadStatus.ABORTED,
+      status: {
+        in: [MultipartUploadStatus.ABORTED, MultipartUploadStatus.REJECTED],
+      },
     },
     select: { id: true, purpose: true, storageKey: true, r2UploadId: true },
   });

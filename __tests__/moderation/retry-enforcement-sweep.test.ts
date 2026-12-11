@@ -58,6 +58,7 @@ jest.mock("../../lib/prisma", () => ({
       count: jest.fn(async () => 0),
     },
     erasureRequest: {
+      findMany: jest.fn(async () => []),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
     $disconnect: jest.fn(async () => undefined),
@@ -109,7 +110,10 @@ jest.mock("../../lib/moderation/side-effects", () => ({
     actionType === "CONTENT_REMOVED" ? "message-delete" : "stream",
 }));
 
-import { retryModerationEnforcement } from "../../scripts/cleanup/retry-moderation-enforcement";
+import {
+  hasModerationRetryWork,
+  retryModerationEnforcement,
+} from "../../scripts/cleanup/retry-moderation-enforcement";
 import type { VendorStepOutcome } from "../../lib/compliance/erasure/vendor-step";
 import prisma from "../../lib/prisma";
 import { applyStreamEnforcement } from "../../lib/moderation/side-effects";
@@ -773,6 +777,7 @@ describe("retryModerationEnforcement", () => {
       .mockResolvedValueOnce({ status: "RETRY", attempts: 4 })
       .mockResolvedValueOnce({ status: "RETRY", attempts: 5 });
     vendorOutboxUpdate
+      .mockResolvedValueOnce({ count: 1 }) // the sweep's claim
       .mockResolvedValueOnce({ count: 0 })
       .mockResolvedValueOnce({ count: 1 });
 
@@ -853,7 +858,12 @@ describe("retryModerationEnforcement", () => {
     vendorOutboxFindMany.mockResolvedValueOnce([rows[0]]);
     vendorOutboxFindUnique.mockResolvedValue(rows[0]);
     vendorOutboxUpdate.mockImplementation(
-      async (args: { where: { vendor: string }; data: { status: string } }) => {
+      async (args: {
+        where: { vendor: string };
+        data: { status?: string };
+      }) => {
+        // The sweep's claim moves only the due time.
+        if (!args.data.status) return { count: 1 };
         const row = rows.find((r) => r.vendor === args.where.vendor);
         if (row) row.status = args.data.status;
         return { count: row ? 1 : 0 };
@@ -1167,5 +1177,98 @@ describe("retryModerationEnforcement", () => {
     // The completion write carries no attempts filter, so a capped leg is
     // still outstanding and blocks the request.
     expect(erasureRequestUpdateMany).toHaveBeenCalledWith(completes("er-1"));
+  });
+});
+
+it.each([
+  ["finds", { id: "er-1" }, true],
+  ["finds no", null, false],
+])(
+  "the idle probe %s work when only a completion is left",
+  async (_, settled, work) => {
+    const none = { findFirst: async () => null };
+    const db = {
+      moderationAction: none,
+      streamRevocationOutbox: none,
+      vendorErasureOutbox: none,
+      erasureRequest: { findFirst: async () => settled },
+    };
+
+    await expect(
+      hasModerationRetryWork(db as never, new Date(), () => false),
+    ).resolves.toBe(work);
+  },
+);
+
+describe("a vendor erasure pass that outlasts the run", () => {
+  const storageStep = (id: string) => ({
+    id,
+    erasureRequestId: `er-${id}`,
+    vendor: "STORAGE",
+    vendorRef: `u-${id}`,
+    payload: null,
+    status: "RETRY",
+    attempts: 1,
+    nextRetryAt: new Date("2026-01-01T00:00:00Z"),
+    erasureRequest: { userId: `u-${id}` },
+  });
+  const claimOf = (id: string) => ({
+    where: {
+      id,
+      status: "RETRY",
+      attempts: 1,
+      nextRetryAt: new Date("2026-01-01T00:00:00Z"),
+    },
+    data: { nextRetryAt: expect.any(Date) },
+  });
+
+  beforeEach(() => {
+    findMany.mockResolvedValue([]);
+    vendorOutboxFindMany.mockResolvedValueOnce([
+      storageStep("large"),
+      storageStep("next"),
+    ]);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("has already moved its step behind the others when the pass starts", async () => {
+    let claimedUntil: Date | undefined;
+    mockRedriveStoredFiles.mockImplementationOnce(async () => {
+      expect(vendorOutboxUpdate.mock.calls).toEqual([[claimOf("large")]]);
+      claimedUntil = vendorOutboxUpdate.mock.calls[0][0].data.nextRetryAt;
+      return { kind: "sent" };
+    });
+
+    await retryModerationEnforcement();
+
+    // Past the next half-hourly run, so that run starts with another step.
+    expect(claimedUntil?.getTime()).toBeGreaterThan(Date.now() + 31 * 60_000);
+    expect(vendorOutboxFindMany.mock.calls[0][0].orderBy).toEqual([
+      { nextRetryAt: { sort: "asc", nulls: "first" } },
+      { createdAt: "asc" },
+    ]);
+  });
+
+  it("leaves the next step due, unclaimed, once the run's start budget is spent", async () => {
+    const started = Date.now();
+    mockRedriveStoredFiles.mockImplementationOnce(async () => {
+      jest.spyOn(Date, "now").mockReturnValue(started + 60_000);
+      return { kind: "sent" };
+    });
+
+    await retryModerationEnforcement();
+
+    expect(mockRedriveStoredFiles).toHaveBeenCalledTimes(1);
+    expect(vendorOutboxUpdate).not.toHaveBeenCalledWith(claimOf("next"));
+  });
+
+  it("skips a step another attempt claimed first", async () => {
+    vendorOutboxUpdate.mockResolvedValueOnce({ count: 0 });
+
+    await retryModerationEnforcement();
+
+    expect(mockRedriveStoredFiles.mock.calls.map(([, id]) => id)).toEqual([
+      "u-next",
+    ]);
   });
 });

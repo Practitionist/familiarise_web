@@ -1672,6 +1672,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.byStatus.FEE_MISMATCH +
             r.byStatus.UNMATCHED +
             r.rejectedRows +
+            r.foreignLines +
             r.settlementsHeld +
             r.postedMismatches >
             0 ||
