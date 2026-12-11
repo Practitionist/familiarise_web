@@ -14,6 +14,7 @@
 
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { LIFECYCLE_HISTORY_ENTITIES } from "@/lib/appointments/booking-status";
 import { spendableCreditsWhere } from "@/lib/referrals/service";
 import { scopeToWhereOrgId, type Scope } from "@/lib/api/scope/parse";
 import { refundedPaise } from "@/lib/appointments/seat-payments";
@@ -329,6 +330,7 @@ export function paymentRowSelect(userId: string) {
         // a pay link lapsed rather than being withdrawn.
         statusHistory: {
           where: {
+            entity: { in: LIFECYCLE_HISTORY_ENTITIES },
             OR: [
               { toStatus: "EXPIRED" as const },
               {
@@ -337,6 +339,7 @@ export function paymentRowSelect(userId: string) {
               },
             ],
           },
+          orderBy: { createdAt: "asc" as const },
           select: { fromStatus: true, toStatus: true, reason: true },
         },
       },

@@ -27,7 +27,10 @@ import {
   readConsulteePaymentDetail,
   REFUND_FAILED_NOTICE,
 } from "@/lib/data/consultee-payment-detail";
-import { readConsulteePayments } from "@/lib/data/consultee-payments";
+import {
+  paymentRowSelect,
+  readConsulteePayments,
+} from "@/lib/data/consultee-payments";
 
 it("binds the charge to the payer and answers null for anyone else's", async () => {
   (prisma.payment.findFirst as jest.Mock).mockResolvedValue(null);
@@ -253,5 +256,13 @@ describe("the learner's payment reads load relations in one statement", () => {
     expect(prisma.payment.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ relationLoadStrategy: "join" }),
     );
+  });
+});
+
+it("both payment pages read the booking's lifecycle edges oldest first", () => {
+  const history = paymentRowSelect("user-1").appointment.select.statusHistory;
+  expect(history.orderBy).toEqual({ createdAt: "asc" });
+  expect(history.where.entity).toEqual({
+    in: ["CONSULTATION", "MENTORSHIP", "TRIAL", "WEBINAR", "CLASS"],
   });
 });
