@@ -76,7 +76,6 @@ describe("pricing levers invariants", () => {
 
       const d = await deriveCheckoutAmount({
         basePaise: list,
-        buyerCountry: "IN",
         gstRegime: regime,
         discount,
         welcomeDiscount: welcome,
@@ -218,7 +217,6 @@ describe("pricing levers invariants", () => {
   it("prices the ₹1,000 marketplace referral order of the decision record", async () => {
     const d = await deriveCheckoutAmount({
       basePaise: 100_000,
-      buyerCountry: "IN",
       gstRegime: "REGISTERED",
       welcomeDiscount: { bps: 2000, maxPaise: 50_000, minOrderPaise: 0 },
       creditCapBps: 2000,

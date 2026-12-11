@@ -155,18 +155,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Stale order: the hold lapsed, so refuse before driving the pipeline.
-    if (payment.paymentStatus === "EXPIRED") {
-      return NextResponse.json(
-        {
-          verified: false,
-          error: "ORDER_EXPIRED",
-          paymentStatus: "EXPIRED",
-          orderId: razorpay_order_id,
-        },
-        { status: 409 },
-      );
-    }
+    // An EXPIRED or FAILED row takes the same pipeline: a capture on it is parked and refunded once, never booked.
 
     // The gateway is the authority on what was actually captured and on the
     // `notes` that select the handler. The signature only proves the pair
@@ -344,7 +333,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { verified: false, error: "Invalid request", details: error.errors },
+        { verified: false, error: "Invalid request", details: error.issues },
         { status: 400 },
       );
     }

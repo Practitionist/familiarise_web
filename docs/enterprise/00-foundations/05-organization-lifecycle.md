@@ -261,6 +261,10 @@ accumulate state in local React state only — dropping out before
 Review leaves zero rows in the database. This avoids orphan
 `Organization` records from users who bail mid-setup.
 
+The Billing step also takes the registered address. It is optional here, but
+no invoice is issued until an owner adds it on Settings › Billing
+([the registered address](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md#the-registered-address)).
+
 ```mermaid
 sequenceDiagram
     participant U as User

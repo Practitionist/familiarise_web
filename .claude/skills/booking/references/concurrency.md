@@ -256,10 +256,10 @@ count) until the busy-time ledger lands **(planned)**. The app-level occupancy
 predicate is deliberately not the same as the constraint's: a RESCHEDULED row
 still occupies for readers (`OCCUPYING_OCCURRENCE_WHERE`), because a pending
 reschedule holds the original time until it resolves.
-The predicate lives only in `prisma/sql/check-constraints.sql` (a DROP then an
-ADD, applied by `scripts/db/apply-sidecars.ts`), so re-applying it on the shared
-database briefly removes the constraint: change it only in an owner-approved
-window, and never add a standalone swap script.
+The predicate lives in `prisma/migrations/0_baseline_04_booking_guards`. A
+change is a new migration that drops and re-adds the constraint inside one
+transaction, so no session sees the table without it; never add a standalone
+swap script.
 Never assume the sidecars are present on a database you did not push to with
 the full chain.
 The neighbouring sidecar `appointment_occurrence_live_ordinal_key` is a

@@ -22,6 +22,7 @@ jest.mock("../../lib/stream-client", () => ({
   ...jest.requireActual("../fixtures/erasure-stream-client-stub"),
   getStreamChatClient: () => ({
     revokeUserToken: async () => ({}),
+    queryChannels: async () => [],
     deleteUsers: async () => {
       const run = mockOvertake.deleteUsers;
       mockOvertake.deleteUsers = null;

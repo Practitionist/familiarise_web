@@ -81,7 +81,7 @@ Every settle of a row in all three tables is a conditional `updateMany` filtered
 
 ## Applying the schema
 
-Every table and index above requires `npm run db:push` on each environment, because a schema-only merge does not create it; `db:push` chains the SQL sidecars and then asserts them. The push is an owner-approved operation performed by the orchestrator after review, never by the pull request that adds the schema, so CI's "Database sidecar + drift guard" check stays red on that pull request until the push has happened. `npm run db:preflight` runs first and refuses any destructive statement, which is described with the rest of the deployment order in [`docs/reviews/07-deployment-and-deferred-work.md`](../reviews/07-deployment-and-deferred-work.md).
+Every table and index above is in the migration history, so each environment gets it when `db-migrate.yml` applies the migration that added it, dispatched by the owner from `dev` and then from `prod`. A merged migration is not live until that run; the build check refuses the `dev` branch deploy and production until then.
 
 ## Related
 

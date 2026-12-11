@@ -230,7 +230,7 @@ import { requireApiAuth } from "../../lib/auth-helpers";
 import { POST as purchase } from "../../app/api/digital-products/[productId]/purchase/route";
 import { POST as claim } from "../../app/api/digital-products/[productId]/claim/route";
 import { GET as download } from "../../app/api/digital-products/[productId]/assets/[assetId]/download/route";
-import { quoteDigitalProductForBuyer } from "../../lib/payments/pricing/digital-product-price";
+import { quoteDigitalProduct } from "../../lib/payments/pricing/digital-product-price";
 import { attachmentDisposition } from "../../lib/digital-products/storage";
 import { expertShareHref } from "../../lib/referrals/attribution-token";
 import { EXPERT_VIA_COOKIE } from "../../lib/referrals/attribution-token-shape";
@@ -263,10 +263,7 @@ beforeEach(() => {
 });
 
 it("mints one order at the quoted amount for overlapping purchases and refuses a second free claim", async () => {
-  const quote = await quoteDigitalProductForBuyer({
-    pricePaise: 50_000,
-    buyerId: "buyer_1",
-  });
+  const quote = await quoteDigitalProduct(50_000);
   expect(quote).toEqual({
     basePaise: 50_000,
     taxPaise: 9_000,

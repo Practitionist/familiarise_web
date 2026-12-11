@@ -3,8 +3,6 @@
  * client is a private pool whose own connection runs SET TIME ZONE, so the
  * shared pool never sees another zone.
  */
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
@@ -14,12 +12,10 @@ import { Client, Pool, type PoolConfig } from "pg";
 
 import { utcPoolConfig } from "../../lib/db/utc-session";
 import prisma from "../../lib/prisma";
-import { applySidecarStatements } from "../../scripts/db/apply-sidecar-statements";
 import {
   readSessionTimeZone,
   sessionTimeZoneProblems,
 } from "../../scripts/db/session-time-zone";
-import { splitSqlStatements } from "../../scripts/db/sql-chunks";
 import { seedUser } from "./seed";
 
 const INSTANT = new Date("2026-12-02T10:00:00.000Z");
@@ -130,19 +126,6 @@ describe("the application's Prisma client", () => {
     expect(read.banExpires?.toISOString()).toBe(INSTANT.toISOString());
     expect(await storedEpoch(userId)).toBe(INSTANT.getTime());
   });
-});
-
-it("the sidecar applies inside the applier's transaction and is idempotent", async () => {
-  const statements = splitSqlStatements(
-    readFileSync(
-      path.join(process.cwd(), "prisma/sql/database-settings.sql"),
-      "utf8",
-    ),
-  );
-  await applySidecarStatements(prisma, statements);
-  await applySidecarStatements(prisma, statements);
-  const tz = await readSessionTimeZone((sql) => prisma.$queryRawUnsafe(sql));
-  expect(tz.databaseZone).toBe("UTC");
 });
 
 it("PrismaPg hands its start-up options to the server", async () => {
@@ -468,14 +451,14 @@ describe("a login role with its own time zone", () => {
     expect(tz.sessionZone).toBe("UTC");
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain(`ALTER ROLE "${role}" RESET timezone`);
-    expect(problems[0]).not.toContain("db:sidecars");
+    expect(problems[0]).not.toContain("ALTER DATABASE");
   });
 
   it("is reported, with the role reset as the fix, when the session takes it", async () => {
     const { tz, problems } = await checkAs();
     expect(tz.sessionZone).toBe("Asia/Kolkata");
     expect(problems).toHaveLength(2);
-    for (const p of problems) expect(p).not.toContain("db:sidecars");
+    for (const p of problems) expect(p).not.toContain("ALTER DATABASE");
   });
 
   it("names a start-up option as the session's cause when the role's default here differs", async () => {

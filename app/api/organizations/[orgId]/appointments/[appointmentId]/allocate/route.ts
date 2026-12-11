@@ -44,8 +44,7 @@ const AllocateOrgBookingBodySchema = z
     slots: slotStartsSchema.min(1).optional(),
     overrideReason: z
       .string({
-        required_error: OVERRIDE_REASON_MESSAGE,
-        invalid_type_error: OVERRIDE_REASON_MESSAGE,
+        error: OVERRIDE_REASON_MESSAGE,
       })
       .trim()
       .min(5, OVERRIDE_REASON_MESSAGE)

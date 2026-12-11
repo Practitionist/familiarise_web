@@ -4,7 +4,7 @@ type: explanation
 
 # What the database cutover taught us
 
-The cutover moves this repository from `db push` to versioned migrations and splits the one shared Supabase project into a development project and a production project. Some steps have been run on the development side and some are still rehearsals, so these lessons come from both; `docs/deployment/db-split-plan.md` holds the current status. The plan is in `02-schema-freeze-and-migration-cutover.md`, the rehearsals are in `08-cutover-rehearsals.md`, and the steps are in `.claude/skills/schema/references/runbook-cutover.md`. This page does not repeat them. It records the traps that the plan did not predict, so the next person who runs a cutover, a database reset or a long chain of pull requests does not meet them again. Each lesson says what happened, why, what to do instead, and where the guard now lives.
+The cutover moved this repository from `db push` to versioned migrations and split the one shared Supabase project into a development project and a production project. Dev moved on 11 and 12 December 2026 and production on 12 December, so these lessons come from the rehearsals and from both real moves; `docs/deployment/db-split-plan.md` records what actually happened. The plan is in `02-schema-freeze-and-migration-cutover.md`, the rehearsals are in `08-cutover-rehearsals.md`, and the steps are in `.claude/skills/schema/references/runbook-cutover.md`. This page does not repeat them. It records the traps that the plan did not predict, so the next person who runs a cutover, a database reset or a long chain of pull requests does not meet them again. Each lesson says what happened, why, what to do instead, and where the guard now lives.
 
 A few lessons come from events that left no trace in the code, such as a Supabase dashboard action or a review discussion. Those say "the owner reported" or "observed" and name no enforcer, because there is none to name.
 
@@ -123,6 +123,24 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 
 `pg_dump -Fc --schema=public` of the shared database restored into local Postgres 17 in 3 seconds with every row. Two steps are needed. Create `btree_gist` first, because the exclusion constraints need its operators. Restore with `--no-owner --no-privileges`, so the Supabase roles that a local server lacks do not cause errors. The owner reported the figure; it was not measured again for this page. `08-cutover-rehearsals.md` section 5 covers the rehearsal dump of a seeded copy and what a dump does not carry, which is why restoring `--create` or setting the time zone again still applies.
 
+## 13. Recreating a project changes everything that names it
+
+**What happened.** The plan kept production on today's project, wiped and upgraded in place, so its connection strings, keys and buckets would not change. After the wipe, the owner instead had the old project deleted and created `familiarise-prod`. A Supabase project's ref is part of its direct host (`db.<ref>.supabase.co`), of its pooler user (`postgres.<ref>`), of its API URL (`https://<ref>.supabase.co`) and of its storage URLs, and a new project gets new API keys and a new database password. The pooler host itself can differ too, because it belongs to the region cluster the project lands on. Nothing that named the old project kept working.
+
+**Why.** A ref is an identity, not a label: renaming a project keeps it, deleting and recreating does not. The plan's "production keeps its project" was the only reason those settings could stay as they were.
+
+**What to do instead.** Before deleting a project, list every place that names it and move each one in the same window:
+
+- the Netlify production context: `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_SUPABASE_URL` (inlined at build, so redeploy), `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`;
+- the `database-production` GitHub environment: its `DIRECT_URL` secret and its `DATABASE_PROJECT_REF` variable, which `scripts/ci/database-target.ts` compares, so a stale ref refuses the run rather than reaching the wrong project;
+- the mobile backend's database URL and any key it holds;
+- code and configuration that name the ref: the seed's production refusal, `.mcp.json.example`, and any allowlist or deny list of project refs;
+- storage buckets, which are created again in the new project.
+
+Then read each one back: the ref in every Netlify context's pooler user, `/api/health` on production, and one `db-migrate.yml` run from `prod`.
+
+**Where the guard lives.** `scripts/ci/database-target.ts` (a run whose `DIRECT_URL` names another project than `DATABASE_PROJECT_REF` is refused); `scripts/ci/migrate-gate.ts` (a build whose `DATABASE_URL` and `DIRECT_URL` name different projects is refused). The Netlify, mobile and storage settings are outside the repository, so the list above is the guard.
+
 ## Related reading
 
 - `docs/prisma/08-cutover-rehearsals.md` and `.claude/skills/schema/references/runbook-cutover.md` for the runs and the steps.
@@ -131,5 +149,6 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 
 ## Deprecated & Superseded Approaches
 
+- **"Production keeps its project".** The plan of 11 December relied on it for every production setting staying put; the project was recreated instead (lesson 13).
 - **Confirming a seed target by host.** It worked while one project served everything. After the split it cannot tell two projects apart, so it is replaced by the project ref (lesson 4, after the seed fix merges).
 - **Describing environment required reviewers as available "on paid plans".** `.claude/skills/schema/references/migration-tooling-framework.md` said so. GitHub restricts them to public repositories on Free, Pro and Team. The line is corrected in the same pull request as this page.

@@ -19,7 +19,10 @@ export const BUYER_STATE_REQUIRED_MESSAGE =
   "Select your billing state. It is needed for your GST invoice.";
 
 export const consumerStateCodeSchema = z
-  .string({ required_error: BUYER_STATE_REQUIRED_MESSAGE })
+  .string({
+    error: (issue) =>
+      issue.input === undefined ? BUYER_STATE_REQUIRED_MESSAGE : undefined,
+  })
   .length(2)
   .refine((code) => GST_STATE_CODES.has(code), {
     message: "Not a valid GST state code",
@@ -112,7 +115,7 @@ export const checkoutSchema = z
     // #828 — one key per logical checkout attempt; the server replays the
     // original response for a duplicate instead of minting a second order.
     clientIdempotencyKey: z.string().min(8).max(128).optional(),
-    paymentGateway: paymentGatewaySchema.default(PaymentGateway.RAZORPAY), // Server auto-routes; client hint only
+    paymentGateway: paymentGatewaySchema.default(PaymentGateway.RAZORPAY), // The only gateway; any other value is refused
     // #1437 — this note is forwarded verbatim into the Razorpay order's
     // `notes` payload, where a value may not exceed 256 characters. Over that
     // the gateway refuses to create the order and the buyer simply cannot pay,
@@ -123,8 +126,8 @@ export const checkoutSchema = z
       .string()
       .max(256, "Booking notes must be 256 characters or fewer")
       .optional(),
-    // The buyer's GST state (2-digit numeric). Optional here because org-funded
-    // and international checkouts have none; `handleCheckout` requires it otherwise.
+    // The buyer's GST state (2-digit numeric). Optional here because an org-funded
+    // checkout and a free order with no credit need none; `handleCheckout` requires it otherwise.
     consumerStateCode: consumerStateCodeSchema.optional(),
     useReferralCredits: z.boolean().optional(), // Apply available referral credits
     // Enterprise: optional org context. When set, the payment is tagged with
@@ -287,7 +290,7 @@ export const paymentMetadataSchema = z
     appointmentId: z.string(),
     appointmentType: z.string(),
   })
-  .and(z.record(z.string()));
+  .and(z.record(z.string(), z.string()));
 
 // Response schemas
 export const checkoutSuccessResponseSchema = z.object({

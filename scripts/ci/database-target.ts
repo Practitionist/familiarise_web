@@ -51,7 +51,8 @@ export function databaseTarget(url: string): DatabaseTarget | null {
   } catch {
     return null;
   }
-  const host = (parsed.host ?? "").toLowerCase();
+  // A fully qualified name's trailing dot names the same host, so it must not dodge the match.
+  const host = (parsed.host ?? "").toLowerCase().replace(/\.$/, "");
   const { database } = parsed;
   if (!host || !database) return null;
   const project = SUPABASE_HOST.test(host)
@@ -112,6 +113,32 @@ export function shadowRefusal(
     // On the name alone, because a forwarded port or a host alias can hide that two servers are one.
     if (primary.database === SHADOW_DATABASE)
       return `DATABASE_URL or DIRECT_URL names ${SHADOW_DATABASE}, which the diff wipes; refusing`;
+  }
+  return null;
+}
+
+/** Why `prisma migrate dev` may not run with these URLs and arguments, or null when every database it may reach is on this machine. */
+export function localMigrateRefusal(
+  env: {
+    DIRECT_URL?: string;
+    DATABASE_URL?: string;
+    SHADOW_DATABASE_URL?: string;
+  },
+  args: readonly string[] = [],
+): string | null {
+  const override = args.find((arg) => /^--(?:url|config)(?:=|$)/.test(arg));
+  if (override)
+    return `${override.split("=")[0]} picks another database than the checked URLs; refusing`;
+  if (!env.DIRECT_URL)
+    return "DIRECT_URL is not set; set it to a database on localhost; refusing";
+  for (const name of [
+    "DIRECT_URL",
+    "DATABASE_URL",
+    "SHADOW_DATABASE_URL",
+  ] as const) {
+    const url = env[name];
+    if (url && !databaseTarget(url)?.loopback)
+      return `${name} is not a database on localhost, and migrate dev can reset what it reaches; refusing`;
   }
   return null;
 }

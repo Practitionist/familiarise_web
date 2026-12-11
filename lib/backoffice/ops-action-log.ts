@@ -197,7 +197,7 @@ export interface ProposableOpsDoor {
 type Body<S extends z.ZodRawShape> = z.infer<z.ZodObject<S>>;
 type Door<B> = TxDoor<B> | GatewayDoor<B>;
 
-const routeParamsSchema = z.record(z.string());
+const routeParamsSchema = z.record(z.string(), z.string());
 
 /**
  * The route shell every console door shares: the surface gate, a Zod body

@@ -25,7 +25,7 @@ The table below defines the axes and where each is stored. No axis implies anoth
 
 ## Organisation role × persona
 
-Any rung may hold one persona, and `MEMBER` must hold one. Two CHECK constraints in `prisma/sql/check-constraints.sql` enforce it: `org_membership_member_has_persona` refuses a `MEMBER` row without a persona, and `org_membership_persona_matches_profile` refuses a row whose profile link does not match its persona.
+Any rung may hold one persona, and `MEMBER` must hold one. Two CHECK constraints in the migration history enforce it: `org_membership_member_has_persona` refuses a `MEMBER` row without a persona, and `org_membership_persona_matches_profile` refuses a row whose profile link does not match its persona.
 
 | Organisation role                                            | No persona                                            | Persona `EXPERT`                                                                      | Persona `LEARNER`                                                                                    |
 | ------------------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared helpers for the cutover rehearsals 3 to 8. Source it; never run it.
+# Shared helpers for rehearsals 3, 4, 7 and 8. Source it; never run it.
 # Every database is a throwaway native Postgres 17 cluster on localhost, in UTC.
 # Nothing here reads a .env file or touches a hosted project.
 
@@ -22,7 +22,7 @@ reh_assert_local() {
 # Some rehearsals edit and commit migrations: they refuse anywhere but a wip/ branch unless forced.
 reh_assert_history() {
   [[ -f "$REH_ROOT/prisma/migrations/migration_lock.toml" ]] ||
-    reh_die "no history in prisma/migrations: run node_modules/.bin/tsx scripts/db/cutover-history.ts"
+    reh_die "no migration history in prisma/migrations"
 }
 
 reh_assert_scratch_branch() {

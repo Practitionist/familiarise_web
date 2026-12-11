@@ -143,7 +143,7 @@ The money subsystem: checkout and pricing, capture and webhooks, the double-entr
 - [finance/60-tax/06-open-gst-questions-for-the-accountant.md](./finance/60-tax/06-open-gst-questions-for-the-accountant.md) - The two open GST questions for the CA (referral credits on refunds, member-paid overage) and what the code does until they are answered
 - [2026-11-09-tax-compliance-and-pricing-levers.md](./decisions/2026-11-09-tax-compliance-and-pricing-levers.md) - Launch unregistered under the s.22 threshold with the regime from `PLATFORM_GSTIN`; one order pipeline; the profitability floor on every platform-funded lever; the roadmap and cited sources
 - [2026-11-12-bug-hunt-money-doors.md](./decisions/2026-11-12-bug-hunt-money-doors.md) - The recover door refuses returned or contested money, an abandoned wallet top-up is kept and a late payment credited, staff limits count credit at its value, and a reload or second tab counts the buyer's own open order; the options not chosen and the one fix not built
-- [2026-12-11-launch-in-india-in-rupees.md](./decisions/2026-12-11-launch-in-india-in-rupees.md) - Launch in India, in rupees, with every buyer taxed as a buyer in India: what the country signal decides today and what is planned
+- [2026-12-11-launch-in-india-in-rupees.md](./decisions/2026-12-11-launch-in-india-in-rupees.md) - Launch in India, in rupees, with every consumer taxed as a buyer in India, and what still follows an organisation's own country
 - [2026-12-11-payout-bank-details-wait-48-hours.md](./decisions/2026-12-11-payout-bank-details-wait-48-hours.md) - Every submission of payout bank details waits 48 hours except a first account with no money owed (issue #3366), with the worked timeline
 - [2026-12-11-individuals-first-organisations-after-gst.md](./decisions/2026-12-11-individuals-first-organisations-after-gst.md) - Individuals buy at launch and organisations buy after GST registration, which `assertOrgBillingAvailable` already enforces
 - [2026-11-09-payment-gateways-one-rail.md](./decisions/2026-11-09-payment-gateways-one-rail.md) - Why only Razorpay and RazorpayX are integrated: Stripe removed, the US-entity route and the merchant-of-record platforms rejected, Cashfree, Tazapay and Xflow deferred with revisit triggers
@@ -475,6 +475,7 @@ Generic software architecture patterns and learning material (not Familiarise-sp
 
 Internal team documentation — onboarding, testing guides, and contributor resources.
 
+- [01-who-does-what.md](./team/01-who-does-what.md) - The operations playbook for one founder (`ADMIN`) and a few interns (`STAFF`): roles and two-factor, the daily digest and Needs attention queues, the weekly payout approval and stuck-work review, the two-person money rules, what each alert means, maintenance and staff changes, and what interns must never do
 - [platform-testing-playbook.md](./team/platform-testing-playbook.md) - Comprehensive platform feature walkthrough and testing checklists
 
 ---

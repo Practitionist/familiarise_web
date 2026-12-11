@@ -201,6 +201,8 @@ beforeAll(() => {
   process.env.RAZORPAY_KEY_ID = "k";
   process.env.RAZORPAY_SECRET = "s";
   process.env.RAZORPAYX_KEY_SECRET = "x";
+  process.env.RAZORPAYX_KEY_ID = "kx";
+  process.env.RAZORPAYX_WEBHOOK_SECRET = "wh";
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc";
   Object.defineProperty(globalThis, "fetch", {
     value: jest

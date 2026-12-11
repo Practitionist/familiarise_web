@@ -3,7 +3,7 @@
 - **Status**: Accepted. The owner decided on 2026-12-12.
 - **Date**: 2026-12-12
 - **Author**: Platform engineering
-- **Related**: `docs/decisions/2026-12-08-domain-vocabulary-rename.md`; `docs/decisions/2026-12-11-baseline-drops-maps.md`; `docs/api/wire-change-ledger.md` section 6.19; `.claude/skills/schema/references/ci-migrations.md`
+- **Related**: `docs/decisions/2026-12-08-domain-vocabulary-rename.md`; `docs/decisions/2026-12-11-baseline-drops-maps.md`; `docs/api/wire-change-ledger.md` section 6.20; `.claude/skills/schema/references/ci-migrations.md`
 
 ## Context
 
@@ -36,7 +36,7 @@ The migration reaches `dev` and production only through `db-migrate.yml`, dispat
 
 ### Names that follow the model, and names that do not
 
-A name that is the Prisma model, a relation field, a column or a derived database object is renamed, together with every reader of it. A wire key that is the column's name moves with the column and with its callers (section 6.19 of the wire ledger lists each). A key that a handler builds by hand to describe the concept, such as the `membership` object in `GET /api/organizations/[orgId]`, is not a column and is not renamed here.
+A name that is the Prisma model, a relation field, a column or a derived database object is renamed, together with every reader of it. A wire key that is the column's name moves with the column and with its callers (section 6.20 of the wire ledger lists each). A key that a handler builds by hand to describe the concept, such as the `membership` object in `GET /api/organizations/[orgId]`, is not a column and is not renamed here.
 
 These are left for a later sweep, because they are user-facing words, URLs, stored keys or helper names and not the model: the visible labels "Membership" and "Membership ended", the route `/api/user/org-memberships` and the `/members` pages, the `membership` keys that handlers build by hand, the `entityRef` strings `membership:<id>` and the `membership` cursor key that the wind-down job stores, the keys of the people data export file, the error codes `MEMBERSHIP_SUSPENDED` and `ORG_MEMBERSHIP_REQUIRED`, helper and file names such as `membership-guards.ts`, `getMembershipCached` and `MembershipGuardError`, and `organizationMemberships` in the session.
 

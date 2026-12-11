@@ -10,6 +10,13 @@ const checks = readFileSync(
   join(process.cwd(), "prisma/sql/check-constraints.sql"),
   "utf8",
 );
+const orgMembershipRename = readFileSync(
+  join(
+    process.cwd(),
+    "prisma/migrations/20261212020000_rename_membership_to_org_membership_contract/migration.sql",
+  ),
+  "utf8",
+);
 
 function block(kind: "enum" | "model", name: string): string {
   const match = new RegExp(`^${kind} ${name} \\{([^}]*)\\}`, "m").exec(schema);
@@ -67,11 +74,17 @@ describe("the role split in the schema", () => {
 
   it("has the sidecar refuse a half-linked membership and a MEMBER row or invitation without a persona", () => {
     expect(checks).toMatch(
-      /ADD CONSTRAINT "org_membership_persona_matches_profile"/,
+      /ADD CONSTRAINT "membership_persona_matches_profile"/,
     );
-    expect(checks).toMatch(
-      /ADD CONSTRAINT "org_membership_member_has_persona"/,
-    );
+    expect(checks).toMatch(/ADD CONSTRAINT "membership_member_has_persona"/);
+    for (const name of [
+      "membership_persona_matches_profile",
+      "membership_member_has_persona",
+    ]) {
+      expect(orgMembershipRename).toContain(
+        `RENAME CONSTRAINT "${name}" TO "org_${name}"`,
+      );
+    }
     expect(checks).toMatch(
       /ALTER TABLE "Invitation" ADD CONSTRAINT "invitation_member_has_persona"\s+CHECK \("role" <> 'MEMBER' OR "persona" IS NOT NULL\)/,
     );

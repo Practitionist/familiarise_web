@@ -25,15 +25,14 @@ npx tsx -e "import p from '@/lib/prisma'; p.user.count().then(c => { console.log
 
 ### 1.2 Full reset + reseed (only if needed / agreed with the team)
 
-```bash
-npm run db:push          # sync schema + auto-apply ledger triggers and CHECK constraints (#847)
-npm run db:seed:medium   # or db:seed / db:seed:small / db:seed:large
-```
-
-`npm run db:push` now chains the sidecars (`db:triggers` then `db:constraints`)
-after the schema push, so the raw-SQL CHECK constraints and ledger triggers are
-applied automatically. Running `npm run db:constraints` separately afterwards is
-redundant, though harmless.
+The owner resets the dev project: first every application object in `public`
+and every storage file is removed by hand (`db-migrate.yml` only applies pending
+migrations and never empties a database), then `db-migrate.yml` from `dev`
+rebuilds it from the history, which carries every CHECK constraint and ledger
+trigger, then it is seeded with `npm run db:seed:medium` (or `db:seed`, `db:seed:small`,
+`db:seed:large`). An agent never runs either. For a throwaway local database,
+build it with `node_modules/.bin/prisma migrate deploy` against a localhost
+`DIRECT_URL`.
 
 ### 1.3 Credentials
 
@@ -268,8 +267,8 @@ Chaos category 07 now includes `test-cancel-pending-vs-webhook` (#849) and
 single free webinar seat).
 
 DB-level backstop (#440): the `occurrence_no_confirmed_overlap` exclusion
-constraint (applied automatically by `npm run db:push`, which now chains
-`db:constraints`) rejects two CONFIRMED overlapping occurrences for one
+constraint (in the migration history, so every database built by
+`migrate deploy` has it) rejects two CONFIRMED overlapping occurrences for one
 consultant at the database. Verify after any reset: a direct duplicate-window
 insert with `isTentative=false`, a set `expertProfileId` and a null
 `deletedAt` must fail with an exclusion violation. Three cases must succeed,

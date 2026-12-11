@@ -7,6 +7,7 @@
 import {
   databaseTarget,
   differentDatabases,
+  localMigrateRefusal,
   shadowRefusal,
   wrongProject,
 } from "@/scripts/ci/database-target";
@@ -155,5 +156,60 @@ describe("the shadow database check", () => {
     ["an unreadable URL", "garbage"],
   ])("refuses when a primary is %s", (_label, primary) => {
     expect(shadowRefusal(shadow, [LOCAL, primary])).not.toBeNull();
+  });
+});
+
+describe("localMigrateRefusal", () => {
+  it("lets migrate dev run when every URL it may reach is on this machine", () => {
+    expect(
+      localMigrateRefusal({
+        DIRECT_URL: LOCAL,
+        DATABASE_URL: LOCAL,
+        SHADOW_DATABASE_URL: "postgresql://postgres:p@127.0.0.1:5432/shadow",
+      }),
+    ).toBeNull();
+    expect(localMigrateRefusal({ DIRECT_URL: LOCAL })).toBeNull();
+  });
+
+  it.each([
+    ["DIRECT_URL is missing", {}],
+    ["DIRECT_URL names a project", { DIRECT_URL: direct(A) }],
+    [
+      "DATABASE_URL names a project",
+      { DIRECT_URL: LOCAL, DATABASE_URL: pooled(A) },
+    ],
+    [
+      "the shadow database is remote",
+      { DIRECT_URL: LOCAL, SHADOW_DATABASE_URL: direct(B, "shadow") },
+    ],
+    ["DIRECT_URL cannot be read", { DIRECT_URL: "not a url" }],
+  ])("refuses when %s", (_label, env) => {
+    expect(localMigrateRefusal(env)).toMatch(/refusing/);
+  });
+});
+
+describe("localMigrateRefusal with arguments", () => {
+  it.each([
+    ["--url", "x"],
+    ["--url=x"],
+    ["--config", "other.ts"],
+    ["--config=other.ts"],
+  ])(
+    "refuses %s, which picks another database than the checked one",
+    (...args) => {
+      expect(localMigrateRefusal({ DIRECT_URL: LOCAL }, args)).toMatch(
+        /refusing/,
+      );
+    },
+  );
+
+  it("keeps the options that write or name a migration", () => {
+    expect(
+      localMigrateRefusal({ DIRECT_URL: LOCAL }, [
+        "--create-only",
+        "--name",
+        "add_x",
+      ]),
+    ).toBeNull();
   });
 });

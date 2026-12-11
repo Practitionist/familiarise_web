@@ -216,7 +216,7 @@ export const POST = withOpsAction(
       } catch (validationError) {
         const details =
           validationError instanceof ZodError
-            ? validationError.errors
+            ? validationError.issues
                 .map((e) => `${e.path.join(".")}: ${e.message}`)
                 .join("; ")
             : validationError instanceof Error

@@ -19,8 +19,6 @@ const DEFAULT_TAX_RATE = 0.18; // 18% GST for India
 
 export interface PricingConfig {
   taxRate?: number; // Override tax rate (0.18 = 18%)
-  isInternational?: boolean; // Legacy signal; zero-rating now keys off exportZeroRated
-  exportZeroRated?: boolean; // Server-decided (#1230): international AND valid platform LUT
   /** Server-decided from PLATFORM_GSTIN; false charges no GST. Absent reads as registered. */
   gstRegistered?: boolean;
   discountPercent?: number; // Applied discount percentage (0.10 = 10%)
@@ -109,13 +107,8 @@ export function calculatePricing(
   baseAmount: number,
   config: PricingConfig = {},
 ): PricingBreakdown {
-  // #1230 — zero-rating is a server-decided flag (platform LUT state), not a
-  // country comparison; the checkout context ships `exportZeroRated` so the
-  // client preview cannot diverge from determineTax/gst.ts.
   const taxRate =
-    config.exportZeroRated === true || config.gstRegistered === false
-      ? 0
-      : (config.taxRate ?? DEFAULT_TAX_RATE);
+    config.gstRegistered === false ? 0 : (config.taxRate ?? DEFAULT_TAX_RATE);
   const discountPercent = config.discountPercent ?? 0;
 
   const subtotal = calculateSubtotal(baseAmount);

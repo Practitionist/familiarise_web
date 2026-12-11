@@ -29,8 +29,7 @@ const Body = z.object({
   notes: z.string().max(2000).optional(),
   expectedRefundPaise: z
     .number({
-      required_error: REFUND_PREVIEW_MESSAGE,
-      invalid_type_error: REFUND_PREVIEW_MESSAGE,
+      error: REFUND_PREVIEW_MESSAGE,
     })
     .int()
     .nonnegative()

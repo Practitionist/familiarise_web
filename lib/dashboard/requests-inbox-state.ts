@@ -188,7 +188,7 @@ const countsSchema = z.object({
 });
 
 const stampSchema = z.union([z.string(), z.date()]);
-const records = z.array(z.record(z.unknown()));
+const records = z.array(z.record(z.string(), z.unknown()));
 
 /** Every field Home's card and the Requests rows read, to the depth they read it. */
 const inboxRowShape = z.object({

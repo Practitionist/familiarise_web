@@ -1136,13 +1136,13 @@ CREATE TRIGGER tds_rate_append_only
 --    ALTER TABLE "Payment" ALTER COLUMN "clientIdempotencyKey" SET NOT NULL;
 --    ALTER TABLE "OrganizationPayout" ALTER COLUMN "idempotencyKey" SET NOT NULL;
 -- 2. #1093 §5 — overlapping ACTIVE program assignments double-bill a seat; the
---    (programId, orgMembershipId, periodStart) unique cannot see different starts:
+--    (programId, membershipId, periodStart) unique cannot see different starts:
 ALTER TABLE "ProgramAssignment" DROP CONSTRAINT IF EXISTS "program_assignment_no_active_overlap";
 -- SPLIT
 ALTER TABLE "ProgramAssignment" ADD CONSTRAINT "program_assignment_no_active_overlap"
   EXCLUDE USING gist (
     "programId" WITH =,
-    "orgMembershipId" WITH =,
+    "membershipId" WITH =,
     tstzrange("periodStart", "periodEnd") WITH &&
   ) WHERE ("status" = 'ACTIVE');
 -- SPLIT
@@ -2112,21 +2112,21 @@ CREATE CONSTRAINT TRIGGER parked_capture_refund_refunded_sum
   FOR EACH ROW
   EXECUTE FUNCTION assert_parked_capture_refunded_sum();
 -- SPLIT
--- An org membership's persona names its one profile link: EXPERT holds only the
+-- A membership's persona names its one profile link: EXPERT holds only the
 -- expert link, LEARNER only the learner link, no persona neither. Every branch
 -- is two-valued, because a CHECK that evaluates to NULL passes.
-ALTER TABLE "OrgMembership" DROP CONSTRAINT IF EXISTS "org_membership_persona_matches_profile";
+ALTER TABLE "Membership" DROP CONSTRAINT IF EXISTS "membership_persona_matches_profile";
 -- SPLIT
-ALTER TABLE "OrgMembership" ADD CONSTRAINT "org_membership_persona_matches_profile" CHECK (
+ALTER TABLE "Membership" ADD CONSTRAINT "membership_persona_matches_profile" CHECK (
   ("persona" IS NULL AND "expertProfileId" IS NULL AND "learnerProfileId" IS NULL)
   OR ("persona" IS NOT NULL AND "persona" = 'EXPERT' AND "expertProfileId" IS NOT NULL AND "learnerProfileId" IS NULL)
   OR ("persona" IS NOT NULL AND "persona" = 'LEARNER' AND "learnerProfileId" IS NOT NULL AND "expertProfileId" IS NULL)
 );
 -- SPLIT
 -- MEMBER grants no management, so a MEMBER row without a persona grants nothing.
-ALTER TABLE "OrgMembership" DROP CONSTRAINT IF EXISTS "org_membership_member_has_persona";
+ALTER TABLE "Membership" DROP CONSTRAINT IF EXISTS "membership_member_has_persona";
 -- SPLIT
-ALTER TABLE "OrgMembership" ADD CONSTRAINT "org_membership_member_has_persona"
+ALTER TABLE "Membership" ADD CONSTRAINT "membership_member_has_persona"
   CHECK ("role" <> 'MEMBER' OR "persona" IS NOT NULL);
 -- SPLIT
 -- A MEMBER invitation names the persona the invitee joins with.

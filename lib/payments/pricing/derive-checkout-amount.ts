@@ -15,6 +15,7 @@
  */
 
 import {
+  CONSUMER_TAX_COUNTRY,
   determineTax,
   type ServiceType,
   type TaxDetermination,
@@ -47,8 +48,6 @@ export interface CheckoutDiscountInput {
 export interface DeriveCheckoutAmountInput {
   /** Plan list price in paise, before anything is applied to it. */
   basePaise: number;
-  /** ISO-3166 alpha-2 of the buyer; decides the tax jurisdiction. */
-  buyerCountry: string;
   /** From `currentGstRegime()`; UNREGISTERED charges no GST. */
   gstRegime: GstRegime;
   serviceType?: ServiceType;
@@ -89,13 +88,11 @@ export interface DerivedCheckoutAmount {
   discountedAmount: number;
   taxAmount: number;
   taxRate: number;
-  isZeroRated: boolean;
   /** Discounted base plus tax — what credits are applied against. */
   taxedAmount: number;
   creditsApplied: number;
   /** What the buyer is charged. */
   amount: number;
-  isInternational: boolean;
   gstRegime: GstRegime;
   /** The profitability floor this order's platform-funded promo was held to. */
   platformFundedCapPaise: number;
@@ -209,7 +206,6 @@ export async function deriveCheckoutAmount(
     computeDiscountPaise(originalAmount, input.discount),
     promoCapPaise,
   );
-  const isInternational = input.buyerCountry !== "IN";
 
   let balance: Promise<number> | null = null;
   const availableCredits = () => {
@@ -222,7 +218,7 @@ export async function deriveCheckoutAmount(
     const discountedAmount = originalAmount - discountPaise;
     const tax = determineTax({
       baseAmountPaise: discountedAmount,
-      buyerCountry: input.buyerCountry,
+      buyerCountry: CONSUMER_TAX_COUNTRY,
       serviceType: input.serviceType ?? "CONSULTING",
       gstRegistered,
     });
@@ -254,11 +250,9 @@ export async function deriveCheckoutAmount(
       discountedAmount,
       taxAmount: tax.taxAmount,
       taxRate: tax.taxRate,
-      isZeroRated: tax.isZeroRated,
       taxedAmount,
       creditsApplied,
       amount: taxedAmount - creditsApplied,
-      isInternational,
       gstRegime: input.gstRegime,
       platformFundedCapPaise: promoCapPaise,
       tax,

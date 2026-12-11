@@ -691,7 +691,10 @@ export async function PATCH(
               category: "SETTINGS",
               action: AUDIT_ACTIONS.SETTINGS.SETTINGS_CHANGED,
               description: "Organization record updated",
-              details: { patch: body },
+              // The trail names the field; a tax id is stored only encrypted.
+              details: {
+                patch: body.pan ? { ...body, pan: "[changed]" } : body,
+              },
             },
           });
 

@@ -1,5 +1,7 @@
 # Plan: the SQL sidecars become the first migrations
 
+> **Done, and kept as history (12 December 2026).** The cutover ran on 11 and 12 December 2026, and production went to a new project, `familiarise-prod`, rather than today's project wiped (`docs/deployment/db-split-plan.md`, "What actually happened"). The push scripts, the sidecar replay, the history generator and the rehearsal 1, 2, 5, 6 and 9 scripts this page names were deleted afterwards; git history holds them. The current workflow is `.claude/skills/schema/references/this-repo.md`.
+
 **Status: built, and not yet run on a hosted database.** `prisma/migrations`
 holds the migrations that build the whole database from nothing, and
 `prisma/migrations/migration_lock.toml` switches the migration tooling on
