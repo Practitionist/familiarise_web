@@ -150,6 +150,7 @@
     "postcss": "^8.5.32",
     "prettier": "^3.9.9",
     "prisma": "7.10.1",
+    "squawk-cli": "2.75.0",
     "tailwindcss": "^3.4.19",
     "tailwindcss-animate": "^1.0.7",
     "tsx": "4.23.15",

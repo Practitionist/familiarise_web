@@ -76,10 +76,11 @@ const tx = {
   collaborator: { findMany: jest.fn(async () => []) },
   session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+  passkey: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   appointmentWaitlist: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   windowBackupInterest: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   erasureRequest: {
-    findFirst: jest.fn(async () => ({ id: "er-principal-1" })),
+    updateManyAndReturn: jest.fn(async () => [{ id: "er-principal-1" }]),
   },
   streamRevocationOutbox: { createMany: jest.fn(async () => ({ count: 1 })) },
 };
