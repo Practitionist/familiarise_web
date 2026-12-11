@@ -469,7 +469,7 @@ export async function readConsultantAppointmentsPage(
       },
     },
     // The newest payment rows, so a pay-first hold reads its own pay window.
-    payment: {
+    payments: {
       where: {
         deletedAt: null,
         OR: [
@@ -638,7 +638,7 @@ export async function readConsultantAppointmentsPage(
     ...withPlanCurrency(row),
     parkedSessions: row._count.occurrences,
     occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
-    payment: row.payment.map(withSettlementCurrency),
+    payments: row.payments.map(withSettlementCurrency),
   }));
   const sorted = stamped.sort((a, b) => {
     const aTime = a.occurrences?.[0]?.startsAt;

@@ -211,7 +211,7 @@ function seed(s: Stored) {
     ...shared,
     organization: null,
     occurrences: [occurrence(s.payment !== "SUCCEEDED")],
-    payment: [payment],
+    payments: [payment],
   });
   mockPayment = { ...payment, appointment: wrapper(shared) };
 }
@@ -440,7 +440,7 @@ describe("the expert's Requests row and booking page agree on a checkout hold", 
     bookingSource: "DIRECT_CHECKOUT",
     appointment: {
       ...pendingConsultation.appointment,
-      payment: [
+      payments: [
         {
           id: "a-c-p0",
           amountPaise: 150_000,

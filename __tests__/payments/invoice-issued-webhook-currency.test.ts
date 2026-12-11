@@ -219,7 +219,7 @@ it("a licence invoice the subscription job issues names INR beside its total", a
       billingAccountId: "ba_1",
       currentCycleStart: new Date(now.getTime() - 30 * 86_400_000),
       currentCycleEnd: now,
-      nextInvoiceDate: now,
+      nextInvoiceAt: now,
       contract: {
         id: "ct_1",
         paymentTermsDays: 30,

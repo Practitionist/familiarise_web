@@ -7,7 +7,7 @@ export function evidenceAppointmentScope(
   return {
     OR: [
       { organizationId },
-      { payment: { some: { hostOrganizationId: organizationId } } },
+      { payments: { some: { hostOrganizationId: organizationId } } },
     ],
   };
 }

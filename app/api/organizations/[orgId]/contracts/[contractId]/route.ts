@@ -358,7 +358,7 @@ export async function PATCH(
               data: {
                 currentCycleStart: effectiveFromVal,
                 currentCycleEnd: cycleEnd,
-                nextInvoiceDate: cycleEnd,
+                nextInvoiceAt: cycleEnd,
                 startsAt: effectiveFromVal,
                 endsAt: effectiveToVal ?? null,
               },

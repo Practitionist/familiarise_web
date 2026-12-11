@@ -423,7 +423,7 @@ describe("a licence renewal held as a draft", () => {
         flatFeePaise: 100_000,
         currentCycleStart: new Date(Date.now() - 31 * DAY_MS),
         currentCycleEnd: cycleEnd,
-        nextInvoiceDate: cycleEnd,
+        nextInvoiceAt: cycleEnd,
         startsAt: new Date(Date.now() - 90 * DAY_MS),
       },
     });

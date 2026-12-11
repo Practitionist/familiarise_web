@@ -39,7 +39,7 @@ export async function GET(
           userId: true,
           invoiceNumber: true,
           issuedAt: true,
-          supplyDate: true,
+          suppliedAt: true,
           sacCode: true,
           taxRateBps: true,
           taxableValuePaise: true,
@@ -92,7 +92,7 @@ export async function GET(
       const data: ConsumerInvoicePdfData = {
         invoiceNumber: invoice.invoiceNumber,
         issuedAt: invoice.issuedAt,
-        supplyDate: invoice.supplyDate,
+        supplyDate: invoice.suppliedAt,
         sacCode: invoice.sacCode,
         taxRateBps: invoice.taxRateBps,
         taxableValuePaise: invoice.taxableValuePaise,

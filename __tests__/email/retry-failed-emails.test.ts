@@ -691,7 +691,7 @@ describe("runEmailRetryTick — attempt-time recipient recheck", () => {
 
   it("dead-letters a row whose account turned the category off, without paging", async () => {
     const stub = makePrismaStub(
-      makeRow({ deliveryUserId: "u1", deliveryCategory: "payments" }),
+      makeRow({ deliveryUserId: "u1", deliveryCategory: "PAYMENTS" }),
     );
     jest.mocked(stub.prisma.user.findUnique).mockResolvedValue(
       account({
@@ -782,7 +782,7 @@ describe("runEmailRetryTick — attempt-time recipient recheck", () => {
 
   it("leaves the row pending and reports once when the account cannot be read", async () => {
     const stub = makePrismaStub(
-      makeRow({ deliveryUserId: "u1", deliveryCategory: "payments" }),
+      makeRow({ deliveryUserId: "u1", deliveryCategory: "PAYMENTS" }),
     );
     jest
       .mocked(stub.prisma.user.findUnique)

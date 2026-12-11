@@ -39,7 +39,7 @@ it("mints a zero-tax commercial credit note for a supply past the cutoff", async
     consumerInvoice: {
       findUnique: jest.fn().mockResolvedValue({
         id: "ci_1",
-        supplyDate: new Date("2024-05-01T00:00:00Z"),
+        suppliedAt: new Date("2024-05-01T00:00:00Z"),
         taxableValuePaise: 100_000,
         cgstPaise: 9_000,
         sgstPaise: 9_000,

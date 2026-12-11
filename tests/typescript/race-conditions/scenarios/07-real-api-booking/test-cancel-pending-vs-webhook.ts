@@ -133,7 +133,7 @@ async function run() {
         },
       },
       occurrences: { some: {} },
-      payment: { none: {} },
+      payments: { none: {} },
     },
     select: {
       id: true,

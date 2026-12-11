@@ -47,7 +47,7 @@ model User {
   // Professional background (consolidated from profile level)
   workExperiences WorkExperience[]
   certifications  Certification[]
-  education       Education[]
+  educations      Education[]
 
   cookiePreferences       CookiePreference?
   notificationPreferences NotificationPreference?
@@ -77,9 +77,9 @@ model User {
   newsletterMailingListMemberships NewsletterMailingListMember[]
 
   // Platform feedback and support
-  platformFeedback    PlatformFeedback[]
+  platformFeedbackEntries    PlatformFeedback[]
   // #appt-support — per-appointment support conversations + private CSAT.
-  appointmentFeedback AppointmentFeedback[]
+  appointmentFeedbackEntries AppointmentFeedback[]
   supportFlowOutcomes SupportFlowOutcome[]
   accounts            Account[] // BetterAuth Accounts
   sessions            Session[] // BetterAuth Sessions
@@ -865,33 +865,6 @@ enum SupportPriority {
 
 // Cancellation reasons for Consultations and Subscriptions
 
-enum CancellationReason {
-  // User-initiated
-  SCHEDULE_CONFLICT
-  FOUND_ALTERNATIVE
-  FINANCIAL_REASONS
-  PERSONAL_EMERGENCY
-  NO_LONGER_NEEDED
-
-  // Consultant-initiated
-  CONSULTANT_UNAVAILABLE
-  CONSULTANT_EMERGENCY
-
-  // System-initiated
-  PAYMENT_FAILED
-  EXPIRED
-
-  // Issue-related
-  CONSULTANT_ISSUE
-  TECHNICAL_ISSUE
-
-  // Moderation-initiated (#693) — staff suspend/ban bulk-cancels
-  MODERATION
-
-  // Other
-  OTHER
-}
-
 // Issue types for support tickets (Swiggy-style categorization)
 
 enum SupportIssueType {
@@ -1249,26 +1222,26 @@ model Organization {
   // conversion analytics ("what % of Wipro trials convert to paid?")
   // without coupling trials to the Program/BookingUtilization ledger
   // (that's a Programs v2 item in epic #703).
-  trialsByOrg Trial[] @relation("TrialsByOrg")
+  trials Trial[] @relation("TrialsByOrg")
   workspaceLandings OrgWorkspaceProfile[] @relation("WorkspaceDefaultLanding")
 
   // Referral attribution (#727) — same contract as TrialsByOrg.
-  referralsByOrg Referral[]    @relation("ReferralsByOrg")
+  referrals      Referral[]    @relation("ReferralsByOrg")
   supportCases   SupportCase[] @relation("SupportCaseByOrg")
 
   // #674 personal-vs-org scope split — appointments / recordings booked or
   // produced by org members. Mirrors TrialsByOrg.
-  appointmentsByOrg       Appointment[]            @relation("AppointmentByOrg")
+  appointments            Appointment[]            @relation("AppointmentByOrg")
   // #1499 — every version of this org's cancellation ladder, live and archived.
   cancellationPolicies    CancellationPolicy[]     @relation("CancellationPolicyByOrg")
   rescheduleRequests      RescheduleRequest[]      @relation("RescheduleByOrg")
   appointmentParticipants AppointmentParticipant[] @relation("AppointmentParticipantByOrg")
   bookingStatusHistory    BookingStatusHistory[]   @relation("BookingStatusHistoryByOrg")
-  recordingsByOrg         Recording[]              @relation("RecordingByOrg")
+  recordings              Recording[]              @relation("RecordingByOrg")
   // Org-tagged plan materials (mirrored from the owning plan's organizationId)
   // so org dashboards manage handouts without polymorphic joins.
-  planMaterialsByOrg      PlanMaterial[]           @relation("PlanMaterialByOrg")
-  digitalProductsByOrg    DigitalProduct[]         @relation("DigitalProductByOrg")
+  planMaterials           PlanMaterial[]           @relation("PlanMaterialByOrg")
+  digitalProducts         DigitalProduct[]         @relation("DigitalProductByOrg")
   // Denormalized for org-scoped Stream call audit (#674). See
   // `Meeting.organizationId` for the write-side rationale.
   meetings                Meeting[]                @relation("MeetingByOrg")
@@ -1323,7 +1296,7 @@ model Organization {
 
   // #appt-support — org-scoped read views over members' per-appointment support
   // threads + CSAT (denormalized org tag; org admins triage / see quality).
-  appointmentFeedback AppointmentFeedback[]
+  appointmentFeedbackEntries AppointmentFeedback[]
   // #support-hub — tickets attributed to this org (operator intake + escalated
   // org-appointment threads). Powers the org-filtered ops queue.
   moderationReports   ModerationReport[]
@@ -1510,23 +1483,10 @@ enum OrgKind {
   SOLO_PRACTICE
 }
 
-enum OrgSizeBucket {
-  SMALL_1_50
-  MEDIUM_51_200
-  LARGE_201_1000
-  ENTERPRISE_1000_PLUS
-}
-
 enum DataRegion {
   IN
   US
   EU
-}
-
-enum GstRegStatus {
-  REGULAR
-  COMPOSITION
-  UNREGISTERED
 }
 
 enum PayoutRecipient {
@@ -1568,6 +1528,12 @@ model OrganizationTaxInfo {
   panEncrypted    Bytes?
   panLast4        String?         @db.VarChar(4)
   hsnDefault      String          @default("999293") @db.VarChar(8) // SAC code; set 998314/998399 for professional/IT consulting
+}
+
+enum GstRegStatus {
+  REGULAR
+  COMPOSITION
+  UNREGISTERED
 }
 
 // #771 D10 — MSME 43B(h) classification for HOST orgs receiving payouts (1:1).
@@ -1701,9 +1667,9 @@ model BillingSubscription {
   currentCycleStart DateTime @db.Timestamptz(3)
   currentCycleEnd   DateTime @db.Timestamptz(3)
   // #1132 — this model carried no index at all while the cycle-close and
-  // invoice-generation crons scan it by nextInvoiceDate / currentCycleEnd on
+  // invoice-generation crons scan it by nextInvoiceAt / currentCycleEnd on
   // every run, so each run was a sequential scan. See @@index below.
-  nextInvoiceDate   DateTime @db.Timestamptz(3)
+  nextInvoiceAt     DateTime @db.Timestamptz(3)
   startsAt          DateTime @db.Timestamptz(3)
   endsAt            DateTime? @db.Timestamptz(3)
 
@@ -1713,7 +1679,7 @@ model BillingSubscription {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  @@index([nextInvoiceDate])
+  @@index([nextInvoiceAt])
   @@index([currentCycleEnd])
 }
 
@@ -2044,13 +2010,6 @@ enum OverageBehavior {
 //   CHARGE_ORG:    PENDING → ACCRUED (rolled into issued invoice) → CHARGED (invoice PAID)
 //   CHARGE_MEMBER: PENDING → CHARGED (side-payment SUCCEEDED) | FAILED (abandoned)
 //   either:        → REVERSED (booking refunded)
-enum OverageChargeStatus {
-  PENDING
-  ACCRUED
-  CHARGED
-  REVERSED
-  FAILED
-}
 
 // #726 — Plan visibility enum + marketplace leak guard. Org-owned plans
 // (ConsultationPlan / SubscriptionPlan / WebinarPlan / ClassPlan with
@@ -2064,11 +2023,6 @@ enum OverageChargeStatus {
 //   ORG_AND_PUBLIC  — discoverable on the marketplace AND surfaced to
 //                     org members. The default for org-owned plans
 //                     until an operator explicitly switches to private.
-enum OrgPlanVisibility {
-  PUBLIC
-  ORG_ONLY
-  ORG_AND_PUBLIC
-}
 
 enum CoveredPlanType {
   CONSULTATION
@@ -2405,7 +2359,7 @@ model OrganizationInvoice {
   // E-invoice (IRN) — fields final; live IRP upload stubbed in v1
   irn              String?   @unique @db.VarChar(64)
   ackNumber        String?
-  ackDate          DateTime? @db.Timestamptz(3)
+  irpAcknowledgedAt DateTime? @db.Timestamptz(3)
   signedQrPayload  String?   @db.Text
   irpStatus        IrpStatus @default(PENDING)
   irpUploadedAt    DateTime? @db.Timestamptz(3)
@@ -2623,7 +2577,7 @@ model ConsumerInvoice {
   /// never re-derived from it.
   taxRateBps Int      @default(1800)
 
-  supplyDate DateTime @db.Timestamptz(3)
+  suppliedAt DateTime @db.Timestamptz(3)
   issuedAt   DateTime @db.Timestamptz(3)
 
   pdfStoragePath  String?
@@ -2916,6 +2870,25 @@ model UsageLedgerEntry {
 // applied by `npm run db:triggers` after every `db push`/reset (Prisma does not
 // manage triggers).
 // ───────────────────────────────────────────────────────────────────────────
+
+model LedgerAccount {
+  // Deterministic id: "<kind>|<orgId|_>|<profileId|_>|INR" so
+  // resolveAccountId() upserts dedupe per scope without the Postgres
+  // nullable-unique gotcha (a unique index doesn't dedupe NULLs).
+  id              String            @id
+  // Scope: platform-wide accounts leave both owners null; org / consultant
+  // sub-ledgers set the relevant owner. One account per (owner, kind).
+  organizationId  String?
+  expertProfileId String?           @map("consultantProfileId")
+  kind            LedgerAccountKind
+  entries         LedgerEntry[]
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([organizationId, expertProfileId, kind])
+  @@index([kind])
+}
+
 enum LedgerAccountKind {
   CASH // platform gateway/settlement cash
   WALLET // an org's prepaid balance (a liability we owe the org)
@@ -2940,51 +2913,10 @@ enum LedgerAccountKind {
   GST_INPUT_CREDIT // asset: GST charged on the gateway fee, claimable as input tax credit
 }
 
-enum LedgerDirection {
-  DEBIT
-  CREDIT
-}
-
-model LedgerAccount {
-  // Deterministic id: "<kind>|<orgId|_>|<profileId|_>|INR" so
-  // resolveAccountId() upserts dedupe per scope without the Postgres
-  // nullable-unique gotcha (a unique index doesn't dedupe NULLs).
-  id              String            @id
-  // Scope: platform-wide accounts leave both owners null; org / consultant
-  // sub-ledgers set the relevant owner. One account per (owner, kind).
-  organizationId  String?
-  expertProfileId String?           @map("consultantProfileId")
-  kind            LedgerAccountKind
-  entries         LedgerEntry[]
-
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-
-  @@unique([organizationId, expertProfileId, kind])
-  @@index([kind])
-}
-
 // #778 §B — typed txn kind (was free String). A typo ("BOOKNG") silently broke
 // reconcile/groupBy; the enum makes it a compile error. Account-side kind is the
 // separate LedgerAccountKind. CHARGE_ORG overage rides INVOICE_*, CHARGE_MEMBER
 // rides OVERAGE_MEMBER — no distinct OVERAGE kind.
-enum LedgerTransactionKind {
-  BOOKING
-  TOPUP
-  TOPUP_REFUND
-  /// org invoice issued or voided (its GST not booked by a booking), and CHARGE_ORG overage accrual
-  INVOICE_ISSUED
-  INVOICE_PAID
-  INVOICE_REFUND
-  PAYOUT
-  ORG_PAYOUT
-  REFUND
-  OVERAGE_MEMBER
-  REFERRAL_CREDIT // vest, restore, reversal and breakage of referral promotional credit
-  UNAPPLIED_RECEIPT // a parked capture's cash, or its release when an operator recovers the booking
-  GATEWAY_FEE // the gateway's fee and its GST on one capture, out of GATEWAY_CLEARING
-  GATEWAY_SETTLEMENT // one settlement's net moved from GATEWAY_CLEARING to CASH
-  WALLET_ADJUSTMENT // an operator's signed wallet correction, against PLATFORM_PROMO or PLATFORM_FEE
-}
 
 model LedgerTransaction {
   id             String                @id @default(cuid())
@@ -3009,6 +2941,25 @@ model LedgerTransaction {
   @@index([payoutId])
 }
 
+enum LedgerTransactionKind {
+  BOOKING
+  TOPUP
+  TOPUP_REFUND
+  /// org invoice issued or voided (its GST not booked by a booking), and CHARGE_ORG overage accrual
+  INVOICE_ISSUED
+  INVOICE_PAID
+  INVOICE_REFUND
+  PAYOUT
+  ORG_PAYOUT
+  REFUND
+  OVERAGE_MEMBER
+  REFERRAL_CREDIT // vest, restore, reversal and breakage of referral promotional credit
+  UNAPPLIED_RECEIPT // a parked capture's cash, or its release when an operator recovers the booking
+  GATEWAY_FEE // the gateway's fee and its GST on one capture, out of GATEWAY_CLEARING
+  GATEWAY_SETTLEMENT // one settlement's net moved from GATEWAY_CLEARING to CASH
+  WALLET_ADJUSTMENT // an operator's signed wallet correction, against PLATFORM_PROMO or PLATFORM_FEE
+}
+
 model LedgerEntry {
   id            String            @id @default(cuid())
   transactionId String
@@ -3024,6 +2975,11 @@ model LedgerEntry {
 
   @@index([accountId, createdAt])
   @@index([transactionId])
+}
+
+enum LedgerDirection {
+  DEBIT
+  CREDIT
 }
 
 /// One row of the gateway's settlement recon report, matched against our money
@@ -3242,12 +3198,12 @@ model ExpertProfile {
   /// auto-complete pass calls when a session stops being a booking, and the
   /// seed calls once after the bookings exist. It used to be written ONLY by the
   /// seed, as a random integer, so every public figure was fiction.
-  totalMenteesHelped          Int                          @default(0)
+  learnersHelpedCount         Int                          @default(0)
 
-  domain     Domain      @relation(fields: [domainId], references: [id])
+  domain     ExpertiseDomain      @relation(fields: [domainId], references: [id])
   domainId   String
-  subDomains SubDomain[] @relation("ExpertProfileToSubDomain")
-  tags       Tag[]       @relation("ExpertProfileToTag")
+  subDomains ExpertiseSubDomain[] @relation("ExpertProfileToExpertiseSubDomain")
+  tags       ExpertiseTag[]       @relation("ExpertProfileToExpertiseTag")
 
   reviews      ExpertReview[]
   scheduleType ScheduleType
@@ -3343,11 +3299,11 @@ enum BookingMode {
   REQUEST
 }
 
-model Domain {
+model ExpertiseDomain {
   id                 String              @id @default(uuid())
   name               String              @unique
-  subDomains         SubDomain[]
-  tags               Tag[]
+  subDomains         ExpertiseSubDomain[]
+  tags               ExpertiseTag[]
   expertProfiles ExpertProfile[]
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -3355,12 +3311,12 @@ model Domain {
 
 }
 
-model SubDomain {
+model ExpertiseSubDomain {
   id                 String              @id @default(uuid())
   name               String
-  domain             Domain              @relation(fields: [domainId], references: [id])
+  domain             ExpertiseDomain     @relation(fields: [domainId], references: [id])
   domainId           String
-  expertProfiles ExpertProfile[] @relation("ExpertProfileToSubDomain")
+  expertProfiles ExpertProfile[] @relation("ExpertProfileToExpertiseSubDomain")
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -3369,12 +3325,12 @@ model SubDomain {
   @@index([domainId])
 }
 
-model Tag {
+model ExpertiseTag {
   id                 String              @id @default(uuid())
   name               String
-  domain             Domain              @relation(fields: [domainId], references: [id])
+  domain             ExpertiseDomain     @relation(fields: [domainId], references: [id])
   domainId           String
-  expertProfiles ExpertProfile[] @relation("ExpertProfileToTag")
+  expertProfiles ExpertProfile[] @relation("ExpertProfileToExpertiseTag")
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -3788,15 +3744,6 @@ model Education {
 
 //////////////////////////////////////////////////// ACHIEVEMENTS / PORTFOLIO ////////////////////////////////////////////////////
 
-enum AchievementType {
-  AWARD
-  PUBLICATION
-  PROJECT
-  TALK
-  OPEN_SOURCE
-  OTHER
-}
-
 model Achievement {
   id              String          @id @default(uuid())
   title           String
@@ -3812,6 +3759,15 @@ model Achievement {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([expertProfileId])
+}
+
+enum AchievementType {
+  AWARD
+  PUBLICATION
+  PROJECT
+  TALK
+  OPEN_SOURCE
+  OTHER
 }
 
 //////////////////////////////////////////////////// AVAILABILITY WINDOWS ////////////////////////////////////////////////////
@@ -3934,6 +3890,12 @@ model ConsultationPlan {
   @@index([expertProfileId])
 }
 
+enum OrgPlanVisibility {
+  PUBLIC
+  ORG_ONLY
+  ORG_AND_PUBLIC
+}
+
 model Consultation {
   id                 String           @id @default(uuid())
   consultationPlan   ConsultationPlan @relation(fields: [consultationPlanId], references: [id], onUpdate: Cascade, onDelete: Restrict)
@@ -3958,10 +3920,9 @@ model Consultation {
   cancellationReason    CancellationReason?
   cancellationNotes     String?             @db.Text
   cancelledAt           DateTime?           @db.Timestamptz(3)
-  // #1319 — was a bare userId string; the FK makes the actor queryable and
-  // survives user deletion as NULL. Column name kept so no writer changes.
-  cancelledByUser       User?               @relation("ConsultationCancelledBy", fields: [cancelledBy], references: [id], onDelete: SetNull)
-  cancelledBy           String?
+  // The FK makes the actor queryable and survives user deletion as NULL.
+  cancelledByUser       User?               @relation("ConsultationCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  cancelledById         String?
 
   /// Freeze ledger for this pair's DIRECT MESSAGE channel, not for a channel of
   /// this booking's own — see `Webinar.chatFrozenAt` for the group-chat twin.
@@ -3997,6 +3958,33 @@ model Consultation {
   @@index([cancelledAt])
   // Inbox tab counts filter by status + order by requestedAt across plans.
   @@index([status, requestedAt])
+}
+
+enum CancellationReason {
+  // User-initiated
+  SCHEDULE_CONFLICT
+  FOUND_ALTERNATIVE
+  FINANCIAL_REASONS
+  PERSONAL_EMERGENCY
+  NO_LONGER_NEEDED
+
+  // Consultant-initiated
+  CONSULTANT_UNAVAILABLE
+  CONSULTANT_EMERGENCY
+
+  // System-initiated
+  PAYMENT_FAILED
+  EXPIRED
+
+  // Issue-related
+  CONSULTANT_ISSUE
+  TECHNICAL_ISSUE
+
+  // Moderation-initiated (#693) — staff suspend/ban bulk-cancels
+  MODERATION
+
+  // Other
+  OTHER
 }
 
 model MentorshipPlan {
@@ -4111,9 +4099,9 @@ model Mentorship {
   cancellationReason CancellationReason?
   cancellationNotes  String?             @db.Text
   cancelledAt        DateTime?           @db.Timestamptz(3)
-  // #1319 — see Consultation.cancelledBy.
-  cancelledByUser    User?               @relation("MentorshipCancelledBy", fields: [cancelledBy], references: [id], onDelete: SetNull)
-  cancelledBy        String?
+  // See Consultation.cancelledById.
+  cancelledByUser    User?               @relation("MentorshipCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  cancelledById      String?
 
   /// Freeze ledger for this pair's DM channel. See `Consultation.chatFrozenAt`
   /// for why it is read as a MAX across the pair rather than per row.
@@ -4744,12 +4732,12 @@ model Appointment {
 
   trial Trial?
 
-  payment           Payment[]
+  payments          Payment[]
   documents         AppointmentDocument[]
   // #appt-support — per-appointment support conversations + private CSAT.
-  supportFeedback   AppointmentFeedback[]
+  feedbackEntries   AppointmentFeedback[]
   // #705 — the public reviews this session earned. Distinct from
-  // supportFeedback: that is private CSAT, this is a consumer review.
+  // feedbackEntries: that is private CSAT, this is a consumer review.
   expertReviews ExpertReview[]
 
   rescheduleRequests RescheduleRequest[]
@@ -4759,7 +4747,7 @@ model Appointment {
   statusHistory BookingStatusHistory[]
 
   // Notify-me rows for a sold-out webinar or class seat.
-  eventWaitlist AppointmentWaitlist[]
+  waitlistEntries AppointmentWaitlist[]
 
   // #674 personal-vs-org scope split — set at checkout for org-context bookings.
   organization   Organization? @relation("AppointmentByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
@@ -5382,7 +5370,7 @@ model AppointmentOccurrence {
   id String @id @default(uuid())
 
   // #705 — the per-call private rating.
-  feedback AppointmentFeedback[]
+  feedbackEntries AppointmentFeedback[]
 
   // #1554 — 1-based position; a replacement after a reschedule inherits it, the
   // partial unique in prisma/sql ignores dead rows.
@@ -5486,7 +5474,7 @@ enum OccurrenceOutcome {
 model Meeting {
   id           String   @id @default(cuid())
   streamCallId String   @unique
-  platform     Platform @default(STREAM)
+  platform     MeetingProvider @default(STREAM)
 
   // Recording state
   isRecording        Boolean   @default(false)
@@ -5635,57 +5623,9 @@ model MeetingPresence {
 
 // Recording storage types
 
-enum RecordingStorageType {
-  STREAM_S3 // Stream's own bucket — Stream deletes it after 14 days
-  PLATFORM // Our bucket, whichever vendor backs it — no expiry
-}
-
 // Recording status lifecycle
 
-enum RecordingStatus {
-  RECORDING // Currently being recorded
-  PROCESSING // Stream is processing the recording
-  READY // Playable from Stream's copy; the transfer job copies it to our bucket
-  TRANSFERRING // Copy to our bucket in progress
-  AVAILABLE // Copied to our bucket
-  FAILED // Stream reported the recording failed
-  EXPIRED // Deleted by retention, or Stream's copy lapsed before a copy
-}
-
-enum RecordingOrigin {
-  STREAM // Copied from a Stream call recording
-  UPLOAD // Uploaded by the host
-}
-
-enum DigitalProductStatus {
-  DRAFT
-  PUBLISHED
-  ARCHIVED
-}
-
 // Drives the invoice SAC and the library icon.
-enum DigitalProductCategory {
-  DOCUMENT
-  TEMPLATE
-  ARCHIVE
-  IMAGE
-  AUDIO
-  VIDEO // MP4 only; a product is files or videos, never both
-}
-
-enum DigitalProductAssetStatus {
-  PENDING // Presigned, not yet verified
-  VERIFIED // Passed size, magic-byte and archive checks
-  REJECTED // Failed verification; its object is deleted
-  SUPERSEDED // Replaced or removed; its object is kept 30 days
-}
-
-enum DigitalProductPurchaseStatus {
-  PENDING
-  SUCCEEDED
-  FAILED
-  REFUNDED
-}
 
 // A standalone file sale with lifetime access; never an appointment or plan.
 model DigitalProduct {
@@ -5726,6 +5666,21 @@ model DigitalProduct {
   @@index([status, publishedAt])
 }
 
+enum DigitalProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum DigitalProductCategory {
+  DOCUMENT
+  TEMPLATE
+  ARCHIVE
+  IMAGE
+  AUDIO
+  VIDEO // MP4 only; a product is files or videos, never both
+}
+
 // One file of a product. Buyers always get the latest VERIFIED version.
 model DigitalProductAsset {
   id              String                    @id @default(cuid())
@@ -5761,6 +5716,13 @@ model DigitalProductAsset {
   @@index([productId, status, order])
   @@index([status, supersededAt])
   @@index([sectionId])
+}
+
+enum DigitalProductAssetStatus {
+  PENDING // Presigned, not yet verified
+  VERIFIED // Passed size, magic-byte and archive checks
+  REJECTED // Failed verification; its object is deleted
+  SUPERSEDED // Replaced or removed; its object is kept 30 days
 }
 
 // A heading that groups a product's files; a product without sections lists its files flat.
@@ -5827,6 +5789,13 @@ model DigitalProductPurchase {
   @@index([buyerId])
   @@index([status, createdAt])
   @@index([status, reconciledAt])
+}
+
+enum DigitalProductPurchaseStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
 }
 
 model DigitalProductDownload {
@@ -5977,6 +5946,26 @@ model Recording {
   @@index([status, storageType, streamUrlExpiresAt, id])
 }
 
+enum RecordingStorageType {
+  STREAM_S3 // Stream's own bucket — Stream deletes it after 14 days
+  PLATFORM // Our bucket, whichever vendor backs it — no expiry
+}
+
+enum RecordingStatus {
+  RECORDING // Currently being recorded
+  PROCESSING // Stream is processing the recording
+  READY // Playable from Stream's copy; the transfer job copies it to our bucket
+  TRANSFERRING // Copy to our bucket in progress
+  AVAILABLE // Copied to our bucket
+  FAILED // Stream reported the recording failed
+  EXPIRED // Deleted by retention, or Stream's copy lapsed before a copy
+}
+
+enum RecordingOrigin {
+  STREAM // Copied from a Stream call recording
+  UPLOAD // Uploaded by the host
+}
+
 enum RecordingRemovalReason {
   EXPERT_DELETED
   RETENTION
@@ -6029,7 +6018,7 @@ enum MultipartUploadStatus {
   ABORTED
 }
 
-enum Platform {
+enum MeetingProvider {
   STREAM
   CUSTOM
 }
@@ -6510,18 +6499,6 @@ enum PayoutStatus {
   REVERSED // #812 — bank returned funds AFTER COMPLETED; ORG_PAYOUT posting reversed, earnings re-opened
 }
 
-enum PayoutMethod {
-  BANK_TRANSFER
-  UPI
-  STRIPE_TRANSFER
-}
-
-enum PayoutAccountType {
-  BANK_ACCOUNT
-  UPI
-  STRIPE_CONNECT
-}
-
 model ExpertEarnings {
   id              String  @id @default(cuid())
   expertProfileId String  @map("consultantProfileId")
@@ -6709,6 +6686,12 @@ model ExpertPayout {
   @@map("ConsultantPayout")
 }
 
+enum PayoutMethod {
+  BANK_TRANSFER
+  UPI
+  STRIPE_TRANSFER
+}
+
 model PayoutAccount {
   id              String            @id @default(cuid())
   expertProfileId String            @map("consultantProfileId")
@@ -6746,6 +6729,12 @@ model PayoutAccount {
   payouts           ExpertPayout[]
 
   @@index([expertProfileId])
+}
+
+enum PayoutAccountType {
+  BANK_ACCOUNT
+  UPI
+  STRIPE_CONNECT
 }
 
 ////////////////////////////////////////// TAX & COMPLIANCE //////////////////////////////////////////
@@ -6893,11 +6882,6 @@ enum TaxEntityType {
 // #778 §D — GST credit note (Sec 34). A refund without a credit note is a GST
 // filing mismatch. Schema + refund-flow stamping land now; GSTR-1 return export
 // deferred (§F). Mirrors OrganizationInvoice's tax breakout + per-org sequence.
-enum CreditNoteStatus {
-  DRAFT
-  ISSUED
-  CANCELLED
-}
 
 model CreditNote {
   id               String @id @default(cuid())
@@ -6958,7 +6942,7 @@ model CreditNote {
   // stays stubbed with the invoice uploader (#778 §D / ENABLE_IRP_UPLOADER).
   irn              String?   @unique @db.VarChar(64)
   ackNumber        String?
-  ackDate          DateTime? @db.Timestamptz(3)
+  irpAcknowledgedAt DateTime? @db.Timestamptz(3)
   signedQrPayload  String?   @db.Text
   irpStatus        IrpStatus @default(PENDING)
   irpUploadedAt    DateTime? @db.Timestamptz(3)
@@ -6976,6 +6960,12 @@ model CreditNote {
   @@index([organizationId, fiscalYear])
   @@index([invoiceId])
   @@index([gstr1ExportedAt])
+}
+
+enum CreditNoteStatus {
+  DRAFT
+  ISSUED
+  CANCELLED
 }
 
 // #778 §D — IRP document type for the note. DBN reserved for supplementary
@@ -7587,59 +7577,6 @@ enum OfferingFormat {
 
 // Content Moderation Enums
 
-enum ModerationReportType {
-  REVIEW
-  PROFILE
-  MESSAGE
-  DOCUMENT
-  OTHER
-}
-
-enum ModerationReportStatus {
-  PENDING
-  UNDER_REVIEW
-  DISMISSED
-  ACTION_TAKEN
-  ESCALATED
-}
-
-enum ModerationActionType {
-  WARNING_ISSUED
-  CONTENT_REMOVED
-  USER_SUSPENDED
-  USER_BANNED
-  PROFILE_UNVERIFIED
-  NO_ACTION
-  // #1270 — the inverse of USER_BANNED. A permanent ban deactivates the target
-  // on Stream, and nothing ever undid that, so a reversed ban left an account
-  // that could sign in but never chat again. Recording the reversal here keeps
-  // the whole enforcement history on one report.
-  USER_REINSTATED
-  // #1562 — direct staff acts on reviews and feedback that have no report behind them.
-  REVIEW_REMOVED
-  REVIEW_REPLY_REMOVED
-  REVIEW_EXCLUDED_FROM_AGGREGATE
-  FEEDBACK_EXCLUDED_FROM_AGGREGATE
-  REVIEW_RESTORED
-  REVIEW_REPLY_RESTORED
-  RATING_REINSTATED
-}
-
-enum ProfileVerificationStatus {
-  PENDING
-  APPROVED
-  REJECTED
-  NEEDS_INFO
-  SUPERSEDED
-}
-
-enum SystemJobStatus {
-  RUNNING
-  COMPLETED
-  FAILED
-  CANCELLED
-}
-
 // Content Moderation Models
 
 model ModerationReport {
@@ -7713,6 +7650,22 @@ model ModerationReport {
   @@index([reviewId])
 }
 
+enum ModerationReportType {
+  REVIEW
+  PROFILE
+  MESSAGE
+  DOCUMENT
+  OTHER
+}
+
+enum ModerationReportStatus {
+  PENDING
+  UNDER_REVIEW
+  DISMISSED
+  ACTION_TAKEN
+  ESCALATED
+}
+
 model ModerationAction {
   id         String               @id @default(uuid())
   actionType ModerationActionType
@@ -7746,6 +7699,28 @@ model ModerationAction {
   @@index([feedbackId])
   @@index([takenById])
   @@index([actionType])
+}
+
+enum ModerationActionType {
+  WARNING_ISSUED
+  CONTENT_REMOVED
+  USER_SUSPENDED
+  USER_BANNED
+  PROFILE_UNVERIFIED
+  NO_ACTION
+  // #1270 — the inverse of USER_BANNED. A permanent ban deactivates the target
+  // on Stream, and nothing ever undid that, so a reversed ban left an account
+  // that could sign in but never chat again. Recording the reversal here keeps
+  // the whole enforcement history on one report.
+  USER_REINSTATED
+  // #1562 — direct staff acts on reviews and feedback that have no report behind them.
+  REVIEW_REMOVED
+  REVIEW_REPLY_REMOVED
+  REVIEW_EXCLUDED_FROM_AGGREGATE
+  FEEDBACK_EXCLUDED_FROM_AGGREGATE
+  REVIEW_RESTORED
+  REVIEW_REPLY_RESTORED
+  RATING_REINSTATED
 }
 
 // Profile Verification Models
@@ -7784,6 +7759,14 @@ model ExpertProfileVerification {
   @@index([reviewedById])
   @@index([submittedAt])
   @@map("ConsultantProfileVerification")
+}
+
+enum ProfileVerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  NEEDS_INFO
+  SUPERSEDED
 }
 
 model ProfileVerificationDocument {
@@ -7857,6 +7840,13 @@ model SystemJobExecution {
   @@index([status, startedAt])
   @@index([trigger, startedAt])
   @@index([jobName, startedAt(sort: Desc)])
+}
+
+enum SystemJobStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
 }
 
 /// Who started a run: the ticker, a GitHub Actions entrypoint, or an admin (triggeredByUserId).
@@ -7950,12 +7940,6 @@ enum ExpertVerificationStatus {
 
 //////////////////////////////////////////////////// MAINTENANCE MODE ////////////////////////////////////////////////////
 
-enum MaintenancePhase {
-  OFF
-  DEGRADED
-  OFFLINE
-}
-
 model MaintenanceWindow {
   id                    String                   @id @default(cuid())
   phase                 MaintenancePhase         @default(OFF)
@@ -7987,6 +7971,12 @@ model MaintenanceWindow {
 
   @@index([organizationId, phase])
   @@map("maintenance_windows")
+}
+
+enum MaintenancePhase {
+  OFF
+  DEGRADED
+  OFFLINE
 }
 
 /// Explicitly confirmed booking cancellations, separate from the maintenance gate.
@@ -8309,16 +8299,17 @@ model NotificationOutbox {
 }
 
 /// Optional notification categories; each maps to one NotificationPreference switch.
+/// The preference switch a notification honours; NOVU_CATEGORY (lib/novu/templates/types.ts) maps each value to its Novu tag.
 enum NotificationCategory {
-  appointments
-  payments
-  mentorships
-  trials
-  support
-  feedback
-  orgBilling
-  orgMembership
-  orgProgram
+  APPOINTMENTS
+  PAYMENTS
+  MENTORSHIPS
+  TRIALS
+  SUPPORT
+  FEEDBACK
+  ORG_BILLING
+  ORG_MEMBERSHIP
+  ORG_PROGRAM
 }
 
 enum NotificationOutboxKind {
@@ -8486,14 +8477,6 @@ enum StreamRevocationKind {
   CONDUCT_CALL_BLOCK
 }
 
-enum ErasureVendor {
-  STREAM
-  NOVU
-  RAZORPAY
-  /// The erased user's stored files: Supabase Storage objects, R2 recordings and Stream's recording copies.
-  STORAGE
-}
-
 /// Durable outbox row for external vendor erasure steps (Novu subscriber,
 /// RazorpayX contact/fund-account/customer, Stream principal) staged inside
 /// scrubUserInTransaction before local vendor identifiers are cleared.
@@ -8515,6 +8498,14 @@ model VendorErasureOutbox {
   @@unique([erasureRequestId, vendor, vendorRef])
   @@index([status, nextRetryAt])
   @@map("VendorErasureRetry")
+}
+
+enum ErasureVendor {
+  STREAM
+  NOVU
+  RAZORPAY
+  /// The erased user's stored files: Supabase Storage objects, R2 recordings and Stream's recording copies.
+  STORAGE
 }
 
 /// Deliberately shared by every outbox table. PENDING and RETRY are due work, IN_FLIGHT is a claimed
@@ -8624,6 +8615,13 @@ model OrgBrandingProfile {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 }
 
+enum OrgSizeBucket {
+  SMALL_1_50
+  MEDIUM_51_200
+  LARGE_201_1000
+  ENTERPRISE_1000_PLUS
+}
+
 /// Public-directory taxonomy for organisations. Replaces nothing — the deleted
 /// `OrganizationKind` described billing capability, which now lives on
 /// Organization.canSponsor/canHost.
@@ -8694,6 +8692,14 @@ model OverageEvent {
   @@index([programAssignmentId, chargeStatus, createdAt])
   @@index([invoiceLineItemId])
   @@index([paymentId])
+}
+
+enum OverageChargeStatus {
+  PENDING
+  ACCRUED
+  CHARGED
+  REVERSED
+  FAILED
 }
 
 // #1230 wave-4b — enterprise sales-lead capture. The contact form's

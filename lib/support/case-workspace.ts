@@ -123,7 +123,7 @@ export async function readCaseBooking(
         take: 1,
       },
       // The requester's own payment on a class or webinar; any payment on a 1:1.
-      payment: {
+      payments: {
         where: {
           deletedAt: null,
           OR: [
@@ -207,7 +207,7 @@ function caseStatusFacts(
     id: string;
     consultation: { bookingSource: string } | null;
     mentorship: { bookingSource: string } | null;
-    payment: {
+    payments: {
       paymentStatus: string;
       expiresAt: Date | null;
       amountPaise: number;

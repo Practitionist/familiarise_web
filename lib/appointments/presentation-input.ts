@@ -24,7 +24,7 @@ import {
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 type Detail = TAppointmentDetail["appointment"];
-type PaymentRow = Detail["payment"][number];
+type PaymentRow = Detail["payments"][number];
 
 function toPaymentInput(
   p: PaymentRow | PaymentRow["childPayments"][number],
@@ -218,23 +218,23 @@ export function toPresentationInput(
 ): BookingPresentationInput {
   const a = detail.appointment;
   const request = lifecycleOf(a);
-  const payments = a.payment.map(toPaymentInput);
+  const payments = a.payments.map(toPaymentInput);
   const source = bookingSourceOf(a);
   const holdExpiresAt = holdDeadlineOf({
-    payments: a.payment,
+    payments: a.payments,
     trialDueAt: a.trial?.paymentDueAt,
     request,
     source,
   });
-  const sponsored = a.payment.some(isSponsoredPayment);
+  const sponsored = a.payments.some(isSponsoredPayment);
   return {
     appointmentType: a.appointmentType,
     request,
     occurrences: normalizeOccurrences(a.occurrences),
     payments,
-    refunds: a.payment.flatMap((p) => p.refunds),
-    disputes: a.payment.flatMap((p) => p.disputes),
-    childPayments: a.payment.flatMap((p) =>
+    refunds: a.payments.flatMap((p) => p.refunds),
+    disputes: a.payments.flatMap((p) => p.disputes),
+    childPayments: a.payments.flatMap((p) =>
       p.childPayments
         .filter((c) => c.userId === args.viewerId)
         .map(toPaymentInput),
@@ -370,5 +370,5 @@ export function viewerSeatReleased(
   const host = a.participants.some(
     (p) => p.userId === userId && p.role !== "LEARNER",
   );
-  return !live && !host && a.payment.some((p) => p.userId === userId);
+  return !live && !host && a.payments.some((p) => p.userId === userId);
 }

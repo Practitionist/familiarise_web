@@ -131,7 +131,7 @@ export async function GET(
           // Cancel affordance keys on the Appointment record id
           // (POST /api/appointments/[appointmentId]/cancel); the frozen
           // charge rides the same appointment (#1182).
-          appointment: { select: { id: true, payment: frozenPaymentSelect } },
+          appointment: { select: { id: true, payments: frozenPaymentSelect } },
         },
         orderBy: { updatedAt: "desc" },
       }),
@@ -163,7 +163,7 @@ export async function GET(
           // (matching this surface's organizationId: null filter). #1554 —
           // one wrapper per subscription.
           appointment: {
-            select: { id: true, payment: frozenPaymentSelect },
+            select: { id: true, payments: frozenPaymentSelect },
           },
         },
         orderBy: { updatedAt: "desc" },
@@ -274,7 +274,7 @@ export async function GET(
     const approvalPendingItems = [
       ...pendingConsultations.map((consultation) => {
         // #1182 — frozen charge first; the plan is only the pre-mint quote.
-        const frozen = consultation.appointment?.payment[0];
+        const frozen = consultation.appointment?.payments[0];
         const expiresAt =
           frozen?.expiresAt ??
           new Date(
@@ -298,7 +298,7 @@ export async function GET(
           // #1775 P-1 — an order id resolves to our pay page.
           paymentUrl:
             payLinkHref({
-              paymentId: payablePaymentId(consultation.appointment?.payment),
+              paymentId: payablePaymentId(consultation.appointment?.payments),
               checkoutUrl: consultation.pendingPaymentUrl,
             }) ?? "",
           approvedAt: consultation.updatedAt.toISOString(),
@@ -309,7 +309,7 @@ export async function GET(
       }),
       ...pendingSubscriptions.map((subscription) => {
         // #1182 — frozen charge first; the plan is only the pre-mint quote.
-        const frozen = subscription.appointment?.payment[0];
+        const frozen = subscription.appointment?.payments[0];
         const expiresAt =
           frozen?.expiresAt ??
           new Date(
@@ -332,7 +332,7 @@ export async function GET(
           currency: SETTLEMENT_CURRENCY,
           paymentUrl:
             payLinkHref({
-              paymentId: payablePaymentId(subscription.appointment?.payment),
+              paymentId: payablePaymentId(subscription.appointment?.payments),
               checkoutUrl: subscription.pendingPaymentUrl,
             }) ?? "",
           approvedAt: subscription.updatedAt.toISOString(),

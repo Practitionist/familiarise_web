@@ -189,7 +189,7 @@ describe("orphan cells", () => {
         id: "appt-1",
         consultation: { status: "SCHEDULED", bookingSource: "DIRECT_CHECKOUT" },
         mentorship: null,
-        payment: [],
+        payments: [],
         occurrences: [
           {
             id: "occ-1",
@@ -530,7 +530,7 @@ describe("a co-host's published hours", () => {
                   bookingSource: "DIRECT_CHECKOUT",
                 },
                 mentorship: null,
-                payment: [],
+                payments: [],
                 occurrences: [
                   {
                     id: "occ-cohost",
@@ -588,7 +588,7 @@ describe("a viewer zone that ends its day mid half-hour", () => {
         id: "appt-1",
         consultation: { status: "SCHEDULED", bookingSource: "DIRECT_CHECKOUT" },
         mentorship: null,
-        payment: [],
+        payments: [],
         occurrences: [
           {
             id: "occ-1",
@@ -642,7 +642,7 @@ describe("an expert buyer's own calendar", () => {
                 id: "appt-cohosted",
                 consultation: null,
                 mentorship: null,
-                payment: [],
+                payments: [],
                 occurrences: [
                   {
                     id: "occ-cohosted",
@@ -695,7 +695,7 @@ describe("a trial on the host's detail grid", () => {
         appointmentType: "TRIAL",
         consultation: null,
         mentorship: null,
-        payment: [],
+        payments: [],
         trial: { learnerProfile: { user: { name: "Charlotte Reid" } } },
         occurrences: [
           {

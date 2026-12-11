@@ -28,7 +28,7 @@ export const SETTLED_CONSULTATION: Prisma.ConsultationWhereInput = {
   OR: [
     {
       appointment: {
-        payment: {
+        payments: {
           some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
         },
       },
@@ -40,14 +40,14 @@ export const SETTLED_CONSULTATION: Prisma.ConsultationWhereInput = {
 };
 export const UNPAID_CONSULTATION = {
   appointment: {
-    payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+    payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
   },
 } as const;
 export const SETTLED_SUBSCRIPTION: Prisma.MentorshipWhereInput = {
   OR: [
     {
       appointment: {
-        payment: {
+        payments: {
           some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
         },
       },
@@ -61,7 +61,7 @@ export const UNPAID_SUBSCRIPTION: { OR: Prisma.MentorshipWhereInput[] } = {
     { appointment: null },
     {
       appointment: {
-        payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+        payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
       },
     },
   ],

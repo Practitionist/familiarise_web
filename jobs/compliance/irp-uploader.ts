@@ -219,7 +219,7 @@ async function processIrpCandidate(
       data: {
         irn: result.irn,
         ackNumber: result.ackNumber,
-        ackDate: result.ackDate,
+        irpAcknowledgedAt: result.ackDate,
         signedQrPayload: result.signedQrPayload,
         irpStatus: "GENERATED",
         irpUploadedAt: new Date(),

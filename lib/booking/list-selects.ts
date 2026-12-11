@@ -89,7 +89,7 @@ export const APPOINTMENT_LIST_SELECT = {
       },
       orderBy: { startsAt: "asc" },
     },
-    payment: {
+    payments: {
       select: {
         id: true,
         paymentStatus: true,
@@ -140,14 +140,14 @@ export const APPOINTMENT_LIST_SELECT = {
 
 /** An `APPOINTMENT_LIST_SELECT` row with each payment naming the settlement currency. */
 export function withListPaymentCurrency<
-  T extends { appointment: { payment: object[] } | null },
+  T extends { appointment: { payments: object[] } | null },
 >(row: T): T {
   if (!row.appointment) return row;
   return {
     ...row,
     appointment: {
       ...row.appointment,
-      payment: row.appointment.payment.map(withSettlementCurrency),
+      payments: row.appointment.payments.map(withSettlementCurrency),
     },
   };
 }

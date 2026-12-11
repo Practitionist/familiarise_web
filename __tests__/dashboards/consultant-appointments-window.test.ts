@@ -61,7 +61,7 @@ const PAST: Row[] = Array.from({ length: 600 }, (_, i) => ({
   ),
   live: false,
   _count: { participants: 0, occurrences: 0 },
-  payment: [],
+  payments: [],
   occurrences: [
     {
       startsAt: new Date(Date.UTC(2025, 6, 1) + ((i * 7919) % 600) * 3_600_000),
@@ -73,7 +73,7 @@ const LIVE: Row[] = ["l-1", "l-2", "l-3"].map((id, i) => ({
   createdAt: new Date(Date.UTC(2026, 9, 1 + i)),
   live: true,
   _count: { participants: 0, occurrences: 0 },
-  payment: [],
+  payments: [],
   occurrences: [],
 }));
 const ROWS = [...PAST, ...LIVE];

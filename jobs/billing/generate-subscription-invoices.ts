@@ -2,13 +2,13 @@
  * Cron: generate BillingSubscription-driven invoices — REAL (Issue #681).
  *
  * Schedule: the ticker's daily window from 03:00 UTC, in `limit`-sized slices.
- * Scope: every `BillingSubscription` with `nextInvoiceDate <= windowStart`
+ * Scope: every `BillingSubscription` with `nextInvoiceAt <= windowStart`
  * (or now for a manual run), so a later slice never bills a newly due cycle.
  *
  * Concurrency:
  *   Each due subscription is handled inside a Serializable `$transaction`.
  *   The claim step is a conditional `updateMany` that only advances
- *   `nextInvoiceDate` if it's still `<= now` — this doubles as the
+ *   `nextInvoiceAt` if it's still `<= now` — this doubles as the
  *   distributed lock: two cron replicas (or a retried invocation) race
  *   on the UPDATE, exactly one wins, the loser's `claimed.count === 0`
  *   and it silently skips. All three side-effects
@@ -19,7 +19,7 @@
  * For each due subscription:
  *   1. Compute the invoice amount (flatFeePaise for FLAT_FEE, or
  *      activeSeatCount × ratePerSeatPaise for PER_SEAT).
- *   2. Atomically claim the subscription by advancing `nextInvoiceDate`
+ *   2. Atomically claim the subscription by advancing `nextInvoiceAt`
  *      from `<= now` to the next cycle end.
  *   3. Create an OrganizationInvoice with GST breakdown (stubbed via
  *      lib/compliance/gst.ts).
@@ -59,7 +59,7 @@ import {
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
 
-// Reminder fires when nextInvoiceDate is within this many days. Once
+// Reminder fires when nextInvoiceAt is within this many days. Once
 // per cycle (gated by BillingSubscription.renewalReminderSentAt).
 const RENEWAL_REMINDER_WINDOW_DAYS = 7;
 
@@ -69,7 +69,7 @@ function dueSubscriptionWhere(
   now: Date,
 ): Prisma.BillingSubscriptionWhereInput {
   return {
-    nextInvoiceDate: { lte: asOf },
+    nextInvoiceAt: { lte: asOf },
     contract: {
       organization: { status: { in: BILLABLE_ORG_STATUSES } },
       status: "ACTIVE",
@@ -84,7 +84,7 @@ function renewalReminderWhere(now: Date): Prisma.BillingSubscriptionWhereInput {
   horizon.setDate(horizon.getDate() + RENEWAL_REMINDER_WINDOW_DAYS);
   return {
     renewalReminderSentAt: null,
-    nextInvoiceDate: { gt: now, lte: horizon },
+    nextInvoiceAt: { gt: now, lte: horizon },
     contract: {
       organization: { status: { in: BILLABLE_ORG_STATUSES } },
     },
@@ -139,7 +139,7 @@ async function generateSubscriptionInvoices(
       },
       billingAccount: true,
     },
-    orderBy: { nextInvoiceDate: "asc" },
+    orderBy: { nextInvoiceAt: "asc" },
   });
 
   let generated = 0;
@@ -194,12 +194,12 @@ async function generateSubscriptionInvoices(
     try {
       const result = await prisma.$transaction(
         async (tx) => {
-          // Claim: advance nextInvoiceDate atomically. Only one worker
+          // Claim: advance nextInvoiceAt atomically. Only one worker
           // can win this UPDATE because we gate on the pre-update value.
           const claimed = await tx.billingSubscription.updateMany({
             where: {
               id: sub.id,
-              nextInvoiceDate: { lte: asOf },
+              nextInvoiceAt: { lte: asOf },
               // Re-checked AT CLAIM TIME: the contract may have terminated
               // (or its term ended) between the cohort read and this write.
               contract: {
@@ -210,7 +210,7 @@ async function generateSubscriptionInvoices(
             data: {
               currentCycleStart: nextStart,
               currentCycleEnd: nextEnd,
-              nextInvoiceDate: nextEnd,
+              nextInvoiceAt: nextEnd,
               // New cycle, new reminder window — clear the gate so
               // the upcoming-renewal Novu fires once before nextEnd.
               renewalReminderSentAt: null,
@@ -482,7 +482,7 @@ async function sendRenewalReminders(
         },
       },
     },
-    orderBy: { nextInvoiceDate: "asc" },
+    orderBy: { nextInvoiceAt: "asc" },
     take: limit,
   });
 
@@ -497,7 +497,7 @@ async function sendRenewalReminders(
     const daysUntilRenewal = Math.max(
       0,
       Math.ceil(
-        (sub.nextInvoiceDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000),
+        (sub.nextInvoiceAt.getTime() - now.getTime()) / (24 * 60 * 60 * 1000),
       ),
     );
 
@@ -528,7 +528,7 @@ async function sendRenewalReminders(
           notifyOrgLicenseRenewalUpcoming(orgId, {
             orgName: sub.contract.organization.name,
             cycle: sub.cycle,
-            renewalDate: sub.nextInvoiceDate.toISOString(),
+            renewalDate: sub.nextInvoiceAt.toISOString(),
             daysUntilRenewal,
             expectedTotalPaise,
             currency: "INR",
@@ -546,7 +546,7 @@ async function sendRenewalReminders(
             kind: "LICENSE_RENEWAL_UPCOMING",
             expectedTotalPaise,
             currency: "INR",
-            renewalDate: sub.nextInvoiceDate,
+            renewalDate: sub.nextInvoiceAt,
             daysUntilRenewal,
             cycle: sub.cycle,
             actionUrl: dashboardUrl,

@@ -1181,13 +1181,13 @@ export async function findExistingLivePayment(params: {
       include: {
         appointment: {
           include: {
-            payment: true,
+            payments: true,
           },
         },
       },
     });
 
-    const payment = consultation?.appointment?.payment?.find((p) =>
+    const payment = consultation?.appointment?.payments?.find((p) =>
       REUSABLE_STATUSES.includes(p.paymentStatus),
     );
 

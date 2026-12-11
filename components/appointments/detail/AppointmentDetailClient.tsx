@@ -419,7 +419,7 @@ export function AppointmentDetailClient({
   });
 
   const moveControl = useRescheduleAnswer(appointmentId, role);
-  const payments = detail?.appointment.payment ?? [];
+  const payments = detail?.appointment.payments ?? [];
   // #1527 — one request page, two doors: "Get help" opens on the intent
   // options, "Problem with this charge" already on PAYMENT_STATUS.
   const supportHref = `${supportRequestsBase}/${caseKeyOf({ kind: "booking", id: appointmentId })}`;

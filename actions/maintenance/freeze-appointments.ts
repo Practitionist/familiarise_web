@@ -178,7 +178,7 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
           // PENDING ones settle via the capture-after-terminal webhook path.
           // `deletedAt` rides along so the refund collector can skip retired
           // rows (#781 §B) without a second query.
-          payment: {
+          payments: {
             take: MAINTENANCE_REMEDIATION_CAPACITY.payments + 1,
             select: {
               id: true,
@@ -197,7 +197,7 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
 
 type AffectedSlot = Awaited<ReturnType<typeof findAffectedSlots>>[number];
 type FreezeAppointment = AffectedSlot["appointment"];
-type PendingRefundPayment = FreezeAppointment["payment"][number];
+type PendingRefundPayment = FreezeAppointment["payments"][number];
 
 /** Everything one appointment's freeze step needs, resolved once per appointment. */
 type FreezeContext = {
@@ -537,14 +537,14 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
     assertRemediationCounts(ctx.appointment.id, {
       participants: ctx.appointment.participants.length,
       occurrences: ctx.slots.length,
-      payments: ctx.appointment.payment.length,
+      payments: ctx.appointment.payments.length,
       recipients: new Set([...notice.userIds, ...(notice.teamIds ?? [])]).size,
     });
   effects.refunds.push(
     ...(await stampFreezeRefunds(
       tx,
       ctx.appointment.id,
-      ctx.appointment.payment,
+      ctx.appointment.payments,
     )),
   );
 
@@ -621,7 +621,7 @@ export async function freezeAppointments(
       assertRemediationCounts(appointmentId, {
         participants: appointment.participants.length,
         occurrences: slots.length,
-        payments: appointment.payment.length,
+        payments: appointment.payments.length,
       });
       return freezeOneAppointment(tx, {
         appointment,

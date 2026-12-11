@@ -114,7 +114,7 @@ export async function GET() {
               isCurrent: true,
             },
           },
-          education: {
+          educations: {
             select: {
               institution: true,
               degree: true,
@@ -450,7 +450,7 @@ export async function GET() {
         expertProfile: user.expertProfile,
         professionalBackground: {
           workExperiences: user.workExperiences,
-          education: user.education,
+          education: user.educations,
           certifications: user.certifications,
         },
         files: filesExport.files,

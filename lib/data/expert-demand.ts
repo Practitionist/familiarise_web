@@ -55,7 +55,7 @@ export async function readExpertDemand(
             status: { in: ["PENDING", "APPROVED"] },
             mentorshipPlan: { expertProfileId: profile.id },
             appointment: {
-              payment: { some: { paymentStatus: "SUCCEEDED" } },
+              payments: { some: { paymentStatus: "SUCCEEDED" } },
               occurrences: {
                 none: {
                   deletedAt: null,
@@ -67,7 +67,7 @@ export async function readExpertDemand(
           select: {
             appointment: {
               select: {
-                payment: {
+                payments: {
                   where: { paymentStatus: "SUCCEEDED" },
                   select: {
                     paymentStatus: true,
@@ -95,7 +95,7 @@ export async function readExpertDemand(
 
   // Every unplaced plan and every captured payment on it: the earliest capture sets the deadline.
   const paidAt = unplaced
-    .flatMap((s) => s.appointment?.payment ?? [])
+    .flatMap((s) => s.appointment?.payments ?? [])
     .map((p) => p.capturedAt ?? p.createdAt)
     .sort((a, b) => a.getTime() - b.getTime());
   const oldestPaid = paidAt[0] ?? null;

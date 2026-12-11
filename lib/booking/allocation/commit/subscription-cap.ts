@@ -34,7 +34,7 @@ export async function recordSubscriptionAllocationCap(
       mentorshipPlan: { select: { totalSessions: true, pricePaise: true } },
       appointment: {
         include: {
-          payment: true,
+          payments: true,
           occurrences: { where: { deletedAt: null }, select: { id: true } },
         },
       },
@@ -48,7 +48,7 @@ export async function recordSubscriptionAllocationCap(
   // .find() over a retry chain debits whichever row the DB happened to
   // return first, landing utilization on the wrong ProgramAssignment cycle
   // (#1169 PR 1).
-  const orgPayment = (subscription.appointment?.payment ?? [])
+  const orgPayment = (subscription.appointment?.payments ?? [])
     .filter((p) => !!p.organizationId)
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
 

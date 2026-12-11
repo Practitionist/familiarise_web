@@ -179,7 +179,7 @@ function unchanneledAppointmentWhere(
     chatChannelEnsuredAt: null,
     deletedAt: null,
     createdAt: { gte: createdSince },
-    payment: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+    payments: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
     occurrences: { none: { isTentative: true, ...liveOccurrenceWhere } },
   };
 }
@@ -331,7 +331,7 @@ async function reconcileOrphanedConfirmationsUnlocked(
       // predicate it loads buyers with — is what a row costs to drive.
       _count: {
         select: {
-          payment: { where: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+          payments: { where: { paymentStatus: "SUCCEEDED", deletedAt: null } },
         },
       },
     },
@@ -368,7 +368,7 @@ async function reconcileOrphanedConfirmationsUnlocked(
     // rather than starved forever. Rows past this point keep
     // `chatChannelEnsuredAt: null`, and the next run picks them up oldest-first
     // exactly where this one stopped — no cursor to persist.
-    channelBuyerOps += appointment._count.payment;
+    channelBuyerOps += appointment._count.payments;
     if (channelBuyerOps >= CHANNEL_PASS_MAX_BUYER_OPS) {
       channelsDeferred = unchanneled.length - (index + 1);
       if (channelsDeferred > 0) {
@@ -687,7 +687,7 @@ async function healOneOrphan(
       deletedAt: null,
       participants: { some: { userId: payment.userId } },
       occurrences: { some: { isTentative: true, ...liveOccurrenceWhere } },
-      payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+      payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
     },
     select: { id: true },
     take: 2,

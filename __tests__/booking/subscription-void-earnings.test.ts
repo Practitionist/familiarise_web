@@ -77,7 +77,7 @@ describe("ops overturn to VOIDED on a plan", () => {
       $executeRaw: async () => 1,
       appointment: {
         findUnique: async () => ({
-          payment: [{ id: "pay-1" }],
+          payments: [{ id: "pay-1" }],
           mentorship: {
             status: planStatus,
             sessionsTotal: 4,

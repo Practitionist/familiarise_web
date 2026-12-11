@@ -127,6 +127,22 @@ id never goes in a foreign-key column: the invoice-direct gateway refund keys it
 credit note on `CreditNote.gatewayRefundId`, not `refundId`. Record:
 `docs/decisions/2026-12-09-baseline-accepted-foreign-keys.md`.
 
+## Names on the baseline
+
+A list relation is plural (`Appointment.payments`, `Organization.trials`), a foreign key
+ends in `Id` (`cancelledById`), an instant ends in `At` (`suppliedAt`, `nextInvoiceAt`),
+and the expertise taxonomy is `ExpertiseDomain`, `ExpertiseSubDomain` and `ExpertiseTag`
+so that "domain" stays free for email and web domains. The baseline database is rebuilt,
+so a rename carries no `@map`, and the implicit join tables are renamed with their models.
+Enums sit just after the first model that uses them, and an enum's values are upper
+snake case; a vendor tag that predates them (`NOVU_CATEGORY`) is mapped in one table, not
+renamed. A Prisma field built as a string, a hand-typed client row, a shorthand property
+and a test's mock row are invisible to the compiler. After the compiler is clean, search
+each old name as a string before you push: `git grep -n -P '\bOLD\b' -- . ':(exclude)docs'`
+(the `-P` is required, BSD `-E` ignores `\b`), read every hit that is a mock row, a
+`select`/`include`/`where` key, a hand-typed response type or a raw SQL string, and
+fix it; then run the jest directories of the models you touched. Record: `docs/decisions/2026-12-11-baseline-accepted-names.md`.
+
 ## Audit guards
 
 Five tables that read like audit logs carry a column-limited guard trigger in

@@ -169,7 +169,7 @@ function consultation(
     appointment: {
       id: "apt-1",
       organizationId: null,
-      payment: [
+      payments: [
         {
           id: "pay-1",
           amountPaise: 150000,

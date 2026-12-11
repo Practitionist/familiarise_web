@@ -47,7 +47,7 @@ const session = (completionStatus: string, over: Row = {}): Row => ({
 
 /** A plan with its first cycle delivered and a later session still on the calendar. */
 function planPayment(over: Row = {}): Row {
-  const appointment: Row = { mentorshipId: "sub_1", payment: [] };
+  const appointment: Row = { mentorshipId: "sub_1", payments: [] };
   appointment.occurrences = [
     session("COMPLETED", { appointment }),
     session("SCHEDULED", { appointment }),
@@ -98,7 +98,7 @@ const statusOf = (id: string) =>
 beforeEach(() => jest.clearAllMocks());
 
 it("releases the delivered tranche on its own date and nothing else", async () => {
-  const consultation: Row = { mentorshipId: null, payment: [] };
+  const consultation: Row = { mentorshipId: null, payments: [] };
   consultation.occurrences = [
     session("SCHEDULED", { appointment: consultation }),
   ];

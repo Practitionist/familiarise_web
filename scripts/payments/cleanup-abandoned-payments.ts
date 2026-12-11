@@ -186,7 +186,7 @@ async function expireLapsedPayLink(
   id: string,
 ): Promise<boolean> {
   const unpaid = {
-    payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+    payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
   } as const;
   try {
     switch (kind) {
@@ -264,7 +264,7 @@ function lapsedPendingPaymentWhere(now: Date): Prisma.PaymentWhereInput {
  */
 function abandonedInclude(paymentWhere: Prisma.PaymentWhereInput) {
   return {
-    payment: { where: paymentWhere },
+    payments: { where: paymentWhere },
     // #1703 D2 — a lapsed pay-link can be claimed here first; the notice
     // it sends after commit names these parties.
     consultation: {
@@ -294,7 +294,7 @@ function abandonedAppointmentWhere(
 ): Prisma.AppointmentWhereInput {
   return {
     deletedAt: null,
-    payment: { some: lapsed },
+    payments: { some: lapsed },
     // Group-event seats are held by connecting the buyer to shared,
     // non-tentative slots, so a tentative-slot filter would never see an
     // abandoned webinar or class checkout.
@@ -321,7 +321,7 @@ function findAbandonedAppointments(limit?: number) {
 type AbandonedAppointment = Awaited<
   ReturnType<typeof findAbandonedAppointments>
 >[number];
-type AbandonedPayment = AbandonedAppointment["payment"][number];
+type AbandonedPayment = AbandonedAppointment["payments"][number];
 
 /**
  * FIX Issue #10 — a capture webhook can land between the cohort read and this
@@ -332,7 +332,7 @@ async function anyPaymentSucceeded(
   tx: Pick<Tx, "payment">,
   appointment: AbandonedAppointment,
 ): Promise<boolean> {
-  for (const payment of appointment.payment) {
+  for (const payment of appointment.payments) {
     const freshPayment = await tx.payment.findUnique({
       where: { id: payment.id },
     });
@@ -523,7 +523,7 @@ function gatewayClearsExpiry(
   failures: FailureSink,
 ): boolean {
   let clear = true;
-  for (const payment of appointment.payment) {
+  for (const payment of appointment.payments) {
     if (isParkedNotInrCapture(payment.description)) continue;
     const check: GatewayIntentCheck = checks.get(payment.id) ?? {
       outcome: "unknown",
@@ -690,7 +690,7 @@ async function expireRequestAndReleaseSlots(
       where: {
         id: appointment.consultation.id,
         appointment: {
-          payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+          payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
         },
       },
       to: AppointmentStatus.EXPIRED,
@@ -702,7 +702,7 @@ async function expireRequestAndReleaseSlots(
       where: {
         id: appointment.mentorship.id,
         appointment: {
-          payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+          payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
         },
       },
       to: AppointmentStatus.EXPIRED,
@@ -762,7 +762,7 @@ async function cleanupAbandonedAppointment(
   // its row PENDING rather than be expired into a refund.
   // A capture parked for not being INR never pays for the booking, so its hold lapses without a gateway check.
   const checks = await cancelGatewayIntents(
-    appointment.payment.filter((p) => !isParkedNotInrCapture(p.description)),
+    appointment.payments.filter((p) => !isParkedNotInrCapture(p.description)),
   );
   if (!gatewayClearsExpiry(appointment, checks, failures)) {
     return { outcome: "skipped", notice: null };
@@ -782,7 +782,7 @@ async function cleanupAbandonedAppointment(
 
       // Read Committed suffices: everything below is gated on this unit's own
       // PENDING → EXPIRED row-lock wins, which a capture's CAS cannot also win.
-      const expired = await expirePendingPayments(tx, appointment.payment);
+      const expired = await expirePendingPayments(tx, appointment.payments);
       if (expired.length === 0) {
         return {
           outcome: "skipped" as const,
@@ -850,21 +850,21 @@ export async function retireOrphanPendingPayment(
     paymentIntent,
   };
   const appointment = await prisma.appointment.findFirst({
-    where: { payment: { some: orphan } },
+    where: { payments: { some: orphan } },
     include: {
       ...abandonedInclude(orphan),
-      _count: { select: { payment: true } },
+      _count: { select: { payments: true } },
     },
   });
 
   if (appointment) {
     // #1761 CodeRabbit — a sibling SUCCEEDED/PENDING payment means this
     // appointment isn't the orphan's alone to tear down; leave it be.
-    if (appointment._count.payment > 1) {
+    if (appointment._count.payments > 1) {
       return {
         outcome: "skipped",
         errors: [
-          `Appointment ${appointment.id} has ${appointment._count.payment} payments; not retiring orphan ${paymentId}`,
+          `Appointment ${appointment.id} has ${appointment._count.payments} payments; not retiring orphan ${paymentId}`,
         ],
       };
     }
@@ -1074,7 +1074,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
     const lapsedWhere = lapsedApprovalRequestWhere(new Date());
     const lapsedAppointment = {
       include: {
-        payment: { where: { paymentStatus: PaymentStatus.PENDING } },
+        payments: { where: { paymentStatus: PaymentStatus.PENDING } },
         occurrences: true,
       },
     } as const;
@@ -1149,7 +1149,7 @@ function lapsedApprovalRequestWhere(now: Date) {
   return {
     status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
     appointment: {
-      payment: {
+      payments: {
         some: {
           AND: [
             { paymentStatus: PaymentStatus.PENDING },
@@ -1259,7 +1259,7 @@ function reminderRequestWhere(
   return {
     status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
     pendingPaymentUrl: { not: null },
-    appointment: { deletedAt: null, payment: { some: paymentWhere } },
+    appointment: { deletedAt: null, payments: { some: paymentWhere } },
   } satisfies Prisma.ConsultationWhereInput;
 }
 
@@ -1301,6 +1301,7 @@ async function findReminderCandidates(
   const paymentSelect = {
     where: paymentWhere,
     select: { id: true, amountPaise: true, expiresAt: true },
+    orderBy: { createdAt: "asc" },
     take: 1,
   } as const;
   const [consultations, subscriptions] = await Promise.all([
@@ -1318,7 +1319,7 @@ async function findReminderCandidates(
             expertProfile: { select: { user: { select: { name: true } } } },
           },
         },
-        appointment: { select: { payment: paymentSelect } },
+        appointment: { select: { payments: paymentSelect } },
       },
     }),
     prisma.mentorship.findMany({
@@ -1335,14 +1336,14 @@ async function findReminderCandidates(
             expertProfile: { select: { user: { select: { name: true } } } },
           },
         },
-        appointment: { select: { payment: paymentSelect } },
+        appointment: { select: { payments: paymentSelect } },
       },
     }),
   ]);
 
   const candidates: ReminderCandidate[] = [];
   for (const row of consultations) {
-    const payment = row.appointment?.payment[0];
+    const payment = row.appointment?.payments[0];
     if (!payment?.expiresAt || !row.pendingPaymentUrl) continue;
     candidates.push({
       requestId: row.id,
@@ -1356,7 +1357,7 @@ async function findReminderCandidates(
     });
   }
   for (const row of subscriptions) {
-    const payment = row.appointment?.payment[0];
+    const payment = row.appointment?.payments[0];
     if (!payment?.expiresAt || !row.pendingPaymentUrl) continue;
     candidates.push({
       requestId: row.id,

@@ -201,7 +201,7 @@ export async function resolveBookingRefundContext(
     select: {
       id: true,
       cancellationPolicy: POLICY_TERMS_INCLUDE,
-      payment: {
+      payments: {
         where: {
           // #1161 — no amount floor: a fully-credit-funded payment (amount 0,
           // free_ intent) must surface here or the cancel route's credit-
@@ -249,7 +249,7 @@ export async function resolveBookingRefundContext(
     },
   });
 
-  const payments = row?.payment ?? [];
+  const payments = row?.payments ?? [];
   const payment = payments[0];
   // More than one SUCCEEDED payment for one PAYER should be unreachable:
   // `@@unique([userId, appointmentId])` means one row per payer per

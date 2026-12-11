@@ -79,7 +79,7 @@ it("keeps organization evidence recipient-only and matches sponsor or delivery h
           appointment: {
             OR: [
               { organizationId: "org-1" },
-              { payment: { some: { hostOrganizationId: "org-1" } } },
+              { payments: { some: { hostOrganizationId: "org-1" } } },
             ],
           },
         },

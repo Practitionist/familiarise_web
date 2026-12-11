@@ -56,7 +56,7 @@ function buildCollaboratorSpec(args: CollaboratorLifecycleEmailArgs): {
   const spec: RecipientEmailSpec = {
     emailType: `collaborator_${event.toLowerCase()}`,
     // Only the reminder before an invitation lapses follows the reader's switches.
-    category: optional ? "appointments" : null,
+    category: optional ? "APPOINTMENTS" : null,
     traceRenderFailure: !optional,
     entityRef: `collaborator:${args.collaboratorId}:${event.toLowerCase()}`,
     subject: () =>

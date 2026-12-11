@@ -119,7 +119,7 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
     r.userId === args.consulteeUserId ? "consultee" : "consultant";
   return {
     emailType: "APPOINTMENT_BOOKED",
-    category: "appointments",
+    category: "APPOINTMENTS",
     entityRef: `appointment:${args.appointmentId}`,
     subject: (r) =>
       role(r) === "consultee"
@@ -206,7 +206,7 @@ function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
     userIds: args.userIds,
     spec: {
       emailType: "APPOINTMENT_CANCELLED",
-      category: "appointments",
+      category: "APPOINTMENTS",
       requiredFor: args.requiredFor,
       traceRenderFailure: isRequired(args.requiredFor),
       entityRef: `appointment:${args.appointmentId}`,
@@ -278,7 +278,7 @@ function buildRescheduledEmail(args: AppointmentRescheduledEmailArgs): {
     userIds: args.userIds,
     spec: {
       emailType: "APPOINTMENT_RESCHEDULED",
-      category: "appointments",
+      category: "APPOINTMENTS",
       requiredFor: args.requiredFor,
       traceRenderFailure: isRequired(args.requiredFor),
       entityRef: `appointment:${args.appointmentId}`,
@@ -397,7 +397,7 @@ export function reminderSpec(
   const windowText = WINDOW_WORDS[args.windowLabel];
   return {
     emailType: APPOINTMENT_REMINDER_EMAIL_TYPE,
-    category: "appointments",
+    category: "APPOINTMENTS",
     entityRef: args.occurrenceId
       ? appointmentReminderEntityRef(args.occurrenceId, args.windowLabel)
       : legacyAppointmentReminderEntityRef(
@@ -498,7 +498,7 @@ function buildNewBookingRequestEmail(args: NewBookingRequestEmailArgs): {
     userIds: [args.consultantUserId],
     spec: {
       emailType: "NEW_BOOKING_REQUEST",
-      category: "appointments",
+      category: "APPOINTMENTS",
       entityRef: `request:${args.requestId}`,
       subject: () => `${args.consulteeName} requested a ${type} with you`,
       render: (r) =>
@@ -566,7 +566,7 @@ function unscheduledNudgeSpec(
 ): RecipientEmailSpec {
   return {
     emailType: SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE,
-    category: "appointments",
+    category: "APPOINTMENTS",
     entityRef: unscheduledNudgeEntityRef(args.subscriptionId, args.nudgeHours),
     subject: () =>
       `${args.consulteeName}'s subscription is waiting for session times`,
@@ -629,7 +629,7 @@ function requestExpiringSpec(
 ): RecipientEmailSpec {
   return {
     emailType: REQUEST_EXPIRING_EMAIL_TYPE,
-    category: "appointments",
+    category: "APPOINTMENTS",
     entityRef: requestExpiringEntityRef(args.consultationId),
     subject: (r) =>
       `${args.consulteeName}'s request lapses at ${whenText(args.expiresAt, r.zone)}`,
@@ -690,7 +690,7 @@ export const sendUnplacedWeekNudgeEmail =
     userIds: [args.consultantUserId],
     spec: {
       emailType: SUBSCRIPTION_WEEK_NUDGE_EMAIL_TYPE,
-      category: "appointments",
+      category: "APPOINTMENTS",
       entityRef: unplacedWeekNudgeEntityRef(
         args.expertProfileId,
         args.localDay,
@@ -736,7 +736,7 @@ function buildTrialScheduledEmail(args: TrialScheduledEmailArgs): {
     userIds: [args.consulteeUserId, args.consultantUserId],
     spec: {
       emailType: "TRIAL_SESSION_SCHEDULED",
-      category: "trials",
+      category: "TRIALS",
       entityRef: `trial:${args.trialId}`,
       subject: (r) =>
         role(r) === "consultee"
@@ -787,7 +787,7 @@ export async function stageWindowOpenedEmail(
   return stageSpecGuarded(
     {
       emailType: WINDOW_OPENED_EMAIL_TYPE,
-      category: "appointments",
+      category: "APPOINTMENTS",
       entityRef: `window-opened:${args.interestId}`,
       subject: () => `A time with ${args.consultantName} just opened`,
       render: (r) =>
@@ -828,7 +828,7 @@ export function stageEventSeatOpenedEmails(
   return stageSpecOncePerRecipient(
     {
       emailType: EVENT_SEAT_OPENED_EMAIL_TYPE,
-      category: "appointments",
+      category: "APPOINTMENTS",
       entityRef: `appointment:${args.appointmentId}`,
       subject: () => `A seat just opened in ${args.planTitle}`,
       render: (r) =>
@@ -879,7 +879,7 @@ function buildClassSessionEmail(args: ClassSessionLifecycleEmailArgs): {
     userIds: args.userIds,
     spec: {
       emailType: `CLASS_SESSION_${args.kind}`,
-      category: "appointments",
+      category: "APPOINTMENTS",
       entityRef: `appointment:${args.appointmentId}`,
       subject: () =>
         classSessionSubject({
@@ -991,7 +991,7 @@ export async function prepareSessionOutcomeNoticeEmails(
 ): Promise<ScreenedRecipientEmails> {
   const spec: RecipientEmailSpec = {
     emailType: args.emailType,
-    category: "appointments",
+    category: "APPOINTMENTS",
     entityRef: `appointment:${args.appointmentId}`,
     subject: (r) => args.noticeFor(r.userId, r.zone).copy.subject,
     render: (r) => {
@@ -1078,7 +1078,7 @@ function buildTrialLifecycleEmail(args: TrialLifecycleEmailArgs): {
     userIds: args.userIds,
     spec: {
       emailType: args.kind,
-      category: "trials",
+      category: "TRIALS",
       requiredFor: args.requiredFor,
       traceRenderFailure: isRequired(args.requiredFor),
       entityRef: `trial:${args.trialId}`,
@@ -1145,7 +1145,7 @@ function buildSubscriptionLifecycleEmail(
     userIds: args.userIds,
     spec: {
       emailType: args.kind,
-      category: "mentorships",
+      category: "MENTORSHIPS",
       entityRef: `subscription:${args.subscriptionId}`,
       subject: () =>
         trialAndSubscriptionSubject({
@@ -1201,7 +1201,7 @@ function buildDocumentAndRecordingEmail(args: DocumentAndRecordingEmailArgs): {
     userIds: args.userIds,
     spec: {
       emailType: args.kind,
-      category: "appointments",
+      category: "APPOINTMENTS",
       entityRef: `session-media:${args.entityId}`,
       subject: () =>
         documentAndRecordingSubject({

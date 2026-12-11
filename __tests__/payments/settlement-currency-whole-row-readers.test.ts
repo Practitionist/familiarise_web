@@ -51,7 +51,7 @@ const mockAppointment = {
   createdAt: mockAt,
   organizationId: null,
   occurrences: [],
-  payment: [],
+  payments: [],
   participants: [],
   statusHistory: [],
   rescheduleRequests: [],

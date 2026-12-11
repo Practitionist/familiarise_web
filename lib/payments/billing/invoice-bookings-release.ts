@@ -89,7 +89,7 @@ export async function releaseLicencePeriod(
     data: {
       currentCycleStart: billingCycleStart,
       currentCycleEnd: billingCycleEnd,
-      nextInvoiceDate: billingCycleEnd,
+      nextInvoiceAt: billingCycleEnd,
     },
   });
   return returned.count === 1;

@@ -43,7 +43,7 @@ export const billingSummarySchema = z.object({
           flatFeePaise: z.number().nullable(),
           currentCycleStart: z.string(),
           currentCycleEnd: z.string(),
-          nextInvoiceDate: z.string(),
+          nextInvoiceAt: z.string(),
         })
         .nullable(),
     })

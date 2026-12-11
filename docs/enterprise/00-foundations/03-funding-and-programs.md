@@ -289,14 +289,14 @@ When a Program sits on a subscription billing cadence, a single
 - `cycle`: `MONTHLY | QUARTERLY | ANNUAL`
 - `ratePerSeatPaise` or `flatFeePaise` (mutually exclusive via `model`)
 - `activeSeatCount` (aggregated across programs)
-- `currentCycleStart`, `currentCycleEnd`, `nextInvoiceDate`
+- `currentCycleStart`, `currentCycleEnd`, `nextInvoiceAt`
 
 The job that walks active subscriptions and emits invoices is implemented
 and scheduled (`jobs/billing/generate-subscription-invoices.ts`, #681 —
 daily at 01:00 UTC / 06:30 IST via
 `.github/workflows/generate-subscription-invoices.yml`, amount =
 `flatFeePaise` for FLAT_FEE or `activeSeatCount × ratePerSeatPaise` for
-PER_SEAT, claimed via a conditional `nextInvoiceDate` advance). The
+PER_SEAT, claimed via a conditional `nextInvoiceAt` advance). The
 workflow carries a `concurrency` group (#813) so two overlapping runs
 queue rather than double-bill. The INVOICE-funding month-end roll-up is a
 separate cron — `jobs/billing/settle-invoice-accruals.ts` runs monthly on

@@ -236,7 +236,7 @@ export async function POST(
           activeSeatCount: 0,
           currentCycleStart: body.effectiveFrom,
           currentCycleEnd: cycleEnd,
-          nextInvoiceDate: cycleEnd,
+          nextInvoiceAt: cycleEnd,
           startsAt: body.effectiveFrom,
           endsAt: body.effectiveTo ?? null,
         },

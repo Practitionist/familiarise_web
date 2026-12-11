@@ -115,7 +115,7 @@ const PARTIES_SELECT = {
       ...SEAT_HELD_SESSION_SELECT,
     },
   },
-  payment: {
+  payments: {
     where: { paymentStatus: "SUCCEEDED", deletedAt: null },
     select: SEAT_PAYMENT,
   },
@@ -147,7 +147,7 @@ function bookingOf(row: OutcomePartiesRow) {
   return found?.[1] ? { booking: found[0], plan: found[1] } : null;
 }
 
-type SeatPayment = OutcomePartiesRow["payment"][number];
+type SeatPayment = OutcomePartiesRow["payments"][number];
 
 /** Legs an organisation funded; the refund cascade returns each to the organisation, never to the learner's card. */
 const ORGANISATION_LEGS = new Set<string>([
@@ -193,7 +193,7 @@ function seatRefundOf(
   ) {
     return { refund: null, priorRefund: null };
   }
-  const claimed = row.payment.filter(
+  const claimed = row.payments.filter(
     (p) =>
       p.userId === seat.userId &&
       (seat.paymentId === null || seat.paymentId === p.id) &&

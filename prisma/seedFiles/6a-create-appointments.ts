@@ -8,7 +8,7 @@ import {
   ParticipantStatus,
   PaymentGateway,
   PaymentStatus,
-  Platform,
+  MeetingProvider,
   Prisma,
   AppointmentStatus,
   AvailabilityWindowCustom,
@@ -214,7 +214,7 @@ const createMeetingData = (
   return {
     create: {
       streamCallId: faker.string.uuid(),
-      platform: faker.helpers.arrayElement(Object.values(Platform)),
+      platform: faker.helpers.arrayElement(Object.values(MeetingProvider)),
       recordings: isPastAppointment
         ? {
             create: Array.from(
@@ -762,7 +762,7 @@ async function createSessionGapCohort(args: {
         now: args.now,
       }),
     },
-    payment: capturedPayment(consultee, consultationPlan, args.now),
+    payments: capturedPayment(consultee, consultationPlan, args.now),
     consultation: {
       create: {
         consultationPlan: { connect: { id: consultationPlan.id } },
@@ -780,11 +780,11 @@ async function createSessionGapCohort(args: {
     await prisma.$transaction(async (tx) => {
       const created = await tx.appointment.create({
         data: { ...data, chatChannelEnsuredAt: args.now },
-        select: { id: true, payment: { select: { id: true } } },
+        select: { id: true, payments: { select: { id: true } } },
       });
       await tx.appointmentParticipant.updateMany({
         where: { appointmentId: created.id, userId: buyer.id, paymentId: null },
-        data: { paymentId: created.payment[0].id },
+        data: { paymentId: created.payments[0].id },
       });
     });
   }
@@ -993,10 +993,10 @@ async function createAppointmentBatch(
             // #1708 — seeded parties share no real booking link, so the chat
             // sweep can never ensure a channel; stamp it as decided.
             data: { ...data, chatChannelEnsuredAt: now },
-            select: { id: true, payment: { select: { id: true } } },
+            select: { id: true, payments: { select: { id: true } } },
           });
           // #1319 A9 — a checkout hold's payment is stamped on the buyer's seat.
-          const hold = created.payment[0];
+          const hold = created.payments[0];
           if (hold) {
             await tx.appointmentParticipant.updateMany({
               where: {

@@ -87,7 +87,7 @@ jest.mock("../../lib/prisma", () => ({
         status: state.consultationStatus,
         agreedPricePaise: state.agreedPricePaise ?? null,
         consultationPlan: state.consultationPlan,
-        appointment: { id: APPT_CUID, payment: state.appointmentPayments },
+        appointment: { id: APPT_CUID, payments: state.appointmentPayments },
       })),
     },
     payment: {

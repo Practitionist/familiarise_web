@@ -99,7 +99,7 @@ it("the expert's appointments list names INR on each payment", async () => {
     scope: { kind: "personal" },
     now: NOW,
   } as Parameters<typeof readConsultantAppointmentsPage>[0]);
-  expect(currencies(page.rows[0].payment)).toEqual(["INR"]);
+  expect(currencies(page.rows[0].payments)).toEqual(["INR"]);
 });
 
 it("the learner's events name INR on each booking kind's payment", async () => {
@@ -116,7 +116,7 @@ it("the learner's events name INR on each booking kind's payment", async () => {
     events.subscriptions,
     events.webinars,
   ]) {
-    expect(currencies(list[0].appointment?.payment)).toEqual(["INR"]);
+    expect(currencies(list[0].appointment?.payments)).toEqual(["INR"]);
   }
 });
 
@@ -143,8 +143,8 @@ it.each([
     const res = await GET(new NextRequest(`http://x/api/bookings/${path}`));
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
-      data: { appointment: { payment: unknown[] } | null }[];
+      data: { appointment: { payments: unknown[] } | null }[];
     };
-    expect(currencies(body.data[0].appointment?.payment)).toEqual(["INR"]);
+    expect(currencies(body.data[0].appointment?.payments)).toEqual(["INR"]);
   },
 );

@@ -151,7 +151,7 @@ const CLAIM_SELECT = {
     select: {
       id: true,
       organizationId: true,
-      payment: {
+      payments: {
         where: PAID,
         orderBy: { createdAt: "asc" },
         select: { id: true },
@@ -257,7 +257,7 @@ export function judgeNoShowClaim(
   if (!consultantUserId || !consulteeUserId || !appointment) {
     return { bar: { reason: "BOOKING_MISSING" } };
   }
-  const payment = appointment.payment[0];
+  const payment = appointment.payments[0];
   if (row.status !== AppointmentStatus.APPROVED) {
     return {
       bar: {
@@ -403,7 +403,7 @@ export async function readSessionNoShow(
   const appointment = row?.appointment;
   const consulteeUserId = row?.requestedBy?.userId;
   if (!row || !appointment || !consulteeUserId) return null;
-  const payment = appointment.payment[0];
+  const payment = appointment.payments[0];
   return {
     status: row.status,
     otherSessions: appointment.occurrences.filter(
@@ -510,7 +510,7 @@ export async function claimNoShowTx(
     where: {
       id: claim.consultationId,
       appointment: {
-        payment: { some: PAID },
+        payments: { some: PAID },
         occurrences: { some: strike, none: CLAIM_VETO },
       },
     },

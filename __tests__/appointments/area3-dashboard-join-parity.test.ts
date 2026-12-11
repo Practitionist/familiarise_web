@@ -217,7 +217,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
                     meeting: null,
                   },
                 ],
-                payment: [],
+                payments: [],
               },
             } as never,
           ],
@@ -249,7 +249,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
               appointment: {
                 id: "appt-trial-pay",
                 occurrences: [],
-                payment: [
+                payments: [
                   {
                     id: "pay-trial-1",
                     paymentStatus: "PENDING",

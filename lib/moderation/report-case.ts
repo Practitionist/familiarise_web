@@ -63,7 +63,7 @@ export function bookingPartyWhere(
         },
       },
       {
-        payment: {
+        payments: {
           some: { userId, ...CAPTURED_PAYMENT_WHERE },
         },
       },

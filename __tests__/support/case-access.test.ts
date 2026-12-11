@@ -241,7 +241,7 @@ it("resolves presenters from the booking's accepted collaborators only", async (
         },
       },
       class: null,
-      payment: [],
+      payments: [],
     },
   ]);
   expertProfile.findMany.mockResolvedValue([

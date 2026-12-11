@@ -205,7 +205,7 @@ export async function GET(
           },
         },
         ...(access.payments !== "none" && {
-          payment: {
+          payments: {
             where: access.payments === "own" ? { userId: ownId } : undefined,
             select: {
               id: true,
@@ -238,8 +238,8 @@ export async function GET(
       (!!hostProfileId && hostProfileId === session.user.expertProfileId);
     const priced = {
       ...appointment,
-      ...("payment" in appointment && {
-        payment: appointment.payment.map(withSettlementCurrency),
+      ...("payments" in appointment && {
+        payments: appointment.payments.map(withSettlementCurrency),
       }),
     };
     const data = isStaffNonParty(session.user.role, isParty)

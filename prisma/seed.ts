@@ -167,12 +167,12 @@ async function seed() {
     console.log("Creating reschedule proposals...");
     await createRescheduleProposals();
 
-    // `totalMenteesHelped` is a stored column with no seed value (see
+    // `learnersHelpedCount` is a stored column with no seed value (see
     // 1a-create-users.ts), so the derived figure is written here — the first
     // moment a delivered session exists. Without it a dev database shows every
     // consultant as 0 until the hourly auto-complete pass first runs, which on
     // a freshly seeded database may be never.
-    console.log("Deriving totalMenteesHelped from delivered sessions...");
+    console.log("Deriving learnersHelpedCount from delivered sessions...");
     await recomputeAllMenteesHelped();
 
     // Phase 7: Engagement data
