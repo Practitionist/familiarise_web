@@ -133,7 +133,9 @@ the environment table and the verification are in
    (step 6); switch the Data API off; merge `dev` into `prod` and dispatch
    `db-migrate.yml` from `prod`; load the reference data the owner picked, with
    the first `ADMIN` account; publish maintenance again (the wipe deleted its
-   `MaintenanceWindow` row); release, with the mobile backend's schema (step 8)
+   `MaintenanceWindow` row, and from the release build's start until the
+   republish only the edge mirror and the paused fleet hold the site, so rehearse
+   that interval on dev first); release, with the mobile backend's schema (step 8)
    in the same window; maintenance off. The `database-production` environment
    (deployment branch `prod`) and `database-dev` (deployment branch `dev`) each
    have the owner as required reviewer and their own secrets `DIRECT_URL` (that
@@ -175,9 +177,11 @@ is **[O]**. The script refuses today's project, which becomes production
 (`DENIED_PROJECT_REFS`), and any project that already holds a relation. What it
 checks is in `docs/prisma/07-sidecars-to-migrations-plan.md`, section 9.
 
-1. **Reset the project. [O]** Remove every table `familiarise-e2e` holds and every
-   file in its storage buckets, so that `public` holds no relation. Nothing else
-   in the project is touched, and nothing in today's project, which becomes
+1. **Reset the project. [O]** Remove every object the application created in
+   `public` in `familiarise-e2e` (tables, views, sequences, functions and enum
+   types, not the schema itself) and every file in its storage buckets, so that
+   `public` holds no relation and no leftover enum type blocks the build. Nothing
+   else in the project is touched, and nothing in today's project, which becomes
    production, is touched at all.
 2. **Check the project. [O]** In the dashboard, PostgreSQL version **17**
    (the project reports 17.12), region **Mumbai (ap-south-1)**, and leave the
@@ -248,7 +252,7 @@ checks is in `docs/prisma/07-sidecars-to-migrations-plan.md`, section 9.
 8. **Reset again, then keep the project. [O]** A pass leaves the tables built and
    no `_prisma_migrations` row (the script applies the rendered SQL with plain
    queries), so `migrate deploy` on it would fail on tables that already exist.
-   Reset the project once more, rename it `familiarise-dev`, switch its Data
+   Reset the project once more, the same way (step 1), rename it `familiarise-dev`, switch its Data
    API off, and `unset` the four variables. Nothing was written outside the
    project. Step 7 builds it through `db-migrate.yml`.
 9. **After a PASS,** `btree_gist` in `extensions` is confirmed and the cutover
