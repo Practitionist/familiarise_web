@@ -477,6 +477,15 @@ the baseline migration, or committed as a migration that immediately follows it.
 
 The renames made before launch ran against mock data as `@map` and `@@map` with no DDL. The type changes and the id change to UUIDv7 are planned for the cutover baseline and have not run; they will use a reseed. `references/live-data-playbook.md` shows how each would run on production data, and section 18 there lists the shortcuts not to copy after launch.
 
+The baseline pull requests land on the `feat/cutover-baseline` branch, never on
+`dev`, because an add, a rename or a CHECK cannot reach a database that lacks it
+while previews read the shared one. A column added there is born with its final
+name (no `@map`), and a CHECK it needs goes in `prisma/sql/check-constraints.sql`
+with a database-tier test that inserts the violating row. One repository rule
+from the adds: an organisation invoice prints the parties it copied at issue
+(`lib/payments/billing/invoice-parties.ts`), never the live organisation; the
+record is `docs/decisions/2026-12-09-baseline-adds.md`.
+
 The full ordered plan, including the freeze table it depends on, is
 `docs/prisma/02-schema-freeze-and-migration-cutover.md`. The operational
 checklist, with the owner-only steps and the rehearsal, is

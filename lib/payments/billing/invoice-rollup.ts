@@ -16,7 +16,7 @@
  */
 import prisma from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
-import { deriveGstBreakdown, orgBuyerCountry } from "@/lib/compliance/gst";
+import { orgBuyerCountry } from "@/lib/compliance/gst";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import { lutNumberForSupply } from "@/lib/compliance/lut";
 import { recordSystemError } from "@/lib/enterprise/system-events";
@@ -35,8 +35,14 @@ import { getAppUrl } from "@/lib/url";
 import { generateOrgInvoiceNumber } from "./invoice-numbering";
 import { supplierStateCode } from "./consumer-invoice";
 import { platformSupplierForJob } from "@/lib/pdf/supplier";
+import { INVOICE_ACCRUAL_SOURCES } from "./invoice-bookings-release";
 import { transitionOverage } from "./overage-transitions";
 import { drawCoveringPurchaseOrder } from "./purchase-order-draw";
+import {
+  buyerAddressComplete,
+  orgInvoiceGst,
+  snapshotInvoiceParties,
+} from "@/lib/payments/billing/invoice-parties";
 import { prorate } from "@/lib/payments/utils/money";
 
 export interface RollupResult {
@@ -47,6 +53,10 @@ export interface RollupResult {
   totalPaise: number;
   /** Set when an org that requires a PO had none covering it, so the invoice stays DRAFT for an admin. */
   heldForPo?: boolean;
+  /** Set when the org has no complete registered address, so the invoice stays DRAFT until it does. */
+  heldForAddress?: boolean;
+  /** Set when any export accrued at 0% under a LUT that is no longer valid: the invoice stays DRAFT, never issued at 0%. */
+  heldForLut?: boolean;
   /** Set when a domestic org has no GST state, so nothing was billed. */
   skippedNoGstState?: boolean;
   /** Set while the platform is not GST-registered: no GST invoice is issued. */
@@ -178,16 +188,7 @@ export async function rollupOrgInvoiceAccruals(params: {
             // booking, NET of refund reversal legs (#786 — refunds append
             // negative *_REVERSAL siblings instead of mutating the original).
             legs: {
-              where: {
-                source: {
-                  in: [
-                    "INVOICE_ACCRUAL",
-                    "OVERAGE_INVOICE_ACCRUAL",
-                    "INVOICE_ACCRUAL_REVERSAL",
-                    "OVERAGE_INVOICE_ACCRUAL_REVERSAL",
-                  ],
-                },
-              },
+              where: { source: { in: INVOICE_ACCRUAL_SOURCES } },
               select: { amountPaise: true },
             },
           },
@@ -212,6 +213,7 @@ export async function rollupOrgInvoiceAccruals(params: {
               quantity: 1,
               legsPaise,
               taxPaise,
+              untaxed: p.taxAmountPaise === 0,
               unitPricePaise: legsPaise - taxPaise,
             };
           })
@@ -230,17 +232,31 @@ export async function rollupOrgInvoiceAccruals(params: {
           };
         }
 
+        // One read of the buyer for the tax heads and the copy on the invoice.
+        const parties = await snapshotInvoiceParties(tx, organizationId);
+        const heldForAddress = !buyerAddressComplete(parties, buyerCountry);
+        const issuedAt = new Date();
+
         // #1744 row 3 — the buyer GSTIN's first two digits are the place of
         // supply; an org that never filled its state still gets the right head.
-        const gst = deriveGstBreakdown({
+        // The heads keep the tax each booking accrued, so an export charged IGST
+        // before a LUT took effect stays taxed.
+        const gst = orgInvoiceGst({
           subtotalPaise: subtotal,
           taxPaise: lines.reduce((s, l) => s + l.taxPaise, 0),
+          parties,
+          org,
           supplierStateCode: supplierState,
-          buyerStateCode,
-          buyerGstin: org.taxInfo?.gstin ?? null,
-          buyerCountry,
           hsnCode: org.taxInfo?.hsnDefault,
+          now: issuedAt,
         });
+        // One zero-rated booking puts the whole invoice under the LUT: quoted while
+        // it is valid, held once it has lapsed, even beside bookings that paid IGST.
+        const zeroRated = buyerCountry !== "IN" && lines.some((l) => l.untaxed);
+        const lutNumber = zeroRated
+          ? lutNumberForSupply("ZERO_RATED_EXPORT", issuedAt)
+          : null;
+        const heldForLut = zeroRated && lutNumber === null;
 
         // The invoice must equal the ORG_RECEIVABLE its bookings accrued, and
         // its heads must net exactly; a mis-totaled GST invoice is a filing defect.
@@ -255,7 +271,6 @@ export async function rollupOrgInvoiceAccruals(params: {
           );
         }
 
-        const issuedAt = new Date();
         const dueDate = new Date(issuedAt);
         dueDate.setDate(dueDate.getDate() + (org.paymentTermsDays ?? 60));
 
@@ -277,7 +292,10 @@ export async function rollupOrgInvoiceAccruals(params: {
         });
         const heldForPo = org.requiresPO && !purchaseOrderId;
         const issueImmediately =
-          (params.issueImmediately ?? true) && !heldForPo;
+          (params.issueImmediately ?? true) &&
+          !heldForPo &&
+          !heldForAddress &&
+          !heldForLut;
 
         const invoice = await tx.organizationInvoice.create({
           data: {
@@ -299,8 +317,8 @@ export async function rollupOrgInvoiceAccruals(params: {
             hsnCode: gst.hsnCode,
             placeOfSupply: gst.placeOfSupply,
             reverseCharge: gst.reverseCharge,
-            gstin: org.taxInfo?.gstin ?? null,
-            lutNumber: lutNumberForSupply(gst.reason),
+            ...parties,
+            lutNumber,
             irpStatus: "PENDING",
             autoGenerated: true,
             issuedAt: issueImmediately ? issuedAt : null,
@@ -313,6 +331,7 @@ export async function rollupOrgInvoiceAccruals(params: {
                 description: l.description,
                 quantity: l.quantity,
                 unitPricePaise: l.unitPricePaise,
+                taxPaise: l.taxPaise,
                 paymentId: l.paymentId,
                 hsnCode: gst.hsnCode,
               })),
@@ -468,6 +487,8 @@ export async function rollupOrgInvoiceAccruals(params: {
             subtotalPaise: gst.subtotalPaise,
             totalPaise: gst.totalPaise,
             heldForPo,
+            heldForAddress,
+            heldForLut,
           },
           notifyStaged,
           emailArgs,

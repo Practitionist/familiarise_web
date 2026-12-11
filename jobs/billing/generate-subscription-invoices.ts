@@ -28,11 +28,17 @@
  */
 
 import prisma from "@/lib/prisma";
-import { deriveGstBreakdown } from "@/lib/compliance/gst";
+import { orgBuyerCountry } from "@/lib/compliance/gst";
 import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numbering";
 import { postInvoiceIssuedJournal } from "@/lib/payments/billing/org-invoice-journal";
 import { notifyIssuedOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
 import { drawCoveringPurchaseOrder } from "@/lib/payments/billing/purchase-order-draw";
+import {
+  buyerAddressComplete,
+  orgInvoiceGst,
+  snapshotInvoiceParties,
+} from "@/lib/payments/billing/invoice-parties";
+import { lutNumberForSupply } from "@/lib/compliance/lut";
 import { supplierStateCode } from "@/lib/payments/billing/consumer-invoice";
 import {
   GST_UNREGISTERED_SKIP,
@@ -126,7 +132,7 @@ async function generateSubscriptionInvoices(
               slug: true,
               invoiceNumberPrefix: true,
               requiresPO: true,
-              taxInfo: { select: { gstStateCode: true, gstin: true } },
+              dataResidencyRegion: true,
             },
           },
         },
@@ -139,6 +145,8 @@ async function generateSubscriptionInvoices(
   let generated = 0;
   let skipped = 0;
   const heldForPo: { organizationId: string; invoiceNumber: string }[] = [];
+  const heldForAddress: { organizationId: string; invoiceNumber: string }[] =
+    [];
   let failed = 0;
   let attempted = 0;
   let visited = 0;
@@ -172,16 +180,6 @@ async function generateSubscriptionInvoices(
       skipped++;
       continue;
     }
-
-    const gst = deriveGstBreakdown({
-      subtotalPaise: subtotal,
-      supplierStateCode: supplierState,
-      buyerStateCode: sub.contract.organization.taxInfo?.gstStateCode ?? null,
-      buyerCountry: "IN",
-    });
-
-    const dueDate = new Date(now);
-    dueDate.setDate(dueDate.getDate() + sub.contract.paymentTermsDays);
 
     // Advance cycle once — compute outside the tx for a stable target.
     const nextStart = sub.currentCycleEnd;
@@ -222,6 +220,17 @@ async function generateSubscriptionInvoices(
             return { claimed: false as const };
           }
 
+          // One read of the buyer for the tax heads and the copy on the invoice.
+          const parties = await snapshotInvoiceParties(
+            tx,
+            sub.contract.organization.id,
+          );
+          // The GST, the LUT, the number's fiscal year and the issue date are judged at
+          // this instant; the run's own clock can be on the other side of midnight.
+          const issuedAt = new Date();
+          const dueDate = new Date(issuedAt);
+          dueDate.setDate(dueDate.getDate() + sub.contract.paymentTermsDays);
+
           // Per-org sequential number — atomic counter reservation.
           const { invoiceNumber, fiscalYear } = await generateOrgInvoiceNumber(
             tx,
@@ -231,9 +240,17 @@ async function generateSubscriptionInvoices(
               invoiceNumberPrefix:
                 sub.contract.organization.invoiceNumberPrefix,
             },
-            now,
+            issuedAt,
           );
           competingInvoiceNumber = invoiceNumber;
+
+          const gst = orgInvoiceGst({
+            subtotalPaise: subtotal,
+            parties,
+            org: sub.contract.organization,
+            supplierStateCode: supplierState,
+            now: issuedAt,
+          });
 
           // An org that requires a PO gets a DRAFT for an admin to issue with one.
           const purchaseOrderId = sub.contract.organization.requiresPO
@@ -241,11 +258,14 @@ async function generateSubscriptionInvoices(
                 organizationId: sub.contract.organization.id,
                 currency: Currency.INR,
                 amountPaise: gst.totalPaise,
-                now,
+                now: issuedAt,
               })
             : null;
-          const issue =
+          const poCovered =
             !sub.contract.organization.requiresPO || purchaseOrderId !== null;
+          const buyerCountry = orgBuyerCountry(sub.contract.organization);
+          const addressComplete = buyerAddressComplete(parties, buyerCountry);
+          const issue = poCovered && addressComplete;
 
           const invoice = await tx.organizationInvoice.create({
             data: {
@@ -263,9 +283,15 @@ async function generateSubscriptionInvoices(
               sgstPaise: gst.sgstPaise,
               totalPaise: gst.totalPaise,
               hsnCode: gst.hsnCode,
-              placeOfSupply: gst.placeOfSupply,
+              // B2B place of supply is the buyer's state, or 96 for an export; an unknown
+              // state stays unknown, and the issue splits the heads once it exists.
+              placeOfSupply:
+                buyerCountry !== "IN" || parties.buyerStateCode
+                  ? gst.placeOfSupply
+                  : null,
               reverseCharge: gst.reverseCharge,
-              gstin: sub.contract.organization.taxInfo?.gstin ?? null,
+              lutNumber: lutNumberForSupply(gst.reason, issuedAt),
+              ...parties,
               lineItems: {
                 create: [
                   {
@@ -283,7 +309,7 @@ async function generateSubscriptionInvoices(
                   },
                 ],
               },
-              issuedAt: issue ? now : null,
+              issuedAt: issue ? issuedAt : null,
               dueDate,
               billingCycleStart: sub.currentCycleStart,
               billingCycleEnd: sub.currentCycleEnd,
@@ -294,6 +320,7 @@ async function generateSubscriptionInvoices(
             return {
               claimed: true as const,
               issued: false as const,
+              heldFor: poCovered ? ("address" as const) : ("po" as const),
               invoiceId: invoice.id,
               invoiceNumber,
               totalPaise: gst.totalPaise,
@@ -323,6 +350,7 @@ async function generateSubscriptionInvoices(
             invoiceId: invoice.id,
             invoiceNumber,
             totalPaise: gst.totalPaise,
+            dueDate,
           };
         },
         {
@@ -332,7 +360,7 @@ async function generateSubscriptionInvoices(
 
       if (result.claimed && !result.issued) {
         generated++;
-        heldForPo.push({
+        (result.heldFor === "po" ? heldForPo : heldForAddress).push({
           organizationId: sub.contract.organization.id,
           invoiceNumber: result.invoiceNumber,
         });
@@ -346,7 +374,7 @@ async function generateSubscriptionInvoices(
             invoiceNumber: result.invoiceNumber,
             totalPaise: result.totalPaise,
             currency: Currency.INR,
-            dueDate,
+            dueDate: result.dueDate,
             orgName: sub.contract.organization.name,
           },
         );
@@ -374,6 +402,14 @@ async function generateSubscriptionInvoices(
       severity: "WARN",
       message: `SUBSCRIPTION_PO_NOT_COVERED: ${heldForPo.length} subscription invoice(s) held as DRAFT because no active purchase order covers them`,
       context: { invoices: heldForPo.slice(0, 50) },
+    });
+  }
+  if (heldForAddress.length > 0) {
+    await recordSystemEventSafe({
+      category: "INVOICE",
+      severity: "WARN",
+      message: `SUBSCRIPTION_ADDRESS_MISSING: ${heldForAddress.length} subscription invoice(s) held as DRAFT because the organisation has no complete registered address`,
+      context: { invoices: heldForAddress.slice(0, 50) },
     });
   }
 

@@ -190,8 +190,8 @@ describe("refund-remaining", () => {
         id: "t1",
         billingAccountId: "ba_1",
         amountPaise: 10_000,
-        providerOrderId: "order_t1",
-        providerPaymentId: "pay_t1",
+        clientIdempotencyKey: "we_t1",
+        gatewayPaymentId: "pay_t1",
       },
     ]);
     jest.mocked(listRazorpayRefunds).mockResolvedValue([

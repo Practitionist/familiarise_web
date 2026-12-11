@@ -278,9 +278,9 @@ model PlatformFeedback {
   id          String                 @id @default(uuid())
   title       String
   description String                 @db.Text
-  rating      Int?                   @db.SmallInt
-  category    String?
-  status      PlatformFeedbackStatus @default(PENDING)
+  rating      Int?                     @db.SmallInt
+  category    PlatformFeedbackCategory
+  status      PlatformFeedbackStatus   @default(PENDING)
 
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   userId String
@@ -844,6 +844,16 @@ enum PlatformFeedbackStatus {
   IN_PROGRESS
   RESOLVED
   CLOSED
+}
+
+/// SUPPORT_FLOW is the support sheet's feedback; the rest are the product feedback page's choices.
+enum PlatformFeedbackCategory {
+  BUG_REPORT
+  FEATURE_REQUEST
+  GENERAL
+  PERFORMANCE
+  UI_UX
+  SUPPORT_FLOW
 }
 
 enum SupportPriority {
@@ -1547,9 +1557,21 @@ model OrganizationTaxInfo {
   // #1354 — the deductee name a TDS return carries has to be the name on the
   // PAN. `Organization.name` is the trade name and is user-editable, so the
   // return falls back to it only when this is unset.
-  legalName       String?
-  gstin           String?         @db.VarChar(15)
-  gstStateCode    String?         @db.VarChar(2)
+  legalName              String?
+  gstin                  String?         @db.VarChar(15)
+  /// Also the registered address's state in India: there is no second state column.
+  gstStateCode           String?         @db.VarChar(2)
+  /// The address on the GST registration, or the principal place of business when unregistered;
+  /// line 1, city and country are all-or-nothing, and an Indian address has a 6-digit PIN as its
+  /// postal code (CHECK organization_tax_info_address_complete).
+  registeredAddressLine1 String?         @db.VarChar(100)
+  registeredAddressLine2 String?         @db.VarChar(100)
+  registeredCity         String?         @db.VarChar(50)
+  /// State or province outside India; null in India, where gstStateCode is the state.
+  registeredRegion       String?         @db.VarChar(50)
+  registeredPostalCode   String?         @db.VarChar(12)
+  /// ISO 3166-1 alpha-2.
+  registeredCountryCode  String?         @db.VarChar(2)
   gstRegStatus    GstRegStatus    @default(UNREGISTERED)
   // PAN encrypted at rest; last 4 cached for "ending XXXX" UI.
   panEncrypted    Bytes?
@@ -1729,23 +1751,30 @@ enum BillingCycle {
 
 // #772 B3 — top-up idempotency + history record. Replaces the WalletEntry
 // "deltaPaise=0 placeholder" pattern: a top-up's lifecycle (PENDING → CONFIRMED
-// / FAILED) lives here, keyed by providerOrderId @unique. The wallet *balance*
+// / FAILED) lives here, keyed by clientIdempotencyKey @unique. The wallet *balance*
 // movement is the double-entry journal (Dr CASH / Cr WALLET, posted on confirm).
 model WalletTopUp {
   id               String         @id @default(uuid())
   billingAccountId String
   billingAccount   BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
 
-  // Our idempotency key (we_<uuid>) — also the public topUpId used by
-  // GET /top-ups/{topUpId}. @unique guarantees a webhook redelivery or a
-  // double-POST can't double-credit the wallet.
-  providerOrderId   String            @unique
-  providerPaymentId String? // gateway payment id, set on confirm
-  amountPaise       BigInt
+  // Our idempotency key (we_<hex> or the client's uuid), also the public topUpId:
+  // a webhook redelivery or a double-POST cannot double-credit the wallet.
+  clientIdempotencyKey String            @unique
+  /// The Razorpay order minted for this top-up; a capture finds its top-up by it.
+  gatewayOrderId       String?           @unique
+  /// The gateway payment, set on capture.
+  gatewayPaymentId     String?           @unique
+  /// The request that holds the right to mint the order; a retry may take it over
+  /// only once it is older than two minutes with no order (compare and swap on the id).
+  orderMintClaimId     String?
+  orderMintClaimedAt   DateTime?         @db.Timestamptz(3)
+  amountPaise          BigInt
   // #781 §A — money rows carry their currency explicitly; INR-only until #783.
-  currency          Currency          @default(INR)
-  status            WalletTopUpStatus @default(PENDING)
-  notes             String?
+  currency             Currency          @default(INR)
+  status               WalletTopUpStatus @default(PENDING)
+  /// A human note; no code parses it.
+  notes                String?
 
   createdAt   DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
@@ -2401,7 +2430,23 @@ model OrganizationInvoice {
   placeOfSupply String? @db.VarChar(2)
   reverseCharge Boolean @default(false)
   lutNumber     String? // zero-rated exports
-  gstin         String? @db.VarChar(15)
+
+  // The parties as they stood on the day of issue; every reader prints these, never live data.
+  // CHECK organization_invoice_parties_complete: once issued, a buyer in India has a 6-digit PIN and
+  // a GST state; a buyer elsewhere has no GST state and the place of supply is "96".
+  buyerGstin        String? @db.VarChar(15)
+  buyerLegalName    String?
+  buyerAddressLine1 String?
+  buyerAddressLine2 String?
+  buyerCity         String?
+  buyerRegion       String? @db.VarChar(50)
+  buyerPostalCode   String? @db.VarChar(12)
+  buyerCountryCode  String? @db.VarChar(2)
+  buyerStateCode    String? @db.VarChar(2)
+  supplierName      String?
+  supplierGstin     String? @db.VarChar(15)
+  supplierAddress   String?
+  supplierStateCode String? @db.VarChar(2)
 
   // E-invoice (IRN) — fields final; live IRP upload stubbed in v1
   irn              String?   @unique @db.VarChar(64)
@@ -2524,9 +2569,8 @@ model InvoiceLineItem {
   description    String              @db.VarChar(500)
   quantity       Int
   unitPricePaise BigInt
-  // Per-line tax. Null when GST is computed only at invoice level
-  // (current state); cron migration will distribute totalTaxPaise across
-  // lines once per-line rates ship.
+  // The tax this line's booking accrued, set on every rollup line, so a credit note
+  // reverses that supply's own tax. Null when one rate covers the whole invoice.
   taxPaise       BigInt?
   // Per-line HSN. Falls back to invoice.hsnCode at render time.
   hsnCode        String? @db.VarChar(8)
@@ -6741,8 +6785,10 @@ model PayoutAccount {
   upiId String?
 
   // Gateway IDs
-  razorpayContactId String?
-  razorpayFundAccId String? @unique
+  razorpayContactId       String?
+  razorpayFundAccId       String? @unique
+  /// The RazorpayX reverse-penny-drop validation (fav_…) that proved this account; one account per validation.
+  fundAccountValidationId String? @unique @db.VarChar(32)
 
   // Verification
   isVerified Boolean @default(false)
@@ -6924,7 +6970,8 @@ model CreditNote {
   // Original invoice this CN adjusts (Sec 34 requires the linkage). Nullable for
   // B2C/unregistered cases where no GST invoice was issued.
   invoiceId       String?
-  invoice         OrganizationInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  // Restrict: the note prints its parties from this invoice's issue-day snapshot.
+  invoice         OrganizationInvoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   // Triggering refund, when the CN arises from one. @unique (#776) makes
   // refund-driven minting idempotent: one credit note per refund, so a webhook
   // redelivery / cron retry / app re-run can't mint a duplicate or burn a
@@ -6945,7 +6992,8 @@ model CreditNote {
   voidedInvoiceId String?              @unique
   voidedInvoice   OrganizationInvoice? @relation("CreditNoteVoidedInvoice", fields: [voidedInvoiceId], references: [id], onDelete: Restrict)
   reason          String?
-  /// Issued past the CGST s.34(2) cutoff: no tax reversed, so it stays out of GSTR-1.
+  /// Reverses no tax, so it stays out of GSTR-1: issued past the CGST s.34(2) cutoff, or for a
+  /// member-paid overage base, whose tax stays due on the invoice.
   isCommercial    Boolean              @default(false)
 
   // #778 §D — IRP reports credit/debit notes as their own document types for
@@ -6959,6 +7007,9 @@ model CreditNote {
   cgstPaise     BigInt @default(0)
   sgstPaise     BigInt @default(0)
   totalPaise    BigInt
+  /// Tax of the credited supply that a note past the cutoff left unreversed. The note takes it off what
+  /// the invoice can still be credited, on top of `totalPaise`.
+  unreversedTaxPaise BigInt @default(0)
 
   status   CreditNoteStatus @default(DRAFT)
   issuedAt DateTime? @db.Timestamptz(3)
@@ -7031,7 +7082,7 @@ model TdsAdjustment {
 /// key of their own.
 ///
 /// Checkout and org wallet top-ups already carry one (`Payment.clientIdempotencyKey`,
-/// `WalletTopUp.providerOrderId`), but admin refunds, admin payout processing,
+/// `WalletTopUp.clientIdempotencyKey`), but admin refunds, admin payout processing,
 /// org payout creation and invoice payment did not: a double-clicked button, a
 /// proxy retry, or an operator refreshing a slow tab issued a second real
 /// mutation. The gateway-level keys stop a duplicate REFUND reaching the card,

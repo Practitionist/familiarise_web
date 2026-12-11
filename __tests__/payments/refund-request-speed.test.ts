@@ -60,8 +60,8 @@ const topUp = {
   id: "topup_speed_1",
   billingAccountId: "ba_speed_1",
   amountPaise: 150_000,
-  providerOrderId: "order_TopUpSpeed01",
-  providerPaymentId: "pay_TopUpSpeed01",
+  clientIdempotencyKey: "we_TopUpSpeed01",
+  gatewayPaymentId: "pay_TopUpSpeed01",
 };
 
 beforeEach(() => {
