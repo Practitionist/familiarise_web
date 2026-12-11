@@ -372,7 +372,7 @@ async function lockPlanRowForUpdate(
   if (planModel === "consultationPlan") {
     await tx.$executeRaw`SELECT 1 FROM "ConsultationPlan" WHERE id = ${planId} FOR UPDATE`;
   } else if (planModel === "mentorshipPlan") {
-    await tx.$executeRaw`SELECT 1 FROM "SubscriptionPlan" WHERE id = ${planId} FOR UPDATE`;
+    await tx.$executeRaw`SELECT 1 FROM "MentorshipPlan" WHERE id = ${planId} FOR UPDATE`;
   } else if (planModel === "webinarPlan") {
     await tx.$executeRaw`SELECT 1 FROM "WebinarPlan" WHERE id = ${planId} FOR UPDATE`;
   } else {

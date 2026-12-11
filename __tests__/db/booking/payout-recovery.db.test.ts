@@ -177,10 +177,10 @@ async function stageStuck(
     },
   });
   // The first send recorded the fund account of the payout's account.
-  await prisma.$executeRaw`UPDATE "ConsultantPayout" p SET "sentFundAccountId" = a."razorpayFundAccId" FROM "PayoutAccount" a WHERE a.id = p."payoutAccountId" AND p.id = ${payoutId}`;
+  await prisma.$executeRaw`UPDATE "ExpertPayout" p SET "sentFundAccountId" = a."razorpayFundAccId" FROM "PayoutAccount" a WHERE a.id = p."payoutAccountId" AND p.id = ${payoutId}`;
   // The account was last written before the first submission, and the row has sat a day past the stuck threshold.
-  await prisma.$executeRaw`UPDATE "PayoutAccount" SET "updatedAt" = ${new Date(submittedAt.getTime() - TWO_DAYS_MS)} WHERE "consultantProfileId" = (SELECT "consultantProfileId" FROM "ConsultantPayout" WHERE id = ${payoutId})`;
-  await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${submittedAt} WHERE id = ${payoutId}`;
+  await prisma.$executeRaw`UPDATE "PayoutAccount" SET "updatedAt" = ${new Date(submittedAt.getTime() - TWO_DAYS_MS)} WHERE "expertProfileId" = (SELECT "expertProfileId" FROM "ExpertPayout" WHERE id = ${payoutId})`;
+  await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${submittedAt} WHERE id = ${payoutId}`;
 }
 
 const payoutOf = (id: string) =>
@@ -233,7 +233,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
 
   // A later run asks the gateway nothing about it and leaves the mark as it was.
   listPayouts.mockClear();
-  await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - TWO_DAYS_MS)} WHERE id = ${payout.id}`;
+  await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - TWO_DAYS_MS)} WHERE id = ${payout.id}`;
   await handleStuckPayouts({ limit: 500 });
   expect(listPayouts.mock.calls.map(([q]) => q.referenceId)).not.toContain(
     payout.id,
@@ -273,7 +273,7 @@ it("a gateway id the gateway does not know holds the payout and marks it for an 
     where: { id: payout.id },
     data: { providerPayoutId },
   });
-  await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - TWO_DAYS_MS)} WHERE id = ${payout.id}`;
+  await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - TWO_DAYS_MS)} WHERE id = ${payout.id}`;
   fetchPayout.mockImplementation(async (id: string) => {
     if (id !== providerPayoutId) throw new Error("not this suite's payout");
     throw new RazorpayXHttpError(
@@ -564,14 +564,14 @@ describe("the first send's destination is recorded on the payout", () => {
     createPayout.mockRejectedValueOnce(new Error("ETIMEDOUT"));
   /** A day passes, the account's metadata is edited and the debit account is rotated. */
   async function laterOnARotatedAccount(
-    table: "ConsultantPayout" | "OrganizationPayout",
+    table: "ExpertPayout" | "OrganizationPayout",
     payoutId: string,
     editAccount: () => Promise<unknown>,
   ) {
     await editAccount();
     const dayAgo = new Date(Date.now() - TWO_DAYS_MS);
-    if (table === "ConsultantPayout") {
-      await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${dayAgo} WHERE id = ${payoutId}`;
+    if (table === "ExpertPayout") {
+      await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${dayAgo} WHERE id = ${payoutId}`;
     } else {
       await prisma.$executeRaw`UPDATE "OrganizationPayout" SET "updatedAt" = ${dayAgo} WHERE id = ${payoutId}`;
     }
@@ -626,7 +626,7 @@ describe("the first send's destination is recorded on the payout", () => {
         providerPayoutId: null,
         sentFundAccountId: account.razorpayFundAccId,
       });
-      await laterOnARotatedAccount("ConsultantPayout", payout.id, () =>
+      await laterOnARotatedAccount("ExpertPayout", payout.id, () =>
         prisma.payoutAccount.update({
           where: { id: account.id },
           data: { bankName: "Renamed branch" },

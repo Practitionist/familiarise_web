@@ -263,7 +263,7 @@ describe("decidedDocumentWhere", () => {
       },
     });
     await prisma.$executeRaw`
-      UPDATE "ConsultantProfileVerification"
+      UPDATE "ExpertProfileVerification"
       SET "updatedAt" = ${new Date(now - updatedDaysAgo * DAY_MS)}
       WHERE id = ${verification.id}`;
     return verificationDocument({

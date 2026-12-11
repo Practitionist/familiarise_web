@@ -254,7 +254,7 @@ describe("sessionsRefunded CAS", () => {
     const remove = () =>
       prisma.$transaction((tx) => removePlanSessions(tx, payment.id, 5));
     const results = await raceBehindLock(
-      Prisma.sql`SELECT 1 FROM "Subscription" WHERE id = ${subscriptionId} FOR UPDATE`,
+      Prisma.sql`SELECT 1 FROM "Mentorship" WHERE id = ${subscriptionId} FOR UPDATE`,
       [remove, remove],
     );
     const { fulfilled } = settledValues(results);

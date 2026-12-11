@@ -22,7 +22,7 @@ it.each([
   ],
   [
     "a raw query",
-    () => prisma.$queryRaw`SELECT 1 FROM users WHERE id = ${"nope"}`,
+    () => prisma.$queryRaw`SELECT 1 FROM "User" WHERE id = ${"nope"}`,
   ],
 ])("%s with a malformed id answers 400 INVALID_ID", async (_label, run) => {
   const error = await caught(run);

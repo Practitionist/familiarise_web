@@ -31,7 +31,7 @@ const CHECKS: CheckCase[] = [
     good: { rating: 5 },
   },
   {
-    table: "ConsultantReview",
+    table: "ExpertReview",
     constraint: "expert_review_rating_range",
     bad: { rating: 50 },
     good: { rating: 1 },
@@ -59,8 +59,8 @@ const CHECKS: CheckCase[] = [
     constraint: "cancellation_policy_expert_bps_range",
     // ARCHIVED and a far version: the platform default holds the one ACTIVE
     // platform-wide slot and version 1.
-    bad: { consultantInitiatedBps: -1, status: "ARCHIVED", version: 900 },
-    good: { consultantInitiatedBps: 0, status: "ARCHIVED", version: 901 },
+    bad: { expertInitiatedBps: -1, status: "ARCHIVED", version: 900 },
+    good: { expertInitiatedBps: 0, status: "ARCHIVED", version: 901 },
   },
   {
     table: "TDSRecord",
@@ -69,7 +69,7 @@ const CHECKS: CheckCase[] = [
     good: { tdsRateBps: 1000 },
   },
   {
-    table: "ConsultantPayout",
+    table: "ExpertPayout",
     constraint: "expert_payout_tds_rate_bps_range",
     bad: { tdsRateAppliedBps: 20000 },
     good: { tdsRateAppliedBps: null },
@@ -102,7 +102,7 @@ const CHECKS: CheckCase[] = [
     table: "BillingAccount",
     constraint: "billing_account_credit_nonnegative",
     bad: { minBalancePaise: -1 },
-    good: { creditLimit: 0, minBalancePaise: 0 },
+    good: { creditLimitPaise: 0, minBalancePaise: 0 },
   },
   {
     table: "RateCard",
@@ -113,20 +113,20 @@ const CHECKS: CheckCase[] = [
   {
     table: "ReferralCode",
     constraint: "referral_code_earnings_nonnegative",
-    bad: { totalEarned: -1, yearRewardPaise: 0 },
-    good: { totalEarned: 0, yearRewardPaise: 0 },
+    bad: { totalEarnedPaise: -1, yearRewardPaise: 0 },
+    good: { totalEarnedPaise: 0, yearRewardPaise: 0 },
   },
   {
     table: "Referral",
     constraint: "referral_reward_amounts_nonnegative",
-    bad: { refereeRewardAmount: -1 },
-    good: { referrerRewardAmount: 0, refereeRewardAmount: 0 },
+    bad: { refereeRewardAmountPaise: -1 },
+    good: { referrerRewardAmountPaise: 0, refereeRewardAmountPaise: 0 },
   },
   {
     table: "DiscountCode",
     constraint: "discount_code_max_discount_nonnegative",
-    bad: { maxDiscount: -1 },
-    good: { maxDiscount: 100 },
+    bad: { maxDiscountPaise: -1 },
+    good: { maxDiscountPaise: 100 },
   },
   {
     table: "Dispute",
@@ -201,7 +201,7 @@ const CHECKS: CheckCase[] = [
     good: { windowStart: T0, windowEnd: T1 },
   },
   {
-    table: "announcements",
+    table: "Announcement",
     constraint: "announcement_date_order",
     bad: { startDate: T1, endDate: T0 },
     good: { startDate: T0, endDate: null },
@@ -292,8 +292,8 @@ describe("baseline accepted uniques", () => {
     const expert = randomUUID();
     const error = await twice(
       "PayoutAccount",
-      { consultantProfileId: expert, isDefault: true },
-      { consultantProfileId: expert, isDefault: true },
+      { expertProfileId: expert, isDefault: true },
+      { expertProfileId: expert, isDefault: true },
     );
     expect(isUniqueViolation(error)).toBe(true);
     expect(String(error)).toContain("payout_account_one_default");
@@ -301,8 +301,8 @@ describe("baseline accepted uniques", () => {
     await expect(
       twice(
         "PayoutAccount",
-        { consultantProfileId: expert, isDefault: true },
-        { consultantProfileId: expert, isDefault: false },
+        { expertProfileId: expert, isDefault: true },
+        { expertProfileId: expert, isDefault: false },
       ),
     ).resolves.toBeNull();
   });
@@ -355,9 +355,9 @@ describe("baseline accepted indexes", () => {
     ["Refund", `"status" = 'PENDING'`, "Refund_status_"],
     ["Payment", `"paymentStatus" = 'PENDING'`, "Payment_paymentStatus_"],
     [
-      "invitations",
+      "Invitation",
       `"organizationId" = '0193b2c4-0000-7000-8000-000000000001'`,
-      "invitations_organizationId_",
+      "Invitation_organizationId_",
     ],
     [
       "Dispute",

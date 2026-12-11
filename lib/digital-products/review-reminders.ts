@@ -30,11 +30,11 @@ function duePurchases(now: Date, take: number) {
   );
   return prisma.$queryRaw<DueReviewReminder[]>`
     SELECT p."id" AS "purchaseId", p."productId", p."buyerId", d."title", d."slug",
-      (SELECT lp."id" FROM "ConsulteeProfile" lp WHERE lp."userId" = u."id") AS "learnerProfileId",
-      (SELECT ep."id" FROM "ConsultantProfile" ep WHERE ep."userId" = u."id") AS "expertProfileId"
+      (SELECT lp."id" FROM "LearnerProfile" lp WHERE lp."userId" = u."id") AS "learnerProfileId",
+      (SELECT ep."id" FROM "ExpertProfile" ep WHERE ep."userId" = u."id") AS "expertProfileId"
     FROM "DigitalProductPurchase" p
     JOIN "DigitalProduct" d ON d."id" = p."productId"
-    JOIN "users" u ON u."id" = p."buyerId"
+    JOIN "User" u ON u."id" = p."buyerId"
     WHERE p."status" = 'SUCCEEDED'
       AND p."reviewReminderSentAt" IS NULL
       AND p."firstDownloadedAt" <= ${openedBefore}
@@ -67,7 +67,7 @@ function skipExpiredPurchases(now: Date, take: number): Promise<number> {
         SELECT p."id"
         FROM "DigitalProductPurchase" p
         JOIN "DigitalProduct" d ON d."id" = p."productId"
-        JOIN "users" u ON u."id" = p."buyerId"
+        JOIN "User" u ON u."id" = p."buyerId"
         WHERE p."status" = 'SUCCEEDED'
           AND p."reviewReminderSentAt" IS NULL
           AND p."firstDownloadedAt" < ${expiredBefore}

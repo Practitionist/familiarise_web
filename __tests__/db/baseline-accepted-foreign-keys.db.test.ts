@@ -127,12 +127,12 @@ describe("baseline accepted foreign keys", () => {
 
   it("one executed log row backs at most one proposal", async () => {
     const error = await inRolledBackTransaction(async (tx) => {
-      const logId = await fkInsert(tx, "ops_action_logs", {});
-      await fkInsert(tx, "ops_action_proposals", {
+      const logId = await fkInsert(tx, "OpsActionLog", {});
+      await fkInsert(tx, "OpsActionProposal", {
         executedOpsActionLogId: logId,
       });
       return refusal(
-        fkInsert(tx, "ops_action_proposals", { executedOpsActionLogId: logId }),
+        fkInsert(tx, "OpsActionProposal", { executedOpsActionLogId: logId }),
       );
     });
     expect(isUniqueViolation(error)).toBe(true);
@@ -140,7 +140,7 @@ describe("baseline accepted foreign keys", () => {
 
   it("a gateway refund of a paid invoice mints its credit note once, with no local Refund row", async () => {
     const notes = await inRolledBackTransaction(async (tx) => {
-      const organizationId = await fkInsert(tx, "organizations", {
+      const organizationId = await fkInsert(tx, "Organization", {
         name: "Invoice refund org",
         slug: `invoice-refund-${randomUUID()}`,
       });
@@ -193,7 +193,7 @@ describe("baseline accepted foreign keys", () => {
     const selected = await inRolledBackTransaction(async (tx) => {
       const now = new Date();
       const user = (email: string) =>
-        fkInsert(tx, "users", {
+        fkInsert(tx, "User", {
           email,
           emailVerified: false,
           createdAt: new Date(now.getTime() - 30 * 86_400_000),

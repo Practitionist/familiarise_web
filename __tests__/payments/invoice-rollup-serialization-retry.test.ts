@@ -679,7 +679,7 @@ test("a cursor failure is visible without discarding successful invoices or late
     },
   });
   expect(stamp.mock.calls[0][0]).toEqual(
-    expect.arrayContaining([expect.stringContaining('UPDATE "organizations"')]),
+    expect.arrayContaining([expect.stringContaining('UPDATE "Organization"')]),
   );
 });
 

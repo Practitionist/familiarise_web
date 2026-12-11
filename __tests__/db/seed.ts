@@ -71,7 +71,7 @@ export async function lockReferenceCounter() {
     create: { year },
     update: {},
   });
-  return Prisma.sql`SELECT year FROM support_case_counters WHERE year = ${year} FOR UPDATE`;
+  return Prisma.sql`SELECT year FROM "SupportCaseCounter" WHERE year = ${year} FOR UPDATE`;
 }
 
 /** Resolves once `count` sessions in this database are waiting on a lock. */

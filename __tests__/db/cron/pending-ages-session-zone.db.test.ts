@@ -18,7 +18,7 @@ async function gaugesOn(zone: string) {
       `DELETE FROM "WebhookEvent" WHERE "isProcessed" = false`,
     );
     await tx.$executeRawUnsafe(
-      `UPDATE "FailedEmail" SET status = 'SENT' WHERE status IN ('PENDING', 'RETRY')`,
+      `UPDATE "EmailOutbox" SET status = 'SENT' WHERE status IN ('PENDING', 'RETRY')`,
     );
     await tx.webhookEvent.create({
       data: {
