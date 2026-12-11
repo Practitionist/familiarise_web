@@ -29,7 +29,7 @@ The plan is labelled **(planned)** wherever it describes behaviour that is not o
 | One Postgres project serves everything.          | Production, every Netlify deploy preview, local development and agent QA all read the same Supabase project, through `DATABASE_URL` (pooled, used by `lib/prisma.ts`) and `DIRECT_URL` (used by `prisma.config.ts`).                         |
 | The read-only drift check is `migrate diff`.     | `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` prints what a push would do. `scripts/ci/check-db-live-drift.ts` runs it daily in `.github/workflows/db-live-drift.yml` against `dev`'s schema. |
 | The destructive-statement allowlist is empty.    | `prisma/sql/known-drift.json` has empty `destructiveStatementsAllowed` and `enumLabelsInDbNotInSchema` lists. A populated list means a reviewed push is pending.                                                                             |
-| Pull requests are checked on a throwaway DB.     | The `db-guards` job in `.github/workflows/ci.yaml` runs `db push` plus the sidecars on a `postgres:17` container and then `scripts/ci/check-db-sidecars.ts`. It cannot see the live database by construction.                                |
+| Pull requests are checked on a throwaway DB.     | The database job in `.github/workflows/ci.yaml` runs `prisma migrate deploy` on a `postgres:17` container and then `scripts/ci/check-db-sidecars.ts`. It cannot see the live database by construction.                                       |
 
 ### 2.1 Why `db push` is banned against the shared database
 
@@ -98,6 +98,8 @@ Every baseline pull request (timestamptz and `@db.Date`, uuid 7, the audit drops
 
 ### Step 3. Generate `0_baseline`
 
+This step and step 4 are one command, `node_modules/.bin/tsx scripts/db/cutover-history.ts`, which writes the whole of `prisma/migrations` with its lock file (`07-sidecars-to-migrations-plan.md`, section 6). It has been run, and it must be run again after any change to the schema or a sidecar until cutover day. What it does for the baseline is below.
+
 ```sh
 mkdir -p prisma/migrations/0_baseline
 npx prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script \
@@ -118,14 +120,12 @@ This needs no database connection. Run against `dev` at the time of writing, it 
 
 ### Step 4. Fold the sidecars into the guard migrations
 
-The sidecars become twelve migrations straight after `0_baseline`, named
-`0_baseline_01_data_api_lockdown` through `0_baseline_12_analytics_views` and
+The sidecars become twelve migrations straight after `0_baseline`, and a
+thirteenth turns on row-level security for every table. They are named
+`0_baseline_01_data_api_lockdown` through `0_baseline_13_row_level_security` and
 grouped by domain. `scripts/db/cutover-migration-plan.ts` decides which
-migration owns each statement in `prisma/sql/`, and renders the files:
-
-```sh
-node_modules/.bin/tsx scripts/db/cutover-migration-plan.ts prisma/migrations
-```
+migration owns each statement in `prisma/sql/`, and `scripts/db/cutover-history.ts`
+writes the files.
 
 Each rendered file is `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;`, keeps
 the idempotent `DROP … IF EXISTS` then `CREATE` pairs, and has no comments outside
@@ -133,8 +133,8 @@ function bodies, so no ticket reference reaches the history. Every function
 already ends `SET search_path = public, pg_temp`
 (`docs/decisions/2026-12-08-sidecar-functions-pin-search-path.md`), and the DDL
 gate accepts every rendered file with no exception; a unit test re-checks that
-on every CI run. The per-migration table, the placement rules, the four hand edits
-(among them wrapping the baseline and `btree_gist` in `extensions`), the owner's
+on every CI run. The per-migration table, the placement rules, what the
+command changes (wrapping the baseline, and `btree_gist` in `extensions`), the owner's
 2026-12-08 decisions and what is still unproven are in
 `07-sidecars-to-migrations-plan.md`.
 
@@ -250,7 +250,7 @@ The open pull request #2306 adds `scripts/ci/check-db-schema-required.ts` and a 
 
 | Layer                         | Today                                                                                                                      | After the cutover (planned)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Branch builds cleanly         | `db-guards` pushes the schema and sidecars to a throwaway `postgres:17`.                                                   | `db-guards` runs `prisma migrate deploy` on the throwaway container and then `scripts/ci/check-db-sidecars.ts`. This proves the migration history, not the schema file, builds the invariants.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Branch builds cleanly         | `db-guards` runs `prisma migrate deploy` on a throwaway `postgres:17`.                                                     | `db-guards` runs `prisma migrate deploy` on the throwaway container and then `scripts/ci/check-db-sidecars.ts`. This proves the migration history, not the schema file, builds the invariants.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Schema has a migration        | Not checkable; there are no migrations.                                                                                    | `scripts/ci/check-migrations.ts` runs `prisma migrate diff --from-migrations prisma/migrations --to-schema prisma/schema.prisma --script` in `db-guards`, on a shadow database in the same throwaway container (`SHADOW_DATABASE_URL`, passed by `prisma.config.ts`). Built and inert: it exits 0 while `prisma/migrations` does not exist.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Migration is safe to apply    | Not checkable.                                                                                                             | The same script refuses `DROP`, `RENAME`, type changes, `SET NOT NULL`, required columns without a default, `TRUNCATE` and dynamic SQL outside a `_contract` folder, unless `scripts/ci/migration-ddl-exceptions.json` lists the statement; it also refuses an unwrapped file and an unpinned trigger function. Built and inert.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Build waits for its migration | Not checkable.                                                                                                             | The Netlify build command runs `scripts/ci/migrate-gate.ts --build`, a read-only `migrate status`: `production` and `branch-deploy` builds refuse while a migration is pending, a `deploy-preview` warns and builds. `.github/workflows/db-migrate.yml` fires the build hook after `migrate deploy`. Built and inert until `prisma/migrations/migration_lock.toml` exists.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -267,7 +267,7 @@ The workflows run on GitHub Actions, and `.github/workflows/ci.yaml` is currentl
 - **The mobile backend.** Its own Prisma schema must follow the baseline in the same window (step 8), or its reads of a renamed or dropped column fail.
 - **A failed `migrate deploy`.** The first failure leaves the migration recorded as failed and every later deploy refuses (`P3009`). Recovery is in `.claude/skills/schema/references/runbook-cutover.md` ("When a migration fails"); on an empty project the simplest recovery is to drop the schema and deploy again. Every migration file is one transaction, so a failed file leaves nothing behind except its failed record; a lone `CREATE INDEX CONCURRENTLY` file is the exception, because a failure can leave an invalid index that must be dropped before the retry.
 - **A constraint the migration lacks.** Step 5 exists because the structure diff cannot see a CHECK that is in the sidecar and missing from the migration, or the reverse. Do not skip it.
-- **Row-level security and the migrations table.** `_prisma_migrations` is created in the `public` schema, which Supabase exposes. Confirm the table is not reachable through the public API roles before launch (see `docs/compliance/04-rls-design-memo.md`).
+- **Row-level security and the migrations table.** `_prisma_migrations` is created in the `public` schema, which Supabase exposes. `0_baseline_13_row_level_security` turns on row-level security for it, and rehearsal 9 confirms that the public API roles cannot read it (see `docs/compliance/04-rls-design-memo.md`).
 
 ## 9. Shape-freeze candidates (owner decides)
 

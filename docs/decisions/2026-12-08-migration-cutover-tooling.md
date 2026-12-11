@@ -98,7 +98,7 @@ The gate refuses a `CREATE FUNCTION … RETURNS trigger` whose header has no `SE
 ### 5. Region and zone
 
 - **Production is Mumbai.** The database zone is UTC everywhere: `@prisma/adapter-pg` drops each timestamp's offset, so any other session zone shifts every instant.
-- **CI `db-guards`** pulls the floating tag `postgres:17` from three mirrors. The container's zone is `Etc/UTC` (the image default). The schema is built with `prisma db push` plus `npm run db:sidecars`, which also applies `prisma/sql/database-settings.sql` (`ALTER DATABASE … SET timezone TO 'UTC'`).
+- **CI `db-guards`**, when this was written, pulled the floating tag `postgres:17` from three mirrors. The container's zone is `Etc/UTC` (the image default). The schema is built with `prisma db push` plus `npm run db:sidecars`, which also applies `prisma/sql/database-settings.sql` (`ALTER DATABASE … SET timezone TO 'UTC'`).
 - **`scripts/dev/db-tier-local.sh`** runs the same floating `postgres:17`. It loads `migrate diff --from-empty` and the five sidecar files with `psql`.
 - **The rehearsal container** read `PostgreSQL 17.12` and `Etc/UTC`.
 - **The switch to a migration-built database is a later PR**, not this one. Both places will:
@@ -126,7 +126,7 @@ The owner decided three points of the plan on 2026-12-08:
 
 ### 7. The refund cap
 
-The baseline's refund-cap trigger, `assert_payment_refunds_within_amount`, carries the tightened body from day one. That is an item for the baseline pull request, not this one.
+The baseline's refund-cap trigger, `assert_payment_refunds_within_amount`, carries the tightened body from day one. The baseline carries it in `prisma/sql/payment-legs-triggers.sql` and `0_baseline_05_payment_guards`.
 
 ## What is deliberately not here
 
@@ -140,6 +140,8 @@ These items belong to later cutover pull requests:
 - the history-replaying `scripts/db/sidecar-objects.ts`, which lands with that deletion, when its callers switch;
 - the rewrite of root `AGENTS.md` section 2.3 and `prisma/AGENTS.md`;
 - the switch of CI `db-guards` and `db-tier-local.sh` to `migrate deploy`.
+
+The history itself, its generator, the `extensions` move and the CI switch landed with `docs/decisions/2026-12-11-generated-migration-history.md`.
 
 ## Consequences
 

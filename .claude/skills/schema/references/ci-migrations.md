@@ -6,11 +6,11 @@ the preview policy, the workflow shape, environments versus dispatch only) is
 and what is specific to Netlify, Supabase and this repository. The decisions are
 in `docs/decisions/2026-12-08-migration-cutover-tooling.md`.
 
-Everything below is on `dev` and **inert until the cutover**: each piece checks
-for `prisma/migrations/migration_lock.toml`, which does not exist until the
-baseline lands.
+Everything below switches on when `prisma/migrations/migration_lock.toml` exists.
+It exists on the cutover branch and not yet on `dev`, so on `dev` each piece is
+still **inert**, as the last column says.
 
-| Piece                            | File                                                                      | Today                                                  |
+| Piece                            | File                                                                      | On `dev`, until the cutover                            |
 | -------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------ |
 | The history gate                 | `scripts/ci/check-migrations.ts`, run by `ci.yaml`'s database job         | Prints "inert" and exits 0                             |
 | Reviewed DDL exceptions          | `scripts/ci/migration-ddl-exceptions.json`                                | `[]`                                                   |

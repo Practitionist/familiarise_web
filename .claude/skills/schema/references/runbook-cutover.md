@@ -34,11 +34,9 @@ reseeded as **dev and previews**. Nothing is marked applied by hand.
      apart from the allowlist. Run them locally with
      `scripts/dev/cutover-rehearsal.sh /tmp/rehearsal.log`, which starts and
      removes a `postgres:17` container in UTC. The expected last line is
-     `catalog diff: 0 unexpected, 0 allowed, 0 stale allowlist entries`, and
+     `catalog diff: 0 unexpected, 3 allowed, 0 stale allowlist entries`, and
      the `cutover-rehearsal:` line gives the build time
-     (`docs/prisma/07-sidecars-to-migrations-plan.md`, section 8). After the
-     hand edits in step 5, add each intended difference (the `btree_gist` move)
-     to the allowlist and re-run.
+     (`docs/prisma/07-sidecars-to-migrations-plan.md`, section 8).
    - Atomicity test (done, rehearsal 4 in `docs/prisma/08-cutover-rehearsals.md`):
      an unwrapped file commits each statement on its own, and the same file
      wrapped in `BEGIN;` and `COMMIT;` commits nothing when any statement fails.
@@ -62,19 +60,20 @@ reseeded as **dev and previews**. Nothing is marked applied by hand.
    `prisma/migrations/migration_lock.toml` exists (`ci-migrations.md`). Re-run
    this rehearsal on every Prisma bump.
 5. **Generate `0_baseline` plus `migration_lock.toml`, and fold the sidecars into
-   idempotent migrations.** Baseline with `migrate diff --from-empty --to-schema`
-   (`prisma-mechanics.md`), from the schema, which carries no rename `@map` or `@@map`.
-   Then render the twelve `0_baseline_NN_*` domain migrations that follow it
-   (decided 2026-12-08; one object per migration and one combined file were
-   rejected) with
-   `node_modules/.bin/tsx scripts/db/cutover-migration-plan.ts prisma/migrations`
-   and make the five hand edits in
-   `docs/prisma/07-sidecars-to-migrations-plan.md`, section 6. Each file is
+   idempotent migrations.** One command writes all fourteen migrations and the
+   lock file from `prisma/schema.prisma` and `prisma/sql/`
+   (`docs/prisma/07-sidecars-to-migrations-plan.md`, section 6):
+   `node_modules/.bin/tsx scripts/db/cutover-history.ts`. It has been run; run it
+   again after every schema-bearing pull request, and commit the result. Twelve
+   `0_baseline_NN_*` domain migrations follow the baseline (decided 2026-12-08;
+   one object per migration and one combined file were rejected), and
+   `0_baseline_13_row_level_security` turns on row-level security, with no
+   policy, on every table. Each file is
    `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;`, and every trigger function
    pins `search_path`; `check-migrations.ts` fails the pull request otherwise.
    The refund-cap trigger carries its tightened body from the first migration.
-   `btree_gist` moves to the `extensions` schema only after rehearsal 9 on a
-   throwaway Supabase project confirms both exclusion constraints still
+   `btree_gist` is in the `extensions` schema; rehearsal 9 on a
+   throwaway Supabase project must confirm that both exclusion constraints still
    resolve (decided 2026-12-08; keeping it in `public` was rejected; the owner's
    steps are in "Rehearsal 9" below). The planner's unit test has kept every
    sidecar statement placed since the tooling pull request, so the render needs
@@ -196,21 +195,22 @@ project that already holds a table. What it checks is in
 
    ```text
    # Rehearsal 9: PASS
-   - Migrations applied: 13 (`0_baseline` plus 12 rendered), a few seconds
-   - Hand edits applied: 0_baseline_02_extensions: btree_gist in the extensions schema; 0_baseline_01_data_api_lockdown: row-level security on OrgDataExportArtifact
+   - Migrations applied: 14 (`0_baseline` plus 13 rendered), a few seconds
+   - Hand edits applied: 0_baseline_02_extensions: btree_gist in the extensions schema
    | server version | PASS | PostgreSQL 17.x |
    | roles | PASS | anon, authenticated, postgres, service_role |
-   | Data API grants (catalog) | PASS | anon: 0 of 192 tables, 0 sequences, 0 function grants held; authenticated: ... |
+   | Data API grants (catalog) | PASS | anon: 0 of 188 tables, 0 sequences, 0 function grants held; authenticated: ... |
    | anon reads Payment | PASS | permission denied (42501) |        (INFO "skipped" if postgres cannot SET ROLE)
    | Data API over HTTP with the anon key | PASS | GET /rest/v1/Payment answered 401 or 404 |   (INFO when the key is unset)
+   | row-level security | PASS | on for all 187 tables, with no policy |
    | extensions and their schemas | PASS | btree_gist in extensions, ... |
-   | exclusion constraints resolve their operators | PASS | ...gist_text_ops in extensions... |
+   | exclusion constraints resolve their operators | PASS | ...gist_uuid_ops in extensions... |
    | occurrence_no_confirmed_overlap refuses an overlap | PASS | 5 inserts behaved ... |
    | program_assignment_no_active_overlap refuses an overlap | PASS | 5 inserts behaved ... |
-   | functions pin search_path | PASS | 20 functions, all pinned to: search_path=public, pg_temp |
+   | functions pin search_path | PASS | 25 functions, all pinned to: search_path=public, pg_temp |
    | time zone: database setting | PASS | timezone=UTC |
    | pooler: ... (four rows) and Prisma query and $transaction | PASS | ... |
-   0 unexpected, 4 allowed, 0 stale allowlist entries.
+   0 unexpected, 2 allowed, 0 stale allowlist entries.
    ```
 
    One row is expected to read INFO: "Data API function execute (PUBLIC
@@ -220,11 +220,10 @@ project that already holds a table. What it checks is in
 
 8. **Delete the project. [O]** Project Settings, General, Delete project, then
    `unset` the four variables. Nothing was written outside the project.
-9. **After a PASS,** `btree_gist` in `extensions` is confirmed and the cutover
-   pull request writes hand edits 2 and 3 into the generated migrations; add the
-   `btree_gist` pair to `scripts/db/cutover-rehearsal-allowlist.json` in the same
-   pull request. After a FAIL on the extension rows, decision 3 stays open and
-   `btree_gist` stays in `public`.
+9. **After a PASS,** `btree_gist` in `extensions` is confirmed. After a FAIL on the
+   extension rows, the history goes back to `public`: remove `withHandEdits` from
+   `scripts/db/cutover-history.ts`, regenerate, and drop the `btree_gist` lines
+   from the two allowlists.
 
 ## When a migration fails
 
