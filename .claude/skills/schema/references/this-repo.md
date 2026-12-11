@@ -92,9 +92,10 @@ chain is the only supported path. "The Prisma schema is up to date" says nothing
 at all about whether the sidecars are present.
 
 Seeding is guarded the same way. `prisma/seed.ts` exits non-zero unless
-`SEED_TARGET_CONFIRM` equals the `DATABASE_URL` host (it does not print the host), because one
-shared Postgres database serves both dev and prod and a seed run against the wrong
-`DATABASE_URL` would write test data into production.
+`SEED_TARGET_CONFIRM` names the database it is about to write (`prisma/seedFiles/seed-target.ts`):
+on Supabase the project ref, because one pooler host such as `aws-1-ap-south-1.pooler.supabase.com`
+serves many projects, so confirming a host would not tell dev from production; elsewhere the host.
+It refuses the production project whatever is confirmed, and it never prints the URL.
 
 CI's `db-guards` job runs `scripts/ci/check-db-sidecars.ts` on every pull request,
 against a throwaway Postgres built by `prisma migrate deploy`.

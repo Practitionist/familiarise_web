@@ -176,10 +176,18 @@ describe("purge-deleted-documents", () => {
       status: "COMPLETED",
       cancelledAt: null,
       updatedAt: now,
-      requestedBy: { id: "cp", userId: "u-l", user: { name: "L" } },
+      requestedBy: {
+        id: "cp",
+        userId: "u-l",
+        user: { name: "L", erasedAt: null },
+      },
       consultationPlan: {
         title: "Plan",
-        expertProfile: { id: "xp", userId: "u-e", user: { name: "E" } },
+        expertProfile: {
+          id: "xp",
+          userId: "u-e",
+          user: { name: "E", erasedAt: null },
+        },
       },
     },
     mentorship: null,

@@ -18,6 +18,7 @@ import {
   surchargeTaxPaise,
 } from "@/lib/payments/billing/overage";
 import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
+import { CONSUMER_TAX_COUNTRY } from "@/lib/payments/tax/tax-engine";
 import { walletCredit, walletDebit } from "@/lib/api/organizations/wallet";
 import { orgBuyerCountry } from "@/lib/compliance/gst";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
@@ -244,9 +245,7 @@ export async function recordOverageAtCheckout(
     where: { id: paymentId },
     select: {
       billableToOrgInvoiceId: true,
-      buyerCountry: true,
       consumerStateCode: true,
-      isInternational: true,
     },
   });
   const parentInvoiced = !!parentPayment?.billableToOrgInvoiceId;
@@ -257,9 +256,7 @@ export async function recordOverageAtCheckout(
       basePaise,
       surchargePaise,
       parentInvoiced,
-      buyerCountry: parentPayment?.buyerCountry ?? "IN",
       consumerStateCode: parentPayment?.consumerStateCode ?? null,
-      isInternational: parentPayment?.isInternational ?? false,
     });
   }
 
@@ -469,9 +466,7 @@ async function recordMemberOverageCharge(
     basePaise: number;
     surchargePaise: number;
     parentInvoiced: boolean;
-    buyerCountry: string;
     consumerStateCode: string | null;
-    isInternational: boolean;
   },
 ): Promise<PendingOverageNotification | null> {
   const {
@@ -503,7 +498,7 @@ async function recordMemberOverageCharge(
   }
 
   // The member is a B2C buyer: GST on the surcharge by their own place of supply.
-  const taxPaise = surchargeTaxPaise(ctx.surchargePaise, ctx.buyerCountry);
+  const taxPaise = surchargeTaxPaise(ctx.surchargePaise, CONSUMER_TAX_COUNTRY);
   const chargedPaise = effectiveMarginalPaise + taxPaise;
 
   // Instant member charge. The booking proceeds; create a parent-linked
@@ -518,8 +513,7 @@ async function recordMemberOverageCharge(
       taxAmountPaise: taxPaise,
       gstRegime: currentGstRegime(),
       // The member's tax invoice places the supply exactly as the booking's.
-      buyerCountry: ctx.buyerCountry,
-      isInternational: ctx.isInternational,
+      buyerCountry: CONSUMER_TAX_COUNTRY,
       consumerStateCode: ctx.consumerStateCode,
       paymentMethod: "CARD",
       // One side-payment per over-cap batch, so the batch key keeps the intent unique.

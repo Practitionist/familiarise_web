@@ -131,7 +131,7 @@ describe(".mcp.json.example", () => {
       1,
     );
     expect(valuesAfter(supabase.args, "--project-ref")).toEqual([
-      "pzmbxqdgibfkhjwzeprf",
+      "vqyewssaezwlyiqcwnzm",
     ]);
     expect(supabase.args).not.toContain("--read-write");
   });

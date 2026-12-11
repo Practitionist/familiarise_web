@@ -258,10 +258,11 @@ export async function GET(req: NextRequest) {
     // asked and the poller gets the "still processing" 400 it already treats
     // as keep-waiting (checkout-success/page.tsx), with `retryAfter` so it can
     // back off — a bare 429 would be rendered as VERIFICATION_FAILED.
+    // An EXPIRED or FAILED order can still be paid at the gateway; the pipeline refunds that capture.
     let syncRetryAfter: number | null = null;
     if (
       shouldSync &&
-      payment.paymentStatus === "PENDING" &&
+      payment.paymentStatus !== "SUCCEEDED" &&
       paymentIntent.startsWith("order_") &&
       razorpayClient
     ) {
@@ -279,7 +280,7 @@ export async function GET(req: NextRequest) {
       shouldSync &&
       syncRetryAfter === null &&
       orderWait !== null &&
-      payment.paymentStatus === "PENDING" &&
+      payment.paymentStatus !== "SUCCEEDED" &&
       paymentIntent.startsWith("order_") &&
       razorpayClient
     ) {

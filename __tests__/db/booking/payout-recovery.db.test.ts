@@ -253,7 +253,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
   });
   expect(await payoutOf(payout.id)).toMatchObject({
     status: "FAILED",
-    netAmountPaise: null,
+    netAmountPaise: SHARE,
     needsReconciliationAt: null,
   });
   expect(await earningOf(earning.earningId)).toMatchObject({

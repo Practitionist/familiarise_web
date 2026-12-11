@@ -23,6 +23,7 @@ import {
   sumEarningBuckets,
   type EarningRowInput,
   type PayoutRowInput,
+  shownToExpert,
 } from "@/lib/dashboard/earnings-state";
 
 const NOW = new Date("2026-09-20T09:12:00Z"); // a Sunday
@@ -253,4 +254,16 @@ describe("the consultant payout read never names gateway internals", () => {
     expect(block).toContain("gatewayUtr: true");
     expect(block).not.toMatch(/providerPayoutId|idempotencyKey|batchId/);
   });
+});
+
+it("a failed payout shows the expert no withholding; a completed one shows its own", () => {
+  const sent = { tdsAmountPaise: 1_000, netAmountPaise: 99_000 };
+  const row = (status: "FAILED" | "COMPLETED") =>
+    shownToExpert({ ...payout(status, sent), tdsFinancialYear: "2026-27" });
+  expect(row("FAILED")).toMatchObject({
+    tdsAmountPaise: 0,
+    netAmountPaise: null,
+    tdsFinancialYear: null,
+  });
+  expect(row("COMPLETED")).toMatchObject(sent);
 });

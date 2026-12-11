@@ -22,11 +22,11 @@ For example, Priya books Hannah's one-hour consultation for ₹1,000 with no dis
 
 ### Which country is the buyer in
 
-`detectBuyerCountry` (`lib/payments/tax/buyer-country.ts`) takes a two-letter country from the buyer's profile first, then a geo-IP header when present, and otherwise assumes India. The browser language is deliberately not a signal, because it would zero-rate sales on a guess. Domestic means GST is charged. **(Planned)** The owner decided on 11 December 2026 that every buyer is taxed as a buyer in India at launch, so this signal will stop deciding tax ([decision record](../../decisions/2026-12-11-launch-in-india-in-rupees.md)). Until that change lands, the rules in this section and the next are what the code does.
+Every consumer is taxed as a buyer in India (`CONSUMER_TAX_COUNTRY` in `lib/payments/tax/tax-engine.ts`). The profile's country, a geo-IP header and the browser language are not read. Only an organisation has a country of its own, and it decides the organisation's invoice (`orgBuyerCountry`).
 
 ## Zero-rating and the Letter of Undertaking
 
-A sale to a buyer outside India is zero-rated, with no GST, only under a Letter of Undertaking (LUT) valid for the current financial year (CGST Rule 96A). `hasValidPlatformLut` (`lib/compliance/lut.ts`) answers from the platform's LUT number and its valid-till date, and the date is inclusive to the end of that day in India time. The code does not cap that date at the financial-year end, so `PLATFORM_LUT_VALID_TILL` must be set no later than 31 March of the year the LUT was filed for. The contract is fail-closed: with no LUT, or an expired one, nothing is zero-rated and the supply is taxed at 18 percent IGST. Both `determineTax` at checkout and `deriveGstBreakdown` at invoicing consult the same function, so the two cannot drift apart. A zero-rated export invoice quotes the LUT number (`lutNumberForSupply`).
+A sale to an organisation outside India is zero-rated, with no GST, only under a Letter of Undertaking (LUT) valid for the current financial year (CGST Rule 96A). `hasValidPlatformLut` (`lib/compliance/lut.ts`) answers from the platform's LUT number and its valid-till date, and the date is inclusive to the end of that day in India time. The code does not cap that date at the financial-year end, so `PLATFORM_LUT_VALID_TILL` must be set no later than 31 March of the year the LUT was filed for. The contract is fail-closed: with no LUT, or an expired one, nothing is zero-rated and the supply is taxed at 18 percent IGST. `determineTax` judges the LUT when an organisation's overage surcharge is priced, and `deriveGstBreakdown` judges it again when the invoice is issued but keeps the tax already charged on the supply. A surcharge priced with tax keeps that tax. A surcharge priced at zero whose LUT lapses before invoicing stays at zero tax, with the reason `EXPORT_LUT_LAPSED`. A zero-rated export invoice quotes the LUT number (`lutNumberForSupply`).
 
 ## Place of supply
 
@@ -42,9 +42,8 @@ A sale to a buyer outside India is zero-rated, with no GST, only under a Letter 
 | Person, state declared         | Same as supplier | CGST and SGST                                                                           | `DECLARED_AT_CHECKOUT` or `PROFILE_ON_RECORD` |
 | Person, state declared         | Different state  | IGST for the whole tax                                                                  | `DECLARED_AT_CHECKOUT` or `PROFILE_ON_RECORD` |
 | Person, no state on record     | Absent           | Placed at the supplier's own state, so CGST and SGST (section 12(2)(b) of the IGST Act) | `SUPPLIER_DEFAULT_12_2_B`                     |
-| Person outside India           | n/a              | Delegated to the same LUT gate, with amounts kept as charged                            | per the gate                                  |
 
-An organisation's buyer country is India only when its data residency region is India (`orgBuyerCountry`). A registered buyer is expected to have a state, so a missing one is a defect worth surfacing, while for a consumer a missing state is the legal norm. Domestic checkout now asks for a valid state: `handleCheckout` refuses a buyer-paid domestic checkout without one, and the pay-links snapshot the profile state or ask for it. Older payments fall back to the profile state and then to the supplier state.
+An organisation's buyer country is India only when its data residency region is India (`orgBuyerCountry`). A registered buyer is expected to have a state, so a missing one is a defect worth surfacing, while for a consumer a missing state is the legal norm. Checkout asks for a valid state: `handleCheckout` refuses a buyer-paid checkout without one, and the pay-links snapshot the profile state or ask for it. Older payments fall back to the profile state and then to the supplier state.
 
 The supplier's own state is the first two digits of the platform GSTIN, which is the state of registration by law (`resolveSupplierStateCode`, `supplierStateCode`). While no GSTIN is set, the registered office's state in `lib/company.ts` (06, Haryana) is the fallback. When the GSTIN's state contradicts the registered office, every GST document refuses: `getPlatformSupplier()` returns null (no consumer mint, 503 on every invoice and credit-note PDF), the register, invoice-healer and IRP runs fail, and `supplierStateCode()` throws (no organisation invoice or rollup). It fails closed because the heads and the printed address would contradict each other on a number that cannot be corrected in place. No environment variable can override the state.
 
@@ -63,7 +62,7 @@ The mint returns without a document in these cases:
 - the payment already has a `PENDING` or `SUCCEEDED` refund. The refund's credit note is minted only against an existing invoice, so an invoice minted afterwards would stand with no credit note; ops issue that pair by hand. The check runs inside the mint's transaction before a number is taken, on the capture path and in the healer alike;
 - the supplier state is ambiguous (above), or the reconstructed total is zero or less.
 
-The invoice total is the full pre-credit consideration, the amount charged plus any referral credit applied, because a credit the platform funds is a discount, not a reduction of the value supplied. Whether that is the right treatment, and what a credit note must then cover, is an open question for the accountant ([open GST questions](06-open-gst-questions-for-the-accountant.md)). The tax heads are split out of the tax the buyer actually paid, never recomputed from a rate, so the document agrees with the `GST_PAYABLE` credit to the paisa. For an export, that agreement assumes the LUT state has not changed between checkout and the mint: `determineTax` decides the charge from the LUT state at checkout, while `deriveConsumerInvoiceTax` takes the zero-rating classification from the LUT state when the invoice is minted, so an export charged IGST and invoiced after a valid LUT is configured would carry no IGST head and a total below the amount charged. The idempotency probe on `paymentId` runs before any number is allocated, so a redelivered webhook cannot burn a number and leave a gap in a gapless series.
+The invoice total is the full pre-credit consideration, the amount charged plus any referral credit applied, because a credit the platform funds is a discount, not a reduction of the value supplied. Whether that is the right treatment, and what a credit note must then cover, is an open question for the accountant ([open GST questions](06-open-gst-questions-for-the-accountant.md)). The tax heads are split out of the tax the buyer actually paid, never recomputed from a rate, so the document agrees with the `GST_PAYABLE` credit to the paisa. The idempotency probe on `paymentId` runs before any number is allocated, so a redelivered webhook cannot burn a number and leave a gap in a gapless series.
 
 Rule 46 asks a B2C invoice of ₹50,000 (5,000,000 paise) or more to carry the recipient's name, address and state. The mint still issues the invoice without them, because withholding a buyer's document is worse, and sets `needsBuyerAddress` so the register flags it.
 
@@ -166,7 +165,7 @@ A B2B `OrganizationInvoice` with a buyer GSTIN is eligible for an Invoice Refere
 ## Where in code
 
 - `lib/compliance/gst.ts`, `lut.ts`, `gst-credit-note-cutoff.ts`, `gst-outward-register.ts`, `irp.ts`, `irp-payload.ts`.
-- `lib/payments/tax/tax-engine.ts`, `buyer-country.ts`.
+- `lib/payments/tax/tax-engine.ts`.
 - `lib/payments/billing/consumer-invoice.ts`, `invoice-numbering.ts`, `credit-note-numbering.ts`, `create-org-invoice.ts`.
 - `lib/payments/operations/refund.ts` — `applyRefundCascade`, `mintRefundCreditNote`.
 - `jobs/compliance/gst-outward-register-export.ts`, `jobs/compliance/irp-uploader.ts`.
@@ -182,7 +181,7 @@ A B2B `OrganizationInvoice` with a buyer GSTIN is eligible for an Invoice Refere
 ## Deprecated & Superseded Approaches
 
 - **A GST TCS machinery** (`GstTcsBatch`, a GSTR-8 builder, a TCS walkthrough). It was deleted and does not exist. Several compliance notes still describe it.
-- **"International buyers are always 0 percent."** Zero-rating needs a valid LUT; without one the sale is 18 percent IGST.
+- **Zero-rating a consumer sale.** A consumer was once zero-rated as an export on an inferred country under a valid LUT. Every consumer is taxed as a buyer in India now.
 - **Workflow files and a flag for e-invoicing** (`irp-uploader.yml`, `ENABLE_IRP_UPLOADER`). Neither exists. The job runs on the ticker and is gated by the GSTIN and ClearTax settings.
 - **Zero-rating on browser language.** Detecting the buyer's country from `Accept-Language` zero-rated every `en-US` browser. It was removed.
 - **Credit-note tax prorated per note, rounded down, with the odd paisa of an intra-state note given to SGST.** Staged returns ended a paisa or two short on tax, and SGST could pass the invoice's head. Each head is a running total now. Do not size a note's tax from the note's own total alone.
