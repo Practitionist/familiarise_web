@@ -154,7 +154,12 @@ export async function getMaintenanceState(): Promise<MaintenanceState> {
     const confirmedAgo = now - lastGoodAt;
     let fallback = unreadable(OFF_STATE, cause);
     let holdMs = FAILURE_CACHE_MS;
-    if (lastGoodState && confirmedAgo < CONFIRMED_FOR_MS) {
+    // Only an unanswered read keeps the confirmed state; a missing key is a state, so writes close at once.
+    if (
+      lastGoodState &&
+      cause === "unreachable" &&
+      confirmedAgo < CONFIRMED_FOR_MS
+    ) {
       fallback = lastGoodState;
       holdMs = CONFIRMED_FOR_MS - confirmedAgo;
     } else if (lastGoodState && confirmedAgo < STALE_IF_ERROR_MS) {

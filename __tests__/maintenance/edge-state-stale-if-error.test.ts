@@ -97,6 +97,22 @@ it("does not read a key Redis does not hold as OFF, nor ask twice", async () => 
   expect(fetchSpy).toHaveBeenCalledTimes(1);
 });
 
+it("closes writes at once when a confirmed key goes missing, keeping the page it showed", async () => {
+  const edge = loadFresh();
+  const fetchSpy = jest
+    .spyOn(global, "fetch")
+    .mockImplementation(async () => okResponse("OFF"));
+  await edge.getMaintenanceState();
+
+  fetchSpy.mockImplementation(async () => okResponse(null));
+  nowMs += 20_000;
+  await expect(edge.getMaintenanceState()).resolves.toEqual({
+    ...OFF,
+    unreadable: true,
+    unreadableCause: "absent",
+  });
+});
+
 it("accepts a read that takes 700 ms, and gives up on a hung Redis within 2 s", async () => {
   const edge = loadFresh();
   const answerAfter = (ms: number) => (_url: unknown, init?: RequestInit) =>

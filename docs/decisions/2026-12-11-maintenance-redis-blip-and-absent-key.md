@@ -16,7 +16,7 @@ The edge cannot read Postgres, so it reads the maintenance phase from Redis, and
 ## Decision
 
 1. **A read waits one second, then retries once for half a second.** A hung Redis costs a request at most 1.5 seconds, once per 15-second cache period per isolate.
-2. **The last confirmed state holds for one minute.** In that minute a failed refresh changes nothing, for money and booking writes too. After it they fail closed, as before, until Redis answers.
+2. **The last confirmed state holds for one minute.** In that minute a refresh that gets no answer changes nothing, for money and booking writes too. After it they fail closed, as before, until Redis answers. A refresh that finds the key missing gets no minute (decision 3).
 3. **An absent key is never read as OFF.** It stays closed, and it is repaired from the Postgres window. `GET /api/health`, which Better Stack polls every 3 minutes, now reads the phase through `readMaintenancePhase()`, which rewrites the mirror on production.
 4. **A refusal alerts.** The first one in an isolate reports `maintenance-edge:fail-closed` to Sentry with its cause, at most once per 15 minutes per isolate.
 
