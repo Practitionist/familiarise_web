@@ -8,6 +8,7 @@ import { readJsonBody } from "@/lib/api/parse";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
+import { patchOf } from "@/schemas/common/patch";
 import { ConsultationPlanBodySchema } from "@/schemas/plans";
 import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds";
 import {
@@ -111,8 +112,9 @@ export async function PUT(
     const body = read.body;
 
     // Validate input with Zod schema (partial for updates)
-    const validationResult =
-      ConsultationPlanBodySchema.partial().safeParse(body);
+    const validationResult = patchOf(ConsultationPlanBodySchema).safeParse(
+      body,
+    );
     if (!validationResult.success) {
       return NextResponse.json(
         { error: "Validation failed", details: validationResult.error.issues },

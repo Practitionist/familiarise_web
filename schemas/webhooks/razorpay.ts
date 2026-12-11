@@ -3,6 +3,7 @@ import { idSchema } from "@/schemas/common/id";
 
 export const razorpayNotesSchema = z
   .unknown()
+  .optional()
   .transform((val): Record<string, string> => {
     if (!val || typeof val !== "object" || Array.isArray(val)) {
       return {};
@@ -352,7 +353,7 @@ export function readRazorpayIngress(raw: unknown): {
     .object({
       event: z.string().min(1),
       account_id: z.string().optional().catch(undefined),
-      payload: z.unknown(),
+      payload: z.unknown().optional(),
     })
     .safeParse(raw);
   if (!envelope.success) {

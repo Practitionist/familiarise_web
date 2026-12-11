@@ -117,7 +117,7 @@ const SERVER_FIELD_TO_WIZARD: Record<string, string> = {
 };
 
 export function refusalFromIssues(
-  issues: readonly { path: readonly (string | number)[]; message: string }[],
+  issues: readonly { path: readonly PropertyKey[]; message: string }[],
   fallbackMessage: string,
 ): OnboardingRefusedError {
   for (const issue of issues) {

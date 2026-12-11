@@ -102,6 +102,7 @@ const LIVE_SLOTS_INCLUDE = {
 import { getSession } from "@/lib/auth-server";
 import { refundWindowHoursSchema } from "@/lib/booking/refund-window";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
+import { patchOf } from "@/schemas/common/patch";
 // Schema for POST request body based on WebinarPlanBodySchema
 // Topics are now accepted as names (strings) - API handles finding/creating
 const PostWebinarWithPlanBodySchema = WebinarPlanBodySchema.omit({
@@ -128,16 +129,14 @@ const PostWebinarWithPlanBodySchema = WebinarPlanBodySchema.omit({
 });
 
 // Schema for PATCH request body
-const PatchWebinarWithPlanBodySchema = PostWebinarWithPlanBodySchema.omit({
-  topics: true,
-})
-  .partial()
-  .extend({
-    id: z.string().min(1, "Webinar Plan ID is required for update"),
-    webinarId: z.string().optional().nullable(),
-    topics: z.array(z.string()).optional(),
-    status: z.unknown().optional(),
-  });
+const PatchWebinarWithPlanBodySchema = patchOf(
+  PostWebinarWithPlanBodySchema.omit({ topics: true }),
+).extend({
+  id: z.string().min(1, "Webinar Plan ID is required for update"),
+  webinarId: z.string().optional().nullable(),
+  topics: z.array(z.string()).optional(),
+  status: z.unknown().optional(),
+});
 
 /**
  * Creates a WebinarPlan along with an optional scheduled or draft Webinar instance and its session occurrence.

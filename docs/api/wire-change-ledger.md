@@ -700,6 +700,20 @@ Kept on purpose: the 14 enum values stored as text, `VideoResolution` (`480p`, `
 
 What the mobile backend must change in the same window: regenerate its `backend/prisma/schema.prisma` from the web schema, or add inverse maps for the Prisma names it keeps; re-copy `check-constraints.sql`; and move any literal it compares (`'CONSULTEE'`, `'CONSULTANT'`, `'SUBSCRIPTION'`) to the new value. The old-to-new pairs are in this table and in section 8.
 
+### 6.18 Validation error details (after the cutover)
+
+The platform's validation library moves from zod 3 to zod 4. No request field, response field or status code changes. What changes is the text and the codes inside an error body that carries raw validation details (`details`, `detail`, `fieldErrors` or `issues`). Read the field name from `path`, or from the key of `fieldErrors`, and never match on the message.
+
+| Where                                   | Old                                                               | New                                                                                                                                   | Dir |
+| --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | --- |
+| `code` of a bad text format             | `invalid_string`, with `validation`                               | `invalid_format`, with `format`                                                                                                       | res |
+| `code` of a value outside a fixed list  | `invalid_enum_value` or `invalid_literal`                         | `invalid_value`, with `values`                                                                                                        | res |
+| `code` of an invalid date               | `invalid_date`                                                    | `invalid_type`                                                                                                                        | res |
+| a missing field's default message       | `Required`                                                        | `Invalid input: expected string, received undefined`                                                                                  | res |
+| a too-short or too-long default message | `String must contain at least 1 character(s)`                     | `Too small: expected string to have >=1 characters`                                                                                   | res |
+| a time sent in a body or a query        | `2026-01-01T10:00Z` accepted; `+0530` accepted where an offset is | the seconds are required, and an offset has a colon (`+05:30`); `Date.toISOString()` and Dart's UTC `toIso8601String()` are unchanged | req |
+| an amount or a count                    | any whole number                                                  | at most 9007199254740991                                                                                                              | req |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
