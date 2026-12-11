@@ -495,6 +495,7 @@ export const POST = withOpsAction(
       };
     },
   },
+  { strictBody: true },
 );
 
 export const PATCH = POST;
