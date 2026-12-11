@@ -10,19 +10,29 @@ Everything below switches on when `prisma/migrations/migration_lock.toml` exists
 It exists on the cutover branch and not yet on `dev`, so on `dev` each piece is
 still **inert**, as the last column says.
 
-| Piece                            | File                                                                      | On `dev`, until the cutover                            |
-| -------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------ |
-| The history gate                 | `scripts/ci/check-migrations.ts`, run by `ci.yaml`'s database job         | Prints "inert" and exits 0                             |
-| Reviewed DDL exceptions          | `scripts/ci/migration-ddl-exceptions.json`                                | `[]`                                                   |
-| The build check                  | `scripts/ci/migrate-gate.ts --build`, from `netlify.toml`'s build command | Never started: the shell guard is false                |
-| The migration workflow           | `.github/workflows/db-migrate.yml`                                        | Its preflight job refuses before anything is installed |
-| Tests (gate, statuses, contexts) | `__tests__/db/migration-gates.test.ts`                                    | Run in the unit suite                                  |
+| Piece                   | File                                                                      | On `dev`, until the cutover                            |
+| ----------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------ |
+| The history gate        | `scripts/ci/check-migrations.ts`, run by `ci.yaml`'s database job         | Prints "inert" and exits 0                             |
+| The lock-risk lint      | Squawk with `.squawk.toml`, run by `ci.yaml` on pull requests             | Finds no migration file and exits 0                    |
+| Reviewed DDL exceptions | `scripts/ci/migration-ddl-exceptions.json`                                | `[]`                                                   |
+| The build check         | `scripts/ci/migrate-gate.ts --build`, from `netlify.toml`'s build command | Never started: the shell guard is false                |
+| The migration workflow  | `.github/workflows/db-migrate.yml`                                        | Its preflight job refuses before anything is installed |
+| Tests                   | `__tests__/db/migration-gates.test.ts`, `__tests__/db/squawk.test.ts`     | Run in the unit suite                                  |
 
 ## The history gate here
 
 - `ci.yaml` runs `check-migrations.ts <base>` in the `checks` job whenever the
   `db` path filter is set. The base is `origin/<base branch>` on a pull request,
   the previous tip on a push, and `origin/dev` on a manual run.
+- Without a base the script cannot see that an applied migration was edited or
+  deleted, so when `CI` is set and migrations exist it fails. Deleting the whole
+  `prisma/migrations` folder fails too, because the base still has it.
+- Outside a `_contract` folder the script refuses the destructive DDL listed in
+  `migration-tooling-framework.md`, section 2, a `DELETE` or `UPDATE` with no
+  `WHERE` of its own (a CTE or a `DO` body counts), a `GRANT` to `anon`,
+  `authenticated` or `PUBLIC`, `DISABLE TRIGGER` and `DISABLE ROW LEVEL
+SECURITY`. A `WHERE` in a subquery or another CTE does not count, and neither
+  does one in a comment or a string.
 - The shadow database is `ci_shadow` in the same throwaway `postgres:17`
   container; `prisma.config.ts` passes `SHADOW_DATABASE_URL` as Prisma's
   `shadowDatabaseUrl` only when it is set, and the script refuses any shadow URL
@@ -35,6 +45,60 @@ still **inert**, as the last column says.
 Run today's `prisma/sql` through the gate, each file wrapped, and it reports
 exactly what the baseline pull request must fix: 19 trigger functions without a
 pinned `search_path`, and 3 drops of retired objects that a fresh history omits.
+
+## The lock-risk lint (Squawk)
+
+[Squawk](https://squawkhq.com/docs/rules) reads each statement and refuses the
+ones that hold a lock while they scan or rewrite a table: a plain
+`CREATE INDEX`, a `CHECK` or foreign key added without `NOT VALID`, a unique
+constraint added without an index, `SET NOT NULL`, a column with a volatile
+default, a column type change.
+
+- **When it runs.** Only on a pull request, and only on the
+  `prisma/migrations/*/migration.sql` files that pull request adds or changes.
+  With none, the step prints so and exits 0.
+- **Which version.** `squawk-cli` is a development dependency pinned to an exact
+  version. Its binary is a per-platform npm package, so `npm ci --ignore-scripts`
+  installs it and the lockfile's checksum covers it.
+- **Which rules.** `.squawk.toml` gives every excluded rule a reason. The rules
+  `check-migrations.ts` owns are excluded, because Squawk does not know about
+  `_contract` folders or same-file replacements. The `0_baseline*` folders are
+  exempt: they build an empty database.
+- **An exception.** Put `-- squawk-ignore <rule>` on the line above the statement
+  with a second comment that gives the reason, for example that the table is tiny.
+  It is reviewed with the file. It must be there before the file is applied,
+  because an applied file cannot be edited.
+- **What it cannot see.** Squawk does not read `DO` bodies, so a plain
+  `CREATE INDEX` or a full-scan `CHECK` inside one passes. Write them as ordinary
+  statements.
+
+A constraint on a table that already has rows takes two migrations. The first
+adds it without reading the table:
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+ALTER TABLE "Payment" ADD CONSTRAINT "payment_amount_valid" CHECK ("amountPaise" >= 0) NOT VALID;
+COMMIT;
+```
+
+The second validates it, which reads the table while writes continue:
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+ALTER TABLE "Payment" VALIDATE CONSTRAINT "payment_amount_valid";
+COMMIT;
+```
+
+Both statements in one file hold the first one's lock through the scan, so Squawk
+refuses that too. An index goes in a file of its own, unwrapped:
+
+```sql
+CREATE INDEX CONCURRENTLY "Payment_createdAt_idx" ON "Payment" ("createdAt");
+```
+
+Do not add `IF NOT EXISTS`: after a failed run it would keep the invalid index.
 
 ## The build check on Netlify
 
@@ -83,6 +147,14 @@ Prisma bump.
   IPv4-only and DDL needs session mode (`supabase.md`). Its user is
   `postgres.<project ref>`, which is what the `DATABASE_PROJECT_REF` check
   matches. Never set `DATABASE_PROJECT_REF` at the repository level.
+- Before the gate, the job runs `check-migrations.ts <base> --files-only`, which
+  compares the history with the commit this branch last migrated from. The
+  preflight job finds that commit as the head of the last successful
+  `db-migrate.yml` run on the branch; the first run compares with the previous
+  commit. `--files-only` skips the schema diff, which needs a shadow database.
+- The gate also reads the target database and refuses one that holds tables but
+  no migration history (a `db push` database, or the wrong one), where
+  `migrate deploy` would stop with `P3005`. An empty database passes.
 - The repository-level `DIRECT_URL` secret today points at the shared project,
   which becomes development. The check above is what stops a production run
   from falling back to it.
@@ -109,8 +181,10 @@ migration fails".
 ## Deprecated & Superseded Approaches
 
 - **pgfence on the pending folders.** Replaced by the repository's own DDL
-  classification, which needs no third-party analyser in the job holding the
-  database secret and keeps exceptions in a reviewed file.
+  classification for compatibility and by Squawk for lock risk. Neither runs in
+  the job that holds the database secret.
+- **An optional base ref.** Without one the script skipped the applied-history
+  check and passed.
 - **The folder name as the only contract gate.** A wrapped `DROP COLUMN` in an
   ordinary folder passed it.
 - **A push-triggered workflow with one database secret.** Replaced by dispatch

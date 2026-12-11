@@ -1,7 +1,7 @@
 # ADR: The migration cutover tooling lands first, inert, and the baseline comes last
 
 - **Status**: Accepted (owner decisions 2026-12-07; the open questions decided 2026-12-08). The tooling is built; it does nothing until `prisma/migrations/migration_lock.toml` exists.
-- **Date**: 2026-12-08
+- **Date**: 2026-12-08; rule 8 added 2026-12-11
 - **Author**: Platform engineering
 - **Related**: issue #3265 (the infrastructure tracker, Phase 4); issue #3257 (the infrastructure brief); pull request #2721 (the first cutover draft, whose tooling this rebuilds); `docs/prisma/02-schema-freeze-and-migration-cutover.md`; `.claude/skills/schema/references/migration-tooling-framework.md` (the portable recipe); `.claude/skills/schema/references/ci-migrations.md` (this repository's wiring); `.claude/skills/schema/references/runbook-cutover.md`
 - **Supersedes**: the folder-name-only contract gate and the push-triggered `db-migrate.yml` of #2721.
@@ -27,6 +27,9 @@ The first draft of the cutover enforced "expand only on an automatic run" throug
 | Required column without a default | `ADD COLUMN … NOT NULL` with no `DEFAULT` or `GENERATED`                                                                                       | The previous release inserts without the column. The test treats it as `SET NOT NULL`. |
 | `TRUNCATE`                        | `TRUNCATE "t"`                                                                                                                                 | It removes data.                                                                       |
 | Dynamic SQL in a `DO` block       | `DO $$ … EXECUTE '…' … $$`                                                                                                                     | The gate cannot read what it runs.                                                     |
+| Unbounded row change              | `DELETE FROM "t"`, `UPDATE "t" SET …`, or either in a CTE, with no `WHERE` of its own                                                          | It removes or overwrites every row.                                                    |
+| Data API grant                    | `GRANT … TO anon`, `authenticated` or `PUBLIC`, in `ALTER DEFAULT PRIVILEGES` too                                                              | It undoes the Data API lockdown.                                                       |
+| Disabled guard                    | `DISABLE TRIGGER`, `DISABLE ROW LEVEL SECURITY`                                                                                                | It switches off the ledger and refund guards, or row-level security.                   |
 
 Four interpretations are deliberate, and the owner confirmed them on 2026-12-08:
 
@@ -37,7 +40,7 @@ Four interpretations are deliberate, and the owner confirmed them on 2026-12-08:
 
 **Reviewed exceptions.** `scripts/ci/migration-ddl-exceptions.json` lists the exceptions as objects with three fields: `migration` (the folder), `statement` (the statement as written; whitespace is collapsed before comparing) and `reason` (at least 20 characters). Its schema is a zod parse in the script. An exception that matches no destructive statement fails the check, so the list cannot go stale. A provable widening, such as `varchar(40)` to `text`, belongs here.
 
-**What the gate cannot see.** It cannot see a tightened `CHECK` predicate or a tightened guard function body, because both are a re-creation under the same name. Review reads those.
+**What the gate cannot see.** It cannot see a tightened `CHECK` predicate or a tightened guard function body, because both are a re-creation under the same name. It cannot see a `WHERE` that is always true. Review reads those.
 
 **Proof.** `__tests__/db/migration-gates.test.ts` was written first and run against the salvaged gate: the unsuffixed `DROP COLUMN` and all 15 other new cases failed, and the 10 salvaged cases passed. The same test is green on the finished gate. The `DO`-body literal cases (the verbatim index check, a `RAISE` naming rename, truncate and execute, comments, an `E''` string and a nested dollar string) failed 4 of 4 before the fix; the pin that a real `DROP COLUMN` beside such a literal is still refused passed before and after.
 
@@ -128,6 +131,17 @@ The owner decided three points of the plan on 2026-12-08:
 
 The baseline's refund-cap trigger, `assert_payment_refunds_within_amount`, carries the tightened body from day one. The baseline carries it in `prisma/sql/payment-legs-triggers.sql` and `0_baseline_05_payment_guards`.
 
+### 8. The gate after the rehearsals: lock risk, row changes and an always-present base
+
+Rehearsal 3 found states the gate let through. The owner approved closing them on 2026-12-11.
+
+- **Squawk lints for lock risk.** It is the tool for statements that scan or rewrite a table under a lock: a plain `CREATE INDEX`, a `CHECK` or foreign key without `NOT VALID`, `SET NOT NULL`. It accepts our `BEGIN; SET LOCAL lock_timeout = '3s'; … COMMIT;` shape and a lone `CONCURRENTLY` file. It runs only on pull requests, only on the migration files they touch, and never in the job that holds the database secret. `.squawk.toml` exempts the baseline, and excludes each rule `check-migrations.ts` already owns, with a reason.
+- **`squawk-cli` is a pinned development dependency.** Version 2.75.0 ships its binary as a per-platform npm package, so it installs under `npm ci --ignore-scripts` and the lockfile's checksum covers it.
+- **Row changes, grants and disabled guards are our own rules** (the last three rows of the table in rule 1), because they follow the `_contract` suffix and read `DO` bodies, and Squawk does neither.
+- **A `DO` body keeps its line breaks until it is read.** The gate collapsed a statement to one line first, so the first `--` comment in a `DO` body hid every statement after it, including a `DROP COLUMN`.
+- **A base ref is required in CI.** `check-migrations.ts` fails when migrations exist and it gets none. `db-migrate.yml` passes the head of its last successful run on the branch, so an edit made since the last migration is refused before `migrate deploy` ignores it.
+- **The deploy gate refuses a database that holds tables but no migration history.** `migrate status` describes it like an empty one, and `migrate deploy` then stops with `P3005`.
+
 ## What is deliberately not here
 
 These items belong to later cutover pull requests:
@@ -154,7 +168,13 @@ The history itself, its generator, the `extensions` move and the CI switch lande
 
 ## Deprecated & Superseded Approaches
 
-- **pgfence as the risk gate.** The design in `ci-migrations.md` proposed `npx @flvmnt/pgfence analyze` on the pending folders. The repository's own classification replaces it. It is pinned by tests, needs no third-party binary in the job that holds the database secret, and its exceptions live in a reviewed file instead of inline ignores.
+- **pgfence as the risk gate.** The design in `ci-migrations.md` proposed `npx @flvmnt/pgfence analyze` on the pending folders. The repository's own classification replaces it for compatibility, and Squawk for lock risk (rule 8). The classification is pinned by tests, needs no third-party binary in the job that holds the database secret, and its exceptions live in a reviewed file instead of inline ignores.
+- **pgfence as the lock linter, when it was compared again on 2026-12-11.** Rejected: it is young, with one maintainer, and Squawk accepted our file shape on the first run.
+- **Squawk for the row-change, grant and disabled-guard rules.** Rejected: it has no rule for the first two, its opt-in `ban-disable-trigger` knows neither `_contract` folders nor `DO` bodies, and it would not run on a push.
+- **The `squawk-action` GitHub Action, and a pinned binary download.** Rejected: the npm package needs no extra action and no hand-kept checksum.
+- **Squawk over the whole history on every run.** Rejected: an applied file cannot be edited, so a new rule in a later Squawk version would fail files nobody may fix.
+- **A hard-coded base such as `origin/prod` in `db-migrate.yml`.** Rejected: it would treat every migration already on `dev` as new, so an edit to one would pass.
+- **An optional base ref in CI.** Superseded by rule 8: the script skipped the check silently.
 - **The folder name as the only contract gate (#2721).** Superseded by rule 1.
 - **A push-triggered `db-migrate.yml` with one database secret (#2721).** Superseded by `workflow_dispatch` per database environment with the owner's approval, so a production migration rebuilds production.
 - **Refusing every build while a migration is pending (the first draft of this tooling).** Superseded for previews, which now warn, because a pull request's migration is applied only after it merges.
