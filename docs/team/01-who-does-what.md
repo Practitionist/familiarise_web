@@ -88,7 +88,7 @@ The hourly `process-payouts` job then sends approved payouts. It sends nothing w
 
 ## 4. Money approvals that need two people
 
-The code keeps seven two-person rules. Every approver door in them needs an `ADMIN` permission, so **an intern can never be the second person**. They also relax while only one `ADMIN` is active, which is the situation here. The table shows what happens to each with the founder as the only `ADMIN`.
+The code keeps seven two-person rules. Six of them relax while only one `ADMIN` is active, which is the situation here; the organisation payout co-approval does not, and the table says so. Six of the seven need an `ADMIN` as the second person, so an intern can never be the checker there. The exception is the support refund remedy: its approval door is open to `STAFF` inside the staff limits, so a second intern can be the checker for another intern's recommendation. The table shows what happens to each with the founder as the only `ADMIN`.
 
 | Rule                                            | Enforcer                                                                                                                                                           | With one active `ADMIN` (today)                                                                                                                                                                          | With two or more                                                                  |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -141,7 +141,7 @@ Starting maintenance never cancels bookings; that is a separate previewed and co
 
 **Removing a staff member** today means **Suspend** with a reason and a length of 1 to 365 days. It bans the account and deletes every session in one step, and refuses to suspend yourself or the last active `ADMIN` (409 `LAST_ADMIN`). The ban lifts itself at the first sign-in after it ends, so the founder suspends for the maximum and puts the end date in a calendar. A permanent removal action does not exist **(planned)**. **Reset 2FA** is for a lost authenticator and backup codes: the founder confirms the person's identity out of band first. Runbooks: [staff off-boarding and lost authenticator](../enterprise/50-operations/02-runbooks.md#staff-off-boarding).
 
-If the only `ADMIN` loses both authenticator and backup codes, there is no way back in the app: an engineer with database access has to clear the two-factor rows. The founder keeps the backup codes offline and registers a passkey as a second route.
+If the only `ADMIN` loses both authenticator and backup codes and has no registered passkey, there is no way back in the app: an engineer with database access has to clear the two-factor rows. The founder keeps the backup codes offline and registers a passkey as a second route.
 
 ## 7. What interns must never do
 
@@ -165,6 +165,13 @@ If the only `ADMIN` loses both authenticator and backup codes, there is no way b
 
 ## Deprecated & Superseded Approaches
 
+These are the older ways of running the back office. Delete any page, script or habit that still assumes one of them.
+
 - **Two dashboards, one for admins and one for staff.** They were merged into one `(backoffice)/[tree]` route tree; the difference now lives only in `BACKOFFICE_PERMISSIONS`. Delete any page or link that assumes a separate staff app.
 - **`POST /api/user/staff`**, which created a staff account with an admin-chosen password and no audit row. It is deleted; Add staff on the Team page is the only door.
+- **A two-factor reset that left the old password valid.** Whoever held that password enrolled next. A reset now replaces the password with random bytes, ends every session and emails a setup link to the person's own mailbox ([staff onboarding](../authentication/staff-onboarding.md)).
+- **Trusted devices and self-service two-factor removal for staff.** Both are refused, because a stolen password would otherwise skip the authenticator. Recovery is a backup code, a passkey sign-in, or the founder's Reset 2FA.
+- **Staff cancelling bookings through the customer's own cancel and reschedule routes.** Those routes now refuse an operator who is not a party to the booking, and the platform cancel doors apply the staff refund limits and the audit row ([support system design](../start-here/05-support-system-design.md)).
 - **Housekeeping jobs scheduled only on GitHub Actions.** They stopped silently when the Actions budget ran out. Every job now runs on the one ticker, and the digest and the probe watch for absence ([how we know a job did not run](../start-here/08-how-we-know-a-job-did-not-run.md)).
+- **Unpausing every monitor in one step at launch.** A monitor unpaused before the fleet has run pages on the silence it was paused to ignore. Use the order in the [go-live alerting runbook](../observability/03-go-live-alerting-runbook.md#4-the-unpause-order).
+- **Reading a missing backlog gauge as zero.** A failed gauge sample is now its own state (`pendingAgesUnknown`) and opens an incident instead of looking like an empty queue.
