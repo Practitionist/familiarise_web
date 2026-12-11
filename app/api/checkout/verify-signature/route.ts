@@ -207,9 +207,13 @@ export async function POST(req: NextRequest) {
       // pipeline on that would confirm the booking, create earnings, and post a
       // clearing debit for money we have not received; Razorpay then voids the
       // authorization a few days later and the journal is simply wrong.
-      if (gatewayPayment.status !== "captured") {
+      // A capture refunded at the gateway before any door confirmed it is closed as refunded by the reconcile job.
+      if (
+        gatewayPayment.status !== "captured" ||
+        (gatewayPayment.amount_refunded ?? 0) > 0
+      ) {
         console.warn(
-          `verify-signature: ${razorpay_payment_id} is "${gatewayPayment.status}", not captured — deferring to the webhook`,
+          `verify-signature: ${razorpay_payment_id} is "${gatewayPayment.status}" with ${gatewayPayment.amount_refunded ?? 0} paise refunded — not confirming here`,
         );
         return NextResponse.json({
           verified: true,

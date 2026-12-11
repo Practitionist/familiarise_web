@@ -246,8 +246,10 @@ export interface PaymentReconciliationResult {
   lateCaptures: string[];
   /** PENDING rows past the reconcile window found captured, routed through late-capture handling and paged. */
   capturedOutsideWindow: string[];
-  /** Captured PENDING rows Razorpay already refunded in part: left unconfirmed and paged. */
+  /** Captured PENDING side payments or non-booking orders Razorpay already refunded in part: left unconfirmed and paged. */
   heldForRefund: string[];
+  /** Captures refunded at Razorpay before any door confirmed them, now recorded as refunded; alerted once per run. */
+  handRefunded: string[];
   /** Rows paged this run for a failure not paged before. */
   newFailures: number;
   /** Rows failing as they failed before; counted, not paged. */
@@ -350,9 +352,10 @@ async function getRazorpayPaymentStatus(
       if (paymentsResponse.ok) {
         const payments = await paymentsResponse.json();
         const capturedPayment = payments.items?.find(
-          (p: { status: string }) => p.status === "captured",
+          (p: { status: string; captured?: unknown }) =>
+            wasCaptured(p.status, p.captured),
         );
-        // Refunded in full, the money is back with the buyer: nothing to confirm, so the row is left alone.
+        // An authorisation Razorpay refunded uncaptured moved no money: the row is left alone.
         if (
           !capturedPayment &&
           payments.items?.some(
@@ -366,19 +369,23 @@ async function getRazorpayPaymentStatus(
           const orderNotes = razorpayNotesSchema.parse(order.notes);
           return {
             kind: "status",
-            status: "captured",
+            status: capturedPayment.status,
             paymentId: capturedPayment.id,
             notes:
               Object.keys(orderNotes).length > 0
                 ? orderNotes
                 : razorpayNotesSchema.parse(capturedPayment.notes),
             amountPaise: Number(capturedPayment.amount),
-            refundedPaise: z
-              .number()
-              .int()
-              .nonnegative()
-              .optional()
-              .parse(capturedPayment.amount_refunded),
+            refundedPaise:
+              z
+                .number()
+                .int()
+                .nonnegative()
+                .optional()
+                .parse(capturedPayment.amount_refunded) ??
+              (capturedPayment.status === "refunded"
+                ? Number(capturedPayment.amount)
+                : undefined),
             currency: gatewayCurrencySchema
               .optional()
               .parse(capturedPayment.currency),
@@ -409,12 +416,18 @@ async function getRazorpayPaymentStatus(
   }
 }
 
+/** A payment Razorpay captured, refunds since included; a refunded authorisation was never captured. */
+function wasCaptured(status: string, captured: unknown): boolean {
+  return status === "captured" || (status === "refunded" && captured === true);
+}
+
 const orderPaymentsSchema = z.object({
   items: z.array(
     z
       .object({
         id: z.string(),
         status: z.string(),
+        captured: z.boolean().optional().catch(undefined),
         amount: z.number().int().positive(),
         // Absent on one listed attempt never fails the read; the capture handler counts none as INR.
         currency: gatewayCurrencySchema.optional(),
@@ -452,7 +465,7 @@ async function readClosedOrder(
     );
     if (body === null) return { kind: "nothing" };
     const { items } = orderPaymentsSchema.parse(body);
-    const captured = items.find((p) => p.status === "captured");
+    const captured = items.find((p) => wasCaptured(p.status, p.captured));
     if (captured) {
       return {
         kind: "captured",
@@ -460,7 +473,9 @@ async function readClosedOrder(
         notes: captured.notes,
         amountPaise: captured.amount,
         currency: captured.currency,
-        refundedPaise: captured.amount_refunded ?? 0,
+        refundedPaise:
+          captured.amount_refunded ??
+          (captured.status === "refunded" ? captured.amount : 0),
       };
     }
     return items.some((p) => p.status === "authorized")
@@ -636,6 +651,7 @@ async function reconcilePaymentStatusUnlocked(
   const lateCaptures: string[] = [];
   const capturedOutsideWindow: string[] = [];
   const heldForRefund: string[] = [];
+  const handRefunded: string[] = [];
   const rowFailures: RowFailure[] = [];
   let totalProcessed = 0;
   // Razorpay rows left unread for want of keys; any of them fails the run.
@@ -731,6 +747,7 @@ async function reconcilePaymentStatusUnlocked(
             await refundClosedOrderCapture(payment, held, gatewayDeadlineAt)
           ) {
             lateCaptures.push(payment.id);
+            if (held.refundedPaise > 0) handRefunded.push(payment.id);
             reconciledCount++;
           } else {
             skippedCount++;
@@ -841,14 +858,69 @@ async function reconcilePaymentStatusUnlocked(
 
       const gatewayStatus = lookup;
 
-      // Confirming would book the gross capture and release earnings on money already returned.
-      if (gatewayStatus.refundedPaise) {
-        heldForRefund.push(payment.id);
-        rowFailures.push({
-          id: payment.id,
-          error: `captured at the gateway but ${gatewayStatus.refundedPaise} of ${gatewayStatus.amountPaise} paise already refunded there; held for refund reconciliation, not confirmed`,
-        });
-        skippedCount++;
+      // Refunded at the gateway before any door confirmed it: the order ends refunded and never confirms.
+      if (
+        gatewayStatus.refundedPaise &&
+        gatewayStatus.paymentId &&
+        gatewayStatus.amountPaise !== undefined
+      ) {
+        const flow = gatewayStatus.notes?.type;
+        if (
+          payment.parentPaymentId ||
+          (flow && NON_BOOKING_CAPTURE_TYPES.has(flow))
+        ) {
+          heldForRefund.push(payment.id);
+          rowFailures.push({
+            id: payment.id,
+            error: `captured at the gateway but ${gatewayStatus.refundedPaise} of ${gatewayStatus.amountPaise} paise already refunded there; no handler closes a ${payment.parentPaymentId ? "side payment" : flow} here, refund the rest by hand`,
+          });
+          skippedCount++;
+          continue;
+        }
+        const { expireGatewayRefundedOrder } =
+          await import("@/lib/payments/webhooks/handlers");
+        try {
+          if (
+            !(await expireGatewayRefundedOrder(
+              payment.id,
+              payment.paymentIntent,
+            ))
+          ) {
+            console.log(`   Skipped: ${payment.id} moved on before its close`);
+            skippedCount++;
+            continue;
+          }
+          // Once expired, the closed-order cohort finishes a step this run could not.
+          if (
+            await refundClosedOrderCapture(
+              payment,
+              {
+                kind: "captured",
+                paymentId: gatewayStatus.paymentId,
+                notes: gatewayStatus.notes ?? {},
+                amountPaise: gatewayStatus.amountPaise,
+                currency: gatewayStatus.currency,
+                refundedPaise: gatewayStatus.refundedPaise,
+              },
+              gatewayDeadlineAt,
+            )
+          ) {
+            handRefunded.push(payment.id);
+          }
+          reconciledCount++;
+        } catch (err) {
+          if (isCaptureDeferred(err)) {
+            console.log(`   Skipped: another door is confirming ${payment.id}`);
+            skippedCount++;
+            keepPlace = true;
+            continue;
+          }
+          const msg = err instanceof Error ? err.message : String(err);
+          errors.push(
+            `Payment ${payment.id}: capture refunded at the gateway not closed: ${msg}`,
+          );
+          rowFailures.push({ id: payment.id, error: err });
+        }
         continue;
       }
 
@@ -1099,6 +1171,20 @@ async function reconcilePaymentStatusUnlocked(
     );
   }
 
+  // A closed row leaves every cohort, so each payment is in one run's alert.
+  if (handRefunded.length > 0) {
+    reportSentryMessage(
+      `reconcile-payment-status: ${handRefunded.length} capture(s) refunded at Razorpay before any confirmation closed as refunded, booking not confirmed`,
+      {
+        subsystem: "payments",
+        op: "reconcile-payment-status",
+        expected: true,
+        level: "warning",
+        extra: { handRefunded },
+      },
+    );
+  }
+
   // The stuck ids come from a moving cohort, so dedupe on ids already
   // reported inside the window, not on the exact set. `expected: "true"` is
   // the tag the pager rule filters on.
@@ -1149,6 +1235,7 @@ async function reconcilePaymentStatusUnlocked(
     lateCaptures,
     capturedOutsideWindow,
     heldForRefund,
+    handRefunded,
     newFailures: rowFailureReport.newFailures,
     repeatFailures: rowFailureReport.repeatFailures,
     heldFailures: rowFailureReport.heldFailures,
