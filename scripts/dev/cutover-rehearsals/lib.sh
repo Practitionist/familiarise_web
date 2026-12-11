@@ -82,11 +82,11 @@ reh_url() { echo "postgresql://postgres:postgres@localhost:$REH_PORT/${1:-postgr
 reh_psql() { local db="$1"; shift; "$REH_PG/psql" -h localhost -p "$REH_PORT" -U postgres -d "$db" -v ON_ERROR_STOP=1 "$@"; }
 reh_createdb() { "$REH_PG/createdb" -h localhost -p "$REH_PORT" -U postgres "$1"; }
 
-# reh_prisma_env <db>: every Prisma variable points at the throwaway database; the shadow database is a sibling.
+# reh_prisma_env <db>: every Prisma variable points at the throwaway database; the shadow database is migrations_shadow.
 reh_prisma_env() {
   export DATABASE_URL DIRECT_URL SHADOW_DATABASE_URL
   DATABASE_URL="$(reh_url "$1")"; DIRECT_URL="$DATABASE_URL"
-  SHADOW_DATABASE_URL="$(reh_url "${1}_shadow")"
+  SHADOW_DATABASE_URL="$(reh_url migrations_shadow)"
   reh_assert_local "$DATABASE_URL"; reh_assert_local "$SHADOW_DATABASE_URL"
 }
 

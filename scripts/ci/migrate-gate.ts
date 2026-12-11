@@ -5,7 +5,8 @@
  * - Deploy mode (db-migrate.yml): only a pending-only history proceeds, and a pending
  *   `_contract` folder only when the workflow_dispatch input names every pending one.
  *   A database that holds tables but was never migrated is refused.
- * - `--build` (the Netlify build, by its CONTEXT): in `production` and `branch-deploy` a
+ * - `--build` (the Netlify build, by its CONTEXT): every context refuses when DATABASE_URL,
+ *   which the app reads, and DIRECT_URL, which this gate reads, are not one database. In `production` and `branch-deploy` a
  *   pending or failed migration refuses the build, so code never goes live ahead of its
  *   schema; db-migrate.yml's build hook rebuilds after. A `deploy-preview` warns and
  *   builds, because a pull request's own migration is applied only after it merges.
@@ -22,6 +23,8 @@ import path from "node:path";
 
 import { Client } from "pg";
 import { z } from "zod";
+
+import { differentDatabases } from "./database-target";
 
 const ROOT = path.join(__dirname, "..", "..");
 const LOCK_FILE = path.join(
@@ -197,6 +200,13 @@ async function main(build: boolean): Promise<void> {
     fail(
       "prisma/migrations/migration_lock.toml does not exist; migrations are not in use until the cutover",
     );
+  }
+  if (build) {
+    const different = differentDatabases(
+      process.env.DATABASE_URL,
+      process.env.DIRECT_URL,
+    );
+    if (different) fail(different);
   }
   const run = spawnSync(
     path.join(ROOT, "node_modules", ".bin", "prisma"),

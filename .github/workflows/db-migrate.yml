@@ -91,22 +91,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: The database URL belongs to this environment
-        # An environment secret falls back to the repository secret of the same name, so a
-        # missing environment DIRECT_URL would silently reach the repository's database.
-        env:
-          PROJECT_REF: ${{ vars.DATABASE_PROJECT_REF }}
-        run: |
-          test -n "$DIRECT_URL" || { echo "::error title=DB migrate::DIRECT_URL is not set"; exit 1; }
-          test -n "$PROJECT_REF" || { echo "::error title=DB migrate::set the DATABASE_PROJECT_REF variable on this environment"; exit 1; }
-          case "$DIRECT_URL" in
-            *"$PROJECT_REF"*) ;;
-            *)
-              echo "::error title=DB migrate::DIRECT_URL does not name $PROJECT_REF; set DIRECT_URL on this environment"
-              exit 1
-              ;;
-          esac
-
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
@@ -116,6 +100,13 @@ jobs:
       - name: Install dependencies
         # No dependency install script runs with the database secret in the environment.
         run: npm ci --ignore-scripts
+
+      - name: The database URL belongs to this environment
+        # An environment secret falls back to the repository secret of the same name, so a
+        # missing environment DIRECT_URL would silently reach the repository's database.
+        env:
+          DATABASE_PROJECT_REF: ${{ vars.DATABASE_PROJECT_REF }}
+        run: node_modules/.bin/tsx scripts/ci/database-target.ts
 
       - name: Generate Prisma client
         run: node_modules/.bin/prisma generate
