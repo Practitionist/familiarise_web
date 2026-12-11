@@ -1,0 +1,106 @@
+{
+  "keepMapClasses": [
+    "stored-text"
+  ],
+  "patches": [
+    "patches/01-schema-tests-without-maps.patch",
+    "patches/02-sql-recording-tests.patch",
+    "patches/03-renewal-unique-violation-test.patch"
+  ],
+  "edits": [
+    {
+      "file": "scripts/appointments/expire-stale-requests.ts",
+      "from": "Prisma.sql`p.amount`",
+      "to": "Prisma.sql`p.\"amountPaise\"`",
+      "why": "the Payment amount fragment has no table to resolve its alias against"
+    },
+    {
+      "file": "__tests__/payments/dispute-deduction-balance.test.ts",
+      "from": "Prisma.sql`p.amount`",
+      "to": "Prisma.sql`p.\"amountPaise\"`",
+      "why": "the fixture passes the Payment amount fragment the production caller passes"
+    },
+    {
+      "file": "scripts/appointments/expire-stale-requests.ts",
+      "from": "kind === \"consultation\" ? \"consultationId\" : \"subscriptionId\";",
+      "to": "kind === \"consultation\" ? \"consultationId\" : \"mentorshipId\";",
+      "why": "the Appointment column name reaches the query through Prisma.raw"
+    },
+    {
+      "file": "lib/payments/checkout/handlers/subscription.ts",
+      "from": "isUniqueViolationOn(createErr, \"renewedFromSubscriptionId\")",
+      "to": "isUniqueViolationOn(createErr, \"renewedFromMentorshipId\")",
+      "why": "the matcher reads the column and index names Postgres reports"
+    },
+    {
+      "file": "lib/payments/checkout/handlers/subscription.ts",
+      "from": "// Postgres names the column, which the field maps to as renewedFromSubscriptionId.",
+      "to": "// Postgres names the column, which carries the field name renewedFromMentorshipId.",
+      "why": "the comment states the column the matcher reads"
+    }
+  ],
+  "keep": [
+    {
+      "file": "prisma/sql/check-constraints.sql",
+      "token": "ConsultantReviewRevision",
+      "why": "RAISE EXCEPTION text; no reader matches it"
+    },
+    {
+      "file": "prisma/sql/check-constraints.sql",
+      "token": "ops_action_logs",
+      "why": "RAISE EXCEPTION text; no reader matches it"
+    },
+    {
+      "file": "__tests__/db/booking/parked-capture-refund.db.test.ts",
+      "token": "amount",
+      "why": "SystemEvent.context JSON key, a stored wire key"
+    },
+    {
+      "file": "lib/payments/webhooks/unapplied-capture.ts",
+      "token": "amount",
+      "why": "SystemEvent.context JSON key, a stored wire key"
+    },
+    {
+      "file": "prisma/sql/check-constraints.sql",
+      "token": "amount",
+      "why": "RAISE EXCEPTION prose; no reader matches it"
+    },
+    {
+      "file": "prisma/sql/payment-legs-triggers.sql",
+      "token": "amount",
+      "why": "RAISE EXCEPTION prose; no reader matches it"
+    },
+    {
+      "file": "lib/maintenance.ts",
+      "token": "maintenance",
+      "why": "advisory-lock key text, not a table"
+    },
+    {
+      "file": "__tests__/db/booking/parked-capture-refund.db.test.ts",
+      "token": "'amount'",
+      "why": "SystemEvent.context JSON key, a stored wire key"
+    },
+    {
+      "file": "lib/payments/webhooks/unapplied-capture.ts",
+      "token": "'amount'",
+      "why": "SystemEvent.context JSON key, a stored wire key"
+    }
+  ],
+  "sqlFiles": [
+    "scripts/db/rehearsal-9-checks.ts"
+  ],
+  "relationListFiles": [
+    "scripts/db/cutover-migration-plan.ts"
+  ],
+  "tableDataDirs": [
+    "__tests__/db/"
+  ],
+  "skipFiles": [
+    "__tests__/db/check-db-schema-required.test.ts"
+  ],
+  "relationRenames": {
+    "ConsultantProfileToSubDomain": "ExpertProfileToSubDomain",
+    "ConsultantProfileToTag": "ExpertProfileToTag",
+    "TopicToSubscriptionPlan": "TopicToMentorshipPlan"
+  }
+}

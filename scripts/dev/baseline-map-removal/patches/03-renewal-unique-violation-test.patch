@@ -1,0 +1,43 @@
+diff --git a/__tests__/db/renewal-unique-violation.db.test.ts b/__tests__/db/renewal-unique-violation.db.test.ts
+new file mode 100644
+index 000000000..f8d448edb
+--- /dev/null
++++ b/__tests__/db/renewal-unique-violation.db.test.ts
+@@ -0,0 +1,37 @@
++/**
++ * A second renewal of one plan fails on the renewal's unique column, and the
++ * checkout handler's matcher must recognise that column by the name Postgres reports.
++ */
++import { randomUUID } from "node:crypto";
++
++import { isUniqueViolationOn } from "../../lib/db/unique-violation";
++import { relaxedInsert } from "./relaxed-insert-harness";
++import { inRolledBackTransaction } from "./rollback-harness";
++
++it("a duplicate renewal is a unique violation on renewedFromMentorshipId", async () => {
++  const err = await inRolledBackTransaction(async (tx) => {
++    const [original, renewal, second] = [
++      randomUUID(),
++      randomUUID(),
++      randomUUID(),
++    ];
++    await relaxedInsert(tx, "Mentorship", { id: original });
++    await relaxedInsert(tx, "Mentorship", {
++      id: renewal,
++      renewedFromMentorshipId: original,
++    });
++    await relaxedInsert(tx, "Mentorship", { id: second });
++    return tx.mentorship
++      .updateMany({
++        where: { id: second },
++        data: { renewedFromMentorshipId: original },
++      })
++      .then(
++        () => null,
++        (e: unknown) => e,
++      );
++  });
++
++  expect(isUniqueViolationOn(err, "renewedFromMentorshipId")).toBe(true);
++  expect(isUniqueViolationOn(err, "renewedFromSubscriptionId")).toBe(false);
++});
