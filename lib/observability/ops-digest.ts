@@ -809,7 +809,6 @@ export async function runOpsDigest(
     process.env.SENTRY_ENVIRONMENT ??
     "unknown";
   const unavailableSections: string[] = [];
-  let standingSkips: StandingConfigSkip[] = [];
   let releaseLag = unknownReleaseLag("digest failed before the GitHub read");
   try {
     const { default: db } = await import("@/lib/prisma");
@@ -846,12 +845,8 @@ export async function runOpsDigest(
         OPERATIONAL_COMPLETION_REQUIREMENTS,
         now,
       );
-      // The stored summary feeds /api/health/jobs, so an expected skip never pages.
-      standingSkips = skips.filter(
-        (skip) => !isExpectedConfigSkip(skip.reason),
-      );
       return skipsSection(
-        standingSkips,
+        skips.filter((skip) => !isExpectedConfigSkip(skip.reason)),
         skips.filter((skip) => isExpectedConfigSkip(skip.reason)),
         now,
       );
@@ -892,7 +887,6 @@ export async function runOpsDigest(
       heartbeat: await pingHeartbeat(sent.success),
       ...counts,
       unavailableSections,
-      standingSkips: standingSkips.map(summaryOfSkip),
       releaseLag,
     };
   } catch (error) {
@@ -909,19 +903,7 @@ export async function runOpsDigest(
       newItems: 0,
       standingItems: 0,
       unavailableSections,
-      standingSkips: standingSkips.map(summaryOfSkip),
       releaseLag,
     };
   }
-}
-
-function summaryOfSkip(
-  skip: StandingConfigSkip,
-): OpsDigestSummary["standingSkips"][number] {
-  return {
-    jobName: skip.jobName,
-    tier: skip.tier,
-    reason: skip.reason,
-    firstSeenAt: skip.firstSeenAt.toISOString(),
-  };
 }

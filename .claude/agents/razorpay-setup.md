@@ -39,14 +39,15 @@ RAZORPAYX_KEY_SECRET=your_razorpayx_key_secret
 RAZORPAYX_ACCOUNT_NUMBER=23232300XXXXXXXX            # Live account_number differs from Test mode!
 RAZORPAYX_WEBHOOK_SECRET=your_razorpayx_whsec        # Distinct secret for payout.* & fund_account.*
 # RAZORPAYX_WEBHOOK_SECRET_PREVIOUS=old_rx_whsec     # Zero-downtime rotation grace window for RazorpayX
-ENABLE_LIVE_PAYOUTS=false                            # Set to "true" ONLY after live preflight & SQL reset
+ENABLE_LIVE_PAYOUTS=false                            # "true" from the payout canary on (go-live checklist 2.3), after Gates 1-4
 ```
 
 ### Rules for Credentials & Portable Cutover Hygiene (Any Company / Codebase)
 
 1. **Default to Test Mode (`rzp_test_`)** for local development and deploy previews; **delete `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION`** when flipping live keys.
-2. **Pre-Cutover SQL Purge of Sandbox Entity IDs (`cust_*`, `cont_*`, `fa_*`)**:
-   - Every Razorpay `cust_*` / `cont_*` / `fa_*` ID is bound to Test **or** Live mode. Before enabling live keys on a shared DB, clear all test pointers (`UPDATE users SET "razorpayCustomerId" = NULL; UPDATE "PayoutAccount" SET "razorpayContactId" = NULL, "razorpayFundAccId" = NULL, "isVerified" = false; UPDATE "OrganizationPayoutAccount" SET "razorpayContactId" = NULL, "razorpayFundAccountId" = NULL, "isVerified" = false;`).
+2. **Sandbox Entity IDs (`cust_*`, `cont_*`, `fa_*`) Never Reach Live Keys**:
+   - Every Razorpay `cust_*` / `cont_*` / `fa_*` ID is bound to Test **or** Live mode. Production is a new, empty database, so before the live keys the owner runs the read-only count in checklist 1.5 of `docs/finance/70-operations/07-go-live-checklist.md` and expects `0`, `0`, `0`.
+   - The reset there applies only when that count finds rows and no live key was ever set on that database. It clears `isVerified` on `PayoutAccount` and sets `status = 'PENDING_VERIFICATION'` on `OrganizationPayoutAccount`, which has no `isVerified`. Never run it after a live key has been set: stop and take the counts to the owner.
 3. **Never expose secrets to the browser**: Only `NEXT_PUBLIC_RAZORPAY_KEY_ID` is public, and it must exactly match `RAZORPAY_KEY_ID`.
 
 ---
@@ -68,4 +69,4 @@ Confirm that these portable safety invariants are intact:
    ```bash
    bash .claude/skills/finance/references/razorpay/scripts/check-doc-drift.sh
    ```
-3. When cutting over to Live Mode (`rzp_live_*`), guide the engineer through all **4 live ₹1.00 penny tests** in `.claude/skills/finance/references/razorpay/references/go-live.md` (Checkout -> Full Refund -> Reverse Penny Drop `upi_intent` -> Live Consultant Payout + UTR check).
+3. When cutting over to Live Mode (`rzp_live_*`), follow the canonical checklist `docs/finance/70-operations/07-go-live-checklist.md`: the live ₹1 collection tests in 1.6 (checkout and full refund, no tax invoice while unregistered), the ₹1 reverse penny drop in 2.1, and the ₹250 payout canary in 2.3 (the consultant rail mints no payout below ₹250, so no payout is tested at ₹1). If anything goes wrong, roll back with 1.8, which keeps the live keys; never switch back to test keys after a live payment.
