@@ -33,7 +33,8 @@
  *   AppointmentWaitlist and WindowBackupInterest rows → deleted.
  *   Referral.ipHash and userAgent of the referred user → NULL.
  *
- *   PayoutAccount holder name, bank name, last-4, IFSC and UPI id → NULL;
+ *   PayoutAccount holder name, bank name, last-4, IFSC, UPI id and the bank's
+ *   registered name → NULL; an administrator's name-check reason → "Erased";
  *   the RazorpayX fund account and contact are deactivated, and the
  *   buyer's Razorpay saved-card tokens are deleted (#1771 rows 1 and 5).
  *
@@ -1388,6 +1389,14 @@ export async function scrubUser(
           upiId: null,
           bankRegisteredName: null,
         },
+      });
+      // An administrator's free text may quote names; the decision, who made it and when stay as the money record.
+      await tx.payoutAccount.updateMany({
+        where: {
+          id: { in: payoutAccounts.map((a) => a.id) },
+          nameDecisionReason: { not: null },
+        },
+        data: { nameDecisionReason: "Erased" },
       });
     }
 
