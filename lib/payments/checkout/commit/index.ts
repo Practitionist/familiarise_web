@@ -284,14 +284,33 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             );
         }
 
-        // A seat confirmed here never sees a capture, so its booked notice is keyed on the join this commit wrote.
-        const seatJoin =
+        const seatType = validatedData.appointmentType;
+        const confirmedSeat =
           skipPayment &&
           createdAppointment &&
-          (validatedData.appointmentType === "WEBINAR" ||
-            validatedData.appointmentType === "CLASS")
-            ? await readSeatJoin(tx, createdAppointment.id, userId)
+          (seatType === "WEBINAR" || seatType === "CLASS")
+            ? {
+                appointmentId: createdAppointment.id,
+                appointmentType: seatType,
+              }
             : null;
+        // A seat confirmed here never sees a capture, so its booked notice is keyed on the join this commit wrote.
+        const stageConfirmedSeatNotice = async () => {
+          if (!confirmedSeat) return null;
+          const join = await readSeatJoin(
+            tx,
+            confirmedSeat.appointmentId,
+            userId,
+          );
+          return join
+            ? stageSeatNoticeTx(tx, {
+                ...confirmedSeat,
+                userId,
+                join,
+                prepared: preparedSeatNotice,
+              })
+            : null;
+        };
         const payment = await writeCheckoutPayment(tx, input, {
           createdAppointment,
           bookedPlan,
@@ -300,27 +319,13 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           seatHeldAt,
           eventPricePaise,
         });
-        // No capture follows a seat confirmed here, so its booked notice commits with the join.
-        const seatNotice =
-          seatJoin &&
-          createdAppointment &&
-          (validatedData.appointmentType === "WEBINAR" ||
-            validatedData.appointmentType === "CLASS")
-            ? await stageSeatNoticeTx(tx, {
-                appointmentId: createdAppointment.id,
-                userId,
-                appointmentType: validatedData.appointmentType,
-                join: seatJoin,
-                prepared: preparedSeatNotice,
-              })
-            : null;
         // A rejoined free seat revived on its earlier payment, whose legs and earnings already exist.
         if (payment.rejoined) {
           return {
             appointmentId: createdAppointment?.id,
             paymentId: payment.id,
             reusedPaymentIntent: payment.reusedPaymentIntent,
-            bookedNotice: seatNotice,
+            bookedNotice: await stageConfirmedSeatNotice(),
             holdExpiresAt: payment.expiresAt,
             creditsApplied: 0,
             creditNotices: {},
@@ -343,6 +348,8 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             payment,
           });
         await recordSynchronousEarnings(tx, input, { payment, skipPayment });
+        // Every notice is staged after the commit's last refusal.
+        const seatNotice = await stageConfirmedSeatNotice();
         // A consultation confirmed here never sees a capture; a subscription is announced when placed.
         const consultationNotice =
           skipPayment &&

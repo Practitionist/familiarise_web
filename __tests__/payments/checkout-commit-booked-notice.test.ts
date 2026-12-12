@@ -95,6 +95,7 @@ import { Prisma } from "@prisma/client";
 import { commitCheckout } from "../../lib/payments/checkout/commit";
 import type { CheckoutCommitInput } from "../../lib/payments/checkout/commit/types";
 import { checkoutDeadline } from "../../lib/payments/checkout/request-deadline";
+import { recordCheckoutUtilization } from "../../lib/payments/checkout/commit/org-utilization";
 
 const CONSULTATION_BUNDLE = { bells: [{ id: "bell-c" }] };
 const SEAT_BUNDLE = { bells: [{ id: "bell-s" }] };
@@ -213,6 +214,18 @@ it("a WALLET subscription stages no booked notice until its sessions are placed"
   expect(stageConsultationNoticeTx).not.toHaveBeenCalled();
   expect(stageSeatNoticeTx).not.toHaveBeenCalled();
   expect(result.bookedNotice).toBeNull();
+});
+
+it("a WALLET webinar seat the programme refuses after its seat write stages no booked notice", async () => {
+  jest
+    .mocked(recordCheckoutUtilization)
+    .mockRejectedValueOnce(new Error("programme cap exhausted"));
+
+  await expect(commit("WEBINAR", { isOrgWalletPayment: true })).rejects.toThrow(
+    "programme cap exhausted",
+  );
+
+  expect(stageSeatNoticeTx).not.toHaveBeenCalled();
 });
 
 it("a write conflict's rolled-back notice is replaced by the retry's", async () => {
