@@ -90,6 +90,7 @@ import {
 } from "@/lib/payments/billing/org-invoice-settlement";
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
+import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
 import { revokeStandaloneSaleEntitlement } from "@/lib/payments/digital-product-entitlement";
 import {
   applyReversal,
@@ -2120,7 +2121,9 @@ export async function settleWonDispute(
  * LOST / CHARGE_REFUNDED: settle on the lost amount, never above the disputed
  * amount, reversing that fraction of `payment.amountPaise` from every share on
  * integers, then release this dispute's hold, so a partial loss leaves the rest
- * payable. A share goes REFUNDED only once its whole amount is reversed.
+ * payable. A plan's tranches bear the same total in the refund order
+ * (`allocateCycleClawback`): undelivered first, paid last. A share goes
+ * REFUNDED only once its whole amount is reversed.
  * Callers run it once, on the CAS that moves the dispute to its verdict.
  */
 export async function settleLostDispute(
@@ -2167,6 +2170,8 @@ export async function settleLostDispute(
       expertProfileId: true,
       payoutId: true,
       status: true,
+      cycleOrdinal: true,
+      holdUntilAt: true,
       // Only a COMPLETED payout has cash to claw back; gross `amountPaise` and
       // `tdsAmountPaise` scale the recovery to NET.
       payout: {
@@ -2188,11 +2193,28 @@ export async function settleLostDispute(
     { expertProfileId: string; amountPaise: number }
   >();
   const consultantClawbackKeys: string[] = [];
+  // The per-row proportion, capped at what each row still holds, is the total a plan's tranches bear.
+  const cappedLostShareOf = (e: (typeof lostConsultantEarnings)[number]) =>
+    Math.min(
+      lostShareOf(e.expertSharePaise),
+      Math.max(0, e.expertSharePaise - e.refundedSharePaise),
+    );
+  const trancheRows = lostConsultantEarnings.filter(
+    (e) => typeof e.cycleOrdinal === "number",
+  );
+  const trancheAbsorb = new Map(
+    allocateCycleClawback(
+      trancheRows,
+      trancheRows.reduce((total, e) => total + cappedLostShareOf(e), 0),
+    ).map((a) => [a.id, a.absorbPaise] as const),
+  );
   for (const earning of lostConsultantEarnings) {
     const { reversedPaise: reversalNow } = await applyCappedEarningReversal(
       tx,
       earning,
-      lostShareOf(earning.expertSharePaise),
+      typeof earning.cycleOrdinal === "number"
+        ? (trancheAbsorb.get(earning.id) ?? 0)
+        : lostShareOf(earning.expertSharePaise),
       LOST_REVERSIBLE,
     );
     const consultantReversalApplied = reversalNow > 0;
