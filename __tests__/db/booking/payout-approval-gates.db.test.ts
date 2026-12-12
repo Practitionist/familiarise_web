@@ -75,6 +75,8 @@ jest.mock("../../../lib/payments/payouts/payout-controls", () => {
   };
 });
 
+import { createRunFailureReporter } from "../../../lib/observability/run-failures";
+import { debitAccountFingerprint } from "../../../lib/payments/payouts/razorpay-payouts";
 import {
   approvePayout,
   createInstantPayout,
@@ -83,6 +85,7 @@ import {
   InstantPayoutError,
   processApprovedPayouts,
   processPayoutById,
+  retryStagedConsultantPayout,
 } from "../../../lib/payments/payouts/payout-service";
 import {
   bypassDailyPayoutCaps,
@@ -811,6 +814,45 @@ describe("the daily caps", () => {
     expect(
       (await payoutOf(second)).tdsDeductedAt!.getTime(),
     ).toBeGreaterThanOrEqual(AFTER_IST_MIDNIGHT.getTime());
+  });
+
+  it("a staged payout first sent on an earlier day is retried without today's caps and counts on its own day (the current rule)", async () => {
+    atTime(TEN_AM_IST);
+    await setControls({
+      autoApproveLimitPaise: rupees(1_00_000),
+      perPayoutCapPaise: null,
+      expertDailyCapPaise: rupees(10_000),
+    });
+    const a = await trustedExpert();
+    expect(await processPayoutById(await approved(a, 9_000))).toMatchObject({
+      success: true,
+    });
+    const staged = await approved(a, 6_000);
+    const yesterday = new Date(Date.now() - DAY_MS);
+    await prisma.expertPayout.update({
+      where: { id: staged },
+      data: {
+        status: "PROCESSING",
+        netAmountPaise: BigInt(rupees(6_000)),
+        tdsAmountPaise: BigInt(0),
+        tdsDeductedAt: yesterday,
+        debitAccountHash: debitAccountFingerprint(),
+      },
+    });
+    await prisma.$executeRaw`UPDATE "ExpertPayout" p SET "sentFundAccountId" = acc."razorpayFundAccId" FROM "PayoutAccount" acc WHERE acc.id = p."payoutAccountId" AND p.id = ${staged}`;
+    await prisma.$executeRaw`UPDATE "PayoutAccount" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE "expertProfileId" = ${a}`;
+    createPayout.mockClear();
+
+    const retry = await retryStagedConsultantPayout(
+      staged,
+      createRunFailureReporter("payments"),
+    );
+
+    expect(retry).toMatchObject({ kind: "sent" });
+    expect(createPayout.mock.calls.map(([body]) => body.referenceId)).toEqual([
+      staged,
+    ]);
+    expect(await sentTodayPaise(prisma, new Date(), a)).toBe(rupees(9_000));
   });
 });
 
