@@ -130,22 +130,35 @@ function wordSimilarity(a: string, b: string): number {
   return 0;
 }
 
-/** Pairs each word with at most one word of the other name, best pairs first, in any order. */
+/** Above this many words on the shorter side no pairing is searched, and the names score as unpaired. */
+const MAX_PAIRED_WORDS = 12;
+
+/**
+ * The best total similarity over every way of pairing each word with at most one word of the
+ * other name, so neither name's word order changes it.
+ */
 function pairedSimilarity(left: string[], right: string[]): number {
-  const pairs = left.flatMap((a, i) =>
-    right.map((b, j) => ({ i, j, similarity: wordSimilarity(a, b) })),
-  );
-  pairs.sort((x, y) => y.similarity - x.similarity || x.i - y.i || x.j - y.j);
-  const usedLeft = new Set<number>();
-  const usedRight = new Set<number>();
-  let total = 0;
-  for (const { i, j, similarity } of pairs) {
-    if (similarity === 0 || usedLeft.has(i) || usedRight.has(j)) continue;
-    usedLeft.add(i);
-    usedRight.add(j);
-    total += similarity;
+  const [many, few] =
+    left.length >= right.length ? [left, right] : [right, left];
+  if (few.length > MAX_PAIRED_WORDS) return 0;
+  // best[mask]: the best total with exactly the words of `few` in `mask` paired so far.
+  let best = new Array<number>(1 << few.length).fill(-1);
+  best[0] = 0;
+  for (const word of many) {
+    const similarities = few.map((other) => wordSimilarity(word, other));
+    const next = [...best];
+    for (let mask = 0; mask < best.length; mask++) {
+      if (best[mask] < 0) continue;
+      similarities.forEach((similarity, j) => {
+        const paired = mask | (1 << j);
+        if (paired !== mask && similarity > 0)
+          next[paired] = Math.max(next[paired], best[mask] + similarity);
+      });
+    }
+    best = next;
   }
-  return total;
+  // Every similarity is a whole number of tenths, so the sum is too whatever order it was added in.
+  return Math.round(Math.max(...best) * 10) / 10;
 }
 
 /** The score of a bank name against a PAN name; null when either has no letters. */

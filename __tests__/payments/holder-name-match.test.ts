@@ -55,3 +55,42 @@ it.each([
     nameMatchScore,
   });
 });
+
+it("pairs the words for the best total, so the PAN name's word order does not change the score", () => {
+  expect(holderNameScore("RAM RAJ KUMAR", "R RAMESH KUMAR")).toBe(67);
+  expect(holderNameScore("RAJ RAM KUMAR", "R RAMESH KUMAR")).toBe(67);
+});
+
+/** Every order of a name's words. */
+function orders(name: string): string[] {
+  const words = name.split(" ");
+  if (words.length === 1) return words;
+  return words.flatMap((word, i) =>
+    orders([...words.slice(0, i), ...words.slice(i + 1)].join(" ")).map(
+      (rest) => `${word} ${rest}`,
+    ),
+  );
+}
+
+it.each([
+  ["RAM RAJ KUMAR", "R RAMESH KUMAR"],
+  ["Rajesh Kumar Sharma", "R K SHARMA"],
+  ["Mohammed Irfan Khan", "MOHD I KHAN"],
+  ["Sunita Devi Rao", "SUNITA D RAO"],
+  ["Rajesh Kumar", "RAKESH KUMAAR"],
+])("no order of the words of %s or %s changes their score", (pan, bank) => {
+  const scores = new Set(
+    orders(pan).flatMap((p) => orders(bank).map((b) => holderNameScore(p, b))),
+  );
+  expect([...scores]).toEqual([holderNameScore(pan, bank)]);
+});
+
+it("scores two names of over twelve words each as unpaired unless they are the same", () => {
+  const words =
+    "Anand Bala Chandra Dev Esha Farid Gita Hari Indu Jaya Kiran Lata Mohan".split(
+      " ",
+    );
+  const long = words.join(" ");
+  expect(holderNameScore(long, [...words].reverse().join(" "))).toBe(0);
+  expect(holderNameScore(long, long.toUpperCase())).toBe(100);
+});
