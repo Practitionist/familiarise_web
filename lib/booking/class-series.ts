@@ -32,7 +32,7 @@ import {
   handRefundPaidSchema,
   topUpDoorKey,
 } from "@/lib/payments/operations/top-up-record";
-import { classSessionsSold, soldAsOwedMiss } from "./class-enrolment";
+import { BookingRuleError } from "./booking-rule-error";
 import { HOST_ATTRIBUTED_OUTCOMES } from "./session-outcome";
 import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
 import { isNegativeMoneyOutcome, missedAt } from "./misses";
@@ -52,10 +52,6 @@ export interface LedgerOccurrence {
   outcome?: OccurrenceOutcome | null;
   /** A negative verdict's confirmation; a void whose verdict is unconfirmed is not yet a series miss. */
   outcomeConfirmedAt?: Date | null;
-  /** When a miss was made up or its seats refunded: what a seat bought before it was sold. */
-  seatsSettledAt?: Date | null;
-  /** A make-up written after a seat was bought was not part of what it was sold. */
-  createdAt?: Date;
 }
 
 /** #1569 — host-cancelled or voided: owed a make-up or a refund, never delivered. */
@@ -109,72 +105,43 @@ const isLiveAhead = (o: LedgerOccurrence, now: Date) =>
 const isInProgress = (o: LedgerOccurrence, now: Date) =>
   o.completionStatus === "SCHEDULED" && o.startsAt <= now && o.endsAt > now;
 
-/** A released row awaits its new time and a cancelled one runs nothing: neither has begun. */
-const BEGUN_EXCEPT = new Set<OccurrenceCompletionStatus>([
-  "CANCELLED",
-  "RESCHEDULED",
-]);
+/** A class seat with no stored list of the sessions it was sold: its money is left to a person. */
+export const SEAT_SESSIONS_UNKNOWN_MESSAGE =
+  "We can't work out this seat's refund automatically. Our team has been told and will sort it out.";
 
-/** A ledger row as the shared enrolment rule reads it. */
-const enrolmentRow = (o: LedgerOccurrence) => ({
-  ...o,
-  hostCancelledAt: o.hostCancelledAt ?? null,
-  voidedAt: o.voidedAt ?? null,
-  seatsSettledAt: o.seatsSettledAt ?? null,
-  outcome: o.outcome ?? null,
-  outcomeConfirmedAt: o.outcomeConfirmedAt ?? null,
-});
-
-/**
- * The session numbers a seat with a stored count was sold, from what checkout
- * sold at its join time (`classSessionsSold`). A seat bought before a miss
- * owed then was sold counts it without that miss and with any lapsed session
- * ahead; whichever reading its stored count matches is the seat's, the older
- * on a tie. Null for a legacy seat, or a count neither reading gives.
- */
-export function seatSoldOrdinals(args: {
-  N: number;
-  joinedAt: Date;
-  occurrences: LedgerOccurrence[];
-  sessionsPurchased?: number | null;
-}): ReadonlySet<number> | null {
-  const bought = args.sessionsPurchased;
-  if (!bought) return null;
-  const at = args.joinedAt;
-  const { sold } = classSessionsSold(args.occurrences.map(enrolmentRow), at);
-  const now = new Set(sold.map((o) => o.ordinal));
-  const owedBefore = new Set(
-    sold
-      .filter((o) => soldAsOwedMiss(o) && o.startsAt <= at)
-      .map((o) => o.ordinal),
-  );
-  const lapsedAhead = args.occurrences
-    .filter(
-      (o) =>
-        o.startsAt > at && (o.createdAt ?? at) <= at && !now.has(o.ordinal),
-    )
-    .map((o) => o.ordinal);
-  const before = new Set([
-    ...[...now].filter((n) => !owedBefore.has(n)),
-    ...lapsedAhead,
-  ]);
-  if (bought === now.size && now.size !== before.size) return now;
-  if (bought === before.size) return before;
-  return null;
+/** The class session numbers a seat was sold, or a typed refusal when it stores none. */
+export function storedSessionsSold(seat: {
+  sessionsSold?: readonly number[] | null;
+}): readonly number[] {
+  const list = seat.sessionsSold ?? [];
+  if (list.length === 0) {
+    throw new BookingRuleError(
+      "SEAT_SESSIONS_UNKNOWN",
+      SEAT_SESSIONS_UNKNOWN_MESSAGE,
+    );
+  }
+  return list;
 }
 
-/** The ledger for one seat, from its sessions. Pure. */
+/**
+ * The ledger for one seat, from its sessions. Pure. A class seat holds the
+ * sessions its stored list names; a seat with no list (a webinar's one session,
+ * or the back-office display of a class seat stored before the list) holds
+ * every session that starts after it joined.
+ */
 export function seatLedgerFrom(args: {
   N: number;
   amountPaise: bigint | number;
   joinedAt: Date;
   occurrences: LedgerOccurrence[];
   now: Date;
-  /** #1819 — the stored fact; null on a legacy seat, which falls back to the derivation. */
+  /** The class session numbers the seat was sold. */
+  sessionsSold?: readonly number[] | null;
+  /** The count stored with them; the unit's divisor on a seat with no list. */
   sessionsPurchased?: number | null;
 }): SeatLedger {
   const { N, joinedAt, now } = args;
-  const sold = seatSoldOrdinals(args);
+  const sold = args.sessionsSold?.length ? new Set(args.sessionsSold) : null;
   const held = args.occurrences.filter((o) =>
     sold ? sold.has(o.ordinal) : o.startsAt > joinedAt,
   );
@@ -191,7 +158,8 @@ export function seatLedgerFrom(args: {
       (o) => o.ordinal,
     ),
   );
-  const heldCount = args.sessionsPurchased || Math.min(N, ordinals.size) || N;
+  const heldCount =
+    sold?.size || args.sessionsPurchased || Math.min(N, ordinals.size) || N;
   const deliveredHeld = Math.min(delivered.length, heldCount);
   const inProgressHeld = Math.min(inProgress.length, heldCount - deliveredHeld);
   return {
@@ -213,42 +181,6 @@ export function seatLedgerFrom(args: {
 }
 
 /**
- * The sessions a seat was sold, fixed at purchase: its stored count, or for a
- * seat without one what checkout would have sold at `joinedAt` (the plan's
- * sessions less those already begun). It never moves with rows placed later.
- */
-function sessionsSoldAt(args: {
-  N: number;
-  joinedAt: Date;
-  occurrences: LedgerOccurrence[];
-  sessionsPurchased?: number | null;
-}): number {
-  if (args.sessionsPurchased) return args.sessionsPurchased;
-  // Checkout's count before it stored one: the plan less the sessions begun, a
-  // cancelled one counting as begun unless its make-up was ahead.
-  const at = args.joinedAt;
-  const madeUpAhead = new Set(
-    args.occurrences
-      .filter((o) => o.startsAt > at && !BEGUN_EXCEPT.has(o.completionStatus))
-      .map((o) => o.ordinal),
-  );
-  const begun = new Set(
-    args.occurrences
-      .filter(
-        (o) =>
-          o.startsAt <= at &&
-          (!BEGUN_EXCEPT.has(o.completionStatus) ||
-            (o.completionStatus === "CANCELLED" &&
-              !madeUpAhead.has(o.ordinal))),
-      )
-      .map((o) => o.ordinal),
-  );
-  const sold =
-    args.occurrences.length === 0 ? 0 : Math.max(0, args.N - begun.size);
-  return sold || args.N || 1;
-}
-
-/**
  * What a seat released at `releasedAt` is owed for what it was not delivered:
  * its amount less one unit per held session that had ended by then. A session
  * under way at the release, and any the class held afterwards, is not
@@ -256,15 +188,17 @@ function sessionsSoldAt(args: {
  */
 export function releasedSeatRefundPaise(args: {
   N: number;
+  /** A class seat is sized only from its stored list. */
+  isClass: boolean;
   amountPaise: bigint | number;
   joinedAt: Date;
   occurrences: LedgerOccurrence[];
-  sessionsPurchased?: number | null;
+  sessionsSold?: readonly number[] | null;
   releasedAt: Date;
 }): { refundPaise: bigint; deliveredHeld: number } {
   const { unitPaise, deliveredHeld } = seatLedgerFrom({
     ...args,
-    sessionsPurchased: sessionsSoldAt(args),
+    sessionsSold: args.isClass ? storedSessionsSold(args) : null,
     now: args.releasedAt,
   });
   const left = BigInt(args.amountPaise) - unitPaise * BigInt(deliveredHeld);
@@ -336,8 +270,6 @@ const LEDGER_OCCURRENCE_SELECT = {
   voidedAt: true,
   outcome: true,
   outcomeConfirmedAt: true,
-  seatsSettledAt: true,
-  createdAt: true,
 } as const;
 
 /** A seat's ledger counts confirmed, untombstoned rows only. */
@@ -352,7 +284,7 @@ export async function seatLedger(
   seat: {
     appointmentId: string;
     createdAt: Date;
-    sessionsPurchased?: number | null;
+    sessionsSold: readonly number[];
   },
   amountPaise: bigint | number,
   now = new Date(),
@@ -374,7 +306,8 @@ export async function seatLedger(
     joinedAt: seat.createdAt,
     occurrences,
     now,
-    sessionsPurchased: seat.sessionsPurchased,
+    // A class seat is read only from the sessions it stores.
+    sessionsSold: appointment?.class ? storedSessionsSold(seat) : null,
   });
 }
 
@@ -382,7 +315,9 @@ export async function seatLedger(
 export async function seatSessionsByAppointment(
   db: Pick<Tx, "appointment" | "appointmentOccurrence">,
   appointmentIds: readonly string[],
-): Promise<Map<string, { N: number; occurrences: LedgerOccurrence[] }>> {
+): Promise<
+  Map<string, { N: number; isClass: boolean; occurrences: LedgerOccurrence[] }>
+> {
   const ids = [...new Set(appointmentIds)];
   // Sequential: the caller's transaction runs one statement at a time.
   const appointments = await db.appointment.findMany({
@@ -398,13 +333,16 @@ export async function seatSessionsByAppointment(
   });
   const sessions = new Map<
     string,
-    { N: number; occurrences: LedgerOccurrence[] }
+    { N: number; isClass: boolean; occurrences: LedgerOccurrence[] }
   >();
   for (const id of ids) {
     const occurrences = rows.filter((o) => o.appointmentId === id);
-    const planSize = appointments.find((a) => a.id === id)?.class?.classPlan
-      ?.totalSessions;
-    sessions.set(id, { N: planSize ?? occurrences.length, occurrences });
+    const cls = appointments.find((a) => a.id === id)?.class;
+    sessions.set(id, {
+      N: cls?.classPlan?.totalSessions ?? occurrences.length,
+      isClass: !!cls,
+      occurrences,
+    });
   }
   return sessions;
 }

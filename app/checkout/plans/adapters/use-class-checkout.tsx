@@ -231,9 +231,8 @@ export function useClassCheckout(
             <div className="text-muted-foreground">You are buying</div>
             <div className="text-right">
               {sessionsBoughtLabel(
-                batch.enrolment.remaining,
+                batch.enrolment.soldOrdinals,
                 batch.enrolment.N,
-                batch.enrolment.nextOrdinal,
               )}
             </div>
           </div>

@@ -53,12 +53,7 @@ import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
-import {
-  seatLedger,
-  seatSessionsByAppointment,
-  seatSoldOrdinals,
-  type LedgerOccurrence,
-} from "@/lib/booking/class-series";
+import { seatLedger } from "@/lib/booking/class-series";
 import {
   seatJoinedAt,
   seatSessionClaim,
@@ -384,17 +379,11 @@ async function settleOne(
       createdAt: true,
     },
   });
-  // A class seat is owed the session only when it was sold it.
-  const series = session.appointment.class
-    ? (await seatSessionsByAppointment(prisma, [session.appointmentId])).get(
-        session.appointmentId,
-      )
-    : undefined;
   let pending = 0;
   for (const payment of payments) {
     // Unstamped, the session stays due for the run that took the lease over.
     if (signal.aborted) return false;
-    const outcome = await settleSeat(session, payment, series);
+    const outcome = await settleSeat(session, payment);
     if (outcome === null) pending += 1;
     else if (outcome) result.refunded += 1;
   }
@@ -414,7 +403,6 @@ type SeatPayment = {
 async function settleSeat(
   session: CancelledSession,
   payment: SeatPayment & { createdAt: Date },
-  series?: { N: number; occurrences: LedgerOccurrence[] },
 ): Promise<boolean | null> {
   const seat = await prisma.appointmentParticipant.findFirst({
     where: {
@@ -430,20 +418,29 @@ async function settleSeat(
       status: true,
       createdAt: true,
       holdStartedAt: true,
-      sessionsPurchased: true,
+      sessionsSold: true,
     },
   });
   if (!seat) return false;
   const joinedAt = seatJoinedAt(seat, payment);
-  const sold = series
-    ? seatSoldOrdinals({
-        ...series,
-        joinedAt,
-        sessionsPurchased: seat.sessionsPurchased,
-      })
-    : null;
-  const claim = sold
-    ? soldSessionClaim(sold.has(session.ordinal), seat.status)
+  const isClass = !!session.appointment.class;
+  // A paid class seat with no stored list is left unpaid and reported once per run, never guessed.
+  if (isClass && seat.sessionsSold.length === 0) {
+    runFailures.add(
+      "settle-cancelled-sessions.seat-sessions-unknown",
+      new Error("A paid class seat stores no sessions sold"),
+      {
+        occurrenceId: session.id,
+        paymentId: payment.id,
+        participantId: seat.id,
+      },
+      { level: "warning", expected: true },
+    );
+    return null;
+  }
+  // A class seat is owed the session only when it was sold it.
+  const claim = isClass
+    ? soldSessionClaim(seat.sessionsSold.includes(session.ordinal), seat.status)
     : seatSessionClaim(session, seat, payment);
   if (claim === "none") return false;
   if (claim === "human") {
@@ -454,17 +451,12 @@ async function settleSeat(
         session,
         payment,
         joinedAt,
-        seat.sessionsPurchased,
+        seat.sessionsSold,
       ),
     });
     return false;
   }
-  return refundSeatForSession(
-    session,
-    payment,
-    joinedAt,
-    seat.sessionsPurchased,
-  );
+  return refundSeatForSession(session, payment, joinedAt, seat.sessionsSold);
 }
 
 /** A seat sold the session is owed it; a paid seat still HELD is a human's call. */
@@ -505,7 +497,7 @@ async function seatUnitPaise(
   session: CancelledSession,
   payment: SeatPayment,
   joinedAt: Date,
-  sessionsPurchased: number | null,
+  sessionsSold: number[],
 ): Promise<number> {
   return session.appointment.class
     ? Number(
@@ -515,7 +507,7 @@ async function seatUnitPaise(
             {
               appointmentId: session.appointmentId,
               createdAt: joinedAt,
-              sessionsPurchased,
+              sessionsSold,
             },
             payment.amountPaise,
           )
@@ -558,7 +550,7 @@ async function refundSeatForSession(
   session: CancelledSession,
   payment: SeatPayment,
   joinedAt: Date,
-  sessionsPurchased: number | null,
+  sessionsSold: number[],
 ): Promise<boolean | null> {
   const dedupeKey = occurrenceRefundKey(session.id, payment.id);
   // A seat that skipped the make-up (E-3b) or a prior tick already carries it.
@@ -567,7 +559,7 @@ async function refundSeatForSession(
     session,
     payment,
     joinedAt,
-    sessionsPurchased,
+    sessionsSold,
   );
   const voided = session.completionStatus === OccurrenceCompletionStatus.VOIDED;
   const hostVoid =

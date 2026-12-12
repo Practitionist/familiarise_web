@@ -53,6 +53,7 @@ import {
   revokeEndedSeatAccess,
 } from "@/lib/stream/access-revocation";
 import { scheduleAfter } from "@/lib/api/after-safe";
+import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { notifySeatRemoved } from "./seat-removed-notice";
 import { refundStartedText } from "@/lib/notifications/refund-wording";
 import { BookingRuleError } from "./booking-rule-error";
@@ -91,6 +92,8 @@ type Seat = {
   refundWindowHours: number | null;
   /** The sessions this seat paid for; null on a legacy seat. */
   sessionsPurchased: number | null;
+  /** The class session numbers it was sold; empty on a webinar seat. */
+  sessionsSold: number[];
 };
 
 const HOUR_MS = 3_600_000;
@@ -281,7 +284,7 @@ export async function planSelfLeave(
     {
       appointmentId: seat.appointmentId,
       createdAt: joinedAt,
-      sessionsPurchased: seat.sessionsPurchased,
+      sessionsSold: seat.sessionsSold,
     },
     payment.amountPaise,
     now,
@@ -337,7 +340,7 @@ async function planSeriesExit(
     {
       appointmentId: seat.appointmentId,
       createdAt: joinedAt,
-      sessionsPurchased: seat.sessionsPurchased,
+      sessionsSold: seat.sessionsSold,
     },
     payment.amountPaise,
     now,
@@ -397,7 +400,8 @@ export async function quoteSeatLeave(
   userId: string,
   opts: { exit?: boolean } = {},
 ): Promise<SeatLeaveQuote> {
-  return prisma.$transaction(async (tx) => {
+  let unknownSeat: string | null = null;
+  const quote = await prisma.$transaction(async (tx) => {
     const seat = await tx.appointmentParticipant.findFirst({
       where: {
         appointment: eventFilter(kind, eventId),
@@ -411,6 +415,7 @@ export async function quoteSeatLeave(
         holdStartedAt: true,
         refundWindowHours: true,
         sessionsPurchased: true,
+        sessionsSold: true,
       },
     });
     if (!seat) return { seated: false } as const;
@@ -457,6 +462,7 @@ export async function quoteSeatLeave(
       };
     } catch (error) {
       if (!(error instanceof BookingRuleError)) throw error;
+      if (error.code === "SEAT_SESSIONS_UNKNOWN") unknownSeat = seat.id;
       return {
         ...base,
         refused: true,
@@ -466,6 +472,25 @@ export async function quoteSeatLeave(
         supportDecides: false,
       };
     }
+  });
+  if (unknownSeat) await reportSeatSessionsUnknown(unknownSeat);
+  return quote;
+}
+
+/** The one ops item for a paid class seat that stores no sessions sold: a person sizes its refund. */
+async function reportSeatSessionsUnknown(seatId: string): Promise<void> {
+  const correlationId = `seat-sessions-unknown:${seatId}`;
+  const seen = await prisma.systemEvent.findFirst({
+    where: { correlationId },
+    select: { id: true },
+  });
+  if (seen) return;
+  await recordSystemEvent({
+    category: "BOOKING",
+    severity: "WARN",
+    message: `Class seat ${seatId} stores no sessions sold; its refund needs a person`,
+    context: { seatId },
+    correlationId,
   });
 }
 
@@ -494,6 +519,7 @@ export async function leaveEventSeat(args: {
   });
   if (!eventAppointment) return null;
   const keyPrefix = args.exit ? "seat-exit" : "seat-leave";
+  let seenSeat: string | null = null;
   const released = await withAppointmentLock(eventAppointment.id, (lock) =>
     withSerializableRetry(async () => {
       await renewAppointmentLock(lock);
@@ -513,9 +539,11 @@ export async function leaveEventSeat(args: {
               holdStartedAt: true,
               refundWindowHours: true,
               sessionsPurchased: true,
+              sessionsSold: true,
             },
           });
           if (!seat) return null;
+          seenSeat = seat.id;
           const payment = await seatPayment(
             tx,
             args.kind,
@@ -633,7 +661,16 @@ export async function leaveEventSeat(args: {
         },
       );
     }),
-  );
+  ).catch(async (error: unknown) => {
+    if (
+      seenSeat &&
+      error instanceof BookingRuleError &&
+      error.code === "SEAT_SESSIONS_UNKNOWN"
+    ) {
+      await reportSeatSessionsUnknown(seenSeat);
+    }
+    throw error;
+  });
   if (!released) return null;
   // Scheduled before the refund, so a refund failure cannot drop the notice.
   await scheduleAfter(

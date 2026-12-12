@@ -97,6 +97,7 @@ export async function buildSupportContext(
         orderBy: { startsAt: "asc" },
         select: {
           id: true,
+          ordinal: true,
           startsAt: true,
           endsAt: true,
           isTentative: true,
@@ -165,6 +166,7 @@ export async function buildSupportContext(
   const nowMs = Date.now();
   const runs = liveOccurrencesOf(appt.occurrences).map((row) => ({
     id: row.id,
+    ordinal: row.ordinal,
     startsAt: new Date(row.startsAt),
     endsAt: new Date(row.endsAt),
   }));

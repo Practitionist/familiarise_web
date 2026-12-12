@@ -523,6 +523,7 @@ async function seedDisputableSeat() {
         status: "CONFIRMED",
         paymentId: payment.id,
         sessionsPurchased: 8,
+        sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8],
         createdAt: boughtAt,
       },
     ],

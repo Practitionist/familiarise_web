@@ -24,14 +24,14 @@ export interface EnrolmentSession {
   /** A negative void is owed only from its verdict's confirmation. */
   outcome: OccurrenceOutcome | string | null;
   outcomeConfirmedAt: Date | string | null;
-  /** When the row was written; absent, it is taken to exist at any instant asked about. */
-  createdAt?: Date | string;
 }
 
 export interface EnrolmentQuote {
   N: number;
   /** The sessions a seat bought now pays for: {@link classSessionsSold}. */
   remaining: number;
+  /** Their session numbers, the list the seat stores. */
+  soldOrdinals: number[];
   /** The ordinal of the next session to start. */
   nextOrdinal: number;
   /** The last ordinal a learner may still join before, after clamping. */
@@ -73,30 +73,9 @@ const owedSince = (s: EnrolmentSession): number | null =>
       ? ms(s.outcomeConfirmedAt)
       : ms(s.voidedAt);
 
-/** A miss still owed its make-up or its refund. */
-const owedMiss = (s: EnrolmentSession) => isMissRow(s) && !s.seatsSettledAt;
-
-/**
- * A row as it stood at `at`, or null when it was written later: a miss not yet
- * owed then is the session it was (still to run, or held), and a settlement
- * stamped later is not yet made.
- */
-function rowAt(s: EnrolmentSession, at: number): EnrolmentSession | null {
-  if (s.deletedAt || (ms(s.createdAt) ?? at) > at) return null;
-  if (!isMissRow(s)) return s;
-  const since = owedSince(s);
-  if (since === null || since > at) {
-    const held = new Date(s.startsAt).getTime() <= at;
-    return {
-      ...s,
-      completionStatus: held ? "COMPLETED" : "SCHEDULED",
-      hostCancelledAt: null,
-      voidedAt: null,
-      seatsSettledAt: null,
-    };
-  }
-  return (ms(s.seatsSettledAt) ?? at) > at ? { ...s, seatsSettledAt: null } : s;
-}
+/** A miss still owed its make-up or its refund; a void awaiting its verdict is not yet owed. */
+const owedMiss = (s: EnrolmentSession) =>
+  isMissRow(s) && !s.seatsSettledAt && owedSince(s) !== null;
 
 /**
  * What a seat bought at `now` is sold, one row per session number: every
@@ -110,53 +89,44 @@ export function classSessionsSold<T extends EnrolmentSession>(
   now: Date,
 ): { sold: T[]; started: number; placed: number } {
   const at = now.getTime();
-  const live = sessions.flatMap((row) => {
-    const view = rowAt(row, at);
-    return view ? [{ row, view, key: sessionKey(row) }] : [];
-  });
+  const live = sessions.filter((s) => !s.deletedAt);
   const isPast = (s: EnrolmentSession) => new Date(s.startsAt).getTime() <= at;
   const ranOrRuns = (s: EnrolmentSession) =>
     runs(s) && s.completionStatus !== "RESCHEDULED";
-  // A settled miss is gone for a new seat unless its make-up is ahead.
+  // A miss no longer owed is gone for a new seat unless its make-up is ahead.
   const madeUpAhead = new Set(
-    live
-      .filter(({ view }) => !isPast(view) && ranOrRuns(view))
-      .map((l) => l.key),
+    live.filter((s) => !isPast(s) && ranOrRuns(s)).map(sessionKey),
   );
   const started = new Set(
     live
       .filter(
-        ({ view, key }) =>
-          isPast(view) &&
-          (runs(view)
-            ? ranOrRuns(view)
-            : !owedMiss(view) && !madeUpAhead.has(key)),
+        (s) =>
+          isPast(s) &&
+          (runs(s)
+            ? ranOrRuns(s)
+            : !owedMiss(s) && !madeUpAhead.has(sessionKey(s))),
       )
-      .map((l) => l.key),
+      .map(sessionKey),
   );
   const placed = new Set(
-    live.filter(({ view }) => runs(view) || isMissRow(view)).map((l) => l.key),
+    live.filter((s) => runs(s) || isMissRow(s)).map(sessionKey),
   );
   // Per number: a live row over a released one over an owed miss.
   const rank = (s: EnrolmentSession) =>
     !runs(s) ? 0 : s.completionStatus === "RESCHEDULED" ? 1 : 2;
-  const byKey = new Map<number, { row: T; view: EnrolmentSession }>();
-  for (const { row, view, key } of live) {
-    if (started.has(key) || (!runs(view) && !owedMiss(view))) continue;
+  const byKey = new Map<number, T>();
+  for (const s of live) {
+    const key = sessionKey(s);
+    if (started.has(key) || (!runs(s) && !owedMiss(s))) continue;
     const kept = byKey.get(key);
-    if (!kept || rank(view) > rank(kept.view)) byKey.set(key, { row, view });
+    if (!kept || rank(s) > rank(kept)) byKey.set(key, s);
   }
   return {
-    sold: [...byKey.entries()]
-      .sort(([a], [b]) => a - b)
-      .map(([, { row }]) => row),
+    sold: [...byKey.entries()].sort(([a], [b]) => a - b).map(([, s]) => s),
     started: started.size,
     placed: placed.size,
   };
 }
-
-/** Whether a row a seat was sold is a miss still owed, not a session that runs. */
-export const soldAsOwedMiss = (s: EnrolmentSession) => !runs(s);
 
 /** The batch's enrolment state and price at `now`. */
 export function classEnrolmentFrom(args: {
@@ -173,6 +143,9 @@ export function classEnrolmentFrom(args: {
   // A session number no row ever placed is not sold, so the batch is not on sale.
   if (placed < N) return { state: "unscheduled", N };
   const remaining = Math.max(0, Math.min(sold.length, N - started));
+  const soldOrdinals = sold
+    .slice(sold.length - remaining)
+    .flatMap((s) => (s.ordinal ? [s.ordinal] : []));
   const nextOrdinal = started + 1;
   const cutoff = Math.min(Math.max(args.lateJoinUntilSession ?? 1, 1), N);
   const isLateJoin = remaining < N;
@@ -186,6 +159,7 @@ export function classEnrolmentFrom(args: {
       remaining > 0 && runsAhead && nextOrdinal <= cutoff ? "open" : "closed",
     N,
     remaining,
+    soldOrdinals,
     nextOrdinal,
     cutoff,
     basePaise,
@@ -209,18 +183,18 @@ export function classEnrolmentClosesAt(
 }
 
 /**
- * "Sessions 3–8 of 8" — the sessions a seat bought, for the invoice line and
- * the cards; from `firstOrdinal` with one not sold, "5 sessions from session 3 of 8".
+ * The sessions a seat was sold, for the checkout row and the invoice line:
+ * "Sessions 2–8 of 8" for a run, "5 sessions from session 3 of 8" otherwise.
  */
-export function sessionsBoughtLabel(
-  sessionsPurchased: number,
-  N: number,
-  firstOrdinal = N - sessionsPurchased + 1,
-) {
-  if (N - firstOrdinal + 1 > sessionsPurchased) {
-    return `${sessionsPurchased} sessions from session ${firstOrdinal} of ${N}`;
+export function sessionsBoughtLabel(ordinals: readonly number[], N: number) {
+  const sorted = [...ordinals].sort((a, b) => a - b);
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  if (first === undefined || last === undefined) return `${N} sessions`;
+  if (last - first + 1 !== sorted.length) {
+    return `${sorted.length} sessions from session ${first} of ${N}`;
   }
-  return firstOrdinal >= N
-    ? `Session ${N} of ${N}`
-    : `Sessions ${firstOrdinal}–${N} of ${N}`;
+  return first === last
+    ? `Session ${first} of ${N}`
+    : `Sessions ${first}–${last} of ${N}`;
 }

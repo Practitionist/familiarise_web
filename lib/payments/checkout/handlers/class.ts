@@ -143,13 +143,20 @@ export async function handleClassCheckout(
     organizationId: payerOrganizationId,
     seatRegistration: seatRegistrationFor(priorSeat, userId, "CLASS"),
   });
-  // The seat keeps the sessions it paid for, which fix its refund unit.
+  // The seat keeps the sessions it was sold, by number and count, in one write;
+  // every refund and holding reader reads this list.
+  const sessionsSold = [...new Set(enrolment.soldOrdinals)];
+  if (sessionsSold.length !== enrolment.remaining) {
+    throw new Error(
+      `Class ${data.eventId}: sold ${enrolment.remaining} sessions but numbered ${sessionsSold.length}`,
+    );
+  }
   await stampRecordedSeat(tx, {
     appointmentId: wrapper.id,
     userId,
     status: _skipPayment ? "CONFIRMED" : "HELD",
     kind: "CLASS",
-    data: { sessionsPurchased: enrolment.remaining },
+    data: { sessionsPurchased: enrolment.remaining, sessionsSold },
   });
 
   // The rows the seat was sold, an owed miss standing for its make-up.

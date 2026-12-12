@@ -624,7 +624,7 @@ const filed = (flowReason: string, requesterUserId: string): Row => ({
 
 /** A seat's times as `SEAT_HELD_SESSION_SELECT` reads them, its order created with it. */
 function seatTimes(createdAt: Date, holdStartedAt: Date | null = null) {
-  return { createdAt, holdStartedAt, payment: { createdAt } };
+  return { createdAt, holdStartedAt, sessionsSold: [], payment: { createdAt } };
 }
 
 /** A requester's live learner seat on the booking, as the confirmation CAS reads it. */

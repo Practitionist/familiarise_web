@@ -78,7 +78,10 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: async () => ({ class: { classPlan: { totalSessions: 4 } } }),
     },
     appointmentParticipant: {
-      findFirst: async () => ({ createdAt: new Date(Date.now() - 30 * DAY) }),
+      findFirst: async () => ({
+        createdAt: new Date(Date.now() - 30 * DAY),
+        sessionsSold: [1, 2, 3, 4],
+      }),
     },
     payment: {
       findFirst: async () => ({

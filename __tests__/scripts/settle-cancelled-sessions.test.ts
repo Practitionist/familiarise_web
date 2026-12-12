@@ -32,10 +32,6 @@ jest.mock("../../utils/appointmentlock", () => ({
 }));
 jest.mock("../../lib/booking/class-series", () => ({
   seatLedger: async () => ({ unitPaise: BigInt(10_000) }),
-  // No stored count on these seats: the claim falls back to the join time.
-  seatSessionsByAppointment: async () => new Map(),
-  seatSoldOrdinals: jest.requireActual("../../lib/booking/class-series")
-    .seatSoldOrdinals,
 }));
 
 const CLASS_SESSION = {
@@ -100,6 +96,8 @@ jest.mock("../../lib/prisma", () => ({
               id: "seat-1",
               status: state.seatStatus,
               createdAt: new Date("2026-08-01T00:00:00Z"),
+              // The class seat was sold every session, session 5 among them.
+              sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8],
             },
     },
     bookingStatusHistory: {

@@ -11,6 +11,12 @@ const DAY_MS = 24 * HOUR_MS;
 
 export type ClassShape = { price: number; sessions: number; delivered: number };
 
+/** A class seat's stored sale: `count` sessions, the last `count` of the class's `total`. */
+export const soldSessions = (count: number, total = count) => ({
+  sessionsPurchased: count,
+  sessionsSold: Array.from({ length: count }, (_, i) => total - count + i + 1),
+});
+
 /** Ten sessions at ₹100, three already delivered: the exit right needs 3 misses. */
 export const CLASS_UNDER_WAY: ClassShape = {
   price: 10_000,
@@ -92,7 +98,7 @@ export async function seatClassBuyer(
       role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
-      sessionsPurchased: shape.sessions,
+      ...soldSessions(shape.sessions),
       createdAt: boughtAt,
     },
   });

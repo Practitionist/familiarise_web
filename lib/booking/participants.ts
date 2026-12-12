@@ -127,6 +127,7 @@ export async function recordParticipants(
           organizationId: row.organizationId,
           refundWindowHours: null,
           sessionsPurchased: null,
+          sessionsSold: [],
           createdAt: holdStartedAt,
           holdStartedAt,
         },

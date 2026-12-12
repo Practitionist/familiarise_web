@@ -867,7 +867,7 @@ async function classSeatCreditBounds(
       createdAt: true,
       holdStartedAt: true,
       status: true,
-      sessionsPurchased: true,
+      sessionsSold: true,
     },
   });
   const joinedAt = seat ? seatJoinedAt(seat, payment) : payment.createdAt;
@@ -876,13 +876,13 @@ async function classSeatCreditBounds(
     {
       appointmentId,
       createdAt: joinedAt,
-      sessionsPurchased: seat?.sessionsPurchased,
+      sessionsSold: seat?.sessionsSold ?? [],
     },
     creditValue,
   );
   const seatLive = !!seat && !["CANCELLED", "REFUNDED"].includes(seat.status);
   const eligible = seatLive
-    ? await missedUnmadeSessions(tx, appointmentId, joinedAt)
+    ? await missedUnmadeSessions(tx, appointmentId, seat.sessionsSold)
     : Math.max(0, ledger.heldCount - ledger.deliveredHeld);
   return { ledger, eligible, seatLive };
 }
@@ -948,7 +948,7 @@ const LIVE_SESSION = new Set<string>(["SCHEDULED", "COMPLETED", "UNVERIFIED"]);
 async function missedUnmadeSessions(
   tx: Tx,
   appointmentId: string,
-  joinedAt: Date,
+  sessionsSold: readonly number[],
 ): Promise<number> {
   const rows = await tx.appointmentOccurrence.findMany({
     where: { appointmentId, isTentative: false, deletedAt: null },
@@ -967,7 +967,7 @@ async function missedUnmadeSessions(
       // #1569 — a voided session is a miss exactly like a host cancel.
       (o.hostCancelledAt || o.voidedAt) &&
       !o.seatsSettledAt &&
-      o.startsAt > joinedAt &&
+      sessionsSold.includes(o.ordinal) &&
       !rows.some(
         (m) =>
           m.id !== o.id &&

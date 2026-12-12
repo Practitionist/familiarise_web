@@ -250,8 +250,15 @@ async function readParties(
   const shape = row ? bookingOf(row) : null;
   if (!row || !shape) return null;
   const hosts = sessionHostUserIds(row, session);
+  // A class seat held the session when its stored list names the session's number.
+  const occurrence = await prisma.appointmentOccurrence.findUnique({
+    where: { id: session.occurrenceId },
+    select: { ordinal: true },
+  });
   const heldSeats = row.participants.filter(
-    (p) => !hosts.includes(p.userId) && seatHeldSession(p, { startsAt }),
+    (p) =>
+      !hosts.includes(p.userId) &&
+      seatHeldSession(p, { startsAt, ordinal: occurrence?.ordinal }),
   );
   const learners = heldSeats.map((p) => p.userId);
   const ids = [...new Set([...hosts, ...learners])];

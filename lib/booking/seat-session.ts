@@ -28,9 +28,10 @@ export function seatJoinedAt(
 /** {@link seatHeldSession} as a filter on a seat row, for a write that must re-decide it. */
 export function seatHeldSessionWhere(session: {
   startsAt: Date;
+  ordinal?: number;
 }): Prisma.AppointmentParticipantWhereInput {
   const before = { lt: session.startsAt };
-  return {
+  const joinedBefore: Prisma.AppointmentParticipantWhereInput = {
     OR: [
       { holdStartedAt: before },
       {
@@ -40,13 +41,30 @@ export function seatHeldSessionWhere(session: {
       },
     ],
   };
+  if (session.ordinal === undefined) return joinedBefore;
+  return {
+    OR: [
+      { sessionsSold: { has: session.ordinal } },
+      { AND: [{ sessionsSold: { isEmpty: true } }, joinedBefore] },
+    ],
+  };
 }
 
-/** A seat held a session when it joined before the session started: the seats a session's notices, reports and verdict count. */
+/**
+ * A seat held a session: a class seat when the sessions it was sold name the
+ * session's number; a seat with no list when it joined before the session
+ * started. The seats a session's notices, reports and verdict count.
+ */
 export function seatHeldSession(
-  seat: SeatTimes & { payment?: { createdAt: Date } | null },
-  session: { startsAt: Date },
+  seat: SeatTimes & {
+    payment?: { createdAt: Date } | null;
+    sessionsSold?: readonly number[];
+  },
+  session: { startsAt: Date; ordinal?: number },
 ): boolean {
+  if (seat.sessionsSold?.length && session.ordinal !== undefined) {
+    return seat.sessionsSold.includes(session.ordinal);
+  }
   return session.startsAt > seatJoinedAt(seat, seat.payment);
 }
 
@@ -54,6 +72,7 @@ export function seatHeldSession(
 export const SEAT_HELD_SESSION_SELECT = {
   createdAt: true,
   holdStartedAt: true,
+  sessionsSold: true,
   payment: { select: { createdAt: true } },
 } satisfies Prisma.AppointmentParticipantSelect;
 

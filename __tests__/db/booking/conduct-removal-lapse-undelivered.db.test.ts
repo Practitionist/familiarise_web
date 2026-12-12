@@ -131,6 +131,11 @@ async function seatOn(
       status: "CONFIRMED",
       paymentId: payment.id,
       sessionsPurchased: seat.sessions,
+      // A late seat was sold the last of the class's sessions.
+      sessionsSold: Array.from(
+        { length: seat.sessions ?? 0 },
+        (_, i) => SESSIONS - (seat.sessions ?? 0) + i + 1,
+      ),
       createdAt: seat.boughtAt,
     },
   });

@@ -64,6 +64,7 @@ export async function sizeSeatLeaveTx(
       createdAt: Date;
       holdStartedAt: Date | null;
       sessionsPurchased: number | null;
+      sessionsSold: number[];
     };
     at: Date;
     cause: string;
@@ -153,6 +154,7 @@ async function creditSeatSizing(
       createdAt: Date;
       holdStartedAt: Date | null;
       sessionsPurchased: number | null;
+      sessionsSold: number[];
     };
     at: Date;
     cause: string;
@@ -175,7 +177,7 @@ async function creditSeatSizing(
     {
       appointmentId: args.appointmentId,
       createdAt: seatJoinedAt(args.seat, payment),
-      sessionsPurchased: args.seat.sessionsPurchased,
+      sessionsSold: args.seat.sessionsSold,
     },
     payment.amountPaise,
     args.at,

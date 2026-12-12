@@ -733,6 +733,7 @@ it("returns only missed, unmade sessions to a live credit seat", async () => {
   tx.appointmentParticipant.findFirst.mockResolvedValue({
     createdAt: start(-30),
     status: "CONFIRMED",
+    sessionsSold: [1, 2, 3, 4],
   });
   tx.appointment.findUnique.mockResolvedValue({
     class: { classPlan: { totalSessions: 4 } },

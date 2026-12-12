@@ -99,6 +99,7 @@ import {
   reliabilityThresholdMet,
   seatLedger,
   seriesLedgerAfterMiss,
+  storedSessionsSold,
   type SeriesLedger,
 } from "./class-series";
 
@@ -1250,7 +1251,7 @@ async function skipUnderLock(args: {
       createdAt: true,
       holdStartedAt: true,
       paymentId: true,
-      sessionsPurchased: true,
+      sessionsSold: true,
     },
   });
   // The live seat's own order: an earlier purchase may be a left-and-refunded seat.
@@ -1274,7 +1275,8 @@ async function skipUnderLock(args: {
     : null;
   if (!source || !seat || !payment) throw notSkippable();
   const joinedAt = seatJoinedAt(seat, payment);
-  if (source.startsAt <= joinedAt) {
+  // A seat may skip only a session it was sold; one with no stored list is left to a person.
+  if (!storedSessionsSold(seat).includes(source.ordinal)) {
     throw new BookingRuleError(
       "MAKEUP_NOT_SKIPPABLE",
       "This session was before your seat was bought.",
@@ -1285,7 +1287,7 @@ async function skipUnderLock(args: {
     {
       appointmentId: args.appointmentId,
       createdAt: joinedAt,
-      sessionsPurchased: seat.sessionsPurchased,
+      sessionsSold: seat.sessionsSold,
     },
     payment.amountPaise,
   );

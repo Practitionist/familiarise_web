@@ -213,6 +213,9 @@ describe("make-up × the attendee's free leave", () => {
         role: "LEARNER",
         status: "CONFIRMED",
         paymentId: payment.id,
+        // Sold both sessions: the cancelled first one with its make-up right.
+        sessionsPurchased: 2,
+        sessionsSold: [1, 2],
       },
     });
 

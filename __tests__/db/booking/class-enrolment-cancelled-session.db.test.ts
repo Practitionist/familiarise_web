@@ -33,6 +33,18 @@ jest.mock("../../../lib/compliance/dpdp", () =>
 jest.mock("../../../lib/cron/with-cron-lock", () =>
   jest.requireActual("./harness-edges").cronLockPassThroughMock(),
 );
+/** The op of every error report sent, so a run's report can be counted. */
+const mockReported: string[] = [];
+jest.mock("../../../lib/observability/report", () => {
+  const actual = jest.requireActual("../../../lib/observability/report");
+  return {
+    ...actual,
+    reportSentryError: (error: unknown, opts: { op: string }) => {
+      mockReported.push(opts.op);
+      return actual.reportSentryError(error, opts);
+    },
+  };
+});
 jest.mock("../../../lib/novu/stage-then-attempt", () =>
   jest.requireActual("./harness-edges").noFlushMock(),
 );
@@ -46,6 +58,7 @@ import {
   readHostedClass,
   scheduleClassMakeUp,
 } from "../../../lib/booking/class-sessions";
+import { retimeClassSeries } from "../../../lib/booking/class-retime";
 import { seatLedger } from "../../../lib/booking/class-series";
 
 refundOnRowsEachTest();
@@ -123,8 +136,10 @@ async function buySeat(
   const seat = await prisma.appointmentParticipant.findFirstOrThrow({
     where: { appointmentId: cls.appointmentId, userId: buyer.userId },
     select: {
+      id: true,
       status: true,
       sessionsPurchased: true,
+      sessionsSold: true,
       createdAt: true,
       holdStartedAt: true,
     },
@@ -165,13 +180,17 @@ describe("inside session 5's make-up window", () => {
 
     expect(quoted).toMatchObject({ amount: 6 * UNIT, classSessionsQuoted: 6 });
     expect(Number(order.amountPaise)).toBe(6 * UNIT);
-    expect(seat).toMatchObject({ status: "CONFIRMED", sessionsPurchased: 6 });
+    expect(seat).toMatchObject({
+      status: "CONFIRMED",
+      sessionsPurchased: 6,
+      sessionsSold: [3, 4, 5, 6, 7, 8],
+    });
     const ledger = await seatLedger(
       prisma,
       {
         appointmentId: cls.appointmentId,
         createdAt: seat.holdStartedAt ?? seat.createdAt,
-        sessionsPurchased: seat.sessionsPurchased,
+        sessionsSold: seat.sessionsSold,
       },
       order.amountPaise,
     );
@@ -228,7 +247,11 @@ describe("after session 5's make-up window lapsed into refunds", () => {
     const { buyer, quoted, order, seat } = await buySeat(cls);
 
     expect(quoted).toMatchObject({ amount: 5 * UNIT, classSessionsQuoted: 5 });
-    expect(seat).toMatchObject({ status: "CONFIRMED", sessionsPurchased: 5 });
+    expect(seat).toMatchObject({
+      status: "CONFIRMED",
+      sessionsPurchased: 5,
+      sessionsSold: [3, 4, 6, 7, 8],
+    });
     expect((await settleCancelledSessionForOne(cls.session5)).scanned).toBe(0);
     expect(await refundedPaise(order.id)).toBe(0);
 
@@ -271,11 +294,6 @@ describe("a session cancelled before the buyer joined, still owed its make-up", 
   async function classWithSession2Owed(delivered: number, settled = false) {
     const cls = await verifiedClass(delivered);
     const session2 = cls.occurrenceIds[1];
-    // Hand-set: the sessions were placed before the class began.
-    await prisma.appointmentOccurrence.updateMany({
-      where: { appointmentId: cls.appointmentId },
-      data: { createdAt: new Date(Date.now() - 20 * DAY_MS) },
-    });
     // Hand-set: the host cancelled session 2 a day before it was due, nine days ago.
     await prisma.appointmentOccurrence.update({
       where: { id: session2 },
@@ -306,14 +324,18 @@ describe("a session cancelled before the buyer joined, still owed its make-up", 
 
     expect(quoted).toMatchObject({ amount: 7 * UNIT, classSessionsQuoted: 7 });
     expect(Number(order.amountPaise)).toBe(7 * UNIT);
-    expect(seat).toMatchObject({ status: "CONFIRMED", sessionsPurchased: 7 });
+    expect(seat).toMatchObject({
+      status: "CONFIRMED",
+      sessionsPurchased: 7,
+      sessionsSold: [2, 3, 4, 5, 6, 7, 8],
+    });
     const makeUp = await makeUpAhead(cls, cls.session2);
     const ledger = await seatLedger(
       prisma,
       {
         appointmentId: cls.appointmentId,
         createdAt: seat.holdStartedAt ?? seat.createdAt,
-        sessionsPurchased: seat.sessionsPurchased,
+        sessionsSold: seat.sessionsSold,
       },
       order.amountPaise,
     );
@@ -344,14 +366,17 @@ describe("a session cancelled before the buyer joined, still owed its make-up", 
     const { quoted, order, seat } = await buySeat(cls);
 
     expect(quoted).toMatchObject({ amount: 6 * UNIT, classSessionsQuoted: 6 });
-    expect(seat).toMatchObject({ sessionsPurchased: 6 });
+    expect(seat).toMatchObject({
+      sessionsPurchased: 6,
+      sessionsSold: [3, 4, 5, 6, 7, 8],
+    });
     expect((await settleCancelledSessionForOne(cls.session2)).scanned).toBe(0);
     expect(await refundedPaise(order.id)).toBe(0);
   });
 
-  it("a seat sold sessions 3 to 8 before this rule never counts session 2's make-up: ₹3,000 after sessions 3 to 5", async () => {
+  it("a seat's leave never counts a session it was not sold: sold 3 to 8, it leaves after 3 to 5 with session 2's make-up ahead for ₹3,000", async () => {
     const cls = await classWithSession2Owed(5);
-    // Hand-set: the seat checkout sold before this rule, sessions 3 to 8, joined after session 2's time.
+    // Hand-set: a seat that stores sessions 3 to 8, joined after session 2's time.
     const paid = await seatPaidWith(cls.appointmentId, {
       amount: 6 * UNIT,
       originalAmount: 6 * UNIT,
@@ -366,5 +391,120 @@ describe("a session cancelled before the buyer joined, still owed its make-up", 
 
     expect(await leaveWithNotice(cls, paid.userId, makeUp)).toBe(200);
     expect(await refundedPaise(paid.paymentId)).toBe(3 * UNIT);
+  });
+});
+
+describe("the sessions a seat stores at purchase", () => {
+  it("a series move after the purchase leaves the seat's list, holdings and refund as they were", async () => {
+    const cls = await verifiedClass(2);
+    await prisma.appointmentOccurrence.update({
+      where: { id: cls.occurrenceIds[1] },
+      data: {
+        completionStatus: "CANCELLED",
+        hostCancelledAt: new Date(Date.now() - 9.5 * DAY_MS),
+      },
+    });
+    const { buyer, order, seat } = await buySeat(cls);
+    const held = () =>
+      seatLedger(
+        prisma,
+        {
+          appointmentId: cls.appointmentId,
+          createdAt: seat.holdStartedAt ?? seat.createdAt,
+          sessionsSold: seat.sessionsSold,
+        },
+        order.amountPaise,
+      );
+    const before = await held();
+
+    // The host moves sessions 3 to 8, every one at least a day away, to later times.
+    await retimeClassSeries({
+      hosted: cls.hosted,
+      starts: [10, 11, 12, 13, 14, 15].map((day) => futureAt(day, 9)),
+      actorUserId: cls.host.userId,
+    });
+
+    const after = await prisma.appointmentParticipant.findUniqueOrThrow({
+      where: { id: seat.id },
+      select: { sessionsSold: true },
+    });
+    expect(after.sessionsSold).toEqual([2, 3, 4, 5, 6, 7, 8]);
+    expect(await held()).toMatchObject({
+      heldCount: before.heldCount,
+      unitPaise: before.unitPaise,
+      neverScheduled: before.neverScheduled,
+    });
+    expect((await held()).remaining).toHaveLength(before.remaining.length);
+    expect(await leaveWithNotice(cls, buyer.userId)).toBe(200);
+    expect(await refundedPaise(order.id)).toBe(7 * UNIT);
+  });
+
+  it("the database refuses a list whose length differs from the count", async () => {
+    const cls = await verifiedClass(2);
+    const paid = await seatPaidWith(cls.appointmentId, {
+      amount: 6 * UNIT,
+      originalAmount: 6 * UNIT,
+      paymentIntent: `order_dbtier_check_${cls.appointmentId}`,
+      sessionsPurchased: 6,
+    });
+
+    await expect(
+      prisma.appointmentParticipant.update({
+        where: { id: paid.participantId },
+        data: { sessionsSold: [3, 4, 5, 6, 7] },
+      }),
+    ).rejects.toThrow(/participant_sessions_sold_match_count/);
+  });
+
+  it("a paid class seat that stores no list is refused at the leave and left unpaid by the sweep, reported once", async () => {
+    const cls = await verifiedClass(2);
+    const session5 = cls.occurrenceIds[4];
+    const seats = await Promise.all(
+      ["a", "b"].map((tag) =>
+        seatPaidWith(cls.appointmentId, {
+          amount: 8 * UNIT,
+          originalAmount: 8 * UNIT,
+          paymentIntent: `order_dbtier_nolist_${tag}_${cls.appointmentId}`,
+          sessionsPurchased: 8,
+          sessionsSold: [],
+        }),
+      ),
+    );
+    const seat = {
+      kind: "class" as const,
+      eventId: cls.classId,
+      userId: seats[0].userId,
+    };
+
+    const refused = await leaveSeat(seat, await shownSeatTerms(seat));
+    expect(refused).toMatchObject({
+      status: 409,
+      body: {
+        code: "SEAT_SESSIONS_UNKNOWN",
+        error:
+          "We can't work out this seat's refund automatically. Our team has been told and will sort it out.",
+      },
+    });
+    expect(
+      await prisma.systemEvent.count({
+        where: {
+          correlationId: `seat-sessions-unknown:${seats[0].participantId}`,
+        },
+      }),
+    ).toBe(1);
+
+    mockReported.length = 0;
+    await cancelClassSession(cls.hosted, session5, cls.host.userId);
+    await prisma.appointmentOccurrence.update({
+      where: { id: session5 },
+      data: { hostCancelledAt: new Date(Date.now() - 15 * DAY_MS) },
+    });
+    const run = await settleCancelledSessionForOne(session5);
+
+    expect(run.stamped).toBe(0);
+    for (const s of seats) expect(await refundedPaise(s.paymentId)).toBe(0);
+    expect(
+      mockReported.filter((op) => op.includes("seat-sessions-unknown")),
+    ).toHaveLength(1);
   });
 });

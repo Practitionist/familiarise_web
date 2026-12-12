@@ -58,6 +58,7 @@ import {
   classEndRefundPaise,
   CLASS_END_REFUND_KEY_PREFIX,
   ADMIN_EVENT_REFUND_KEY_PREFIX,
+  storedSessionsSold,
   type SeatLedger,
 } from "@/lib/booking/class-series";
 import { settleTopUpsIntoSeatSharesTx } from "@/lib/backoffice/top-up-hold";
@@ -721,7 +722,7 @@ export async function classSeriesLedgers(
       userId: true,
       createdAt: true,
       holdStartedAt: true,
-      sessionsPurchased: true,
+      sessionsSold: true,
     },
   });
   const placed = payments.flatMap((p) =>
@@ -735,6 +736,7 @@ export async function classSeriesLedgers(
     const seat = seats.find((s) => s.userId === p.userId);
     const { N, occurrences } = sessions.get(p.appointmentId) ?? {
       N: 0,
+      isClass: true,
       occurrences: [],
     };
     ledgers.set(
@@ -745,7 +747,8 @@ export async function classSeriesLedgers(
         joinedAt: seat ? seatJoinedAt(seat, p) : p.createdAt,
         occurrences,
         now,
-        sessionsPurchased: seat?.sessionsPurchased,
+        // A paid class seat is sized only from the sessions it stores.
+        sessionsSold: storedSessionsSold(seat ?? {}),
       }),
     );
   }
@@ -957,6 +960,7 @@ type ReleasedSeatsFacts = {
     createdAt: Date;
     holdStartedAt: Date | null;
     sessionsPurchased: number | null;
+    sessionsSold: number[];
   }[];
   sessions: Awaited<ReturnType<typeof seatSessionsByAppointment>>;
 };
@@ -1007,6 +1011,7 @@ async function loadReleasedSeatFacts(
       createdAt: true,
       holdStartedAt: true,
       sessionsPurchased: true,
+      sessionsSold: true,
     },
   });
   const sessions = await seatSessionsByAppointment(db, appointmentIds);
@@ -1071,6 +1076,7 @@ function sizeReleasedSeatFrom(
   );
   const sessions = facts.sessions.get(args.appointmentId) ?? {
     N: 0,
+    isClass: false,
     occurrences: [],
   };
   const joinedAt = seat ? seatJoinedAt(seat, payment) : payment.createdAt;
@@ -1078,7 +1084,7 @@ function sizeReleasedSeatFrom(
     ...sessions,
     amountPaise: payment.amountPaise,
     joinedAt,
-    sessionsPurchased: seat?.sessionsPurchased,
+    sessionsSold: seat?.sessionsSold,
     releasedAt: args.releasedAt,
   });
   const refundPaise = args.undeliveredPaise ?? Number(unitsPaise);

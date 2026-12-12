@@ -954,7 +954,7 @@ type ReportPartiesRow = Prisma.AppointmentGetPayload<{
  */
 export function reportParties(
   row: ReportPartiesRow,
-  booked: { startsAt: Date; endsAt: Date },
+  booked: { startsAt: Date; endsAt: Date; ordinal?: number },
 ) {
   const hostUserIds = sessionHostUserIds(row, booked);
   return {
@@ -979,6 +979,7 @@ export const OUTCOME_REPORT_FIELDS = {
 const CONFIRM_SELECT = {
   id: true,
   appointmentId: true,
+  ordinal: true,
   startsAt: true,
   endsAt: true,
   completionStatus: true,
@@ -1160,6 +1161,8 @@ function agreementStandsWhere(
 interface JudgedVerdict {
   id: string;
   appointmentId: string;
+  /** The session's number: a class seat held it when its stored list names it. */
+  ordinal: number;
   outcome: NegativeMoneyOutcome;
   startsAt: Date;
   endsAt: Date;
@@ -1264,6 +1267,7 @@ async function confirmPage(
       strong.push({
         id: row.id,
         appointmentId: row.appointmentId,
+        ordinal: row.ordinal,
         outcome: row.outcome,
         startsAt: row.startsAt,
         endsAt: row.endsAt,

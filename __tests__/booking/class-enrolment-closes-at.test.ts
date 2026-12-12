@@ -117,6 +117,26 @@ describe("what a seat bought after a host-cancelled session is sold", () => {
     expect(enrolment).toMatchObject({ state: "open", remaining });
   });
 
+  it("keeps a batch open past its cut-off session's time while that session is owed: sessions begun, not times passed", () => {
+    const enrolment = classEnrolmentFrom({
+      pricePaise: 400_000,
+      N: 4,
+      lateJoinUntilSession: 2,
+      sessions: [
+        session(1, -24, "COMPLETED"),
+        session(2, 0, "CANCELLED"),
+        session(3, 24),
+        session(4, 48),
+      ],
+      now,
+    });
+    expect(enrolment).toMatchObject({
+      state: "open",
+      nextOrdinal: 2,
+      soldOrdinals: [2, 3, 4],
+    });
+  });
+
   it("sells nothing when every session left is a miss awaiting its make-up", () => {
     expect(
       enrol([
@@ -129,7 +149,11 @@ describe("what a seat bought after a host-cancelled session is sold", () => {
   });
 });
 
-it("labels a seat that is not sold one session in its range by count", () => {
-  expect(sessionsBoughtLabel(6, 8, 3)).toBe("Sessions 3–8 of 8");
-  expect(sessionsBoughtLabel(5, 8, 3)).toBe("5 sessions from session 3 of 8");
+it("labels the sessions a seat was sold: a run by its range, any other set by count", () => {
+  expect(sessionsBoughtLabel([2, 3, 4, 5, 6, 7, 8], 8)).toBe(
+    "Sessions 2–8 of 8",
+  );
+  expect(sessionsBoughtLabel([3, 4, 6, 7, 8], 8)).toBe(
+    "5 sessions from session 3 of 8",
+  );
 });

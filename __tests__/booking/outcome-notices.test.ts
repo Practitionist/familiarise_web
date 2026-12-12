@@ -14,6 +14,10 @@ jest.mock("../../lib/prisma", () => ({
     appointment: { findUnique: (...a: unknown[]) => findAppointment(...a) },
     user: { findMany: (...a: unknown[]) => findUsers(...a) },
     recording: { count: jest.fn(async () => 0) },
+    // The session's number, which a class seat's stored list is read against.
+    appointmentOccurrence: {
+      findUnique: jest.fn(async () => ({ ordinal: 1 })),
+    },
   },
 }));
 // The bell policy's own read: both users may receive the bell, each in their zone.
@@ -88,6 +92,7 @@ function seat(
     status: "CONFIRMED" as const,
     createdAt,
     holdStartedAt: null,
+    sessionsSold: [],
     paymentId: `pay-${userId}`,
     payment: { createdAt },
   };

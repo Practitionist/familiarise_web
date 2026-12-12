@@ -81,6 +81,7 @@ const seat = {
   holdStartedAt: null,
   refundWindowHours: null,
   sessionsPurchased: 8,
+  sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8],
 };
 
 describe("leaving a class while a session is under way", () => {
@@ -179,7 +180,8 @@ describe("the ledger names the session under way", () => {
       joinedAt: JOINED,
       occurrences: weekly(-3 * 7 * DAY - 20 * 60_000),
       releasedAt: NOW,
-      sessionsPurchased: 8,
+      isClass: true,
+      sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8],
     });
     expect(refundPaise).toBe(BigInt(500_000));
   });
