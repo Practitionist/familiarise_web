@@ -2,11 +2,13 @@
  * A booking refund decides its seat once, as its row settles SUCCEEDED, whichever path settles it:
  * the live refund writer or the refund webhook. Only settled refunds count as returned, and the
  * decision, the REFUNDED stamp and the revocation intent commit with the settle or not at all.
+ * An Ops full refund sends only the figure that was priced or approved, refused if the balance moved since.
  */
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { handleRefundCreated } from "../../../app/api/webhooks/utils";
+import { refundablePaymentPaise } from "../../../lib/backoffice/refund-doors";
 import { seedUser } from "../seed";
 import { opsAdmin, refundDoor } from "./harness-edges";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
@@ -58,6 +60,7 @@ jest.mock("../../../lib/stream/revocation-intents", () => {
 });
 
 import { POST as issueRefund } from "../../../app/api/admin/refunds/issue/route";
+import { POST as approveProposal } from "../../../app/api/admin/ops-proposals/[id]/approve/route";
 
 beforeAll(async () => {
   opsAdmin.id = (await seedUser("ADMIN")).userId;
@@ -405,4 +408,177 @@ it("a webhook row that settled before the live bind inherits the reservation's i
     status: "REFUNDED",
   });
   expect(await revocationIntents(rows[0]?.id ?? "")).toBe(1);
+});
+
+/** A webinar seat paid at `pricePaise`, with a ₹10,000 refund of it still PENDING at the gateway. */
+async function seatWithPendingRefund(pricePaise: number) {
+  const webinar = await seedWebinar({ capacity: 20, price: pricePaise });
+  const held = await seedHeldSeat(webinar, {
+    status: "SUCCEEDED",
+    expiresAt: null,
+    pricePaise,
+  });
+  const pending = await prisma.refund.create({
+    data: {
+      paymentId: held.payment.id,
+      amountPaise: BigInt(1_000_000),
+      status: "PENDING",
+      refundId: `pending_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+    },
+  });
+  return { webinar, ...held, pending };
+}
+const failRefund = (id: string) =>
+  prisma.refund.updateMany({
+    where: { id, status: "PENDING" },
+    data: { status: "FAILED", failedAt: new Date() },
+  });
+
+it("a full refund of a ₹30,000 seat priced at ₹20,000 while ₹10,000 is pending sends ₹20,000 when that refund fails before the writer", async () => {
+  const { webinar, buyer, payment, pending } =
+    await seatWithPendingRefund(3_000_000);
+  const writer = refundDoor.refundBookingPayment.getMockImplementation()!;
+  refundDoor.refundBookingPayment.mockImplementationOnce(
+    async (...a: unknown[]) => {
+      await failRefund(pending.id);
+      return writer(...a);
+    },
+  );
+
+  const res = await issue({
+    paymentId: payment.id,
+    idempotencyKey: randomUUID(),
+  });
+
+  expect(res.status).toBe(200);
+  expect(mockCreateRefund).toHaveBeenCalledTimes(1);
+  expect(mockCreateRefund).toHaveBeenCalledWith(
+    expect.objectContaining({ amount: 2_000_000 }),
+  );
+  const succeeded = await prisma.refund.findMany({
+    where: { paymentId: payment.id, status: "SUCCEEDED" },
+    select: { amountPaise: true, endsSeat: true },
+  });
+  expect(
+    succeeded.map((r) => ({
+      amountPaise: Number(r.amountPaise),
+      endsSeat: r.endsSeat,
+    })),
+  ).toEqual([{ amountPaise: 2_000_000, endsSeat: false }]);
+  expect(await seatOf(webinar.appointmentId, buyer.userId)).toEqual({
+    status: "CONFIRMED",
+  });
+  expect(await refundablePaymentPaise(payment.id)).toBe(1_000_000);
+});
+
+describe("a full refund held for a second admin runs only at the amount approved", () => {
+  let proposer = "";
+  let approver = "";
+  beforeAll(async () => {
+    proposer = opsAdmin.id;
+    approver = (await seedUser("ADMIN")).userId;
+  });
+  afterEach(() => {
+    opsAdmin.id = proposer;
+  });
+
+  /** A ₹40,000 seat with ₹10,000 pending: its full refund of ₹30,000 is held. */
+  async function proposed() {
+    const seat = await seatWithPendingRefund(4_000_000);
+    const res = await issue({
+      paymentId: seat.payment.id,
+      idempotencyKey: randomUUID(),
+    });
+    expect(res.status).toBe(202);
+    const { proposalId } = (await res.json()) as { proposalId: string };
+    expect(await proposalOf(proposalId)).toMatchObject({
+      status: "PROPOSED",
+      amountPaise: 3_000_000,
+    });
+    return { ...seat, proposalId };
+  }
+  const proposalOf = (id: string) =>
+    prisma.opsActionProposal.findUniqueOrThrow({
+      where: { id },
+      select: { status: true, amountPaise: true, decisionReason: true },
+    });
+  const approve = (proposalId: string) => {
+    opsAdmin.id = approver;
+    return approveProposal(
+      new NextRequest(
+        `https://x.test/api/admin/ops-proposals/${proposalId}/approve`,
+        {
+          method: "POST",
+          body: JSON.stringify({ reason: "checked the refund" }),
+        },
+      ),
+      { params: Promise.resolve({ id: proposalId }) },
+    );
+  };
+
+  it.each([
+    [
+      "grew, as the pending ₹10,000 failed",
+      (seat: Awaited<ReturnType<typeof seatWithPendingRefund>>) =>
+        failRefund(seat.pending.id),
+      1,
+    ],
+    [
+      "shrank, as ₹15,000 more was refunded",
+      (seat: Awaited<ReturnType<typeof seatWithPendingRefund>>) =>
+        prisma.refund.create({
+          data: {
+            paymentId: seat.payment.id,
+            amountPaise: BigInt(1_500_000),
+            status: "SUCCEEDED",
+            refundId: `rfnd_dbtier_${randomUUID()}`,
+            paymentGateway: "RAZORPAY",
+          },
+        }),
+      2,
+    ],
+  ])(
+    "is refused when the balance %s since approval, moving nothing",
+    async (_moved, move, refundRows) => {
+      const seat = await proposed();
+      await move(seat);
+
+      const res = await approve(seat.proposalId);
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({
+        code: "REFUND_QUOTE_CHANGED",
+        clearedPaise: 3_000_000,
+      });
+      expect(mockCreateRefund).not.toHaveBeenCalled();
+      expect(
+        await prisma.refund.count({ where: { paymentId: seat.payment.id } }),
+      ).toBe(refundRows);
+      expect(
+        await seatOf(seat.webinar.appointmentId, seat.buyer.userId),
+      ).toEqual({ status: "CONFIRMED" });
+      expect(await proposalOf(seat.proposalId)).toMatchObject({
+        status: "APPROVED",
+        decisionReason: expect.stringContaining(
+          "execution failed: REFUND_QUOTE_CHANGED",
+        ),
+      });
+    },
+  );
+
+  it("sends the approved ₹30,000 when the balance is unchanged", async () => {
+    const seat = await proposed();
+
+    const res = await approve(seat.proposalId);
+
+    expect(res.status).toBe(200);
+    expect(mockCreateRefund).toHaveBeenCalledTimes(1);
+    expect(mockCreateRefund).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 3_000_000 }),
+    );
+    expect(await proposalOf(seat.proposalId)).toMatchObject({
+      status: "EXECUTED",
+    });
+  });
 });
