@@ -251,7 +251,7 @@ Single-consultant convenience org.
 
 ## Tour / Named Test Accounts (no org memberships assigned)
 
-These accounts exist in the DB but have no `Membership` rows linked to any organization. Their platform role is `LEARNER`. Passwords are unknown.
+These accounts exist in the DB but have no `OrgMembership` rows linked to any organization. Their platform role is `LEARNER`. Passwords are unknown.
 
 | Name            | Email                                  | Notes                                  |
 | --------------- | -------------------------------------- | -------------------------------------- |

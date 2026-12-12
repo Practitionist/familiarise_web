@@ -830,7 +830,7 @@ export async function DELETE(
       });
     }
 
-    const membershipLinks = await prisma.membership.count({
+    const membershipLinks = await prisma.orgMembership.count({
       where: { expertProfileId: id },
     });
     if (membershipLinks > 0) return profileInMembershipResponse();

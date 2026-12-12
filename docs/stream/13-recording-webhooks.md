@@ -861,7 +861,7 @@ Three rules govern operator access in `lib/stream/recording-operator-access.ts` 
 
 Every read granted through the operator branch writes an audit record before any playback URL is minted:
 
-- `OrgAuditLog`: Writes `STREAM_RECORDING_ACCESSED` (`actorMembershipId = null`, actor role/user ID and `played` flag in `details`) for tenant-owned recordings. Fails closed if auditing fails.
+- `OrgAuditLog`: Writes `STREAM_RECORDING_ACCESSED` (`actorOrgMembershipId = null`, actor role/user ID and `played` flag in `details`) for tenant-owned recordings. Fails closed if auditing fails.
 - `SystemEvent`: Writes `STREAM_RECORDING_ACCESS` at `WARN` severity across both tenant and B2C sessions.
 
 ### Playback URLs never leave the handler raw

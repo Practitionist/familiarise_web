@@ -110,7 +110,7 @@ jest.mock("../../lib/prisma", () => ({
           status: "ACTIVE",
         })),
       },
-      membership: { findUnique: jest.fn(async () => mockOrgMembership) },
+      orgMembership: { findUnique: jest.fn(async () => mockOrgMembership) },
     },
   ),
 }));

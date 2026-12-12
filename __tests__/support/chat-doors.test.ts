@@ -173,7 +173,7 @@ const mockDb = {
       args.where.id.in.map((id) => ({ id })),
     ),
   },
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -326,7 +326,7 @@ describe("OPEN_READ", () => {
     // Org admins see that staff reviewed a booking chat, never the case or content.
     expect(mockDb.orgAuditLog.create.mock.calls[0][0].data).toEqual({
       organizationId: "org-sponsor",
-      actorMembershipId: null,
+      actorOrgMembershipId: null,
       category: "SYSTEM",
       action: "SUPPORT_CHAT_REVIEWED",
       description: "Familiarise support reviewed a booking chat",

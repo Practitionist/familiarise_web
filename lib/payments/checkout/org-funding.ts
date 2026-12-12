@@ -113,14 +113,14 @@ export function noCoveringAssignmentMessage(planType: CoveredPlanType): string {
  * (empty covers everything).
  */
 export function findCoveringAssignment(
-  membershipId: string,
+  orgMembershipId: string,
   organizationId: string,
   planType: CoveredPlanType,
 ): Promise<{ id: string; programId: string } | null> {
   const now = new Date();
   return prisma.programAssignment.findFirst({
     where: {
-      membershipId,
+      orgMembershipId,
       status: "ACTIVE",
       periodStart: { lte: now },
       periodEnd: { gte: now },
@@ -149,7 +149,7 @@ export function findCoveringAssignment(
  */
 export async function orgFundingRefusal(
   organizationId: string,
-  membershipId: string,
+  orgMembershipId: string,
   planType: CoveredPlanType,
 ): Promise<RefusalShape | null> {
   const account = await prisma.billingAccount.findUnique({
@@ -159,7 +159,9 @@ export async function orgFundingRefusal(
   // The PERSONAL rail is the learner's own card; neither gate applies to it.
   if ((account?.fundingSource ?? "PERSONAL") === "PERSONAL") return null;
 
-  if (!(await findCoveringAssignment(membershipId, organizationId, planType))) {
+  if (
+    !(await findCoveringAssignment(orgMembershipId, organizationId, planType))
+  ) {
     return {
       code: PROGRAM_ASSIGNMENT_INACTIVE,
       message: noCoveringAssignmentMessage(planType),
@@ -294,8 +296,8 @@ export async function resolveOrgFunding(
       }
     }
 
-    // SECURITY: Verify the caller is an active Membership of this org.
-    const callerMembership = await prisma.membership.findUnique({
+    // SECURITY: Verify the caller is an active OrgMembership of this org.
+    const callerMembership = await prisma.orgMembership.findUnique({
       where: { userId_organizationId: { userId, organizationId: org.id } },
       select: { persona: true, status: true, id: true },
     });

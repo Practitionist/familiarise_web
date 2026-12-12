@@ -24,7 +24,7 @@ Five independent decision points — capability, funding source, program type, o
 | **Funding source** (sponsor side only) | PERSONAL · WALLET · INVOICE · LICENSE · _PROJECT (v2)_              | `BillingAccount`             | [funding-and-programs](../00-foundations/03-funding-and-programs.md)     |
 | **Program type** (the entitlement)     | LICENSED_SEAT · CREDIT_POOL · _PROJECT/RETAINER (v2)_               | `Program` (under `Contract`) | [programs](../30-programs-and-lifecycle/02-programs.md)                  |
 | **Overage behaviour** (cap exhaustion) | BLOCK · CHARGE_MEMBER · CHARGE_ORG                                  | `LicensedSeatConfig`         | [programs](../30-programs-and-lifecycle/02-programs.md)                  |
-| **Payout recipient** (host side)       | SELF · ORGANIZATION                                                 | `Membership`                 | [booking-to-earnings](../../finance/50-b2b/03-rate-cards-and-overage.md) |
+| **Payout recipient** (host side)       | SELF · ORGANIZATION                                                 | `OrgMembership`              | [booking-to-earnings](../../finance/50-b2b/03-rate-cards-and-overage.md) |
 
 ```mermaid
 flowchart TD
@@ -162,7 +162,7 @@ LearnPro's 10% → `OrganizationEarnings`; the expert's 80% → `ConsultantEarni
 
 ### 5.5 Acme Advisory — HOST · salaried consultants (consulting firm as provider)
 
-**Setup:** a boutique consulting firm. `canSponsor=false, canHost=true`. Custom `RateCard` **15/10/75** with each consultant's `Membership.payoutRecipient = ORGANIZATION` (salaried). The consultant-share leg is booked to the **org**, collapsing the three-way split into platform + org.
+**Setup:** a boutique consulting firm. `canSponsor=false, canHost=true`. Custom `RateCard` **15/10/75** with each consultant's `OrgMembership.payoutRecipient = ORGANIZATION` (salaried). The consultant-share leg is booked to the **org**, collapsing the three-way split into platform + org.
 
 **A booking** (₹10,000 senior-advisor session):
 
@@ -343,7 +343,7 @@ A **ROLL** (inside a per-row Serializable tx):
 3. Link `old.rolledToAssignmentId = successor.id` (the successor's `rolledFromAssignment` back-relation answers "where did this come from?").
 4. Emit `PROGRAM_ASSIGNMENT_ROLLED`.
 
-A **CLOSE** claims `ACTIVE → CLOSED` + `rolledAt`, mints **no** successor, emits the same audit action with `closed: true` + `reason`. There is **no money leg** — the cycle engine moves _entitlement state_, not money; any over-cap overage the member booked during the closing cycle settles on its own path (CHARGE_ORG → invoice rollup; CHARGE_MEMBER → instant/timeout). Idempotency is two-layered: the `rolledAt`/status claim gate plus `rolledToAssignmentId @unique` + the successor's `@@unique([programId, membershipId, periodStart])` — a double-mint trips `P2002`, caught and skipped. Reconcile asserts no gap/overlap between a chained pair's periods.
+A **CLOSE** claims `ACTIVE → CLOSED` + `rolledAt`, mints **no** successor, emits the same audit action with `closed: true` + `reason`. There is **no money leg** — the cycle engine moves _entitlement state_, not money; any over-cap overage the member booked during the closing cycle settles on its own path (CHARGE_ORG → invoice rollup; CHARGE_MEMBER → instant/timeout). Idempotency is two-layered: the `rolledAt`/status claim gate plus `rolledToAssignmentId @unique` + the successor's `@@unique([programId, orgMembershipId, periodStart])` — a double-mint trips `P2002`, caught and skipped. Reconcile asserts no gap/overlap between a chained pair's periods.
 
 ```mermaid
 sequenceDiagram

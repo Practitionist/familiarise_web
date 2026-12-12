@@ -22,7 +22,9 @@ jest.mock("../../lib/prisma", () => ({
     organization: {
       findMany: (...args: unknown[]) => mockOrganizations(...args),
     },
-    membership: { findMany: (...args: unknown[]) => mockMemberships(...args) },
+    orgMembership: {
+      findMany: (...args: unknown[]) => mockMemberships(...args),
+    },
     orgAuditLog: { create: (...args: unknown[]) => mockAudit(...args) },
     meeting: { findMany: jest.fn().mockResolvedValue([]) },
     webinarPlan: { findMany: jest.fn().mockResolvedValue([]) },

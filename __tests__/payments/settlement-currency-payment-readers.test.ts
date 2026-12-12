@@ -113,7 +113,7 @@ const mockOrg = {
   billingAccount: mockBillingAccount,
   payoutAccount: null,
   msmeInfo: null,
-  memberships: [],
+  orgMemberships: [],
   contracts: [],
   invoices: [],
   purchaseOrders: [],
@@ -141,10 +141,10 @@ const mockModels: Record<string, Record<string, (a: Row) => unknown>> = {
       name: "Asha",
       expertProfile: null,
       learnerProfile: { id: "cee-1" },
-      memberships: [],
+      orgMemberships: [],
     }),
   },
-  membership: {
+  orgMembership: {
     findMany: projectAll([
       { id: "m-1", role: "OWNER", status: "ACTIVE", organization: mockOrg },
     ]),

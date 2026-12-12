@@ -181,7 +181,7 @@ export async function settleOrgInvoicePaid(
       },
       { tx, entityRef: `orgInvoice:${invoiceId}` },
     )) ?? [];
-  const owners = await tx.membership.findMany({
+  const owners = await tx.orgMembership.findMany({
     where: { organizationId, status: "ACTIVE", role: "OWNER" },
     select: { userId: true },
   });
@@ -417,7 +417,7 @@ export async function recordBankTransferReceipt(
     amountPaise: number;
     receivedOn: Date;
     recordedById: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
   },
 ): Promise<RecordedBankTransfer> {
   const { organizationId, invoiceId, utr, amountPaise } = args;
@@ -507,7 +507,7 @@ export async function recordBankTransferReceipt(
   await tx.orgAuditLog.create({
     data: {
       organizationId,
-      actorMembershipId: args.actorMembershipId,
+      actorOrgMembershipId: args.actorOrgMembershipId,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_RECEIPT_RECORDED,
       description: `Bank transfer ${utr} of ${formatCurrencyAmount(amountPaise, "INR")} recorded against invoice ${invoice.invoiceNumber}`,
@@ -529,7 +529,7 @@ export async function recordBankTransferReceipt(
     await tx.orgAuditLog.create({
       data: {
         organizationId,
-        actorMembershipId: args.actorMembershipId,
+        actorOrgMembershipId: args.actorOrgMembershipId,
         category: "INVOICE",
         action: AUDIT_ACTIONS.INVOICE.INVOICE_PAID,
         description: `Invoice ${invoice.invoiceNumber} paid by bank transfer`,

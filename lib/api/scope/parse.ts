@@ -18,7 +18,7 @@
  * removed the last org-context switcher from the personal dashboards.
  */
 
-import type { Membership, OrgStatus } from "@prisma/client";
+import type { OrgMembership, OrgStatus } from "@prisma/client";
 
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { ADDRESSABLE_ORG_STATUSES } from "@/lib/enterprise/org-status";
@@ -54,7 +54,7 @@ export type ScopeResolution =
  *
  *   - DEACTIVATED is the only exclusion. It is the terminal teardown status,
  *     documented as "treated as non-existent for billing + membership flows",
- *     and the org PATCH stamps it WITHOUT touching Membership rows — so an
+ *     and the org PATCH stamps it WITHOUT touching OrgMembership rows — so an
  *     ACTIVE membership outlives the org and used to keep the personal
  *     `?orgScope=` door open forever after the org was gone.
  *   - SUSPENDED is deliberately INCLUDED. Its documented posture is
@@ -85,7 +85,7 @@ export interface ResolveScopeContext {
    * `org` scope carries NO user filter, so granting it is equivalent to
    * granting `operations.read` and must be gated on the member's role.
    */
-  memberships: (Pick<Membership, "organizationId" | "status" | "role"> & {
+  memberships: (Pick<OrgMembership, "organizationId" | "status" | "role"> & {
     orgStatus?: OrgStatus | null;
     organization?: { status: OrgStatus } | null;
   })[];
@@ -164,7 +164,7 @@ export function resolveOrgScope(ctx: ResolveScopeContext): ScopeResolution {
 
   // An ACTIVE membership is not evidence that the ORG still exists. The
   // deactivate flow (`PATCH /api/organizations/[orgId]`) stamps
-  // `DEACTIVATED` + `deletedAt` and leaves Membership rows untouched.
+  // `DEACTIVATED` + `deletedAt` and leaves OrgMembership rows untouched.
   // Refuse rather than downgrade to the caller's own rows: DEACTIVATED is
   // terminal, so the org is not coming back, and a downgrade would leave a
   // dead tenant addressable. SUSPENDED is not this branch — see
@@ -191,7 +191,7 @@ export function resolveOrgScope(ctx: ResolveScopeContext): ScopeResolution {
     };
   }
 
-  // Membership alone is NOT enough. The `org` scope applies no user filter —
+  // OrgMembership alone is NOT enough. The `org` scope applies no user filter —
   // `buildWhere` returns rows for the whole org — so handing it to any active
   // member let a plain LEARNER read the org's entire appointment, document and
   // recording feed via `?orgScope=<orgId>`. The org-scoped sibling routes

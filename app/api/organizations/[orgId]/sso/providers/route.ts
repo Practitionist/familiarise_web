@@ -166,7 +166,7 @@ export async function POST(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "SETTINGS",
           action: AUDIT_ACTIONS.SETTINGS.SSO_ENABLED,
           description: `SSO provider '${providerId}' (${body.providerType}) registered for ${domains.join(", ")}, awaiting platform approval`,

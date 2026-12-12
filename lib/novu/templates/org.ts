@@ -151,7 +151,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     },
   },
 
-  // ── Membership ──────────────────────────────────────────────────────────
+  // ── OrgMembership ──────────────────────────────────────────────────────────
   {
     workflowId: W.ORG_CREATED,
     name: "Organisation created",

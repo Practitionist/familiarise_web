@@ -1,19 +1,29 @@
 import { z } from "zod";
 
-import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import {
+  withOpsAction,
+  type PricedRequest,
+} from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import {
+  assertQuoteUnchanged,
   assertSessionRefundable,
+  clearedRefundPaise,
+  fullRefundAmount,
   ladderOverrideAmount,
   refundablePaymentPaise,
   refundInFlightOr,
+  refundUnderKeyOr,
 } from "@/lib/backoffice/refund-doors";
 import {
   assertRefundDoorOpen,
   assertTopUpOfPayment,
 } from "@/lib/backoffice/refund-eligibility";
-import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
+import {
+  refundBookingPayment,
+  type BookingRefundResult,
+} from "@/lib/payments/operations/booking-refund";
 import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
 import { occurrenceRefundKey } from "@/lib/booking/class-sessions";
 
@@ -41,6 +51,29 @@ function replayAmount(body: {
   occurrenceId?: string;
 }): number | undefined {
   return body.occurrenceId ? undefined : body.amountPaise;
+}
+
+/**
+ * What a non-replay run sends: the figure its second-approver check cleared, refused when the
+ * same rule prices it differently now. An explicit amount is the writer's to check against the balance.
+ */
+async function clearedIssueAmount(
+  body: { paymentId: string; amountPaise?: number; tierOverridePct?: number },
+  priced: PricedRequest | undefined,
+): Promise<number | undefined> {
+  if (body.amountPaise !== undefined) return body.amountPaise;
+  const cleared = clearedRefundPaise(priced);
+  if (body.tierOverridePct !== undefined) {
+    // An approved override whose ladder quote has moved is refused, never re-priced or capped.
+    const today = await ladderOverrideAmount(
+      body.paymentId,
+      body.tierOverridePct,
+    );
+    assertQuoteUnchanged(cleared, today.amountPaise);
+    return cleared;
+  }
+  assertQuoteUnchanged(cleared, await refundablePaymentPaise(body.paymentId));
+  return fullRefundAmount(body.paymentId, cleared);
 }
 
 /**
@@ -93,19 +126,37 @@ export const POST = withOpsAction(
         replayAmount(body),
       );
       if (priced?.replay && !replay) throw new RefundReplayExpiredError();
-      // A replayed override keeps the amount it sent, not one priced on today's balance.
-      const override =
-        body.tierOverridePct === undefined
-          ? null
-          : (replay ??
-            (await ladderOverrideAmount(body.paymentId, body.tierOverridePct)));
-      if (override && override.amountPaise <= 0) {
+      const answered = (result: BookingRefundResult) => ({
+        target: { kind: "Payment", id: body.paymentId },
+        before: { tierOverridePct: body.tierOverridePct ?? null },
+        after: { ...result },
+        response: { result },
+      });
+      let amountPaise: number | undefined;
+      if (replay) {
+        // A replayed override keeps the amount it sent.
+        amountPaise =
+          body.tierOverridePct === undefined
+            ? body.amountPaise
+            : replay.amountPaise;
+      } else {
+        try {
+          amountPaise = await clearedIssueAmount(body, priced);
+        } catch (err) {
+          return answered(
+            await refundUnderKeyOr(err, dedupeKey, {
+              paymentId: body.paymentId,
+              amountPaise: replayAmount(body),
+            }),
+          );
+        }
+      }
+      if (body.tierOverridePct !== undefined && (amountPaise ?? 0) <= 0) {
         throw new OpsRefusal(
           "NOTHING_TO_REFUND",
           "At that percentage nothing is owed on this booking.",
         );
       }
-      const amountPaise = override?.amountPaise ?? body.amountPaise;
       if (body.occurrenceId) {
         await assertSessionRefundable({
           paymentId: body.paymentId,
@@ -124,20 +175,15 @@ export const POST = withOpsAction(
         keepSeatIfPartial: true,
         settlesOwedByHand: true,
         paysTopUp: body.paysTopUp,
-        // Priced unheld as a replay, so the writer may only answer the stored refund.
-        replayOnly: priced?.replay === true,
+        // A replay, whether pricing or the run saw it, may only answer the stored refund.
+        replayOnly: priced?.replay === true || !!replay,
       }).catch((err: unknown) =>
         refundInFlightOr(err, dedupeKey, {
           paymentId: body.paymentId,
           amountPaise,
         }),
       );
-      return {
-        target: { kind: "Payment", id: body.paymentId },
-        before: { tierOverridePct: body.tierOverridePct ?? null },
-        after: { ...result },
-        response: { result },
-      };
+      return answered(result);
     },
   },
   {

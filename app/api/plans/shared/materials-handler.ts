@@ -72,7 +72,7 @@ export interface PlanMaterialsConfig {
  */
 interface OrgMaterialActor {
   organizationId: string;
-  membershipId: string;
+  orgMembershipId: string;
   expertProfileId: string;
   planType: PlanType;
   planId: string;
@@ -130,7 +130,7 @@ async function resolvePlanAccess(
         organizationId: plan.organizationId,
         orgActor: {
           organizationId: plan.organizationId,
-          membershipId: access.member.id,
+          orgMembershipId: access.member.id,
           expertProfileId: plan.expertProfile.id,
           planType,
           planId: plan.id,
@@ -259,7 +259,7 @@ const MATERIAL_AUDIT_ACTIONS = [
  * consultant's membership so the consultant's dashboard surfaces `orgChanges`.
  */
 async function auditOrgMaterialChange(
-  tx: Pick<Tx, "orgAuditLog" | "membership">,
+  tx: Pick<Tx, "orgAuditLog" | "orgMembership">,
   actor: OrgMaterialActor,
   change: {
     action: (typeof MATERIAL_AUDIT_ACTIONS)[number];
@@ -267,7 +267,7 @@ async function auditOrgMaterialChange(
     fileName: string;
   },
 ): Promise<void> {
-  const expert = await tx.membership.findFirst({
+  const expert = await tx.orgMembership.findFirst({
     where: {
       organizationId: actor.organizationId,
       expertProfileId: actor.expertProfileId,
@@ -277,8 +277,8 @@ async function auditOrgMaterialChange(
   await tx.orgAuditLog.create({
     data: {
       organizationId: actor.organizationId,
-      actorMembershipId: actor.membershipId,
-      targetMembershipId: expert?.id ?? null,
+      actorOrgMembershipId: actor.orgMembershipId,
+      targetOrgMembershipId: expert?.id ?? null,
       category: "CATALOG",
       action: change.action,
       description: `Plan material ${change.fileName} ${CHANGE_KIND[change.action]}`,
@@ -332,7 +332,7 @@ async function orgChangesForPlan(
       action: true,
       createdAt: true,
       details: true,
-      actorMembershipId: true,
+      actorOrgMembershipId: true,
       organization: { select: { name: true } },
     },
   });
@@ -341,12 +341,12 @@ async function orgChangesForPlan(
   const actorIds = [
     ...new Set(
       rows
-        .map((r) => r.actorMembershipId)
+        .map((r) => r.actorOrgMembershipId)
         // A platform admin's stub id is a label, not a membership.
         .filter((id): id is string => id !== null && isId(id)),
     ),
   ];
-  const actors = await prisma.membership.findMany({
+  const actors = await prisma.orgMembership.findMany({
     where: { id: { in: actorIds } },
     select: { id: true, user: { select: { name: true } } },
   });
@@ -357,8 +357,8 @@ async function orgChangesForPlan(
     materialId: detailString(r.details, "materialId"),
     fileName: detailString(r.details, "fileName"),
     orgName: r.organization.name,
-    actorName: r.actorMembershipId
-      ? (actorName.get(r.actorMembershipId) ?? null)
+    actorName: r.actorOrgMembershipId
+      ? (actorName.get(r.actorOrgMembershipId) ?? null)
       : null,
     at: r.createdAt,
   }));

@@ -23,7 +23,7 @@ jest.mock("../../lib/prisma", () => ({
     // through `tx`, not the top-level client.
     $transaction: (fn: unknown) =>
       (fn as (tx: unknown) => Promise<unknown>)({
-        membership: {
+        orgMembership: {
           findFirst: (...a: unknown[]) => mockMembershipFindFirst(...a),
         },
         program: { updateMany: jest.fn() },
@@ -65,7 +65,7 @@ function request() {
   return new Request("http://localhost/api", {
     method: "POST",
     body: JSON.stringify({
-      membershipId: MEMBERSHIP,
+      orgMembershipId: MEMBERSHIP,
       periodStart: "2026-09-01T00:00:00.000Z",
       periodEnd: "2026-12-01T00:00:00.000Z",
     }),
@@ -132,7 +132,7 @@ describe("sponsored seats are for learners only", () => {
       new Request("http://localhost/api", {
         method: "POST",
         body: JSON.stringify({
-          membershipId: "actor-membership",
+          orgMembershipId: "actor-membership",
           periodStart: "2026-09-01T00:00:00.000Z",
           periodEnd: "2026-12-01T00:00:00.000Z",
         }),

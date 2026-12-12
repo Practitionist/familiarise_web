@@ -10,7 +10,7 @@ jest.mock("../../lib/prisma", () => {
     __esModule: true,
     default: {
       supportCase: memTable([], "case"),
-      membership: memTable([], "mem"),
+      orgMembership: memTable([], "mem"),
     },
   };
 });
@@ -23,7 +23,7 @@ import {
 import type { memTable, Row } from "../fixtures/mem-db";
 
 type Table = ReturnType<typeof memTable>;
-const { supportCase: cases, membership: memberships } =
+const { supportCase: cases, orgMembership: memberships } =
   prisma as unknown as Record<string, Table>;
 
 const filedBy = (id: string, over: Row = {}): Row => ({

@@ -1,5 +1,3 @@
-import "server-only";
-
 import type { AppointmentStatus, Prisma, TrialStatus } from "@prisma/client";
 
 import { BOOKING_HISTORY_ENTITIES } from "@/lib/booking/history-entities";

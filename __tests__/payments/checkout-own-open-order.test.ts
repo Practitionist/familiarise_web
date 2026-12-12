@@ -22,7 +22,7 @@ const tx = {
   referralProgramConfig: { findUnique: jest.fn() },
   expertCustomerRelationship: { findUnique: jest.fn() },
   expertFeeWaiver: { findFirst: jest.fn() },
-  membership: { findFirst: jest.fn() },
+  orgMembership: { findFirst: jest.fn() },
 };
 jest.mock("../../lib/prisma", () =>
   jest
@@ -101,7 +101,7 @@ beforeEach(() => {
   tx.referralProgramConfig.findUnique.mockResolvedValue(null);
   tx.expertCustomerRelationship.findUnique.mockResolvedValue(null);
   tx.expertFeeWaiver.findFirst.mockResolvedValue(null);
-  tx.membership.findFirst.mockResolvedValue(null);
+  tx.orgMembership.findFirst.mockResolvedValue(null);
 });
 
 it("prices a start-now reload with credits like the first tab, so the open order is reused", async () => {

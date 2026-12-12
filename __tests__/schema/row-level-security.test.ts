@@ -58,6 +58,12 @@ function historyTables(files: string[]) {
       );
     if (change?.[2] === "ENABLE") secured.add(change[1]);
     if (change?.[2] === "DISABLE") secured.delete(change[1]);
+    const renamed =
+      /^ALTER TABLE (?:IF EXISTS )?"(\w+)" RENAME TO "(\w+)"$/.exec(statement);
+    if (renamed) {
+      if (live.delete(renamed[1])) live.add(renamed[2]);
+      if (secured.delete(renamed[1])) secured.add(renamed[2]);
+    }
   }
   return { live, secured };
 }
@@ -90,4 +96,13 @@ it("catches a table whose migration forgets it, and one switched off later", () 
     "Forgotten",
     "Off",
   ]);
+});
+
+it("follows a table through a rename", () => {
+  const { live, secured } = historyTables([
+    'CREATE TABLE "Old" ("id" UUID);\nALTER TABLE "Old" ENABLE ROW LEVEL SECURITY;',
+    'ALTER TABLE "Old" RENAME TO "New";',
+  ]);
+  expect([...live]).toEqual(["New"]);
+  expect([...secured]).toEqual(["New"]);
 });

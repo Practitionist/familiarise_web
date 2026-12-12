@@ -348,7 +348,7 @@ describe("usage_ledger_price_sign_matches_engagements", () => {
   const entry = (engagementsConsumed: number, priceAtBookingPaise: number) =>
     prisma.usageLedgerEntry.create({
       data: {
-        membershipId: randomUUID(),
+        orgMembershipId: randomUUID(),
         engagementsConsumed,
         priceAtBookingPaise,
       },

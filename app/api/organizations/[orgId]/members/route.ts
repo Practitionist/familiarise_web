@@ -57,8 +57,8 @@ export async function GET(
   );
 
   const [total, data, groups, personaGroups] = await prisma.$transaction([
-    prisma.membership.count({ where }),
-    prisma.membership.findMany({
+    prisma.orgMembership.count({ where }),
+    prisma.orgMembership.findMany({
       where,
       include: {
         user: {
@@ -78,13 +78,13 @@ export async function GET(
       take,
     }),
     // #1527 — one groupBy feeds every role chip.
-    prisma.membership.groupBy({
+    prisma.orgMembership.groupBy({
       by: ["role"],
       where: countsWhere,
       _count: { _all: true },
       orderBy: { role: "asc" },
     }),
-    prisma.membership.groupBy({
+    prisma.orgMembership.groupBy({
       by: ["persona"],
       where: countsWhere,
       _count: { _all: true },

@@ -24,7 +24,7 @@ const materialRow = (fileName: string) => ({
   action: "PLAN_MATERIAL_ADDED",
   description: "stored text",
   details: { fileName },
-  targetMembershipId: null,
+  targetOrgMembershipId: null,
 });
 
 it("keeps a plain file name in the composed sentence", () => {

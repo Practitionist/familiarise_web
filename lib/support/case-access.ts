@@ -119,14 +119,14 @@ export async function canCorrespondOnCase(
     requesterUserId: string;
   },
   viewer: { userId: string; role: PlatformRole | null },
-  db: Pick<Tx, "membership"> = prisma,
+  db: Pick<Tx, "orgMembership"> = prisma,
 ): Promise<boolean> {
   if (hasBackofficePermission(viewer.role, "tickets.manage")) return true;
   if (supportCase.externalRequesterEmail) return false;
   const permission = caseOwnershipPermission(supportCase.ownershipScope);
   if (!permission) return viewer.userId === supportCase.submitterUserId;
   if (!supportCase.organizationId) return false;
-  const member = await db.membership.findUnique({
+  const member = await db.orgMembership.findUnique({
     where: {
       userId_organizationId: {
         userId: viewer.userId,
@@ -145,13 +145,13 @@ export async function caseCorrespondentIds(
     submitterUserId: string;
     externalRequesterEmail?: string | null;
   },
-  db: Pick<Tx, "membership"> = prisma,
+  db: Pick<Tx, "orgMembership"> = prisma,
 ): Promise<string[]> {
   if (supportCase.externalRequesterEmail) return [];
   const permission = caseOwnershipPermission(supportCase.ownershipScope);
   if (!permission) return [supportCase.submitterUserId];
   if (!supportCase.organizationId) return [];
-  const members = await db.membership.findMany({
+  const members = await db.orgMembership.findMany({
     where: { organizationId: supportCase.organizationId, status: "ACTIVE" },
     select: { userId: true, role: true },
   });
@@ -191,7 +191,7 @@ export async function caseThreadPartyIds(
     organizationId: string | null;
     submitterUserId: string;
   } & PresenterCaseFields,
-  db: Pick<Tx, "appointment" | "expertProfile" | "membership"> = prisma,
+  db: Pick<Tx, "appointment" | "expertProfile" | "orgMembership"> = prisma,
 ): Promise<string[]> {
   if (supportCase.externalRequesterEmail) return [];
   const correspondents = await caseCorrespondentIds(supportCase, db);
@@ -213,7 +213,7 @@ export async function visibleCaseAccess(viewer: {
       canCorrespond: (_row: CorrespondenceRow) => true,
       isPresenter: (_row: CorrespondenceRow) => false,
     };
-  const memberships = await prisma.membership.findMany({
+  const memberships = await prisma.orgMembership.findMany({
     where: { userId: viewer.userId, status: "ACTIVE" },
     select: { organizationId: true, role: true },
   });

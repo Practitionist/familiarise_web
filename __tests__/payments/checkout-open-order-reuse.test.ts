@@ -388,7 +388,7 @@ beforeEach(() => {
   mockBuyer.profile = null;
   txClient = {
     user: { findUnique: jest.fn(async () => userRow()) },
-    membership: { findFirst: jest.fn(async () => null) },
+    orgMembership: { findFirst: jest.fn(async () => null) },
     webinarPlan: {
       findUnique: jest.fn(async () => ({
         expertProfileId: "cp-1",

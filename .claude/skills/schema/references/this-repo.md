@@ -46,10 +46,10 @@ migration in the same pull request (rules in `prisma/AGENTS.md`). In Claude Code
 only, the `.claude/hooks/supabase-sql-gate.ts` hook enforces this for
 `execute_sql` by the call's `project_id`, and `permissions.ask` rules in `.claude/settings.json` cover the
 migration, branch, project and edge-function tools; other agents follow the
-prose. The seed is for the dev project only. Before you seed, check the project
-ref in `DATABASE_URL` yourself: `prisma/seed.ts` confirms only the host, and
-every project in a region shares the pooler host, until #3409 (the seed confirms
-the Supabase project it writes to) merges.
+prose. The seed is for the dev project only: `seedTargetRefusal()`
+(`prisma/seedFiles/seed-target.ts`) refuses the production project, and on a
+Supabase URL it demands that `SEED_TARGET_CONFIRM` equals the project ref, because
+every project in a region shares the pooler host.
 
 The third is that **a migration is written against a local database**.
 `npm run db:migrate:dev` runs `prisma migrate dev` through
@@ -68,6 +68,19 @@ npm run db:migrate:dev
 
 `migrate dev` never runs against either Supabase project, and `migrate deploy`
 runs against them only from `db-migrate.yml`.
+
+A fourth rule follows from the first: **a migration and the code that uses it are
+one unit.** They merge in one pull request, and the migration reaches neither
+project before the merge, so a preview of a schema pull request cannot show its
+new screen on `familiarise-dev`. The owner checks that screen on a local Postgres
+17 built from the pull request's migrations: `npm run db:schema-pr-local`
+(`scripts/dev/schema-pr-local-db.ts`) creates the database, runs `migrate deploy`
+and the object check, and prints the seed and `npm run dev` commands for the
+owner to run. It refuses any server that is not on this machine, as
+`db:migrate:dev` does. Steps: `docs/prisma/10-check-a-schema-pr-locally.md`; at
+Pro, a preview branch per schema pull request replaces it
+(`docs/prisma/11-preview-branches-design.md`, design only); record:
+`docs/decisions/2026-12-12-schema-pr-is-one-unit-checked-on-its-own-database.md`.
 
 ## The objects Prisma's schema cannot hold
 

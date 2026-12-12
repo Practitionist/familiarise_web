@@ -112,7 +112,7 @@ export async function GET(
   await prisma.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId: access.member.id,
+      actorOrgMembershipId: access.member.id,
       category: "SYSTEM",
       action: AUDIT_ACTIONS.SYSTEM.STREAM_CALLS_EXPORTED,
       description: `Listed ${sessions.length} Stream calls`,

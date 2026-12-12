@@ -46,7 +46,7 @@ jest.mock("../../lib/prisma", () => ({
     // The PATCH's slot batch reads the live sessions and the accepted co-hosts.
     appointmentOccurrence: { findMany: jest.fn().mockResolvedValue([]) },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    membership: { count: jest.fn().mockResolvedValue(0) },
+    orgMembership: { count: jest.fn().mockResolvedValue(0) },
   },
 }));
 
@@ -361,7 +361,7 @@ describe("class PATCH on an organisation's plan", () => {
 
     expect(response.status).toBe(403);
     expect((await response.json()).code).toBe("NOT_ACTIVE_ORG_EXPERT");
-    expect(base.membership.count).toHaveBeenCalledWith({
+    expect(base.orgMembership.count).toHaveBeenCalledWith({
       where: {
         organizationId: "org-1",
         expertProfileId: "cp-1",

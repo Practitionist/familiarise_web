@@ -44,7 +44,7 @@ export const POST = withOpsAction(
       const created = await createOrgInvoice(tx, {
         orgId: params.orgId,
         // The org's audit page renders this prefix as "Platform admin".
-        actorMembershipId: `__admin_stub_${actor.userId}`,
+        actorOrgMembershipId: `__admin_stub_${actor.userId}`,
         input: body,
       });
       const { invoice } = created;

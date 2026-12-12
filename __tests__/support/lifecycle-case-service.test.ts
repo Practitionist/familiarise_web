@@ -43,7 +43,7 @@ jest.mock("../../lib/prisma", () => {
       findMany: jest.fn(async () => [{ id: "staff" }]),
       findUnique: jest.fn(),
     },
-    membership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
+    orgMembership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
     $transaction: jest.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>

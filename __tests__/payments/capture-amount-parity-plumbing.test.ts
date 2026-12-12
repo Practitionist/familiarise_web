@@ -72,6 +72,11 @@ const mockParityTx = {
   appointmentOccurrence: { findMany: mockParityState.occurrenceFindMany },
 };
 
+// The booking rail's read of a capture's refunds at Razorpay is pinned in the database tier; here nothing is refunded.
+jest.mock("../../lib/payments/webhooks/gateway-refunded-capture", () => ({
+  ...jest.requireActual("../../lib/payments/webhooks/gateway-refunded-capture"),
+  endIfRefundedAtGateway: jest.fn(async () => false),
+}));
 jest.mock("@sentry/nextjs", () => ({
   __esModule: true,
   setTag: jest.fn(),

@@ -42,7 +42,7 @@ async function seedFundedMember(
   const { id: programId } = await prisma.program.create({
     data: { ...program, contractId: contract.id },
   });
-  const membership = await prisma.membership.create({
+  const membership = await prisma.orgMembership.create({
     data: {
       userId,
       organizationId: org.id,
@@ -53,7 +53,7 @@ async function seedFundedMember(
   const assignment = await prisma.programAssignment.create({
     data: {
       programId,
-      membershipId: membership.id,
+      orgMembershipId: membership.id,
       periodStart: new Date(Date.now() - DAY_MS),
       periodEnd: new Date(Date.now() + 30 * DAY_MS),
     },

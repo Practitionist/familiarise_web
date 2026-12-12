@@ -39,7 +39,7 @@ jest.mock("../../lib/auth/org-permissions", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: { findFirst: jest.fn() },
+    orgMembership: { findFirst: jest.fn() },
     appointment: { count: jest.fn() },
     appointmentParticipant: { findUnique: jest.fn() },
   },
@@ -74,7 +74,7 @@ import type { TAppointmentDetail } from "../../lib/data/appointment-detail";
 const mockedGetSession = getSession as jest.Mock;
 const mockedIsPrivileged = isPrivileged as jest.Mock;
 const mockedHasOrgPermission = hasOrgPermission as jest.Mock;
-const mockedMembershipFind = prisma.membership.findFirst as jest.Mock;
+const mockedMembershipFind = prisma.orgMembership.findFirst as jest.Mock;
 const mockedOwnedCount = prisma.appointment.count as jest.Mock;
 const mockedReadDetail = readAppointmentDetail as jest.Mock;
 const mockedCanAccess = canAccessAppointment as jest.Mock;

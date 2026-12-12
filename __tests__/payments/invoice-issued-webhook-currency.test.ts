@@ -143,7 +143,7 @@ it("a manual invoice issued on creation names INR beside its total", async () =>
 
   await createOrgInvoice(tx, {
     orgId: "org_1",
-    actorMembershipId: "m_1",
+    actorOrgMembershipId: "m_1",
     input: CreateOrgInvoiceSchema.parse({
       dueDate: "2026-12-31",
       items: [{ description: "Seats", quantity: 1, unitPrice: 100_000 }],
@@ -194,7 +194,7 @@ it("a draft issued by the platform names INR beside its total", async () => {
     orgId: "org_1",
     invoiceId: "inv_draft",
     purchaseOrderId: null,
-    actorMembershipId: "m_1",
+    actorOrgMembershipId: "m_1",
   });
 
   const payload = issuedPayload();

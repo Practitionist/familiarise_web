@@ -87,6 +87,8 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 export type WholeEventRefundSummary = {
   refundsIssued: number;
   refundedPaise: number;
+  /** What the plan owed in cash when it ran: the most the run and the sweep after it can send. */
+  plannedPaise: number;
   childRefundIds: string[];
   /** `waitsForDispute`: the seat's refund is owed and waits for its payment dispute. */
   failures: { paymentId: string; error: string; waitsForDispute?: true }[];
@@ -350,6 +352,15 @@ async function planEventSeats(
   return { plans, currency: SETTLEMENT_CURRENCY };
 }
 
+/** The cash a plan owes: every owed marker's amount; a credit restoration carries none. */
+function plannedCashPaise(plans: ReadonlyMap<string, EventSeatPlan>): number {
+  let total = 0;
+  for (const plan of plans.values()) {
+    if (plan.kind === "owe") total += plan.marker.amountPaise ?? 0;
+  }
+  return total;
+}
+
 /**
  * The cancel preview's answer, from the same plan the cancel stamps, read-only:
  * the cash it would pay back, how many seats are refunded or queued for a
@@ -360,6 +371,8 @@ export async function quoteWholeEventRefunds(
   kind: "class" | "webinar",
   eventId: string,
   ledgers: ReadonlyMap<string, SeatLedger> | null,
+  /** The door whose seat keys the run uses, so its own earlier refunds replay as they will when it runs. */
+  dedupeKeyPrefix?: string,
 ): Promise<{
   owedPaise: number;
   seats: number;
@@ -373,6 +386,7 @@ export async function quoteWholeEventRefunds(
       eventId,
       reason: "preview",
       ledgers: ledgers ?? undefined,
+      dedupeKeyPrefix,
       releasedAt: new Date(),
     },
     {
@@ -397,19 +411,14 @@ export async function quoteWholeEventRefunds(
       },
     },
   );
-  let owedPaise = 0;
   let seats = 0;
   let parkedSeats = 0;
   for (const plan of plans.values()) {
     if (plan.kind === "settled") continue;
-    if (plan.kind === "parked") {
-      parkedSeats += 1;
-      continue;
-    }
-    seats += 1;
-    if (plan.kind === "owe") owedPaise += plan.marker.amountPaise ?? 0;
+    if (plan.kind === "parked") parkedSeats += 1;
+    else seats += 1;
   }
-  return { owedPaise, seats, parkedSeats, currency };
+  return { owedPaise: plannedCashPaise(plans), seats, parkedSeats, currency };
 }
 
 /**
@@ -456,11 +465,14 @@ async function liveSeatPayments(
 export async function stampWholeEventRefundsOwed(
   tx: Tx,
   args: EventRefundArgs,
+  /** Checks the plan's cash before anything is stamped; a throw rolls the caller's commit back. */
+  assertPlanned?: (plannedPaise: number) => void,
 ): Promise<Map<string, EventSeatPlan>> {
   const { plans } = await planEventSeats(tx, args, {
     sizeReleased: (seats) => releasedSeatSharesTx(tx, seats),
     sizeUnplaced: (seats) => classEndSharesTx(tx, args.eventId, seats),
   });
+  assertPlanned?.(plannedCashPaise(plans));
   const markers = [...plans.values()].flatMap((plan) =>
     plan.kind === "owe" ? [plan.marker] : [],
   );
@@ -510,11 +522,14 @@ export async function refundWholeEventPayments(
     | ({
         ledgers?: ReadonlyMap<string, SeatLedger>;
         dedupeKeyPrefix?: string;
+        /** Checks the plan's cash before anything is stamped; a throw stamps nothing and is the run's answer. */
+        assertPlanned?: (plannedPaise: number) => void;
       } & EventReleaseArgs),
 ): Promise<WholeEventRefundSummary> {
   const summary: WholeEventRefundSummary = {
     refundsIssued: 0,
     refundedPaise: 0,
+    plannedPaise: 0,
     childRefundIds: [],
     failures: [],
     skippedAlreadyRefunded: 0,
@@ -527,10 +542,17 @@ export async function refundWholeEventPayments(
     "plans" in opts
       ? opts.plans
       : await prisma.$transaction(
-          (tx) =>
-            stampWholeEventRefundsOwed(tx, { kind, eventId, reason, ...opts }),
+          (tx) => {
+            const { assertPlanned, ...release } = opts;
+            return stampWholeEventRefundsOwed(
+              tx,
+              { kind, eventId, reason, ...release },
+              assertPlanned,
+            );
+          },
           { timeout: STAMP_TX_TIMEOUT_MS },
         );
+  summary.plannedPaise = plannedCashPaise(plans);
   if (plans.size === 0) return summary;
 
   const owing: string[] = [];

@@ -27,7 +27,7 @@ export function earningsTxBase() {
       findUnique: jest.fn().mockResolvedValue({ status: "ACTIVE" }),
     },
     organizationInvoice: { count: jest.fn().mockResolvedValue(1) },
-    membership: { findFirst: jest.fn() },
+    orgMembership: { findFirst: jest.fn() },
     // Plan ownership is read in the transaction so an org-published plan settles to the org that sold it; these are personal plans.
     webinarPlan: {
       findUnique: jest.fn().mockResolvedValue({ organizationId: null }),

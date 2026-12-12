@@ -263,7 +263,7 @@ export async function PATCH(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "SETTINGS",
           action: AUDIT_ACTIONS.SETTINGS.SSO_PROVIDER_UPDATED,
           description: `SSO provider '${providerId}' updated`,
@@ -374,7 +374,7 @@ export async function DELETE(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "SETTINGS",
           action: AUDIT_ACTIONS.SETTINGS.SSO_DISABLED,
           description: `SSO provider '${providerId}' removed`,
@@ -398,8 +398,8 @@ export async function DELETE(
           },
           { tx },
         )) ?? [];
-      const ownerRows = tx.membership?.findMany
-        ? await tx.membership.findMany({
+      const ownerRows = tx.orgMembership?.findMany
+        ? await tx.orgMembership.findMany({
             where: {
               organizationId: orgId,
               role: "OWNER",

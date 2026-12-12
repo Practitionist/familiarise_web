@@ -13,10 +13,12 @@ jest.mock("../../../lib/cron/with-cron-lock", () => ({
 }));
 const createRefund = jest.fn();
 const listRefunds = jest.fn();
+const readCapture = jest.fn();
 jest.mock("../../../lib/payments/core/razorpay", () => ({
   ...jest.requireActual("../../../lib/payments/core/razorpay"),
   createRazorpayRefund: (...a: unknown[]) => createRefund(...a),
   listRazorpayRefunds: (...a: unknown[]) => listRefunds(...a),
+  readRazorpayPaymentCapture: (...a: unknown[]) => readCapture(...a),
 }));
 
 import { confirmTopUp } from "../../../lib/api/organizations/wallet";
@@ -32,11 +34,21 @@ type Refund = {
 };
 /** What the gateway holds for the payment under test. */
 let gateway: Refund[];
+/** The order the payment under test was made on. */
+let paymentOrderId: string;
 
 beforeEach(() => {
   gateway = [];
   createRefund.mockReset();
   listRefunds.mockReset().mockImplementation(async () => [...gateway]);
+  // Razorpay reports a payment refunded in full as `refunded`, which the sweep still books.
+  readCapture.mockReset().mockImplementation(async () => ({
+    status: gateway.some((r) => r.status === "SUCCEEDED")
+      ? "refunded"
+      : "captured",
+    amountPaise: PAISE,
+    orderId: paymentOrderId,
+  }));
 });
 
 const gatewayRefund = (
@@ -76,6 +88,7 @@ async function abandonedTopUp(orgStatus: "ACTIVE" | "DEACTIVATED") {
       status: "FAILED",
     },
   });
+  paymentOrderId = topUp.gatewayOrderId!;
   const gatewayPaymentId = `pay_${randomUUID()}`;
   const capture = () =>
     confirmTopUp(prisma, {

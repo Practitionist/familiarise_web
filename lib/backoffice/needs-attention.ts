@@ -13,6 +13,7 @@ import {
   DEAD_LETTER_BELL_WHERE,
   DEAD_LETTER_EMAIL_WHERE,
   PARKED_CAPTURE_WHERE,
+  uncreditedTopUpWhere,
   STUCK_AUTO_REFUND_WHERE,
   parkedCaptureOrder,
   parkedCaptureSince,
@@ -38,6 +39,7 @@ const UNGAUGED_LIMITS_MS = {
   refundedLiveBookings: 0,
   stuckAutoRefunds: 0,
   unappliedCaptures: 0,
+  uncreditedTopUps: 0,
 } as const;
 
 export type AttentionQueueKey =
@@ -420,6 +422,64 @@ const SOURCES: readonly AttentionSource[] = [
             ],
           },
         })),
+        total,
+      );
+    },
+  },
+  {
+    key: "uncreditedTopUps",
+    label: "Top-ups captured but never credited",
+    money: true,
+    note: "The sweep credits a top-up only when Razorpay's payment matches its order and amount, retrying for 30 days. A mismatch is never credited: refund the capture at Razorpay by hand (docs/finance/70-operations/05-money-runbooks.md); a sweep run within those 30 days that reads it refunded in full closes it, and it leaves this list.",
+    read: async (now) => {
+      const where = uncreditedTopUpWhere(now);
+      const { rows, total } = await windowOf(
+        (order, take) =>
+          prisma.walletTopUp.findMany({
+            where,
+            orderBy: [{ capturedAt: order }, { id: order }],
+            take,
+            select: {
+              id: true,
+              clientIdempotencyKey: true,
+              gatewayOrderId: true,
+              gatewayPaymentId: true,
+              amountPaise: true,
+              status: true,
+              capturedAt: true,
+              createdAt: true,
+              billingAccount: {
+                select: {
+                  ownerOrgId: true,
+                  organization: { select: { name: true } },
+                },
+              },
+            },
+          }),
+        () => prisma.walletTopUp.count({ where }),
+      );
+      return splitWindow(
+        rows.map((t) => {
+          const since = t.capturedAt ?? t.createdAt;
+          const org =
+            t.billingAccount.organization?.name ?? t.billingAccount.ownerOrgId;
+          return {
+            key: since.getTime(),
+            item: {
+              id: t.gatewayPaymentId ?? t.id,
+              state: `${org}: ${formatCurrencyAmount(t.amountPaise, "INR")} authorised, ${t.status}`,
+              ageMs: now.getTime() - since.getTime(),
+              attempts: null,
+              lastError: `Top-up ${t.clientIdempotencyKey}, order ${t.gatewayOrderId ?? "none"}`,
+              links: [
+                {
+                  label: "Organisation",
+                  path: `organizations/${encodeURIComponent(t.billingAccount.ownerOrgId)}`,
+                },
+              ],
+            },
+          };
+        }),
         total,
       );
     },
@@ -932,7 +992,7 @@ const SOURCES: readonly AttentionSource[] = [
 
 /**
  * The stuck items of every watched queue, read-only and in sequence for
- * `PG_POOL_MAX=1`: eleven statements while each table fits the cap, two more
+ * `PG_POOL_MAX=1`: twelve statements while each table fits the cap, two more
  * (newest rows and a count) for each table that overflows it, and one more for
  * each window of refunded live bookings that names a payment.
  */

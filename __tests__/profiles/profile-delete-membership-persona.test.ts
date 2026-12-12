@@ -33,7 +33,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(async () => ({ userId: "u-1" })),
       delete: (...a: unknown[]) => mockLearnerDelete(...a),
     },
-    membership: { count: (...a: unknown[]) => mockMembershipCount(...a) },
+    orgMembership: { count: (...a: unknown[]) => mockMembershipCount(...a) },
     consultation: { count: jest.fn(async () => 0) },
     mentorship: { count: jest.fn(async () => 0) },
     webinar: { count: jest.fn(async () => 0) },
@@ -131,7 +131,7 @@ describe.each([
   beforeEach(() => mockMembershipCount.mockResolvedValue(0));
 
   it("answers PROFILE_IN_MEMBERSHIP when a membership key refused it", async () => {
-    refuse(keyRefusal("Membership_consulteeProfileId_fkey"));
+    refuse(keyRefusal("OrgMembership_learnerProfileId_fkey"));
     const res = await run();
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: "PROFILE_IN_MEMBERSHIP" });

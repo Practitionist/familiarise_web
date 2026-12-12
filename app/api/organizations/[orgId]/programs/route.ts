@@ -240,7 +240,7 @@ export async function GET(
       ...(contractId && { contractId }),
       ...(!includeArchived && { archivedAt: null }),
       ...(!canReadAll && {
-        assignments: { some: { membershipId: access.member.id } },
+        assignments: { some: { orgMembershipId: access.member.id } },
       }),
     },
     include: {
@@ -505,7 +505,7 @@ export async function POST(
     await tx.orgAuditLog.create({
       data: {
         organizationId: orgId,
-        actorMembershipId: access.member.id,
+        actorOrgMembershipId: access.member.id,
         category: "PROGRAM",
         action: AUDIT_ACTIONS.PROGRAM.PROGRAM_CREATED,
         description: `Program "${created.name}" (${PROGRAM_TYPE_LABEL[created.type]}) created`,

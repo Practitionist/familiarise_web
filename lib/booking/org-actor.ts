@@ -46,13 +46,13 @@ export interface OrgActorTarget {
 /** The ACTIVE membership acting for the org, as recorded in the audit row. */
 export interface OrgActor {
   organizationId: string;
-  membershipId: string;
+  orgMembershipId: string;
 }
 
 /**
  * The payer-side actor for an org-funded booking. EXPERT and the other member
  * roles are deliberately excluded. Named separately from the lookup below
- * because surfaces that already hold a resolved Membership (the org dashboard
+ * because surfaces that already hold a resolved OrgMembership (the org dashboard
  * pages) need the rule without a second round trip.
  */
 export function canActForOrg(
@@ -162,7 +162,7 @@ export async function resolveOrgActor(
 ): Promise<OrgActor | null> {
   if (!isActForOrgBooking(target) || !target.organizationId) return null;
   const organizationId = target.organizationId;
-  const membership = await prisma.membership.findUnique({
+  const membership = await prisma.orgMembership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
     select: { id: true, status: true, role: true },
   });
@@ -176,7 +176,7 @@ export async function resolveOrgActor(
   // member's money back to the member's card, so an owner of the org must not
   // reach a session the org merely tagged.
   if (!(await isOrgFundedByOrg(target, organizationId))) return null;
-  return { organizationId, membershipId: membership.id };
+  return { organizationId, orgMembershipId: membership.id };
 }
 
 export async function isOrgAdminOfAppointment(
@@ -208,7 +208,7 @@ export async function recordActForOrg(
   await tx.orgAuditLog.create({
     data: {
       organizationId: actor.organizationId,
-      actorMembershipId: actor.membershipId,
+      actorOrgMembershipId: actor.orgMembershipId,
       category: "MEMBER",
       action:
         action === "cancel"

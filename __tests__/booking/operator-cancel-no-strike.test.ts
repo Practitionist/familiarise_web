@@ -13,7 +13,7 @@ const membership = { role: "MANAGER", status: "ACTIVE" };
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: {
+    orgMembership: {
       findUnique: jest.fn(async () => ({
         ...membership,
         organization: { status: "ACTIVE" },
