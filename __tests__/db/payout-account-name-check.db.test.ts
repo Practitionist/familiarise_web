@@ -319,14 +319,32 @@ it("an approval below the review line needs the expert's own document, and then 
   expect((await again.json()).code).toBe("NOT_AWAITING_DECISION");
 });
 
-it("the database refuses a verified account in any state but matched or approved", async () => {
+it.each(["NEEDS_REVIEW", null] as const)(
+  "the database refuses a verified account whose name check is %s",
+  async (nameCheck) => {
+    const id = await addBankAccount("R KUMAR");
+    await expect(
+      prisma.payoutAccount.update({
+        where: { id },
+        data: { isVerified: true, nameCheck },
+      }),
+    ).rejects.toThrow(/payout_account_verified_name_passed/);
+  },
+);
+
+it("the database refuses an approval that names no administrator, and takes an unchecked account", async () => {
   const id = await addBankAccount("R KUMAR");
   await expect(
     prisma.payoutAccount.update({
       where: { id },
-      data: { isVerified: true, nameCheck: "NEEDS_REVIEW" },
+      data: { isVerified: true, nameCheck: "APPROVED" },
     }),
-  ).rejects.toThrow(/payout_account_verified_name_passed/);
+  ).rejects.toThrow(/payout_account_name_approval_recorded/);
+  await prisma.payoutAccount.update({
+    where: { id },
+    data: { nameCheck: null, nameDecidedById: null, nameDecisionReason: null },
+  });
+  expect(await accountRow(id)).toMatchObject({ nameCheck: null });
 });
 
 it("reverify checks a UPI id as a UPI id, and scores the bank's answer", async () => {

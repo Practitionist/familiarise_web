@@ -19,8 +19,9 @@ ADD COLUMN "nameDocumentId" UUID;
 
 ALTER TABLE "PayoutAccount" ADD CONSTRAINT "PayoutAccount_nameDocumentId_fkey" FOREIGN KEY ("nameDocumentId") REFERENCES "SupportCaseAttachment"("id") ON DELETE RESTRICT ON UPDATE CASCADE NOT VALID;
 
+-- IS NOT NULL first: a NULL name check would make the IN unknown, which a CHECK accepts.
 ALTER TABLE "PayoutAccount" ADD CONSTRAINT "payout_account_verified_name_passed"
-  CHECK (NOT "isVerified" OR "nameCheck" IN ('MATCHED', 'APPROVED')) NOT VALID;
+  CHECK (NOT "isVerified" OR ("nameCheck" IS NOT NULL AND "nameCheck" IN ('MATCHED', 'APPROVED'))) NOT VALID;
 
 ALTER TABLE "PayoutAccount" ADD CONSTRAINT "payout_account_name_match_score_range"
   CHECK ("nameMatchScore" IS NULL OR "nameMatchScore" BETWEEN 0 AND 100) NOT VALID;
