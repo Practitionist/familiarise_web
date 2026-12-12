@@ -90,6 +90,7 @@ import {
   createPayoutBatch,
   createPayoutBatchSlice,
   InstantPayoutError,
+  previewInstantPayout,
   processApprovedPayouts,
   processPayoutById,
   retryStagedConsultantPayout,
@@ -997,7 +998,8 @@ describe("the stop switch", () => {
       PayoutCreationStoppedError,
     );
     await expect(createInstantPayout(waiting)).rejects.toMatchObject({
-      code: "PAYOUTS_STOPPED",
+      code: "PAYOUTS_PAUSED",
+      httpStatus: 409,
       userMessage:
         "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.",
     });
@@ -1039,6 +1041,56 @@ describe("the stop switch", () => {
     expect(createPayout.mock.calls.map(([body]) => body.referenceId)).toEqual(
       expect.arrayContaining([approvedPayout.id, approvedOrg.id]),
     );
+  });
+});
+
+describe("what a payee can tell", () => {
+  /** The refusal as the payee's request answers it: code, status, sentence and context. */
+  const refusalOf = async (cp: string) => {
+    const err = await createInstantPayout(cp).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(InstantPayoutError);
+    const refusal = err as InstantPayoutError;
+    return {
+      code: refusal.code,
+      httpStatus: refusal.httpStatus,
+      userMessage: refusal.userMessage,
+      message: refusal.message,
+      reason: refusal.reason,
+      context: refusal.context,
+    };
+  };
+
+  it("Get paid now and its preview answer a stop and a pause of the same expert identically", async () => {
+    const cp = await seedExpert();
+    await earlierPayout(cp, 2_000, "COMPLETED");
+    await earning(cp, 1_000);
+    const at = new Date();
+
+    await prisma.$transaction((tx) => setPayoutsStopped(tx, true));
+    const stopped = {
+      refusal: await refusalOf(cp),
+      preview: await previewInstantPayout(cp, at),
+    };
+    await prisma.$transaction((tx) => setPayoutsStopped(tx, false));
+
+    await prisma.$transaction((tx) => pauseExpertPayouts(tx, cp, new Date()));
+    const paused = {
+      refusal: await refusalOf(cp),
+      preview: await previewInstantPayout(cp, at),
+    };
+    await prisma.$transaction((tx) => resumeExpertPayouts(tx, cp));
+
+    expect(stopped).toEqual(paused);
+    expect(paused.refusal).toMatchObject({
+      code: "PAYOUTS_PAUSED",
+      httpStatus: 409,
+    });
+    expect(
+      await prisma.expertPayout.count({ where: { expertProfileId: cp } }),
+    ).toBe(1);
   });
 });
 

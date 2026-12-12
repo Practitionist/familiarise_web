@@ -1277,17 +1277,22 @@ export async function processApprovedPayouts(
 
 export type InstantPayoutErrorCode =
   | "PAYOUTS_DISABLED"
-  | "PAYOUTS_STOPPED"
   | "PAYOUTS_PAUSED"
   | "PAYOUT_NOT_ELIGIBLE"
   | "NOTHING_AVAILABLE"
   | "PAYOUT_BUSY"
   | "INSTANT_ALREADY_TODAY";
 
-const instantPayoutsStopped = () =>
-  new InstantPayoutError("PAYOUTS_STOPPED", PAYOUTS_PAUSED_MESSAGE, 503);
-const instantPayoutsPaused = () =>
-  new InstantPayoutError("PAYOUTS_PAUSED", PAYOUTS_PAUSED_MESSAGE, 409);
+// The payee gets one answer for the stop switch and their own pause; only the server log names which.
+function instantPayoutsHeld(
+  consultantProfileId: string,
+  cause: "payouts are stopped" | "this expert's payouts are paused",
+): InstantPayoutError {
+  console.warn(
+    `[Payouts] Get paid now refused for ${consultantProfileId}: ${cause}`,
+  );
+  return new InstantPayoutError("PAYOUTS_PAUSED", PAYOUTS_PAUSED_MESSAGE, 409);
+}
 
 export class InstantPayoutError extends Refusal {
   constructor(
@@ -1342,13 +1347,18 @@ export async function createInstantPayout(
     );
   }
   if ((await readPayoutControls(prisma)).payoutsStopped) {
-    throw instantPayoutsStopped();
+    throw instantPayoutsHeld(consultantProfileId, "payouts are stopped");
   }
   const paused = await prisma.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: { payoutsPausedAt: true },
   });
-  if (paused?.payoutsPausedAt) throw instantPayoutsPaused();
+  if (paused?.payoutsPausedAt) {
+    throw instantPayoutsHeld(
+      consultantProfileId,
+      "this expert's payouts are paused",
+    );
+  }
   const eligibility = await checkPayoutEligibility(consultantProfileId);
   if (eligibility.readyAmount <= 0) {
     throw new InstantPayoutError(
@@ -1393,9 +1403,14 @@ export async function createInstantPayout(
     });
   } catch (error) {
     if (error instanceof PayoutCreationStoppedError) {
-      throw instantPayoutsStopped();
+      throw instantPayoutsHeld(consultantProfileId, "payouts are stopped");
     }
-    if (error instanceof PayoutExpertPausedError) throw instantPayoutsPaused();
+    if (error instanceof PayoutExpertPausedError) {
+      throw instantPayoutsHeld(
+        consultantProfileId,
+        "this expert's payouts are paused",
+      );
+    }
     if (isUniqueViolation(error)) {
       throw new InstantPayoutError(
         "INSTANT_ALREADY_TODAY",
