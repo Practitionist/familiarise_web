@@ -28,6 +28,34 @@ const QuerySchema = z.object({
   renewsSubscriptionId: z.string().uuid().optional(),
 });
 
+/** The start checkout will store for this renewal, by checkout's own rules; null when the viewer cannot renew it. */
+async function renewalStartFor(
+  userId: string,
+  planId: string,
+  query: z.infer<typeof QuerySchema>,
+  now: Date,
+): Promise<string | null> {
+  if (!query.renewsSubscriptionId) return null;
+  const learner = await prisma.learnerProfile.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+  if (!learner) return null;
+  const priorPlanEnd = await resolvePriorPlanEnd(
+    prisma,
+    query.renewsSubscriptionId,
+    learner.id,
+    planId,
+  );
+  if (!priorPlanEnd) return null;
+  try {
+    return resolvePlanStart(query.startsAt, priorPlanEnd, now).toISOString();
+  } catch (error) {
+    if (error instanceof BookingRuleError) return null;
+    throw error;
+  }
+}
+
 /**
  * GET /api/plans/subscriptions/[subscriptionPlanId]/feasibility
  *
@@ -106,33 +134,12 @@ export async function GET(
       planDemand: { excludeSubscriptionIds: [] },
     });
 
-    let renewalStartsAt: string | null = null;
-    if (query.data.renewsSubscriptionId) {
-      const learner = await prisma.learnerProfile.findUnique({
-        where: { userId: session.user.id },
-        select: { id: true },
-      });
-      if (learner) {
-        // Checkout's own rules: the renewable prior plan's end, then the start it stores.
-        const priorPlanEnd = await resolvePriorPlanEnd(
-          prisma,
-          query.data.renewsSubscriptionId,
-          learner.id,
-          subscriptionPlanId,
-        );
-        if (priorPlanEnd) {
-          try {
-            renewalStartsAt = resolvePlanStart(
-              query.data.startsAt,
-              priorPlanEnd,
-              new Date(now),
-            ).toISOString();
-          } catch (error) {
-            if (!(error instanceof BookingRuleError)) throw error;
-          }
-        }
-      }
-    }
+    const renewalStartsAt = await renewalStartFor(
+      session.user.id,
+      subscriptionPlanId,
+      query.data,
+      new Date(now),
+    );
 
     return NextResponse.json(
       {

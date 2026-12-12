@@ -18,6 +18,7 @@ import {
 } from "@tanstack/react-query";
 
 import { makeQueryClient } from "@/providers/ReactQueryProvider";
+import { advance, returnToTab } from "../fixtures/query-refresh-clock";
 import { AWAITING_PAYMENT_POLL_MS } from "@/lib/dashboard/pay-prompt-refresh";
 import { pendingPaymentsQuery } from "@/app/dashboard/consultee/[consulteeId]/(features)/home/PendingPaymentsWidget";
 import { NeedsYouBand } from "@/app/dashboard/consultee/[consulteeId]/(features)/payments/NeedsYouBand";
@@ -88,29 +89,6 @@ async function mountWith(
     );
   });
   return client;
-}
-
-/** Settle the fetch and the library's setTimeout(0) notify batch. */
-async function flush() {
-  await act(async () => {
-    for (let i = 0; i < 5; i++) await jest.advanceTimersByTimeAsync(0);
-  });
-}
-
-/** The viewer leaves the tab and comes back. */
-async function returnToTab() {
-  await act(async () => {
-    focusManager.setFocused(false);
-    focusManager.setFocused(true);
-  });
-  await flush();
-}
-
-async function advance(ms: number) {
-  await act(async () => {
-    await jest.advanceTimersByTimeAsync(ms);
-  });
-  await flush();
 }
 
 const answer = (body: unknown) =>

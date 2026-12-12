@@ -162,9 +162,10 @@ export function useSubscriptionCheckout(
       if (renewsSubscriptionId) {
         query.set("renewsSubscriptionId", renewsSubscriptionId);
       }
-      const qs = query.toString();
+      const params = query.toString();
+      const qs = params ? `?${params}` : "";
       const response = await fetch(
-        `/api/plans/subscriptions/${planId}/feasibility${qs ? `?${qs}` : ""}`,
+        `/api/plans/subscriptions/${planId}/feasibility${qs}`,
       );
       if (!response.ok) return null;
       return planFeasibilitySchema.parse(await response.json());
