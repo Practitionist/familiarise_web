@@ -4,6 +4,8 @@
 
 A pull request that changes `prisma/migrations` gets its own short-lived database: a Supabase branch of the dev project, built from that pull request's migrations and the seed, and read by that pull request's Netlify deploy preview only. A pull request that touches no migration keeps reading the dev project. Production is never a base: the branch's parent is the dev project, so a branch cannot reach production data.
 
+The options considered and what each costs are in [the research](../deployment/preview-database-options.md).
+
 Every call below is quoted from the official reference named beside it, fetched on 12 December 2026. Anything the references do not say is listed in "Not yet verified" and settled with one manual branch on the first day of Pro, before the workflow is written.
 
 ## The cast
@@ -54,7 +56,7 @@ Settle each with one branch created by hand at Pro, and write the answer here be
 2. **The branch's pooler URL.** The config response gives `db_host`, `db_port`, `db_user` and `db_pass`, not a pooler URL. Step 5 assumes the pooler host of the dev project with the user `postgres.<branch_ref>`, the form `scripts/ci/database-target.ts` already reads for projects.
 3. **A build started with createSiteBuild.** The reference page was only partly readable: confirm the path, the body, and that the build for the pull request's head keeps `CONTEXT=deploy-preview` and the pull request's `REVIEW_ID`. If it does not, step 6 becomes "the owner re-runs the deploy from the Netlify UI", and the first build's message says so.
 4. **Whether Supabase deletes an API-created branch on its own** when the pull request closes. The guide says a preview branch is deleted automatically when its pull request is merged or closed, but that sentence belongs to the GitHub integration, which this design does not use. Treat nothing as automatic: the close workflow and the sweep delete.
-5. **Auto-pause.** Nothing fetched says whether an idle branch pauses; if it does not, the 7-day rule is the only idle brake.
+5. **Auto-pause.** The troubleshooting guide says a paused branch accepts no connections and is restored with `supabase branches unpause`, but no page says a preview branch pauses by itself when idle ([options research](../deployment/preview-database-options.md), section 2). If one does, the build's wait in step 3 must allow for a restore; if it does not, the 7-day rule is the only idle brake.
 6. **Reading the token scopes.** The reference names the fine-grained permissions `branching_development_create`, `branching_development_read` and `branching_development_delete` (and `_production_` variants); confirm the dev project needs the `development` set.
 
 ## Deprecated & Superseded Approaches
