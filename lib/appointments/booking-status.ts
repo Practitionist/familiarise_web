@@ -8,6 +8,7 @@
  * in `lib/booking/transitions.ts`.
  */
 
+import type { BookingHistoryEntity } from "@prisma/client";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { isShortNotice } from "@/lib/booking/lead-time";
 import { eventStatusBadge } from "@/lib/labels/session-labels";
@@ -190,6 +191,15 @@ function isHostEvent(f: BookingStatusFacts, viewer: StatusViewer): boolean {
 }
 
 /** The latest edge into the booking's current status. */
+/** The history entities whose edges describe the booking itself; `edgeInto` reads them oldest first. */
+export const LIFECYCLE_HISTORY_ENTITIES: BookingHistoryEntity[] = [
+  "CONSULTATION",
+  "MENTORSHIP",
+  "TRIAL",
+  "WEBINAR",
+  "CLASS",
+];
+
 function edgeInto(f: Pick<BookingStatusFacts, "history">, status: string) {
   const edges = (f.history ?? []).filter((e) => upper(e.toStatus) === status);
   return edges.at(-1) ?? null;

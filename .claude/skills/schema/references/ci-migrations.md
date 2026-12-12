@@ -17,6 +17,7 @@ on a real branch.
 | The object check        | `scripts/ci/check-db-sidecars.ts`, run by `ci.yaml` and `db-migrate.yml`                                                |
 | The lock-risk lint      | Squawk with `.squawk.toml`, run by `ci.yaml` on pull requests                                                           |
 | Reviewed DDL exceptions | `scripts/ci/migration-ddl-exceptions.json`                                                                              |
+| The CI build database   | `.github/actions/postgres-17/action.yml`, started by the `checks` and `build` jobs of `ci.yaml`                         |
 | The build check         | `scripts/ci/migrate-gate.ts --build`, from `netlify.toml`'s build command                                               |
 | The migration workflow  | `.github/workflows/db-migrate.yml`                                                                                      |
 | Local migrations        | `npm run db:migrate:dev` (`scripts/dev/migrate-dev.ts`), localhost only                                                 |
@@ -104,6 +105,24 @@ CREATE INDEX CONCURRENTLY "Payment_createdAt_idx" ON "Payment" ("createdAt");
 ```
 
 Do not add `IF NOT EXISTS`: after a failed run it would keep the invalid index.
+
+## The release build's database in CI
+
+The `build` job of `ci.yaml` (release runs only) runs `next build`, which
+prerenders pages that query the database. It reads no hosted database. It starts
+the same throwaway `postgres:17` container as the `checks` job (the composite
+action `.github/actions/postgres-17`, phases `start` and `wait`), runs
+`prisma migrate deploy` from the pull request's own migrations, drops every
+`DATABASE_URL`, `DIRECT_URL` and `SHADOW_DATABASE_URL` line from the decoded
+`ENV_FILE`, appends the container's two URLs and builds. A migration and the
+code that reads it are therefore built together before either is merged. The
+container is empty apart from the history: a prerendered page reads zero rows or
+its fallback (`readActiveFeeSchedule`, `ensurePlatformCancellationPolicy`), which
+is enough to prove that every column and table it names exists. The repository
+`DATABASE_URL` and `DIRECT_URL` secrets stay with `db-live-drift.yml`,
+`race-condition-tests.yml` and `db-migrate.yml`. Netlify's own builds still
+prerender against dev or prod behind the build check below. The decision is
+`docs/decisions/2026-12-12-ci-build-on-a-throwaway-database.md`.
 
 ## The build check on Netlify
 
