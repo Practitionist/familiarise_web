@@ -1,6 +1,7 @@
 import {
   classEnrolmentClosesAt,
   classEnrolmentFrom,
+  sessionsBoughtLabel,
 } from "@/lib/booking/class-enrolment";
 
 const HOUR = 3_600_000;
@@ -13,6 +14,9 @@ const session = (
   ordinal,
   startsAt: new Date(t0 + hours * HOUR),
   completionStatus,
+  hostCancelledAt: completionStatus === "CANCELLED" ? new Date(t0) : null,
+  voidedAt: null,
+  seatsSettledAt: null,
 });
 
 describe("classEnrolmentClosesAt", () => {
@@ -45,4 +49,57 @@ describe("classEnrolmentClosesAt", () => {
 
     expect(closesAt).toEqual(new Date(t0 + 24 * HOUR));
   });
+});
+
+describe("what a seat bought after a host-cancelled session is sold", () => {
+  // Four sessions a day apart; session 1 held, the buyer joins before session 2.
+  const now = new Date(t0 + HOUR * 2);
+  const enrol = (sessions: ReturnType<typeof session>[]) =>
+    classEnrolmentFrom({
+      pricePaise: 400_000,
+      N: 4,
+      lateJoinUntilSession: 4,
+      sessions,
+      now,
+    });
+  const lapsed = { ...session(3, 48, "CANCELLED"), seatsSettledAt: now };
+
+  it.each([
+    ["session 3 owed its make-up", [session(3, 48, "CANCELLED")], "open", 3],
+    [
+      "session 3 made up at its number",
+      [session(3, 48, "CANCELLED"), session(3, 60)],
+      "open",
+      3,
+    ],
+    ["session 3 lapsed into refunds", [lapsed], "open", 2],
+    ["session 3 never placed", [], "unscheduled", undefined],
+  ])("%s", (_case, third, state, remaining) => {
+    const enrolment = enrol([
+      session(1, 0, "COMPLETED"),
+      session(2, 24),
+      ...third,
+      session(4, 72),
+    ]);
+    expect(enrolment.state).toBe(state);
+    expect("remaining" in enrolment ? enrolment.remaining : undefined).toBe(
+      remaining,
+    );
+  });
+
+  it("sells nothing when every session left is a miss awaiting its make-up", () => {
+    expect(
+      enrol([
+        session(1, 0, "COMPLETED"),
+        session(2, 24, "CANCELLED"),
+        session(3, 48, "CANCELLED"),
+        session(4, 72, "CANCELLED"),
+      ]).state,
+    ).toBe("closed");
+  });
+});
+
+it("labels a seat that is not sold one session in its range by count", () => {
+  expect(sessionsBoughtLabel(6, 8, 3)).toBe("Sessions 3–8 of 8");
+  expect(sessionsBoughtLabel(5, 8, 3)).toBe("5 sessions from session 3 of 8");
 });

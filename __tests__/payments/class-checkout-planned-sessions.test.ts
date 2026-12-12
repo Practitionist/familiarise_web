@@ -47,6 +47,9 @@ function occurrence(
     isTentative: completionStatus === "RESCHEDULED",
     completionStatus,
     deletedAt: null,
+    hostCancelledAt: null,
+    voidedAt: null,
+    seatsSettledAt: null,
   };
 }
 
@@ -135,7 +138,7 @@ it("still refuses a class that is genuinely short of sessions", async () => {
       "buyer-1",
       false,
     ),
-  ).rejects.toThrow(/not fully scheduled yet \(3 of 4 sessions\)/);
+  ).rejects.toMatchObject({ code: "CLASS_NOT_SCHEDULED" });
 });
 
 describe("#1819 — late join", () => {

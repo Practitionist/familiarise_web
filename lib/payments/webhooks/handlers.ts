@@ -2185,6 +2185,9 @@ async function heldSeatRefusal(
       startsAt: true,
       endsAt: true,
       completionStatus: true,
+      hostCancelledAt: true,
+      voidedAt: true,
+      seatsSettledAt: true,
     },
   });
   if (kind === "webinar") {

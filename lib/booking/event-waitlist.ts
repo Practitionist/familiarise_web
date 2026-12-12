@@ -105,6 +105,9 @@ function rosterSelect(now: Date) {
         completionStatus: true,
         ordinal: true,
         deletedAt: true,
+        hostCancelledAt: true,
+        voidedAt: true,
+        seatsSettledAt: true,
       },
     },
     participants: {
@@ -123,6 +126,9 @@ interface Roster {
     completionStatus: OccurrenceCompletionStatus;
     ordinal: number;
     deletedAt: Date | null;
+    hostCancelledAt: Date | null;
+    voidedAt: Date | null;
+    seatsSettledAt: Date | null;
   }[];
   participants: { userId: string }[];
 }

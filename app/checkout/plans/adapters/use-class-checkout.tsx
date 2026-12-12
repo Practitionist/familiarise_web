@@ -233,6 +233,7 @@ export function useClassCheckout(
               {sessionsBoughtLabel(
                 batch.enrolment.remaining,
                 batch.enrolment.N,
+                batch.enrolment.nextOrdinal,
               )}
             </div>
           </div>

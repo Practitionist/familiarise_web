@@ -43,6 +43,9 @@ function enrolmentLine(
   if (card.phase === "completed") return "This batch has finished.";
   if (card.phase === "unscheduled") return "Dates to be announced.";
   if (card.isFull) return `Sold out${next}`;
+  if (card.enrolment.state === "unscheduled") {
+    return "Enrolment opens once every session is scheduled.";
+  }
   if (card.enrolment.state !== "open") return `Enrolment closed${next}`;
   const { basePaise, remaining, N, isLateJoin } = card.enrolment;
   // The price covers the plan's N sessions; when fewer are on the calendar

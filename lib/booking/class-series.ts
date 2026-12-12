@@ -167,7 +167,13 @@ function sessionsSoldAt(args: {
     pricePaise: 0,
     N: args.N,
     lateJoinUntilSession: null,
-    sessions: args.occurrences,
+    // The ledger does not read when a miss settled, so each counts as still owed.
+    sessions: args.occurrences.map((o) => ({
+      ...o,
+      hostCancelledAt: o.hostCancelledAt ?? null,
+      voidedAt: o.voidedAt ?? null,
+      seatsSettledAt: null,
+    })),
     now: args.joinedAt,
   });
   const sold = enrolment.state === "unscheduled" ? 0 : enrolment.remaining;

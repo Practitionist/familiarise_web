@@ -6,7 +6,10 @@ import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import { isUserEnrolled } from "@/lib/payments/utils/participants";
 import { getClassCapacity } from "@/lib/events/capacity";
-import { classEnrolmentFrom } from "@/lib/booking/class-enrolment";
+import {
+  classEnrolmentFrom,
+  classSessionsSold,
+} from "@/lib/booking/class-enrolment";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import {
   assertClassEnrolmentOpen,
@@ -15,35 +18,6 @@ import {
   seatRegistrationFor,
   stampRecordedSeat,
 } from "@/lib/payments/checkout/seats";
-
-/**
- * The sessions a seat bought: per ordinal, its live row (a RESCHEDULED row only
- * until it is replaced), kept while not yet started, as classEnrolmentFrom counts.
- */
-function sessionsBought<
-  T extends {
-    ordinal: number | null;
-    startsAt: Date;
-    completionStatus: string;
-  },
->(sessions: T[], remaining: number, now: Date): T[] {
-  const byOrdinal = new Map<number, T>();
-  for (const session of sessions) {
-    const key = session.ordinal ?? session.startsAt.getTime();
-    const kept = byOrdinal.get(key);
-    if (!kept || kept.completionStatus === "RESCHEDULED") {
-      byOrdinal.set(key, session);
-    }
-  }
-  return [...byOrdinal.entries()]
-    .filter(
-      ([, session]) =>
-        session.startsAt > now || session.completionStatus === "RESCHEDULED",
-    )
-    .sort(([a], [b]) => a - b)
-    .map(([, session]) => session)
-    .slice(-remaining);
-}
 
 export async function handleClassCheckout(
   tx: Tx,
@@ -120,31 +94,26 @@ export async function handleClassCheckout(
     throw alreadyHeldSeatError("CLASS");
   }
 
-  // B11 — a partially-scheduled class (consultant hasn't allocated every
-  // session yet) must not accept paid enrollments: the seat below covers
-  // only EXISTING sessions, silently shorting the buyer the rest.
-  const expectedSessions = classInstance.classPlan?.totalSessions;
-  if (
-    typeof expectedSessions === "number" &&
-    expectedSessions > 0 &&
-    sessions.length < expectedSessions
-  ) {
-    throw new Error(
-      `This class is not fully scheduled yet (${sessions.length} of ${expectedSessions} sessions). Enrollment opens once all sessions are scheduled.`,
-    );
-  }
   if (!wrapper) {
     throw new Error("No class sessions found");
   }
 
   // Read before the revive, which would make a left seat look held again.
   const priorSeat = await findPriorSeatPayment(tx, userId, wrapper.id);
-  // #1819 — re-derived at commit over the quote's rows (cancelled ones too): a
-  // session that started since the quote re-prices the order. The enrolment and
-  // the hold share one instant, taken at the seat write.
+  // Re-derived at commit over the quote's rows, misses included: a session that
+  // started since the quote re-prices the order, and a session number no row
+  // placed refuses it. The enrolment and the hold share one instant.
   const sessionRows = await tx.appointmentOccurrence.findMany({
     where: { appointmentId: wrapper.id, deletedAt: null },
-    select: { ordinal: true, startsAt: true, completionStatus: true },
+    select: {
+      id: true,
+      ordinal: true,
+      startsAt: true,
+      completionStatus: true,
+      hostCancelledAt: true,
+      voidedAt: true,
+      seatsSettledAt: true,
+    },
   });
   const heldAt = new Date();
   const enrolment = assertClassEnrolmentOpen(
@@ -181,7 +150,10 @@ export async function handleClassCheckout(
     data: { sessionsPurchased: enrolment.remaining },
   });
 
-  const boughtSessions = sessionsBought(sessions, enrolment.remaining, heldAt);
+  // The rows the seat was sold, an owed miss standing for its make-up.
+  const boughtSessions = classSessionsSold(sessionRows, heldAt).sold.slice(
+    -enrolment.remaining,
+  );
 
   return {
     appointment: wrapper,
