@@ -247,6 +247,7 @@ function AccountCard({
           {heldFace === "REFUSED" && (
             <div className="pt-1">
               <SendChequeButton
+                key={defaultAccount.id}
                 accountId={defaultAccount.id}
                 accountLabel={maskedAccountLabel(defaultAccount)}
               />
