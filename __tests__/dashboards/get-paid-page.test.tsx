@@ -12,6 +12,9 @@
  */
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn() }),
+}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -62,6 +65,11 @@ import { payoutSetupNeeded } from "@/lib/data/needs-you";
 import { deriveConsultantActionItems } from "@/lib/dashboard/action-items";
 import { GetPaidView } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/GetPaidClient";
 import { verifiedAccountMessage } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/ReversePennyDrop";
+import { chequeCaseDefaults } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/SendChequeButton";
+import {
+  CreateSupportCaseObjectSchema,
+  refineCreateSupportCaseInput,
+} from "@/lib/support/case-service";
 import { PayoutAccountPanel } from "@/app/dashboard/organization/[orgId]/payouts/PayoutAccountPanel";
 import type { PayoutSetup } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/get-paid-api";
 
@@ -236,6 +244,25 @@ describe("Y2-2 Get-paid page faces", () => {
       expect(html).not.toContain("Check again");
     },
   );
+
+  it("only a refused account offers the cheque, and its case parses as the case route parses it", () => {
+    const shown = (nameCheck: "REFUSED" | "NEEDS_REVIEW") =>
+      render(
+        setup({ accounts: [account({ isVerified: false, nameCheck })] }),
+      ).includes("Send a cancelled cheque");
+    expect([shown("REFUSED"), shown("NEEDS_REVIEW")]).toEqual([true, false]);
+    const body = {
+      ...chequeCaseDefaults("pa-1", "•••• 6789"),
+      category: "PAN_CARD_MISMATCH",
+      ownershipScope: "PERSONAL",
+      clientIntakeId: "intake-1",
+    };
+    expect(
+      CreateSupportCaseObjectSchema.superRefine(
+        refineCreateSupportCaseInput,
+      ).parse({ ...body, requesterUserId: "u-1", submitterUserId: "u-1" }),
+    ).toMatchObject(body);
+  });
 
   it.each([
     ["LIVE_PAYOUTS_OFF", "Payouts begin at launch"],

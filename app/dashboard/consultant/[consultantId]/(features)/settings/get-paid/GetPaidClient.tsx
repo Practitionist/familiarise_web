@@ -28,6 +28,7 @@ import {
 } from "./get-paid-api";
 import { PayoutAccountForm, ReverifyAccountButton } from "./PayoutAccountForm";
 import { ReversePennyDrop } from "./ReversePennyDrop";
+import { SendChequeButton } from "./SendChequeButton";
 import { TaxInfoForm } from "./TaxInfoForm";
 
 /** The account card's faces; the step list and the badge read the same word. */
@@ -242,6 +243,14 @@ function AccountCard({
             <p className="text-xs text-muted-foreground">
               {`Your bank has this account under "${defaultAccount.bankRegisteredName}".`}
             </p>
+          )}
+          {heldFace === "REFUSED" && (
+            <div className="pt-1">
+              <SendChequeButton
+                accountId={defaultAccount.id}
+                accountLabel={maskedAccountLabel(defaultAccount)}
+              />
+            </div>
           )}
         </div>
       )}
