@@ -73,7 +73,11 @@ export async function seedLivePlan(
     });
     occurrenceIds.push(row.id);
   }
-  await seedCardPayment(learner.userId, appointment.id, pricePaise);
+  const payment = await seedCardPayment(
+    learner.userId,
+    appointment.id,
+    pricePaise,
+  );
   return {
     host,
     learner,
@@ -81,6 +85,7 @@ export async function seedLivePlan(
     appointmentId: appointment.id,
     occurrenceIds,
     planEndsAt,
+    paymentId: payment.id,
   };
 }
 export type LivePlan = Awaited<ReturnType<typeof seedLivePlan>>;

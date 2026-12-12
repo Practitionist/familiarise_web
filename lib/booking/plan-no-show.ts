@@ -1,8 +1,9 @@
 /**
  * An expert's confirmed no-show on a plan session, applied once in the
  * transaction of the door that confirmed it: the void keeps the session on the
- * plan, `planEndsAt` moves 7 days, a strike is recorded and both sides are
- * told. No money moves: a session never retaken is refunded at plan end.
+ * plan, a live plan reopens until 7 days after the later of its end and the
+ * confirmation (`plan-no-show-rules.ts`), a strike is recorded and both sides
+ * are told. No money moves: a session never retaken is refunded at plan end.
  */
 import type { Prisma } from "@prisma/client";
 
@@ -17,7 +18,12 @@ import {
   stagePlanSessionNotices,
   type StagedPlanSessionNotices,
 } from "./plan-session-notices";
-import { extendedPlanEnd } from "./session-return";
+import { subscriptionPlanEnd } from "./entitlement";
+import {
+  PLAN_MONEY_SELECT,
+  planNoShowReopens,
+  reopenedPlanEnd,
+} from "./plan-no-show-rules";
 
 /** A declared incident or maintenance window overlaps the session: the miss is not the expert's. */
 export class PlanNoShowDuringOutageError extends Error {
@@ -46,6 +52,7 @@ const PLAN_NO_SHOW_SELECT = {
   appointment: {
     select: {
       organizationId: true,
+      payments: PLAN_MONEY_SELECT,
       mentorship: {
         select: {
           id: true,
@@ -75,7 +82,8 @@ const PLAN_NO_SHOW_SELECT = {
  */
 export async function applyPlanNoShowTx(
   tx: Tx,
-  args: { occurrenceId: string },
+  /** `now` is the confirmation's time, from the confirming door. */
+  args: { occurrenceId: string; now: Date },
 ): Promise<StagedPlanSessionNotices | null> {
   const occ = await tx.appointmentOccurrence.findUnique({
     where: { id: args.occurrenceId },
@@ -104,12 +112,17 @@ export async function applyPlanNoShowTx(
   if ((await readOverlappingOutages(tx, [occ])).length > 0) {
     throw new PlanNoShowDuringOutageError(occ.id);
   }
-  // A plan that has ended or been cancelled has no end left to move.
-  const extended = sub.status === "APPROVED";
-  if (extended) {
+  // A live plan reopens so the session can be retaken; one settled, cancelled or already refunded does not.
+  const newEnd = planNoShowReopens(
+    { status: sub.status, payments: occ.appointment.payments },
+    occ.id,
+  )
+    ? reopenedPlanEnd(subscriptionPlanEnd(sub), args.now)
+    : null;
+  if (newEnd) {
     const { count } = await tx.mentorship.updateMany({
       where: { id: sub.id, status: "APPROVED", planEndsAt: sub.planEndsAt },
-      data: { planEndsAt: extendedPlanEnd(sub) },
+      data: { planEndsAt: newEnd },
     });
     if (count === 0) throw new PlanNoShowMovedError(sub.id);
   }
@@ -126,7 +139,6 @@ export async function applyPlanNoShowTx(
     appointmentId: occ.appointmentId,
     key: `plan-no-show:${occ.id}`,
     emailType: "PLAN_SESSION_MISSED",
-    startsAt: occ.startsAt,
     parties: [
       ...(learnerUserId
         ? [{ userId: learnerUserId, side: "learner" as const }]
@@ -135,7 +147,12 @@ export async function applyPlanNoShowTx(
         ? [{ userId: expertUserId, side: "host" as const }]
         : []),
     ],
-    copyFor: (side, sessionWhen) =>
-      missedNoticeCopy({ side, planTitle: plan.title, sessionWhen, extended }),
+    copyFor: (side, when) =>
+      missedNoticeCopy({
+        side,
+        planTitle: plan.title,
+        sessionWhen: when(occ.startsAt),
+        newEndWhen: newEnd ? when(newEnd) : null,
+      }),
   });
 }

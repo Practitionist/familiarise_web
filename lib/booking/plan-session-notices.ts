@@ -44,9 +44,9 @@ export async function stagePlanSessionNotices(
     /** Dedupe prefix: one notice per party per key. */
     key: string;
     emailType: PlanSessionNoticeEmailArgs["emailType"];
-    startsAt: Date;
     parties: readonly PlanSessionParty[];
-    copyFor: (side: NoticeSide, sessionWhen: string) => NoticeCopy;
+    /** One side's words; `when` formats an instant in the recipient's zone. */
+    copyFor: (side: NoticeSide, when: (at: Date) => string) => NoticeCopy;
   },
 ): Promise<StagedPlanSessionNotices> {
   const href = `${getAppUrl()}${goHref("auto", `appointments/${args.appointmentId}`)}`;
@@ -54,8 +54,7 @@ export async function stagePlanSessionNotices(
   const copyIn = (userId: string, zone: string) =>
     args.copyFor(
       sideOf.get(userId) ?? "learner",
-      formatNotificationDateTime(args.startsAt, zone) ??
-        args.startsAt.toISOString(),
+      (at) => formatNotificationDateTime(at, zone) ?? at.toISOString(),
     );
   const zones = await resolveRecipientTimezones(
     args.parties.map((p) => p.userId),

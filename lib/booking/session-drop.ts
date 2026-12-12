@@ -153,7 +153,6 @@ export async function dropSessionToPlan(args: {
             appointmentId: args.appointmentId,
             key: `session-drop:${occ.id}`,
             emailType: "PLAN_SESSION_DROPPED",
-            startsAt: occ.startsAt,
             parties: [
               ...(learner
                 ? [
@@ -166,11 +165,11 @@ export async function dropSessionToPlan(args: {
                 : []),
               ...(expert ? [{ userId: expert.id, side: "host" as const }] : []),
             ],
-            copyFor: (side, sessionWhen) =>
+            copyFor: (side, when) =>
               droppedNoticeCopy({
                 side,
                 planTitle: plan.title,
-                sessionWhen,
+                sessionWhen: when(occ.startsAt),
                 expertName: expert?.name ?? "Your expert",
                 strike,
               }),

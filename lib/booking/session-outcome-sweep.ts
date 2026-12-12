@@ -1253,7 +1253,9 @@ async function confirmPlanNoShow(
         data: { outcomeConfirmedAt: now },
       });
       if (count === 0) return null;
-      return { notices: await applyPlanNoShowTx(tx, { occurrenceId: row.id }) };
+      return {
+        notices: await applyPlanNoShowTx(tx, { occurrenceId: row.id, now }),
+      };
     });
   } catch (error) {
     if (error instanceof PlanNoShowDuringOutageError) return "outage";

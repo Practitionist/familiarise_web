@@ -1,0 +1,152 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * A confirmed expert no-show reopens a live plan for 7 days after the later of
+ * its stored end and the confirmation, so a miss confirmed after the end can
+ * still be retaken; a plan that is not live, or whose money already went back,
+ * is not extended, and the strike and the notices stand either way.
+ */
+const stagePlanSessionNotices = jest.fn(async () => ({
+  emailType: "PLAN_SESSION_MISSED",
+  bells: [],
+  emails: [],
+}));
+jest.mock("@/lib/booking/plan-session-notices", () => ({
+  stagePlanSessionNotices: (...a: unknown[]) =>
+    stagePlanSessionNotices(...(a as [])),
+}));
+
+import { applyPlanNoShowTx } from "@/lib/booking/plan-no-show";
+
+const DAY = 86_400_000;
+type CopyFor = (
+  side: string,
+  when: (at: Date) => string,
+) => { lines: string[] };
+const NOW = new Date("2026-02-02T10:00:00.000Z");
+const STORED_END = new Date("2026-02-01T18:30:00.000Z");
+
+type Money = {
+  refundOwedKey: string | null;
+  refunds: { dedupeKey: string | null; status: string }[];
+  disputes: { status: string; deductedAmountPaise: number | null }[];
+};
+const clean: Money = { refundOwedKey: null, refunds: [], disputes: [] };
+
+function txFor(status: string, planEndsAt: Date, money: Money = clean) {
+  return {
+    appointmentOccurrence: {
+      findUnique: jest.fn(async () => ({
+        id: "occ-4",
+        appointmentId: "appt-1",
+        startsAt: new Date("2026-01-31T10:00:00.000Z"),
+        endsAt: new Date("2026-01-31T11:00:00.000Z"),
+        completionStatus: "VOIDED",
+        outcome: "HOST_ABSENT",
+        outcomeConfirmedAt: NOW,
+        appointment: {
+          organizationId: null,
+          payments: [money],
+          mentorship: {
+            id: "sub-1",
+            status,
+            planEndsAt,
+            schedulingPeriodStartsAt: new Date("2026-01-05T00:00:00.000Z"),
+            schedulingTimezone: "UTC",
+            requestedBy: { userId: "u-learner" },
+            mentorshipPlan: {
+              title: "Weekly",
+              durationInMonths: 1,
+              expertProfileId: "cp-1",
+              expertProfile: { userId: "u-expert" },
+            },
+          },
+        },
+      })),
+    },
+    systemEvent: {
+      findFirst: jest.fn(async () => null),
+      create: jest.fn(async () => ({})),
+    },
+    maintenanceWindow: { findMany: jest.fn(async () => []) },
+    platformIncident: { findMany: jest.fn(async () => []) },
+    mentorship: { updateMany: jest.fn(async () => ({ count: 1 })) },
+  };
+}
+
+beforeEach(() => stagePlanSessionNotices.mockClear());
+
+it.each([
+  {
+    case: "confirmed before the stored end",
+    status: "APPROVED",
+    end: new Date(NOW.getTime() + 3 * DAY),
+    money: clean,
+    newEnd: new Date(NOW.getTime() + 10 * DAY),
+  },
+  {
+    case: "confirmed a day after the stored end",
+    status: "APPROVED",
+    end: STORED_END,
+    money: clean,
+    newEnd: new Date(NOW.getTime() + 7 * DAY),
+  },
+  {
+    case: "a cancelled plan",
+    status: "CANCELLED",
+    end: STORED_END,
+    money: clean,
+    newEnd: null,
+  },
+  {
+    case: "a plan whose payment dispute was lost",
+    status: "APPROVED",
+    end: STORED_END,
+    money: {
+      ...clean,
+      disputes: [{ status: "LOST", deductedAmountPaise: 600_000 }],
+    },
+    newEnd: null,
+  },
+  {
+    case: "a plan whose session refund is owed",
+    status: "APPROVED",
+    end: STORED_END,
+    money: { ...clean, refundOwedKey: "plan-end:sub-1:pay:pay-1" },
+    newEnd: null,
+  },
+])(
+  "$case: the plan ends at $newEnd",
+  async ({ status, end, money, newEnd }) => {
+    const tx = txFor(status, end, money);
+
+    await applyPlanNoShowTx(tx as never, { occurrenceId: "occ-4", now: NOW });
+
+    expect(tx.mentorship.updateMany.mock.calls).toEqual(
+      newEnd
+        ? [
+            [
+              {
+                where: { id: "sub-1", status: "APPROVED", planEndsAt: end },
+                data: { planEndsAt: newEnd },
+              },
+            ],
+          ]
+        : [],
+    );
+    expect(tx.systemEvent.create).toHaveBeenCalledTimes(1);
+    expect(stagePlanSessionNotices).toHaveBeenCalledTimes(1);
+    // Both sides read the plan's actual new end, or no retake promised.
+    const [[, staged]] = stagePlanSessionNotices.mock.calls as unknown as [
+      [unknown, { copyFor: CopyFor }],
+    ];
+    for (const side of ["learner", "host"]) {
+      const text = staged.copyFor(side, (d) => d.toISOString()).lines.join(" ");
+      expect(text.includes(`now runs until ${newEnd?.toISOString()}`)).toBe(
+        newEnd !== null,
+      );
+    }
+  },
+);

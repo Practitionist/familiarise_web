@@ -2,8 +2,11 @@
  * An expert's no-show on a plan session through every door that confirms it, on
  * real Postgres: a ₹6,000 plan of 4 sessions whose expert missed session 4 gets
  * one strike, a plan end 7 days later and one notice to each side, whichever
- * door confirms first, and every door run again changes nothing. An operator's
- * later overturn keeps the strike and the days, as the consultation path keeps its strike.
+ * door confirms first, and every door run again changes nothing. A miss confirmed
+ * after the plan's end reopens it until 7 days after the confirmation, and the
+ * plan-end settlement waits for it; a cancelled plan, or one whose money went
+ * back, is not reopened. An operator's later overturn keeps the strike and the
+ * days, as the consultation path keeps its strike.
  */
 jest.mock("../../../lib/novu", () =>
   jest.requireActual("../../fixtures/noop-module").noopModule(),
@@ -22,7 +25,13 @@ jest.mock("../../../lib/booking/outcome-notices", () => ({
   prepareReviewedOutcomeNotices: async () => null,
 }));
 
+import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
+import {
+  planEndRefundKey,
+  settleCancelledSessions,
+} from "../../../scripts/appointments/settle-cancelled-sessions";
+import { refundDoor } from "./harness-edges";
 import { confirmClosedOutcomes } from "../../../lib/booking/session-outcome-sweep";
 import {
   confirmSessionOutcome,
@@ -122,5 +131,132 @@ it("an operator's later overturn to held leaves the strike and the 7 days, as th
   expect(await planAfter(plan)).toMatchObject({
     extendedDays: 7,
     strikes: ["CONSULTANT_NO_SHOW"],
+  });
+});
+
+const DAY_MS = 24 * HOUR_MS;
+
+/** Ops Confirm at the given time, its notices attempted after the commit. */
+async function confirmAt(occurrenceId: string, now: Date) {
+  const confirmed = await prisma.$transaction((tx) =>
+    confirmSessionOutcome(tx, { occurrenceId, outcome: "HOST_ABSENT", now }),
+  );
+  await confirmed.afterCommit?.();
+}
+
+const planOf = (plan: LivePlan) =>
+  prisma.mentorship.findUniqueOrThrow({
+    where: { id: plan.mentorshipId },
+    select: { status: true, planEndsAt: true },
+  });
+
+const endPlanAt = (plan: LivePlan, planEndsAt: Date) =>
+  prisma.mentorship.update({
+    where: { id: plan.mentorshipId },
+    data: { planEndsAt },
+  });
+
+it("confirmed a day after the plan's end, the plan reopens until 7 days after the confirmation", async () => {
+  const { plan, missed } = await seedMissedFourth();
+  await endPlanAt(plan, new Date(Date.now() - DAY_MS));
+  const at = new Date();
+
+  await confirmAt(missed, at);
+
+  expect((await planOf(plan)).planEndsAt).toEqual(
+    new Date(at.getTime() + 7 * DAY_MS),
+  );
+  expect(await planAfter(plan)).toMatchObject({
+    strikes: ["CONSULTANT_NO_SHOW"],
+    ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
+  });
+});
+
+it.each([
+  [
+    "a cancelled plan",
+    (plan: LivePlan) =>
+      prisma.mentorship.update({
+        where: { id: plan.mentorshipId },
+        data: { status: "CANCELLED", cancelledAt: new Date() },
+      }),
+  ],
+  [
+    "a plan whose payment dispute was lost",
+    (plan: LivePlan) =>
+      prisma.dispute.create({
+        data: {
+          paymentId: plan.paymentId,
+          amountPaise: BigInt(600_000),
+          deductedAmountPaise: BigInt(600_000),
+          reason: "fraudulent",
+          status: "LOST",
+          disputeId: `disp_dbtier_${randomUUID()}`,
+          paymentGateway: "RAZORPAY",
+        },
+      }),
+  ],
+])(
+  "%s is not reopened: the strike and both notices stand",
+  async (_label, settle) => {
+    const { plan, missed } = await seedMissedFourth();
+    await settle(plan);
+
+    await confirmAt(missed, new Date());
+
+    expect(await planAfter(plan)).toEqual({
+      extendedDays: 0,
+      dropped: 0,
+      strikes: ["CONSULTANT_NO_SHOW"],
+      ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
+    });
+  },
+);
+
+describe("the plan-end settlement around a late confirmation", () => {
+  beforeEach(() => {
+    refundDoor.refundBookingPayment.mockReset();
+    refundDoor.refundBookingPayment.mockImplementation(
+      async (args: { amountPaise?: number }) => ({
+        refundId: `rf_${randomUUID()}`,
+        amountRefundedPaise: args.amountPaise ?? 0,
+        status: "SUCCEEDED",
+      }),
+    );
+  });
+
+  const planEndRefunds = (plan: LivePlan) =>
+    refundDoor.refundBookingPayment.mock.calls
+      .map(([args]) => args as { dedupeKey?: string; amountPaise?: number })
+      .filter(
+        (args) =>
+          args.dedupeKey ===
+          planEndRefundKey(plan.mentorshipId, plan.paymentId),
+      )
+      .map((args) => args.amountPaise);
+
+  it("waits for the open verdict, then for the reopened end, then refunds the session never retaken", async () => {
+    const { plan, missed } = await seedMissedFourth();
+    await endPlanAt(plan, new Date(Date.now() - DAY_MS));
+
+    // The verdict is open: the plan does not settle, so nothing is refunded before the confirmation.
+    await settleCancelledSessions();
+    expect((await planOf(plan)).status).toBe("APPROVED");
+    expect(planEndRefunds(plan)).toEqual([]);
+
+    const at = new Date();
+    await confirmAt(missed, at);
+    await settleCancelledSessions();
+    expect(await planOf(plan)).toEqual({
+      status: "APPROVED",
+      planEndsAt: new Date(at.getTime() + 7 * DAY_MS),
+    });
+    expect(planEndRefunds(plan)).toEqual([]);
+
+    // The reopened end passes with the session never retaken: 1 of 4 sessions of ₹6,000.
+    await endPlanAt(plan, new Date(Date.now() - 60_000));
+    await settleCancelledSessions();
+    expect((await planOf(plan)).status).toBe("COMPLETED");
+    expect(planEndRefunds(plan)).toEqual([150_000]);
   });
 });

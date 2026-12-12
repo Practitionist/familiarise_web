@@ -440,9 +440,10 @@ async function refuseDuringOutage(tx: Tx, occ: OverturnRow): Promise<void> {
 async function applyPlanNoShow(
   tx: Tx,
   occurrenceId: string,
+  now: Date,
 ): Promise<StagedPlanSessionNotices | null> {
   try {
-    return await applyPlanNoShowTx(tx, { occurrenceId });
+    return await applyPlanNoShowTx(tx, { occurrenceId, now });
   } catch (error) {
     if (error instanceof PlanNoShowDuringOutageError) throw duringOutage();
     if (error instanceof PlanNoShowMovedError) throw sessionMoved();
@@ -756,7 +757,7 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   // A plan's expert absence, now confirmed by the operator, extends the plan and strikes once.
   const planNotices =
     to === "VOIDED" && args.outcome === "HOST_ABSENT" && plan
-      ? await applyPlanNoShow(tx, occ.id)
+      ? await applyPlanNoShow(tx, occ.id, now)
       : null;
   const driveRefund = refund
     ? await oweSessionRefund(tx, occ, refund, now)
@@ -920,7 +921,7 @@ export async function confirmSessionOutcome(
   // A plan's confirmed expert absence extends the plan and strikes once.
   const planNotices =
     isVoid && stamped.appointment.mentorshipId
-      ? await applyPlanNoShow(tx, args.occurrenceId)
+      ? await applyPlanNoShow(tx, args.occurrenceId, now)
       : null;
   return {
     before: { outcome, outcomeConfirmedAt: null },
