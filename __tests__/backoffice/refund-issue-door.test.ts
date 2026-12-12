@@ -162,6 +162,34 @@ it("refuses a held top-up of another payment, before any refund", async () => {
   expect(refundBookingPayment.mock.calls.length).toBe(calls);
 });
 
+/** A full refund of pay_1 through each single-payment door. */
+const fullRefundDoors = {
+  issue: () =>
+    POST(
+      new NextRequest("https://x.test/api/admin/refunds/issue", {
+        method: "POST",
+        body: JSON.stringify({
+          paymentId: "pay_1",
+          idempotencyKey: "41111111-2222-4333-8444-555555555555",
+          reason: "learner asked for a refund",
+        }),
+      }),
+      { params: Promise.resolve({}) },
+    ),
+  legacy: () =>
+    legacy(
+      new NextRequest("https://x.test/api/admin/refunds", {
+        method: "POST",
+        headers: { "idempotency-key": "admin-refund-key-0003" },
+        body: JSON.stringify({
+          paymentId: "pay_1",
+          reason: "learner asked for a refund",
+        }),
+      }),
+      { params: Promise.resolve({}) },
+    ),
+};
+
 describe("a refund sends the figure its second-approver check cleared", () => {
   const KEY = "31111111-2222-4333-8444-555555555555";
   const lastSent = () => refundBookingPayment.mock.calls.at(-1)?.[0];
@@ -372,33 +400,6 @@ describe("a second click whose quote the first click's refund moved answers that
     metadata: null,
     payment: { paymentIntent: "order_card_1" },
   };
-  const doors = {
-    issue: () =>
-      POST(
-        new NextRequest("https://x.test/api/admin/refunds/issue", {
-          method: "POST",
-          body: JSON.stringify({
-            paymentId: "pay_1",
-            idempotencyKey: "41111111-2222-4333-8444-555555555555",
-            reason: "learner asked for a refund",
-          }),
-        }),
-        { params: Promise.resolve({}) },
-      ),
-    legacy: () =>
-      legacy(
-        new NextRequest("https://x.test/api/admin/refunds", {
-          method: "POST",
-          headers: { "idempotency-key": "admin-refund-key-0003" },
-          body: JSON.stringify({
-            paymentId: "pay_1",
-            reason: "learner asked for a refund",
-          }),
-        }),
-        { params: Promise.resolve({}) },
-      ),
-  };
-
   const defaultRow = mockRefundRow.getMockImplementation();
   beforeEach(() => {
     refundBookingPayment.mockReset();
@@ -413,7 +414,7 @@ describe("a second click whose quote the first click's refund moved answers that
     "the %s door answers the refund already under the key, sending nothing",
     async (door) => {
       mockRefundRow.mockResolvedValueOnce(FIRST);
-      const res = await doors[door]();
+      const res = await fullRefundDoors[door]();
       expect(res.status).toBe(200);
       expect((await res.json()).result).toMatchObject({
         refundId: "ref_first",
@@ -429,7 +430,7 @@ describe("a second click whose quote the first click's refund moved answers that
     "the %s door still refuses a moved quote when no refund is under the key",
     async (door) => {
       mockRefundRow.mockResolvedValueOnce(null);
-      const res = await doors[door]();
+      const res = await fullRefundDoors[door]();
       expect(res.status).toBe(409);
       expect((await res.json()).code).toBe("REFUND_QUOTE_CHANGED");
       expect(refundBookingPayment).not.toHaveBeenCalled();
@@ -438,33 +439,6 @@ describe("a second click whose quote the first click's refund moved answers that
 });
 
 describe("a full refund priced at ₹0", () => {
-  const send = {
-    issue: () =>
-      POST(
-        new NextRequest("https://x.test/api/admin/refunds/issue", {
-          method: "POST",
-          body: JSON.stringify({
-            paymentId: "pay_1",
-            idempotencyKey: "51111111-2222-4333-8444-555555555555",
-            reason: "learner asked for a refund",
-          }),
-        }),
-        { params: Promise.resolve({}) },
-      ),
-    legacy: () =>
-      legacy(
-        new NextRequest("https://x.test/api/admin/refunds", {
-          method: "POST",
-          headers: { "idempotency-key": "admin-refund-key-0009" },
-          body: JSON.stringify({
-            paymentId: "pay_1",
-            reason: "learner asked for a refund",
-          }),
-        }),
-        { params: Promise.resolve({}) },
-      ),
-  };
-
   beforeEach(() => {
     refundBookingPayment.mockReset();
     refundBookingPayment.mockResolvedValue({
@@ -479,7 +453,7 @@ describe("a full refund priced at ₹0", () => {
     "on a gateway payment the %s door refuses it, so a balance freed after pricing is never sent unapproved",
     async (door) => {
       mockPaymentRow.mockResolvedValueOnce({ paymentIntent: "order_1" });
-      const res = await send[door]();
+      const res = await fullRefundDoors[door]();
       expect(res.status).toBe(409);
       expect(await res.json()).toMatchObject({ code: "NOTHING_TO_REFUND" });
       expect(refundBookingPayment).not.toHaveBeenCalled();
@@ -490,7 +464,7 @@ describe("a full refund priced at ₹0", () => {
     "on a credit-funded payment the %s door sends no amount",
     async (door) => {
       mockPaymentRow.mockResolvedValueOnce({ paymentIntent: "free_credit_1" });
-      expect((await send[door]()).status).toBe(200);
+      expect((await fullRefundDoors[door]()).status).toBe(200);
       expect(refundBookingPayment).toHaveBeenLastCalledWith(
         expect.objectContaining({ amountPaise: undefined }),
       );
