@@ -1,5 +1,3 @@
-import "server-only";
-
 import prisma from "@/lib/prisma";
 import { stageDocumentAndRecordingEmailOnce } from "@/lib/email/senders/booking";
 import { appointmentRecordingsHref } from "@/lib/novu/resolve-href";
