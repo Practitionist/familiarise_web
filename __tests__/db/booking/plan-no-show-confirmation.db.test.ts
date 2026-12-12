@@ -90,7 +90,7 @@ it.each(Object.keys(DOORS))(
     const once = {
       extendedDays: 7,
       dropped: 0,
-      strikes: 1,
+      strikes: ["CONSULTANT_NO_SHOW"],
       ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
     };
 
@@ -119,5 +119,8 @@ it("an operator's later overturn to held leaves the strike and the 7 days, as th
       select: { completionStatus: true, outcome: true },
     }),
   ).toEqual({ completionStatus: "COMPLETED", outcome: "HELD" });
-  expect(await planAfter(plan)).toMatchObject({ extendedDays: 7, strikes: 1 });
+  expect(await planAfter(plan)).toMatchObject({
+    extendedDays: 7,
+    strikes: ["CONSULTANT_NO_SHOW"],
+  });
 });

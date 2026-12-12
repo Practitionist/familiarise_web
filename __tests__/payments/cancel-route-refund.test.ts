@@ -503,6 +503,7 @@ describe("a consultant cancelling always refunds in full", () => {
     expect(txStub.systemEvent.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         correlationId: `expert-reliability:${CONSULTANT_PROFILE}`,
+        context: expect.objectContaining({ strike: "EXPERT_CANCEL" }),
       }),
     });
   });

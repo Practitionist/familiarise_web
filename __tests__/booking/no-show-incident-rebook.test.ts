@@ -2,6 +2,7 @@
  * @jest-environment node
  */
 import { countExpertStrikes } from "@/lib/booking/expert-reliability";
+import { EXPERT_STRIKE_THRESHOLD } from "@/lib/booking/expert-reliability-rules";
 
 const SINCE = new Date("2026-10-01T00:00:00Z");
 const INCIDENT = {
@@ -77,4 +78,19 @@ describe("expert strikes and declared incidents", () => {
     const db = fakeDb([{ appointmentId: "appt-1", occurrenceIds: [] }]);
     expect(await countExpertStrikes("cp-1", SINCE, { db })).toBe(0);
   });
+});
+
+it("counts a short-notice drop like any other strike toward the review threshold", async () => {
+  const db = fakeDb(
+    ["EXPERT_CANCEL", "CONSULTANT_NO_SHOW", "EXPERT_SHORT_NOTICE_DROP"].map(
+      (strike) => ({
+        strike,
+        appointmentId: "appt-1",
+        occurrenceIds: ["occ-rebook"],
+      }),
+    ),
+  );
+  expect(await countExpertStrikes("cp-1", SINCE, { db })).toBe(
+    EXPERT_STRIKE_THRESHOLD,
+  );
 });

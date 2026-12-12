@@ -66,10 +66,10 @@ async function drop(
 }
 
 it.each([
-  { notice: 30, strikes: 0 },
-  { notice: 10, strikes: 1 },
+  { notice: 30, strikes: [] },
+  { notice: 10, strikes: ["EXPERT_SHORT_NOTICE_DROP"] },
 ])(
-  "a drop with $notice hours' notice frees the time, extends the plan 7 days, tells both sides and records $strikes strike(s)",
+  "a drop with $notice hours' notice frees the time, extends the plan 7 days, tells both sides and records the strikes $strikes",
   async ({ notice, strikes }) => {
     const plan = await seedLivePlan([
       hoursAhead(notice),
@@ -77,10 +77,13 @@ it.each([
     ]);
     const [first] = plan.occurrenceIds;
 
-    const res = await drop(plan, first, strikes > 0);
+    const res = await drop(plan, first, strikes.length > 0);
 
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ sessionsDropped: 1, strike: strikes > 0 });
+    expect(res.body).toMatchObject({
+      sessionsDropped: 1,
+      strike: strikes.length > 0,
+    });
     expect(await planAfter(plan)).toEqual({
       extendedDays: 7,
       dropped: 1,
@@ -117,7 +120,7 @@ it("refuses a drop inside 24 hours whose confirm named no strike, and moves noth
   expect(await planAfter(plan)).toMatchObject({
     extendedDays: 0,
     dropped: 0,
-    strikes: 0,
+    strikes: [],
   });
 });
 

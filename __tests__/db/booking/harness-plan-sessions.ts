@@ -3,6 +3,7 @@
  * what an expert's dropped or missed session leaves: strikes, the plan's end,
  * and the notices staged for both sides.
  */
+import { z } from "zod";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost } from "./harness";
 import { seedCardPayment } from "./harness-plans";
@@ -84,17 +85,21 @@ export async function seedLivePlan(
 }
 export type LivePlan = Awaited<ReturnType<typeof seedLivePlan>>;
 
-/** What the plan carries after an expert's drop or miss. */
+const strikeCause = (context: unknown) =>
+  z.object({ strike: z.string() }).safeParse(context).data?.strike ?? null;
+
+/** What the plan carries after an expert's drop or miss; `strikes` lists each strike's cause. */
 export async function planAfter(plan: LivePlan) {
   const [mentorship, strikes, bells, emails] = await Promise.all([
     prisma.mentorship.findUniqueOrThrow({
       where: { id: plan.mentorshipId },
       select: { planEndsAt: true, sessionsDroppedByExpert: true },
     }),
-    prisma.systemEvent.count({
+    prisma.systemEvent.findMany({
       where: {
         correlationId: `expert-reliability:${plan.host.expertProfileId}`,
       },
+      select: { context: true },
     }),
     prisma.notificationOutbox.findMany({
       where: {
@@ -113,7 +118,7 @@ export async function planAfter(plan: LivePlan) {
       ((mentorship.planEndsAt?.getTime() ?? 0) - plan.planEndsAt.getTime()) /
       DAY_MS,
     dropped: mentorship.sessionsDroppedByExpert,
-    strikes,
+    strikes: strikes.map((row) => strikeCause(row.context)),
     bellRecipients: bells.flatMap((b) => b.recipients).sort(),
     emails: emails.map((e) => `${e.emailType}:${e.deliveryUserId}`).sort(),
   };

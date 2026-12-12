@@ -29,6 +29,13 @@ const db = {
         createdAt: new Date("2026-11-02T09:00:00Z"),
         context: { strike: "CONSULTANT_NO_SHOW", appointmentId: "appt-2" },
       },
+      {
+        createdAt: new Date("2026-11-01T09:00:00Z"),
+        context: {
+          strike: "EXPERT_SHORT_NOTICE_DROP",
+          appointmentId: "appt-3",
+        },
+      },
     ]),
   },
   platformIncident: { findMany: jest.fn(async () => []) },
@@ -72,5 +79,6 @@ it("names the plan and the session date on a row whose strike carries them", asy
   expect(rows.map((r) => r.textContent)).toEqual([
     "You cancelled a confirmed bookingPricing for founders · session on 20 Nov 2026, 4:00 PM14 Nov 2026",
     "You did not join a session2 Nov 2026",
+    "You dropped a session at short notice1 Nov 2026",
   ]);
 });

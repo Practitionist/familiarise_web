@@ -605,7 +605,7 @@ parsed by `SessionDropSchema`). It shares the return's read, guards and release
 dispute), refuses once the session has started, and spends one of two drops
 (`Mentorship.sessionsDroppedByExpert`, CHECK
 `mentorship_sessions_dropped_by_expert_range`) in the write that moves `planEndsAt`
-seven days. A drop less than 24 hours ahead records an `EXPERT_CANCEL` strike, and
+seven days. A drop less than 24 hours ahead records an `EXPERT_SHORT_NOTICE_DROP` strike, and
 is refused (`SESSION_DROP_STRIKE_UNCONFIRMED`) unless the confirm the expert saw
 named it. Both sides get a bell and an email (`PLAN_SESSION_DROPPED`). No money
 moves; the session is undelivered and dates no tranche.

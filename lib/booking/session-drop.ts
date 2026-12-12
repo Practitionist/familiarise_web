@@ -140,7 +140,7 @@ export async function dropSessionToPlan(args: {
           if (strike) {
             await recordExpertStrike(tx, {
               expertProfileId: plan.expertProfileId,
-              cause: "EXPERT_CANCEL",
+              cause: "EXPERT_SHORT_NOTICE_DROP",
               appointmentId: args.appointmentId,
               occurrenceIds: [occ.id],
               organizationId: occ.appointment.organizationId,
