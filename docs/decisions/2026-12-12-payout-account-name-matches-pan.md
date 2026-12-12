@@ -30,7 +30,7 @@ Rajesh Kumar states "Rajesh Kumar" beside his PAN and adds an account by penny d
 
 ## Existing rows
 
-The migration adds columns and CHECKs and changes no row: a backfill is never an `UPDATE` in a migration (`.claude/skills/schema/references/this-repo.md`). Production has no payout accounts. On the dev project the verified rows are marked unverified by one data write after the merge and before `db-migrate.yml` is dispatched; if that step is skipped, the migration fails on `payout_account_verified_name_passed` and rolls back whole. The dev data is then reseeded. A row left unverified with no name check reads everywhere as an account the bank has not validated yet, so its expert validates it again.
+The migration adds columns and CHECKs and changes no row: a backfill is never an `UPDATE` in a migration (`.claude/skills/schema/references/this-repo.md`). Production has no payout accounts. On the dev project the verified rows are marked unverified by one data write after the merge and before `db-migrate.yml` is dispatched; the constraints are added `NOT VALID` in one folder and validated in the next (`20261212170100_payout_account_name_checks_validate`), so if that step is skipped the validate folder fails on `payout_account_verified_name_passed` and rolls back alone: the columns stay, the constraints already refuse every new write, and the failed folder is resolved as in "When a migration fails" (`.claude/skills/schema/references/runbook-cutover.md`) before the dispatch is repeated. The dev data is then reseeded. A row left unverified with no name check reads everywhere as an account the bank has not validated yet, so its expert validates it again.
 
 ## Consequences
 

@@ -1,5 +1,6 @@
 -- A payout account pays out only once the bank's registered holder name matches the expert's
--- confirmed PAN name, or an administrator approved it. Additive.
+-- confirmed PAN name, or an administrator approved it. Additive; the constraints are added
+-- NOT VALID and the next folder validates them, and the folder after that builds the index.
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -16,18 +17,16 @@ ADD COLUMN "nameDecidedAt" TIMESTAMPTZ(3),
 ADD COLUMN "nameDecisionReason" TEXT,
 ADD COLUMN "nameDocumentId" UUID;
 
-CREATE INDEX "PayoutAccount_nameDocumentId_idx" ON "PayoutAccount"("nameDocumentId");
-
-ALTER TABLE "PayoutAccount" ADD CONSTRAINT "PayoutAccount_nameDocumentId_fkey" FOREIGN KEY ("nameDocumentId") REFERENCES "SupportCaseAttachment"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "PayoutAccount" ADD CONSTRAINT "PayoutAccount_nameDocumentId_fkey" FOREIGN KEY ("nameDocumentId") REFERENCES "SupportCaseAttachment"("id") ON DELETE RESTRICT ON UPDATE CASCADE NOT VALID;
 
 ALTER TABLE "PayoutAccount" ADD CONSTRAINT "payout_account_verified_name_passed"
-  CHECK (NOT "isVerified" OR "nameCheck" IN ('MATCHED', 'APPROVED'));
+  CHECK (NOT "isVerified" OR "nameCheck" IN ('MATCHED', 'APPROVED')) NOT VALID;
 
 ALTER TABLE "PayoutAccount" ADD CONSTRAINT "payout_account_name_match_score_range"
-  CHECK ("nameMatchScore" IS NULL OR "nameMatchScore" BETWEEN 0 AND 100);
+  CHECK ("nameMatchScore" IS NULL OR "nameMatchScore" BETWEEN 0 AND 100) NOT VALID;
 
 -- An approval names who decided and why.
 ALTER TABLE "PayoutAccount" ADD CONSTRAINT "payout_account_name_approval_recorded"
-  CHECK ("nameCheck" IS DISTINCT FROM 'APPROVED' OR ("nameDecidedById" IS NOT NULL AND "nameDecisionReason" IS NOT NULL));
+  CHECK ("nameCheck" IS DISTINCT FROM 'APPROVED' OR ("nameDecidedById" IS NOT NULL AND "nameDecisionReason" IS NOT NULL)) NOT VALID;
 
 COMMIT;
