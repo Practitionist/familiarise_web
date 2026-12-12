@@ -202,7 +202,11 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       // The expert's side is scored against the PAN name on the database tier.
       expect(findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { nameCheck: null, razorpayFundAccId: "fa_456" },
+          where: {
+            nameCheck: null,
+            razorpayFundAccId: "fa_456",
+            expertProfile: { user: { erasedAt: null } },
+          },
         }),
       );
       expect(db.payoutAccount.updateMany).not.toHaveBeenCalled();

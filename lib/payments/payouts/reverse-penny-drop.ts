@@ -295,10 +295,11 @@ async function applyVerifiedFundAccountUpdate(params: {
   registeredName: string | null;
 }): Promise<void> {
   const { fundAccountId, referenceId, vpaAddress, registeredName } = params;
-  // Only an account the bank has not answered for yet; the typed holder name stays as typed.
+  // Only an account the bank has not answered for yet, of an expert not erased; the typed holder name stays as typed.
   const unanswered: Prisma.PayoutAccountWhereInput = {
     nameCheck: null,
     razorpayFundAccId: fundAccountId,
+    expertProfile: { user: { erasedAt: null } },
   };
   const account = await prisma.payoutAccount.findFirst({
     where: {

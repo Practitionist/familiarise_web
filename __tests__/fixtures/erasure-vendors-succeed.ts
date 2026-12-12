@@ -22,5 +22,9 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
   eraseRazorpayCustomerPii: async () => undefined,
 }));
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
-  getRazorpayPayoutsService: () => ({}),
+  ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
+  getRazorpayPayoutsService: () => ({
+    deactivateFundAccount: async () => undefined,
+    deactivateContact: async () => undefined,
+  }),
 }));
