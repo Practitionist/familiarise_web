@@ -100,6 +100,7 @@ describe(".mcp.json.example", () => {
     expect(Object.keys(DEFAULT.mcpServers).sort()).toEqual([
       "betterstack",
       "chrome-devtools",
+      "godaddy",
       "netlify",
       "sentry",
       "serena",
