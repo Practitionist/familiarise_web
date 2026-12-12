@@ -306,6 +306,18 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
+    workflowId: W.EARNINGS_AVAILABLE,
+    name: "Earnings available",
+    description:
+      "The consultant, at most once a day, when held earnings become available.",
+    category: "PAYMENTS",
+    inApp: {
+      subject: "Earnings available",
+      body: "{{payload.amount}} from your sessions is now available. See when it will be paid on your Earnings page.",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
     workflowId: W.PAYOUT_PROCESSED,
     name: "Payout sent",
     description: "The consultant, when a payout leaves for their bank.",

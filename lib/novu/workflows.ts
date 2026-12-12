@@ -67,6 +67,7 @@ export const NOVU_WORKFLOWS = {
   // Consultant-specific
   NEW_BOOKING_REQUEST: "new-booking-request",
   VERIFICATION_STATUS_CHANGED: "verification-status-changed",
+  EARNINGS_AVAILABLE: "earnings-available",
   PAYOUT_PROCESSED: "payout-processed",
   PAYOUT_FAILED: "payout-failed",
   PAYOUT_CLAWBACK: "payout-clawback",
@@ -576,6 +577,14 @@ export type PayoutPayload = {
 
 export type PayoutInput = Omit<PayoutPayload, "amount" | "amountPaise"> & {
   amount: number;
+};
+
+/** Earnings that became available today, summed for one expert. */
+export type EarningsAvailablePayload = {
+  amount: string;
+  amountPaise: number;
+  currency: string;
+  dashboardUrl: string;
 };
 
 /** A clawback journal's effect on what the payee owes back. */

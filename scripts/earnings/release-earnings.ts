@@ -30,6 +30,8 @@ import {
   NO_MEMBER_OVERAGE_UNPAID_PAYMENT,
 } from "@/lib/payments/billing/overage-base-carve";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
+import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
+import { stageEarningsAvailableNotices } from "@/lib/payments/payouts/earnings-available-notice";
 
 /**
  * Result structure for release operations
@@ -316,6 +318,10 @@ async function releaseEarningsFromHoldUnlocked(
             status: EarningStatus.READY,
           },
         });
+        // One Serializable snapshot: the claim moved exactly these rows, or the transaction fails.
+        if (ENABLE_LIVE_PAYOUTS) {
+          await stageEarningsAvailableNotices(tx, rows, now);
+        }
 
         return { earningsToRelease: rows, releasedCount: updated.count };
       },
