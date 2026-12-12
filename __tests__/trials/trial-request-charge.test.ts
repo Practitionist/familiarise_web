@@ -81,7 +81,9 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     trial: { findFirst: jest.fn(async () => null) },
-    membership: { findFirst: (...a: unknown[]) => membershipFindFirst(...a) },
+    orgMembership: {
+      findFirst: (...a: unknown[]) => membershipFindFirst(...a),
+    },
     expertProfile: { findUnique: jest.fn(async () => null) },
     mentorshipPlan: {
       findUnique: jest.fn(async () => ({
@@ -113,7 +115,7 @@ jest.mock("../../lib/prisma", () => ({
       fn({
         $queryRaw: jest.fn(async () => []),
         $executeRaw: (...a: unknown[]) => executeRaw(...a),
-        membership: {
+        orgMembership: {
           findFirst: (...a: unknown[]) => membershipFindFirst(...a),
         },
       }),

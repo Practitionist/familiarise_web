@@ -61,7 +61,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     $transaction: jest.fn(),
     invitation: { findUnique: jest.fn(), findFirst: jest.fn() },
-    membership: { findFirst: jest.fn() },
+    orgMembership: { findFirst: jest.fn() },
   },
 }));
 
@@ -76,7 +76,7 @@ import {
 } from "../../schemas/organizations";
 
 const mockInvitation = prisma.invitation.findUnique as unknown as jest.Mock;
-const mockMembership = prisma.membership.findFirst as unknown as jest.Mock;
+const mockMembership = prisma.orgMembership.findFirst as unknown as jest.Mock;
 const mockTransaction = prisma.$transaction as unknown as jest.Mock;
 
 const EMAIL = "new@example.com";

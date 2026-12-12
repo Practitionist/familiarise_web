@@ -5,7 +5,9 @@
  *  - the refund-cap, payment-legs and ledger triggers accept every write on the way;
  *  - the refund webhook defers while the row is PENDING and books nothing more after the sweep, so the end
  *    state is the same whichever arrives first;
- *  - a capture refunded in full ends the same way whether the sweep or the abandoned-payment expiry reaches it first.
+ *  - a capture refunded in full ends the same way whether the sweep or the abandoned-payment expiry reaches it first;
+ *  - a late `payment.captured` webhook reads the payment's refunds at Razorpay and ends it the same way, never
+ *    confirming it, and defers while Razorpay cannot answer.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -69,6 +71,8 @@ jest.mock("../../../lib/observability/report", () => {
 });
 
 import { reconcilePaymentStatus } from "../../../scripts/payments/reconcile-payment-status";
+import { processRazorpayWebhookEvent } from "../../../app/api/webhooks/razorpay-dispatch";
+import { logWebhookEvent } from "../../../lib/webhooks/event-log";
 import { cleanupAbandonedPayments } from "../../../scripts/payments/cleanup-abandoned-payments";
 import {
   DeferSignal,
@@ -85,6 +89,9 @@ const gatewayRefunds = new Map<string, Array<Record<string, unknown>>>();
 const ORDER = /\/v1\/orders\/([^/?]+)$/;
 const ORDER_PAYMENTS = /\/v1\/orders\/([^/]+)\/payments$/;
 const PAYMENT_REFUNDS = /\/v1\/payments\/([^/?]+)\/refunds/;
+const PAYMENT = /\/v1\/payments\/([^/?]+)$/;
+/** Razorpay cannot answer a payment read while this is on. */
+const mockGatewayDown = { on: false };
 const mockFetch = jest.fn(async (input: string | URL) => {
   const url = String(input);
   const payments = ORDER_PAYMENTS.exec(url)?.[1];
@@ -99,6 +106,14 @@ const mockFetch = jest.fn(async (input: string | URL) => {
       JSON.stringify({ status: paid ? "paid" : "created", notes: {} }),
       { status: 200 },
     );
+  }
+  const single = PAYMENT.exec(url)?.[1];
+  if (single) {
+    if (mockGatewayDown.on) return new Response("{}", { status: 503 });
+    const payment = [...mockGatewayOrders.values()]
+      .flat()
+      .find((p) => p.id === decodeURIComponent(single));
+    return new Response(JSON.stringify(payment ?? {}), { status: 200 });
   }
   const refunded = PAYMENT_REFUNDS.exec(url)?.[1];
   if (refunded) {
@@ -168,6 +183,45 @@ const refundWebhook = (c: Awaited<ReturnType<typeof capturedCheckout>>) =>
     true,
   );
 
+/** The capture's own `payment.captured`, delivered late: it carries the payment as captured, nothing refunded. */
+async function lateCaptureWebhook(
+  c: Awaited<ReturnType<typeof capturedCheckout>>,
+) {
+  // A real gateway order: a mock one has no payment at Razorpay to read.
+  await prisma.payment.update({
+    where: { id: c.paymentId },
+    data: { isMockPayment: false },
+  });
+  const capturedAt = Math.floor((Date.now() - 18 * 60_000) / 1000);
+  const event = {
+    entity: "event",
+    account_id: "acc_dbtier",
+    event: "payment.captured",
+    contains: ["payment"],
+    created_at: capturedAt,
+    payload: {
+      payment: {
+        entity: {
+          id: c.payId,
+          entity: "payment",
+          amount: PRICE_PAISE,
+          amount_refunded: 0,
+          currency: "INR",
+          status: "captured",
+          order_id: c.orderId,
+          method: "card",
+          notes: c.request.captureMetadata,
+          created_at: capturedAt - 30,
+        },
+      },
+    },
+  };
+  // Stored first, as the route stores every delivery before it dispatches it.
+  const eventId = `payment.captured:${c.payId}:${randomUUID()}`;
+  await logWebhookEvent("RAZORPAY", eventId, "payment.captured", event);
+  await processRazorpayWebhookEvent(event, "payment.captured", eventId);
+}
+
 /** Everything the end state is made of, with the run's own ids taken out. */
 async function endState(c: Awaited<ReturnType<typeof capturedCheckout>>) {
   const payment = await prisma.payment.findUniqueOrThrow({
@@ -230,6 +284,7 @@ describe("a capture refunded by hand before any door confirmed it ends refunded"
     mockFetch.mockClear();
     mockCreateRefund.mockClear();
     mockSentryMessages.length = 0;
+    mockGatewayDown.on = false;
     refundDoor.refundBookingPayment
       .mockReset()
       .mockImplementation((input: Parameters<typeof refundPayment>[0]) =>
@@ -331,5 +386,41 @@ describe("a capture refunded by hand before any door confirmed it ends refunded"
     });
     expect(await endState(expiryFirst)).toEqual(first);
     expect(mockCreateRefund).not.toHaveBeenCalled();
+  });
+  it("ends a capture the same way when its late payment.captured webhook arrives after the hand refund, and never confirms it", async () => {
+    const sweepFirst = await capturedCheckout(HAND_REFUND_PAISE);
+    await reconcilePaymentStatus();
+
+    const webhookFirst = await capturedCheckout(HAND_REFUND_PAISE);
+    await lateCaptureWebhook(webhookFirst);
+    const after = await reconcilePaymentStatus();
+    await refundWebhook(webhookFirst);
+
+    expect(after.handRefunded).toEqual([]);
+    const first = await endState(sweepFirst);
+    expect(first).toMatchObject(refundedInPart);
+    expect(await endState(webhookFirst)).toEqual(first);
+    expect(mockCreateRefund).toHaveBeenCalledTimes(2);
+    const alerts = mockSentryMessages.filter((m) =>
+      m.message.includes("refunded at Razorpay before"),
+    );
+    expect(alerts).toHaveLength(2);
+    expect(alerts.every((m) => m.expected)).toBe(true);
+    expect(mockSentryMessages.filter((m) => !m.expected)).toEqual([]);
+  });
+
+  it("leaves the capture PENDING, unconfirmed and unwritten, while Razorpay cannot say what it refunded", async () => {
+    const c = await capturedCheckout(HAND_REFUND_PAISE);
+    mockGatewayDown.on = true;
+
+    await lateCaptureWebhook(c);
+
+    const payment = await prisma.payment.findUniqueOrThrow({
+      where: { id: c.paymentId },
+      select: { paymentStatus: true, capturedAt: true },
+    });
+    expect(payment).toEqual({ paymentStatus: "PENDING", capturedAt: null });
+    expect(await refundedPaise(c.paymentId)).toBe(0);
+    expect(mockSentryMessages.filter((m) => !m.expected)).toEqual([]);
   });
 });

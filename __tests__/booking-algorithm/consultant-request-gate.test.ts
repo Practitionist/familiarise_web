@@ -138,7 +138,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     {
       organization: { findUnique: async () => mockSponsor.org },
-      membership: { findUnique: async () => mockSponsor.membership },
+      orgMembership: { findUnique: async () => mockSponsor.membership },
     },
   ),
 }));

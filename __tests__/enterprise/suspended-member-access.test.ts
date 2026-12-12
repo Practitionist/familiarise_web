@@ -25,7 +25,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     organization: { findUnique: (...a: unknown[]) => mockOrgFindUnique(...a) },
-    membership: {
+    orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
     },
   },

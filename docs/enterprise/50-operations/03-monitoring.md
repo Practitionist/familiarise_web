@@ -111,7 +111,7 @@ per-row log). Know what each prints so you can build the alert:
 | Overage abandon sweep      | `sweep-abandoned-overage-charges` | `scanned / failed` + `::notice::`                                              | — (silent)                                                                                   |
 | Wallet floor (notify-only) | `wallet-low-balance`              | `scanned / notified`                                                           | — (finance notify)                                                                           |
 | Stuck-webhook re-drive     | `sweep-stuck-webhook-events`      | `scanned / redriven / recovered / stillFailing / newFailures / repeatFailures` | —                                                                                            |
-| Orphaned top-up captures   | `sweep-orphaned-topup-captures`   | `scanned / recredited / stillFailing`                                          | —                                                                                            |
+| Orphaned top-up captures   | `sweep-orphaned-topup-captures`   | `scanned / recredited / stillFailing / mismatched / closed / cursorFailures`   | —                                                                                            |
 | Outbound webhook dispatch  | `drain-webhook-outbox`            | `scanned / succeeded / retried / failed`                                       | `WEBHOOK`/WARN `SystemEvent` when backlog > 200                                              |
 
 One failure surface the v2 crons share does not print a distinct

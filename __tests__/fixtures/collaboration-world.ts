@@ -149,7 +149,7 @@ export function collaborationWorld() {
         PROFILE_OF[where.userId] ? { id: PROFILE_OF[where.userId] } : null,
       ),
     },
-    membership: {
+    orgMembership: {
       count: jest.fn(
         async ({ where }: { where: Partial<WorldMembership> }) =>
           world.memberships.filter((m) =>

@@ -225,7 +225,7 @@ const issueDraft = (orgId: string, invoiceId: string) =>
       orgId,
       invoiceId,
       purchaseOrderId: null,
-      actorMembershipId: "__admin_stub_ops",
+      actorOrgMembershipId: "__admin_stub_ops",
     }),
   );
 
@@ -419,7 +419,7 @@ describe("an issued invoice voided to bill again after a member paid an overage 
         invoiceId,
         mode: "REBILL",
         reason: "wrong details",
-        actorMembershipId: "__admin_stub_ops",
+        actorOrgMembershipId: "__admin_stub_ops",
       }),
     );
 

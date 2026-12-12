@@ -11,19 +11,31 @@ import {
   refundSearch,
 } from "@/lib/backoffice/money-search";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
-import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
+import {
+  refundBookingPayment,
+  type BookingRefundResult,
+} from "@/lib/payments/operations/booking-refund";
 import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
 import {
   classSeriesLedgers,
+  quoteWholeEventRefunds,
   refundWholeEventPayments,
 } from "@/lib/payments/operations/event-refunds";
-import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { reportSentryMessage } from "@/lib/observability/report";
+import {
+  withOpsAction,
+  type PricedRequest,
+} from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import {
-  refundableEventPaise,
+  assertNotAboveCleared,
+  assertQuoteUnchanged,
+  clearedRefundPaise,
+  fullRefundAmount,
   refundablePaymentPaise,
   refundInFlightOr,
+  refundUnderKeyOr,
 } from "@/lib/backoffice/refund-doors";
 import {
   assertRefundDoorOpen,
@@ -158,6 +170,130 @@ export async function GET(req: NextRequest) {
 
 const IDEMPOTENCY_KEY = z.string().trim().min(10).max(255);
 
+/** A single-payment refund: a full one sends what was priced or approved, refused if the balance moved since. */
+async function refundOnePayment(
+  body: {
+    paymentId: string;
+    idempotencyKey: string;
+    amountPaise?: number;
+    paysTopUp?: string;
+    reason: string;
+  },
+  actorUserId: string,
+  priced: PricedRequest | undefined,
+) {
+  const { paymentId } = body;
+  assertTopUpOfPayment({ paymentId, paysTopUp: body.paysTopUp });
+  const dedupeKey = paymentRefundKey(
+    actorUserId,
+    paymentId,
+    body.idempotencyKey,
+  );
+  // The issue door's eligibility: a free seat, a spent credit or a live dispute never reaches the writer.
+  const replay = await assertRefundDoorOpen(
+    paymentId,
+    dedupeKey,
+    body.amountPaise,
+  );
+  if (priced?.replay && !replay) throw new RefundReplayExpiredError();
+  const answered = (result: BookingRefundResult) => ({
+    target: refundTarget(body),
+    after: { ...result },
+    response: { kind: "payment", result },
+  });
+  let amountPaise = body.amountPaise;
+  if (!replay && amountPaise === undefined) {
+    // A full refund sends what was priced or approved, refused if the balance moved since.
+    const cleared = clearedRefundPaise(priced);
+    try {
+      assertQuoteUnchanged(cleared, await refundablePaymentPaise(paymentId));
+    } catch (err) {
+      return answered(await refundUnderKeyOr(err, dedupeKey, { paymentId }));
+    }
+    amountPaise = await fullRefundAmount(paymentId, cleared);
+  }
+  const result = await refundBookingPayment({
+    paymentId,
+    amountPaise,
+    reason: `admin refund: ${body.reason}`,
+    initiatedByUserId: actorUserId,
+    dedupeKey,
+    // A partial admin refund is not a cancellation; one that returns the rest ends the seat.
+    keepSeatIfPartial: true,
+    settlesOwedByHand: true,
+    paysTopUp: body.paysTopUp,
+    // A replay, whether pricing or the run saw it, may only answer the stored refund.
+    replayOnly: priced?.replay === true || !!replay,
+  }).catch((err: unknown) =>
+    refundInFlightOr(err, dedupeKey, { paymentId, amountPaise }),
+  );
+  return answered(result);
+}
+
+/** This door's own seat keys: a retry reuses them, and they never collide with the series-cancel doors' keys. */
+const EVENT_REFUND_PREFIX = "admin-event-refund";
+
+/** The class ledger nets each seat to what the series did not deliver; a webinar refunds in full, so it has none. */
+const eventLedgers = (kind: "class" | "webinar", eventId: string) =>
+  kind === "class" ? classSeriesLedgers(eventId) : null;
+
+/** The cash a whole-event refund would send now, by the run's own seat plan: its price for a second admin. */
+async function eventRefundPaise(
+  kind: "class" | "webinar",
+  eventId: string,
+): Promise<number> {
+  const ledgers = await eventLedgers(kind, eventId);
+  const quote = await quoteWholeEventRefunds(
+    kind,
+    eventId,
+    ledgers,
+    EVENT_REFUND_PREFIX,
+  );
+  return quote.owedPaise;
+}
+
+/** A whole-event refund: never more than was priced or approved, and one alert when it sends less. */
+async function refundWholeEvent(
+  kind: "class" | "webinar",
+  eventId: string,
+  reason: string,
+  actorUserId: string,
+  priced: PricedRequest | undefined,
+) {
+  const cleared = clearedRefundPaise(priced);
+  const ledgers = await eventLedgers(kind, eventId);
+  const summary = await refundWholeEventPayments(
+    kind,
+    eventId,
+    `admin whole-event refund: ${reason}`,
+    actorUserId,
+    {
+      ledgers: ledgers ?? undefined,
+      dedupeKeyPrefix: EVENT_REFUND_PREFIX,
+      // A class seat is sized as a seat released now; a webinar seat keeps its whole balance, which already nets every refund.
+      releasedAt: new Date(),
+      // A larger plan than was cleared is refused before any seat is stamped.
+      assertPlanned: (plannedPaise) =>
+        assertNotAboveCleared(cleared, plannedPaise),
+    },
+  );
+  if (summary.plannedPaise < cleared) {
+    // One alert per run, never one per seat.
+    reportSentryMessage(`whole-${kind} refund sent less than was cleared`, {
+      subsystem: "payments",
+      op: "refund.event.below-cleared",
+      level: "warning",
+      extra: {
+        eventKind: kind,
+        eventId,
+        clearedPaise: cleared,
+        plannedPaise: summary.plannedPaise,
+      },
+    });
+  }
+  return summary;
+}
+
 // Admin-initiated refund (#776 §C). Exactly one target: a single payment, or a
 // whole class/webinar (every attendee). Both go through the refund front doors
 // (#1319): a single payment via refundBookingPayment, which splits gateway,
@@ -205,62 +341,17 @@ const refundDoor = withOpsAction(
         );
       }
       if (paymentId) {
-        assertTopUpOfPayment({ paymentId, paysTopUp: body.paysTopUp });
-        const dedupeKey = paymentRefundKey(
-          actor.userId,
-          paymentId,
-          body.idempotencyKey,
-        );
-        // The issue door's eligibility: a free seat, a spent credit or a live dispute never reaches the writer.
-        const replay = await assertRefundDoorOpen(
-          paymentId,
-          dedupeKey,
-          body.amountPaise,
-        );
-        if (priced?.replay && !replay) throw new RefundReplayExpiredError();
-        const result = await refundBookingPayment({
-          paymentId,
-          amountPaise: body.amountPaise,
-          reason: `admin refund: ${body.reason}`,
-          initiatedByUserId: actor.userId,
-          dedupeKey,
-          // A partial admin refund is not a cancellation; one that returns the rest ends the seat.
-          keepSeatIfPartial: true,
-          settlesOwedByHand: true,
-          paysTopUp: body.paysTopUp,
-          // Priced unheld as a replay, so the writer may only answer the stored refund.
-          replayOnly: priced?.replay === true,
-        }).catch((err: unknown) =>
-          refundInFlightOr(err, dedupeKey, {
-            paymentId,
-            amountPaise: body.amountPaise,
-          }),
-        );
-        return {
-          target: refundTarget(body),
-          after: { ...result },
-          response: { kind: "payment", result },
-        };
+        return refundOnePayment({ ...body, paymentId }, actor.userId, priced);
       }
 
       const eventKind = body.classId ? "class" : "webinar";
       const eventId = (body.classId ?? body.webinarId)!;
-      // #1780 D-5 — the class ledger nets each seat to what the series did
-      // not deliver; a webinar refunds in full by design, so it has none.
-      const ledgers = body.classId ? await classSeriesLedgers(eventId) : null;
-      const summary = await refundWholeEventPayments(
+      const summary = await refundWholeEvent(
         eventKind,
         eventId,
-        `admin whole-event refund: ${body.reason}`,
+        body.reason,
         actor.userId,
-        {
-          ledgers: ledgers ?? undefined,
-          // This door's own per-payment keys: a retry reuses them, and they
-          // never collide with the series-cancel doors' keys.
-          dedupeKeyPrefix: "admin-event-refund",
-          // A class seat is sized as a seat released now; a webinar seat keeps its whole balance, which already nets every refund.
-          releasedAt: new Date(),
-        },
+        priced,
       );
       // #1583 C-P0-03 — every rail clamps to the refundable balance, so a
       // repeat answers 200 with nothing refunded, never a second cascade.
@@ -307,10 +398,8 @@ const refundDoor = withOpsAction(
           if (replay) return { amountPaise: 0, replay: true };
           return body.amountPaise ?? refundablePaymentPaise(body.paymentId);
         }
-        if (body.classId) return refundableEventPaise("class", body.classId);
-        if (body.webinarId) {
-          return refundableEventPaise("webinar", body.webinarId);
-        }
+        if (body.classId) return eventRefundPaise("class", body.classId);
+        if (body.webinarId) return eventRefundPaise("webinar", body.webinarId);
         return 0;
       },
     },

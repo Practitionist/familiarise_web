@@ -15,7 +15,7 @@ import type { Tx } from "@/lib/prisma";
  * queries return the card that governed a given instant.
  *
  * Resolution order (most specific wins):
- *   1. `Membership.rateCardOverride` — per-consultant override
+ *   1. `OrgMembership.rateCardOverride` — per-consultant override
  *   2. Contract-scoped RateCard matching `plan` + time window
  *   3. Org-scoped RateCard matching `plan` + time window
  *   4. Org-scoped default RateCard (planType=null, planId=null) matching time window
@@ -124,7 +124,7 @@ async function findEffective(
  *
  * @param params.orgId              Organization id (null → marketplace default)
  * @param params.contractId         Contract id for Contract-scoped rate cards
- * @param params.membershipOverrideId  Direct override on Membership
+ * @param params.membershipOverrideId  Direct override on OrgMembership
  * @param params.planType           CoveredPlanType filter (plan-specific rates)
  * @param params.planId             Specific plan id filter (plan-level rates)
  * @param params.at                 Point in time — defaults to now()
@@ -142,7 +142,7 @@ export async function resolveEffectiveRateCard(
 ): Promise<ResolvedRateCard> {
   const at = params.at ?? new Date();
 
-  // 1. Membership-level override. Scoped to the resolving org/contract: the
+  // 1. OrgMembership-level override. Scoped to the resolving org/contract: the
   // id arrives from membership state, and a dangling or cross-tenant id must
   // fall through to the plan/org/default chain — never silently settle
   // bookings on another org's split bps.

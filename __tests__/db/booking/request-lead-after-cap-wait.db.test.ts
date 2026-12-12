@@ -170,7 +170,7 @@ async function seedSponsor(userId: string): Promise<string> {
       status: "ACTIVE",
     },
   });
-  await prisma.membership.create({
+  await prisma.orgMembership.create({
     data: {
       userId,
       organizationId: org.id,

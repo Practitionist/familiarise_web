@@ -288,7 +288,7 @@ export function serveInboxFixture(prisma: {
   consultation: MockModel;
   mentorship: MockModel;
   trial: MockModel;
-  membership: { findMany: jest.Mock };
+  orgMembership: { findMany: jest.Mock };
 }) {
   const c = serve([pendingConsultation, awaitingConsultation]);
   const s = serve([nextCycleSubscription]);
@@ -299,7 +299,7 @@ export function serveInboxFixture(prisma: {
   prisma.mentorship.count.mockImplementation(s.count);
   prisma.trial.findMany.mockImplementation(t.findMany);
   prisma.trial.count.mockImplementation(t.count);
-  prisma.membership.findMany.mockResolvedValue([]);
+  prisma.orgMembership.findMany.mockResolvedValue([]);
 }
 
 /**

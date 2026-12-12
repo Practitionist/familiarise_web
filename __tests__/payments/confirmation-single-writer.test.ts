@@ -193,6 +193,8 @@ describe("verify-signature drives the canonical pipeline", () => {
       orderId: ORDER_ID,
       notes: { appointmentType: "CONSULTATION" },
       amountPaise: 250000,
+      // Read fresh here, so the booking rail does not read the refunds again.
+      refundedAtGatewayPaise: 0,
       currency: "INR",
       gatewayPaymentId: PAY_ID,
       captureTime: {
@@ -479,6 +481,7 @@ describe("GET /api/checkout/verify?sync=true is budgeted and time-boxed", () => 
       orderId: ORDER_ID,
       notes: { appointmentType: "CONSULTATION", userId: USER_ID },
       amountPaise: 50000,
+      refundedAtGatewayPaise: 0,
       gatewayPaymentId: PAY_ID,
       // The fetched payment carries only when it started.
       captureTime: {

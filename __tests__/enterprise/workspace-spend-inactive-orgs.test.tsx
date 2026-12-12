@@ -12,7 +12,7 @@ const GONE = "org-qa-pool";
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: {
+    orgMembership: {
       findMany: async () => [
         {
           id: "m-wipro",

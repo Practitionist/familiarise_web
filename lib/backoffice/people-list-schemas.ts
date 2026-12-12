@@ -119,7 +119,7 @@ export const organizationListItemSchema = z.object({
   billingAccount: z
     .object({ id: z.string(), fundingSource: z.nativeEnum(FundingSource) })
     .nullable(),
-  _count: z.object({ memberships: z.number(), contracts: z.number() }),
+  _count: z.object({ orgMemberships: z.number(), contracts: z.number() }),
 });
 export type OrganizationListItem = z.infer<typeof organizationListItemSchema>;
 

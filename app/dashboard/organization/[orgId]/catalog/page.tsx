@@ -102,7 +102,7 @@ function readExperts(orgId: string) {
   // The pickable deliverers. An org plan with no consultant behind it is not
   // bookable, so the form requires one and the API re-checks the membership —
   // this list is convenience, not authorization.
-  return prisma.membership.findMany({
+  return prisma.orgMembership.findMany({
     where: {
       organizationId: orgId,
       status: "ACTIVE",

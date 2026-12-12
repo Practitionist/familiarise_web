@@ -14,7 +14,7 @@ const mockLift = jest.fn(async (_args: unknown) => ({
   conduct: false,
 }));
 const mockDb = {
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
   // An event read narrowed to the caller's own plans finds nothing for staff outside the event.
   webinar: {
     findFirst: jest.fn(async (args: { where: Record<string, unknown> }) =>

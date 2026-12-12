@@ -79,6 +79,8 @@ interface DmPairRow {
   consultationIds: string[];
   subscriptionIds: string[];
   organizationId: string | null;
+  /** The pair's two people, re-read after an unfreeze for an erasure that froze the chat meanwhile. */
+  memberIds: [string, string];
   /** A deactivated organisation or an erased person: the chat never reopens. */
   staysFrozen: boolean;
 }
@@ -423,6 +425,7 @@ async function loadDmPairs(): Promise<{
         consultationIds: kind === "consultation" ? [bookingId] : [],
         subscriptionIds: kind === "subscription" ? [bookingId] : [],
         organizationId: orgId,
+        memberIds: [consultant.id, consultee.id],
         staysFrozen:
           (orgId !== null && inactive.has(orgId)) ||
           Boolean(consultant.erasedAt ?? consultee.erasedAt),
@@ -794,32 +797,17 @@ async function applyDmFrozen(
 
     const consultationIds: string[] = [];
     const subscriptionIds: string[] = [];
-    const orgIds = frozen
-      ? []
-      : batch.flatMap((pair) =>
-          pair.organizationId ? [pair.organizationId] : [],
-        );
-    const inactiveAfter = new Set(
-      orgIds.length
-        ? (
-            await prisma.organization.findMany({
-              where: {
-                id: { in: orgIds },
-                OR: [{ status: "DEACTIVATED" }, { deletedAt: { not: null } }],
-              },
-              select: { id: true },
-            })
-          ).map((org) => org.id)
-        : [],
-    );
+    const { inactiveOrgs, erasedUsers } = frozen
+      ? { inactiveOrgs: new Set<string>(), erasedUsers: new Set<string>() }
+      : await closedSinceLoad(batch);
     const refreeze: DmPairRow[] = [];
     outcomes.forEach((outcome, i) => {
       const pair = batch[i];
       if (outcome.status === "fulfilled") {
         if (
           !frozen &&
-          pair.organizationId &&
-          inactiveAfter.has(pair.organizationId)
+          ((pair.organizationId && inactiveOrgs.has(pair.organizationId)) ||
+            pair.memberIds.some((id) => erasedUsers.has(id)))
         ) {
           refreeze.push(pair);
           return;
@@ -840,10 +828,41 @@ async function applyDmFrozen(
     });
 
     await writeDmLedger(consultationIds, subscriptionIds, frozen, verb, result);
-    // A concurrent wind-down must win over an unfreeze based on an earlier booking snapshot.
+    // A concurrent wind-down or erasure must win over an unfreeze based on an earlier booking snapshot.
     if (refreeze.length)
       await applyDmFrozen(chat, refreeze, true, result, streamFailures);
   }
+}
+
+/** The organisations deactivated and the people erased since the pairs were loaded. */
+async function closedSinceLoad(
+  pairs: DmPairRow[],
+): Promise<{ inactiveOrgs: Set<string>; erasedUsers: Set<string> }> {
+  const orgIds = pairs.flatMap((pair) =>
+    pair.organizationId ? [pair.organizationId] : [],
+  );
+  const [orgs, users] = await Promise.all([
+    orgIds.length
+      ? prisma.organization.findMany({
+          where: {
+            id: { in: orgIds },
+            OR: [{ status: "DEACTIVATED" }, { deletedAt: { not: null } }],
+          },
+          select: { id: true },
+        })
+      : [],
+    prisma.user.findMany({
+      where: {
+        id: { in: pairs.flatMap((pair) => pair.memberIds) },
+        erasedAt: { not: null },
+      },
+      select: { id: true },
+    }),
+  ]);
+  return {
+    inactiveOrgs: new Set(orgs.map((org) => org.id)),
+    erasedUsers: new Set(users.map((user) => user.id)),
+  };
 }
 
 /**

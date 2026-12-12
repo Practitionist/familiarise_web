@@ -284,7 +284,7 @@ async function linkedPayment(tx: Tx, caseId: string, paymentId: string) {
 
 type EvidenceRecipientDb = Pick<
   Tx,
-  "appointment" | "expertProfile" | "membership" | "user"
+  "appointment" | "expertProfile" | "orgMembership" | "user"
 >;
 
 /**
@@ -305,7 +305,7 @@ export async function evidenceRecipientsByAppointment(
     ),
   ];
   const operators = allHostIds.length
-    ? await db.membership.findMany({
+    ? await db.orgMembership.findMany({
         where: {
           organizationId: { in: allHostIds },
           status: "ACTIVE",

@@ -6,7 +6,7 @@
  * "your organizations" switcher in the UI. Each entry carries the light
  * fields the switcher needs (capability booleans, fundingSource, role).
  *
- * POST creates a new Organization + BillingAccount + OWNER Membership in
+ * POST creates a new Organization + BillingAccount + OWNER OrgMembership in
  * a single transaction (and, for a first-time owner, completes onboarding in it). The caller is the OWNER of the created org; a
  * matching BetterAuth `Member` row is also written (so the org-scope
  * session gets populated on the next login).
@@ -365,7 +365,7 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      const membership = await tx.membership.create({
+      const membership = await tx.orgMembership.create({
         data: {
           userId: auth.session.user.id,
           organizationId: org.id,
@@ -387,8 +387,8 @@ export async function POST(req: NextRequest) {
       await tx.orgAuditLog.create({
         data: {
           organizationId: org.id,
-          actorMembershipId: membership.id,
-          targetMembershipId: membership.id,
+          actorOrgMembershipId: membership.id,
+          targetOrgMembershipId: membership.id,
           category: "MEMBER",
           action: AUDIT_ACTIONS.MEMBER.MEMBER_ADDED,
           description: `Organization '${org.name}' created by OWNER`,

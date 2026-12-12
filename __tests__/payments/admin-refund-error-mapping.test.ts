@@ -47,12 +47,14 @@ jest.mock("../../lib/payments/operations/refund", () => {
     RefundKeyReusedError,
   };
 });
+/** Today's refundable balance: the default card payment's whole ₹2,500. */
+const mockRefundable = jest.fn(async (_paymentId: string) => 250_000);
 jest.mock("../../lib/backoffice/refund-doors", () => ({
+  ...jest.requireActual("../../lib/backoffice/refund-doors"),
   refundInFlightOr: async (err: unknown) => {
     throw err;
   },
-  refundablePaymentPaise: async () => 0,
-  refundableEventPaise: async () => 0,
+  refundablePaymentPaise: (paymentId: string) => mockRefundable(paymentId),
 }));
 jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...args: unknown[]) => refundPayment(...args),
@@ -61,6 +63,7 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
 const refundWholeEventPayments = jest.fn();
 jest.mock("../../lib/payments/operations/event-refunds", () => ({
   classSeriesLedgers: async () => new Map(),
+  quoteWholeEventRefunds: async () => ({ owedPaise: 0 }),
   refundWholeEventPayments: (...args: unknown[]) =>
     refundWholeEventPayments(...args),
 }));
@@ -217,7 +220,7 @@ describe("the door's own guards", () => {
 
   it("lets a 100% discount booking through as a ₹0 refund the writer ends", async () => {
     refundPayment.mockResolvedValue({ refundId: "rfnd_1" });
-    doorPayment.mockResolvedValueOnce({
+    const discounted = {
       paymentStatus: "SUCCEEDED",
       paymentIntent: "free_discount_1",
       amountPaise: 0,
@@ -225,7 +228,13 @@ describe("the door's own guards", () => {
       refunds: [],
       disputes: [],
       creditUsages: [],
-    });
+    };
+    mockRefundable.mockResolvedValueOnce(0).mockResolvedValueOnce(0);
+    // Read by the eligibility check when pricing and when running, then by the ₹0 rail check.
+    doorPayment
+      .mockResolvedValueOnce(discounted)
+      .mockResolvedValueOnce(discounted)
+      .mockResolvedValueOnce(discounted);
 
     const res = await POST(refundRequest(SINGLE), ROUTE);
 

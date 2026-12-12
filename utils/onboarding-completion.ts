@@ -72,7 +72,7 @@ export async function hasActiveMembership(
   db: Db | Tx,
   userId: string,
 ): Promise<boolean> {
-  const membership = await db.membership.findFirst({
+  const membership = await db.orgMembership.findFirst({
     where: { userId, status: "ACTIVE" },
     select: { id: true },
   });

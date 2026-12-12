@@ -82,12 +82,12 @@ describe("org-details money redaction (P0-1)", () => {
 describe("program roster is programs.read; everyone else sees own (P0-2)", () => {
   const params = { params: Promise.resolve({ orgId: "o", programId: "p" }) };
   const req = () =>
-    new Request("http://x/api?membershipId=someone-else") as never;
+    new Request("http://x/api?orgMembershipId=someone-else") as never;
 
   beforeEach(() => {
     mockProgramFindFirst.mockResolvedValue({ id: "p" });
     mockAssignmentFindMany.mockResolvedValue([
-      { id: "a", membershipId: "me", consumedPaise: 700 },
+      { id: "a", orgMembershipId: "me", consumedPaise: 700 },
     ]);
   });
 
@@ -100,7 +100,7 @@ describe("program roster is programs.read; everyone else sees own (P0-2)", () =>
       });
       const res = await listAssignments(req(), params);
       const where = mockAssignmentFindMany.mock.calls[0][0].where;
-      expect(where.membershipId).toBe("me");
+      expect(where.orgMembershipId).toBe("me");
       expect((await res.json()).data[0]).not.toHaveProperty("consumedPaise");
     },
   );
@@ -111,7 +111,7 @@ describe("program roster is programs.read; everyone else sees own (P0-2)", () =>
       org: { canSponsor: true },
     });
     await listAssignments(req(), params);
-    expect(mockAssignmentFindMany.mock.calls[0][0].where.membershipId).toBe(
+    expect(mockAssignmentFindMany.mock.calls[0][0].where.orgMembershipId).toBe(
       "someone-else",
     );
   });

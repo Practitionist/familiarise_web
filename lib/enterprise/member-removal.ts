@@ -45,8 +45,12 @@ export interface RemoveMemberInput {
   orgId: string;
   memberId: string;
   actor:
-    | { membershipId: string; role: GuardedMembership["role"] }
-    | { kind: "self"; membershipId: string; role: GuardedMembership["role"] };
+    | { orgMembershipId: string; role: GuardedMembership["role"] }
+    | {
+        kind: "self";
+        orgMembershipId: string;
+        role: GuardedMembership["role"];
+      };
   actorUserId: string;
   force: boolean;
   releaseActiveSeats?: boolean;
@@ -71,7 +75,7 @@ async function validateSelfLeaveObligations(
   now: Date,
 ): Promise<RemovalObligations> {
   if (
-    input.actor.membershipId !== input.memberId ||
+    input.actor.orgMembershipId !== input.memberId ||
     current.userId !== input.actorUserId
   ) {
     throw Object.assign(new Error("Cannot leave on behalf of another member"), {
@@ -135,7 +139,7 @@ async function removeInTx(
   input: RemoveMemberInput,
 ): Promise<PostCommit & RemoveMemberResult> {
   const { orgId, memberId, actor, actorUserId, force } = input;
-  const current = await tx.membership.findFirst({
+  const current = await tx.orgMembership.findFirst({
     where: { id: memberId, organizationId: orgId },
   });
   if (!current) {
@@ -165,7 +169,7 @@ async function removeInTx(
       membership: current,
       actor: {
         kind: "member",
-        membershipId: actor.membershipId,
+        orgMembershipId: actor.orgMembershipId,
         role: actor.role,
       },
       force,
@@ -195,7 +199,7 @@ async function removeInTx(
 
   const terminated = await tx.programAssignment.updateMany({
     where: {
-      membershipId: memberId,
+      orgMembershipId: memberId,
       periodEnd: { gte: now },
       status: { in: ["ACTIVE", "PAUSED"] },
     },
@@ -206,8 +210,8 @@ async function removeInTx(
   await tx.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId: actor.membershipId,
-      targetMembershipId: memberId,
+      actorOrgMembershipId: actor.orgMembershipId,
+      targetOrgMembershipId: memberId,
       category: "MEMBER",
       action: AUDIT_ACTIONS.MEMBER.MEMBER_REMOVED,
       description: isSelfLeave
@@ -229,7 +233,7 @@ async function removeInTx(
     organizationId: orgId,
     eventType: "member.removed",
     payload: {
-      membershipId: memberId,
+      orgMembershipId: memberId,
       userId: current.userId,
       role: current.role,
       persona: current.persona,
@@ -264,7 +268,7 @@ async function removeInTx(
   const email = await stageOrgMembershipChangedEmail(
     {
       userId: current.userId,
-      membershipId: memberId,
+      orgMembershipId: memberId,
       kind: "REMOVED",
       orgName: org.name,
       roleBefore: memberRoleLabel(current.role, current.persona),

@@ -73,7 +73,7 @@ jest.mock("../../lib/prisma", () => {
         ),
         count: jest.fn(async () => mockRows.length),
       },
-      membership: { count: jest.fn(async () => (mockActiveExpert ? 1 : 0)) },
+      orgMembership: { count: jest.fn(async () => (mockActiveExpert ? 1 : 0)) },
       $transaction: jest.fn(
         async (run: (client: typeof tx) => Promise<unknown>) => {
           mockInTransaction = true;

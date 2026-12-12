@@ -80,7 +80,7 @@ export const fetchOrgBySlug = cache(async (slug: string) => {
         orderBy: ORG_CATALOG_ORDER,
         take: 6,
       },
-      memberships: {
+      orgMemberships: {
         where: {
           persona: "EXPERT",
           status: "ACTIVE",

@@ -1,5 +1,5 @@
 /**
- * Shared user-facing labels for Organization + Membership + BillingAccount.
+ * Shared user-facing labels for Organization + OrgMembership + BillingAccount.
  *
  * Every dashboard badge, form option, review summary, and checkout subtitle
  * that needs a human-readable version of an Arch-4 capability/funding enum

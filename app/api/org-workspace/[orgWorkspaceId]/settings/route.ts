@@ -112,7 +112,7 @@ export async function PATCH(
     body.defaultLandingOrganizationId !== undefined &&
     body.defaultLandingOrganizationId !== null
   ) {
-    const ownership = await prisma.membership.findFirst({
+    const ownership = await prisma.orgMembership.findFirst({
       where: {
         userId: auth.session.user.id,
         organizationId: body.defaultLandingOrganizationId,

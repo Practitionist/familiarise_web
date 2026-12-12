@@ -25,7 +25,7 @@ jest.mock("../../lib/prisma", () => {
       rescheduleRequest: count(),
       appointmentParticipant: count(),
       payment: count(),
-      membership: count(),
+      orgMembership: count(),
     },
   };
 });

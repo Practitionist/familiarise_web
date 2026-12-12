@@ -179,7 +179,7 @@ function makeDb(
       ),
     },
     paymentLeg: memTable([]),
-    membership: memTable([]),
+    orgMembership: memTable([]),
     supportCase: memTable([]),
     overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
     expertCustomerRelationship: memTable([]),
@@ -396,7 +396,7 @@ describe("a capture decides its split inside its own transaction", () => {
     await settleSeat(tx, CAPTURED, preplanned);
 
     expect(tx.collaborator.findMany).toHaveBeenCalledTimes(1);
-    expect(tx.membership.findFirst).not.toHaveBeenCalled();
+    expect(tx.orgMembership.findFirst).not.toHaveBeenCalled();
     expect(netByExpert(tx)).toEqual({
       "cp-host": 640_000,
       "cp-collab": 160_000,

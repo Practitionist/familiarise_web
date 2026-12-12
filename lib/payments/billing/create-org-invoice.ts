@@ -93,11 +93,11 @@ export async function createOrgInvoice(
   tx: Tx,
   args: {
     orgId: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
     input: CreateOrgInvoiceInput;
   },
 ) {
-  const { orgId, actorMembershipId, input } = args;
+  const { orgId, actorOrgMembershipId, input } = args;
 
   const org = await tx.organization.findUnique({
     where: { id: orgId },
@@ -282,7 +282,7 @@ export async function createOrgInvoice(
   await tx.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId,
+      actorOrgMembershipId,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_GENERATED,
       description: `${input.issueImmediately ? "Issued" : "Drafted"} invoice ${invoiceNumber}`,
@@ -346,7 +346,7 @@ export async function notifyIssuedOrgInvoice(
 ): Promise<void> {
   try {
     const dashboardUrl = `${origin}/dashboard/organization/${orgId}/billing`;
-    const ownerRows = await prisma.membership.findMany({
+    const ownerRows = await prisma.orgMembership.findMany({
       where: { organizationId: orgId, status: "ACTIVE", role: "OWNER" },
       select: { userId: true },
     });
@@ -491,7 +491,7 @@ export async function issueDraftOrgInvoice(
     orgId: string;
     invoiceId: string;
     purchaseOrderId: string | null;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
   },
 ): Promise<IssuedOrgInvoiceNotice & { purchaseOrderId: string | null }> {
   const { orgId, invoiceId } = args;
@@ -592,7 +592,7 @@ export async function issueDraftOrgInvoice(
     data: { issuedAt, dueDate, purchaseOrderId, ...parties, ...taxHeads },
     audit: {
       organizationId: orgId,
-      actorMembershipId: args.actorMembershipId,
+      actorOrgMembershipId: args.actorOrgMembershipId,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_ISSUED,
       description: `Issued draft invoice ${invoice.invoiceNumber}`,

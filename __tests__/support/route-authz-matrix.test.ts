@@ -604,7 +604,7 @@ function seed() {
     billingAccount: null,
   });
   for (const [persona, role] of Object.entries(MEMBER_ROLES))
-    mockTable("membership").push({
+    mockTable("orgMembership").push({
       id: `m-${persona}`,
       userId: USERS[persona as SignedIn].id,
       organizationId: "org-1",

@@ -62,7 +62,7 @@ import { DEFAULT_SEED_PASSWORD, assertSeedPasswordSafeForEnv } from "./config";
 
 /**
  * A membership's persona with its one profile link, as the CHECK
- * `membership_persona_matches_profile` requires. A MEMBER row must hold the
+ * `org_membership_persona_matches_profile` requires. A MEMBER row must hold the
  * persona, so a missing profile there is a seed bug, not a null link.
  */
 function learnerSeat(profileId: string | null | undefined, required: boolean) {
@@ -253,7 +253,7 @@ export async function createOrganizations(
   // ConsultantProfile.isIndependent is derived ("true iff zero ACTIVE EXPERT
   // memberships at canHost orgs") and is normally maintained by
   // recomputeConsultantIsIndependent() on every membership mutation. This seed
-  // writes memberships straight through prisma.membership.create(), which
+  // writes memberships straight through prisma.orgMembership.create(), which
   // bypasses that — leaving every hosted expert flagged independent and
   // invisible on their org's public page. Reconcile once at the end.
   await reconcileSeededIsIndependent();
@@ -354,7 +354,7 @@ async function seedWipro(
   });
 
   // OWNER membership (org admin; no program assignment needed)
-  await prisma.membership.create({
+  await prisma.orgMembership.create({
     data: {
       userId: owner.id,
       organizationId: org.id,
@@ -373,7 +373,7 @@ async function seedWipro(
 
   for (let idx = 0; idx < learners.length; idx++) {
     const user = learners[idx];
-    const membership = await prisma.membership.create({
+    const membership = await prisma.orgMembership.create({
       data: {
         userId: user.id,
         organizationId: org.id,
@@ -387,7 +387,7 @@ async function seedWipro(
     const assignment = await prisma.programAssignment.create({
       data: {
         programId: program.id,
-        membershipId: membership.id,
+        orgMembershipId: membership.id,
         periodStart,
         periodEnd,
         engagementsUsed: engagements,
@@ -399,7 +399,7 @@ async function seedWipro(
     await prisma.usageLedgerEntry.create({
       data: {
         programAssignmentId: assignment.id,
-        membershipId: membership.id,
+        orgMembershipId: membership.id,
         engagementsConsumed: engagements,
         priceAtBookingPaise: 200000,
         notes: "Seed: licensed-seat engagements consumed",
@@ -524,7 +524,7 @@ async function seedLearnPro(
   });
 
   // OWNER membership — required so the org has an admin who can log in
-  await prisma.membership.create({
+  await prisma.orgMembership.create({
     data: {
       userId: owner.id,
       organizationId: org.id,
@@ -547,7 +547,7 @@ async function seedLearnPro(
         writtenAgreementWithFamiliarise: true,
       },
     });
-    await prisma.membership.create({
+    await prisma.orgMembership.create({
       data: {
         userId: user.id,
         organizationId: org.id,
@@ -722,7 +722,7 @@ async function seedIit(params: {
 
   // OWNER membership (dean / org admin; payoutRecipient=ORGANIZATION for internal salaried)
   if (params.owner.expertProfile) {
-    await prisma.membership.create({
+    await prisma.orgMembership.create({
       data: {
         userId: params.owner.id,
         organizationId: org.id,
@@ -738,7 +738,7 @@ async function seedIit(params: {
   // Internal professors (payoutRecipient=ORGANIZATION → salaried)
   for (const prof of params.internalProfessors) {
     if (!prof.expertProfile) continue;
-    await prisma.membership.create({
+    await prisma.orgMembership.create({
       data: {
         userId: prof.id,
         organizationId: org.id,
@@ -755,7 +755,7 @@ async function seedIit(params: {
   // External consultants (payoutRecipient=SELF)
   for (const ext of params.externalConsultants) {
     if (!ext.expertProfile) continue;
-    await prisma.membership.create({
+    await prisma.orgMembership.create({
       data: {
         userId: ext.id,
         organizationId: org.id,
@@ -774,7 +774,7 @@ async function seedIit(params: {
   const periodEnd = new Date(now.getFullYear() + 1, 0, 1);
 
   for (const student of params.students) {
-    const membership = await prisma.membership.create({
+    const membership = await prisma.orgMembership.create({
       data: {
         userId: student.id,
         organizationId: org.id,
@@ -787,7 +787,7 @@ async function seedIit(params: {
     await prisma.programAssignment.create({
       data: {
         programId: program.id,
-        membershipId: membership.id,
+        orgMembershipId: membership.id,
         periodStart,
         periodEnd,
       },
@@ -833,7 +833,7 @@ async function seedSoloConsultant(user: UserWithProfiles) {
     industry: "Independent Coaching",
   });
 
-  await prisma.membership.create({
+  await prisma.orgMembership.create({
     data: {
       userId: user.id,
       organizationId: org.id,
@@ -960,12 +960,12 @@ async function seedTourOwner(): Promise<void> {
   void orgWorkspace;
 
   // 4. OWNER membership in Wipro (idempotent — skip if already present)
-  const existingMembership = await prisma.membership.findFirst({
+  const existingMembership = await prisma.orgMembership.findFirst({
     where: { userId: user.id, organizationId: wipro.id },
     select: { id: true },
   });
   if (!existingMembership) {
-    await prisma.membership.create({
+    await prisma.orgMembership.create({
       data: {
         userId: user.id,
         organizationId: wipro.id,
@@ -987,7 +987,7 @@ async function seedTourOwner(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 async function reconcileSeededIsIndependent(): Promise<void> {
-  const hosted = await prisma.membership.findMany({
+  const hosted = await prisma.orgMembership.findMany({
     where: {
       persona: Persona.EXPERT,
       status: MemberStatus.ACTIVE,

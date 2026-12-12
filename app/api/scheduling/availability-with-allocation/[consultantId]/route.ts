@@ -164,7 +164,7 @@ async function isOrgAdminOfConsultant(
   consulteeUserId?: string,
 ): Promise<boolean> {
   const expertMember = {
-    memberships: {
+    orgMemberships: {
       some: {
         expertProfileId: consultantId,
         persona: "EXPERT" as const,
@@ -172,7 +172,7 @@ async function isOrgAdminOfConsultant(
       },
     },
   };
-  const membership = await prisma.membership.findFirst({
+  const membership = await prisma.orgMembership.findFirst({
     where: {
       userId,
       status: "ACTIVE",
@@ -184,7 +184,7 @@ async function isOrgAdminOfConsultant(
             AND: [
               expertMember,
               {
-                memberships: {
+                orgMemberships: {
                   some: { userId: consulteeUserId, status: "ACTIVE" },
                 },
               },

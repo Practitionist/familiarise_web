@@ -30,7 +30,7 @@ export default async function OrgRoot({
   if (!session?.user?.id) redirect("/auth/signin");
 
   if (session.user.role !== "ADMIN") {
-    const member = await prisma.membership.findUnique({
+    const member = await prisma.orgMembership.findUnique({
       where: {
         userId_organizationId: {
           userId: session.user.id,

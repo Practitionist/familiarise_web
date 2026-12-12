@@ -14,6 +14,11 @@ const NOTHING_OWED = {
   vendorErasureRetries: { none: { status: { in: [...OUTBOX_OWED] } } },
 } satisfies Prisma.ErasureRequestWhereInput;
 
+/** A request still open or owing a step: until it settles, the erasure owns the person's Stream user. */
+export const UNSETTLED_ERASURE_WHERE = {
+  OR: [{ status: { in: OPEN_ERASURE_STATUSES } }, { NOT: NOTHING_OWED }],
+} satisfies Prisma.ErasureRequestWhereInput;
+
 /**
  * A scrubbed request that owes nothing and was never completed, because its run stopped first. The
  * SENT STORAGE step tells it from a request under way whose scrub has not staged any step yet.
@@ -58,7 +63,7 @@ export async function otherRequestOwes(
     where: {
       userId,
       id: { not: erasureRequestId },
-      OR: [{ status: { in: OPEN_ERASURE_STATUSES } }, { NOT: NOTHING_OWED }],
+      ...UNSETTLED_ERASURE_WHERE,
     },
   });
   return unsettled > 0;

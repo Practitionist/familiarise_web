@@ -73,7 +73,7 @@ it("names each explore card plan's currency under `currency`", () => {
     subDomains: [],
     tags: [],
     user: { id: "u-1", name: "Asha", image: null },
-    memberships: [],
+    orgMemberships: [],
     consultationPlans: [discoverable],
     mentorshipPlans: [discoverable],
   };

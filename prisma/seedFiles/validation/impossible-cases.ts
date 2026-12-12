@@ -405,10 +405,10 @@ export const impossibleCases: ValidationTestCase[] = [
     name: "member_without_persona",
     description: "A MEMBER membership with no persona grants nothing",
     category: "constraint",
-    expectedError: "membership_member_has_persona",
+    expectedError: "org_membership_member_has_persona",
     execute: async () => {
       const { user, org } = await personaFixture("member-no-persona");
-      await prisma.membership.create({
+      await prisma.orgMembership.create({
         data: { userId: user.id, organizationId: org.id, role: "MEMBER" },
       });
     },
@@ -419,13 +419,13 @@ export const impossibleCases: ValidationTestCase[] = [
     name: "expert_persona_with_learner_link",
     description: "Persona EXPERT on a row that holds the learner link",
     category: "constraint",
-    expectedError: "membership_persona_matches_profile",
+    expectedError: "org_membership_persona_matches_profile",
     execute: async () => {
       const { user, org } = await personaFixture("expert-learner-link");
       const learner = await prisma.learnerProfile.create({
         data: { userId: user.id },
       });
-      await prisma.membership.create({
+      await prisma.orgMembership.create({
         data: {
           userId: user.id,
           organizationId: org.id,

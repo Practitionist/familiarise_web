@@ -27,7 +27,7 @@ async function orgHostedView(
   const { searchParams } = request.nextUrl;
   const orgId = searchParams.get("orgScope");
   if (searchParams.get("view") !== "org" || !orgId) return null;
-  const membership = await prisma.membership.findUnique({
+  const membership = await prisma.orgMembership.findUnique({
     where: { userId_organizationId: { userId, organizationId: orgId } },
     select: {
       status: true,
@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = request.nextUrl;
     const rawOrgScope = searchParams.get("orgScope");
-    const memberships = await prisma.membership.findMany({
+    const memberships = await prisma.orgMembership.findMany({
       where: { userId: session.user.id, status: "ACTIVE" },
       select: {
         organizationId: true,

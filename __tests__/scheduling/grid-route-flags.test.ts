@@ -24,7 +24,7 @@ const mockedMarker = prisma.$queryRaw as unknown as jest.Mock;
 const mockedProfile = prisma.expertProfile.findUnique as jest.Mock;
 const mockedAppointments = prisma.appointment.findMany as jest.Mock;
 const mockedSubscription = prisma.mentorship.findFirst as jest.Mock;
-const mockedMembership = prisma.membership.findFirst as jest.Mock;
+const mockedMembership = prisma.orgMembership.findFirst as jest.Mock;
 const mockedOccurrenceStats = prisma.appointmentOccurrence
   .aggregate as jest.Mock;
 const mockedOccurrences = prisma.appointmentOccurrence.findMany as jest.Mock;

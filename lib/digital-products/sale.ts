@@ -80,7 +80,7 @@ export async function checkProductForSale(
 /** The membership an ORG_ONLY product sells to. */
 const LIVE_MEMBERSHIP_WHERE = {
   status: "ACTIVE",
-} as const satisfies Prisma.MembershipWhereInput;
+} as const satisfies Prisma.OrgMembershipWhereInput;
 
 /** An ORG_ONLY product sells only to an ACTIVE member of its organisation. */
 async function meetsVisibility(
@@ -89,7 +89,7 @@ async function meetsVisibility(
 ): Promise<boolean> {
   if (product.visibility !== "ORG_ONLY") return true;
   if (!product.organizationId) return false;
-  const member = await prisma.membership.findFirst({
+  const member = await prisma.orgMembership.findFirst({
     where: {
       userId: buyerId,
       organizationId: product.organizationId,
@@ -137,7 +137,7 @@ async function holdLiveMembershipTx(
   userId: string,
   organizationId: string,
 ): Promise<boolean> {
-  const { count } = await tx.membership.updateMany({
+  const { count } = await tx.orgMembership.updateMany({
     where: { userId, organizationId, ...LIVE_MEMBERSHIP_WHERE },
     data: { status: "ACTIVE" },
   });

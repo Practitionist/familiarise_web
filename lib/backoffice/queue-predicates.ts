@@ -63,6 +63,19 @@ export const PARKED_CAPTURE_WHERE: Prisma.PaymentWhereInput = {
   ...unreturnedCaptureWhere,
 };
 
+/** A captured top-up still uncredited this long after capture is stuck, past the sweep's own grace. */
+export const UNCREDITED_TOPUP_GRACE_MS = 5 * 60_000;
+
+/** Top-ups the gateway captured that never reached the wallet, at any age, until the sweep sees the capture refunded in full. */
+export function uncreditedTopUpWhere(now: Date): Prisma.WalletTopUpWhereInput {
+  return {
+    status: { in: ["PENDING", "FAILED"] },
+    gatewayPaymentId: { not: null },
+    capturedAt: { lt: new Date(now.getTime() - UNCREDITED_TOPUP_GRACE_MS) },
+    captureRefundedAt: null,
+  };
+}
+
 /** Captures whose automatic refund gave up and waits for an operator, until a refund is pending or paid. */
 export const STUCK_AUTO_REFUND_WHERE: Prisma.PaymentWhereInput = {
   paymentStatus: "SUCCEEDED",

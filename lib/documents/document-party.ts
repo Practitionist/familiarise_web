@@ -1,5 +1,3 @@
-import "server-only";
-
 import type { AppointmentStatus, Prisma, TrialStatus } from "@prisma/client";
 
 import { BOOKING_HISTORY_ENTITIES } from "@/lib/booking/history-entities";
@@ -35,6 +33,8 @@ export interface DocumentBooking extends DocumentDates {
   confirmed: boolean;
   /** The learner's or the expert's account has been erased. */
   partyErased: boolean;
+  /** The learner's own account has been erased. */
+  learnerErased: boolean;
   learner: PartyPerson;
   expert: PartyPerson;
 }
@@ -185,6 +185,7 @@ export function toDocumentBooking(
       learner: learner.person,
       expert: expert.person,
       partyErased: learner.erased || expert.erased,
+      learnerErased: learner.erased,
       activeUntil: null,
     };
   } else if (row.mentorship) {
@@ -204,6 +205,7 @@ export function toDocumentBooking(
       learner: learner.person,
       expert: expert.person,
       partyErased: learner.erased || expert.erased,
+      learnerErased: learner.erased,
       activeUntil: subscriptionPlanEnd(s),
     };
   } else if (row.trial) {
@@ -221,6 +223,7 @@ export function toDocumentBooking(
       learner: learner.person,
       expert: expert.person,
       partyErased: learner.erased || expert.erased,
+      learnerErased: learner.erased,
       activeUntil: null,
     };
   } else {
@@ -313,4 +316,20 @@ export function documentWriteRefusal(
   if (!booking.confirmed) return "BOOKING_NOT_CONFIRMED";
   if (!booking.uploadWindowOpen) return "UPLOAD_WINDOW_CLOSED";
   return null;
+}
+
+/**
+ * Why the learner may not withdraw a file still waiting for review. An erased
+ * expert has nothing left to review, so only the learner's own erasure closes it.
+ */
+export function documentWithdrawalRefusal(
+  booking: Pick<
+    DocumentBooking,
+    "learnerErased" | "terminal" | "confirmed" | "uploadWindowOpen"
+  >,
+): DocumentWriteRefusal | null {
+  return documentWriteRefusal({
+    ...booking,
+    partyErased: booking.learnerErased,
+  });
 }
