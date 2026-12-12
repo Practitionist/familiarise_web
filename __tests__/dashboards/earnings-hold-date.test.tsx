@@ -92,10 +92,14 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  global.fetch = jest.fn().mockResolvedValue({
+  // The Activity tab also reads its "When you get paid" schedule.
+  global.fetch = jest.fn(async (url: string) => ({
     ok: true,
-    json: async () => response,
-  }) as unknown as typeof fetch;
+    json: async () =>
+      url.startsWith("/api/consultant/earnings/schedule")
+        ? { rows: [], livePayoutsEnabled: false }
+        : response,
+  })) as unknown as typeof fetch;
 });
 
 afterEach(() => {
