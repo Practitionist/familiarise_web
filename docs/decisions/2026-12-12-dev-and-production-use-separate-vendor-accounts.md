@@ -15,7 +15,7 @@ The Cloudflare R2 bucket was the live example. Both buckets and one account-wide
 1. **One name, one value per Netlify context.** Every environment reads the same variable names; production, `deploy-preview`, `branch-deploy` and `dev` each carry their own value. No name has an environment suffix.
 2. **Production gets the new thing; everything else keeps what it has.** Production is the context with one Netlify entry and no laptops, so changing it touches the fewest consumers. This is why the Stream and Resend splits below do not edit every `.env`.
 3. **Applied now, by the infra session:** one pair of R2 buckets per environment with bucket-scoped tokens, one Upstash database per environment, and the Netlify hygiene corrections ([reference page, section 3](../deployment/vendor-environment-separation.md#3-done-or-being-applied-now)).
-4. **Mandatory at go-live:** a new production Stream app, with the current app becoming the development app; a production Resend key restricted to the mail domain, Resend Pro before `EMAIL_DELIVERY_MODE=live`, and live mode on production only; a new production `BETTER_AUTH_SECRET` and `AUTH_CONFIG_ENCRYPTION_KEY`, rotated through `BETTER_AUTH_SECRETS`, before real staff enrol two-factor sign-in; Razorpay live keys and webhook secret on the production context only, with `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION` deleted; and Supabase Pro.
+4. **Mandatory at go-live:** a new production Stream app, with the current app becoming the development app; a production Resend key (restricted to the mail domain unless the newsletter, which sends from the other domain, needs it; see Part 9.4), Resend Pro before `EMAIL_DELIVERY_MODE=live`, and live mode on production only; a new production `BETTER_AUTH_SECRET` and `AUTH_CONFIG_ENCRYPTION_KEY`, rotated through `BETTER_AUTH_SECRETS`, before real staff enrol two-factor sign-in; Razorpay live keys and webhook secret on the production context only, with `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION` deleted; and Supabase Pro.
 5. **Optional, at the owner's choice:** moving Cloudflare from a personal account to a company account; a separate non-production Google OAuth client; a 30-day expiry rule on the non-production R2 buckets; PostHog, production only, when it is built.
 
 ## Why the Stream direction is reversed
@@ -31,7 +31,7 @@ The 6 November plan created a new development app and moved every non-production
 
 ## Consequences
 
-- Netlify's value rows grow from about 102 to about 145 while the names stay near 60. The incremental cost is about $0 to $10 a month; the second Supabase project on Pro is the only paid item that separation forces.
+- Netlify's value rows grow from about 102 to about 145 while the names stay near 60. Separation adds almost no spend: the second Supabase project is the only paid item it forces, and the figure is kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend).
 - A secret cannot be given to the `dev` context, so a laptop's `.env` is where its non-production secrets live.
 - The check that every separated name has no `all` row stays a release-time read of Netlify, because a Netlify token is not in CI.
 
