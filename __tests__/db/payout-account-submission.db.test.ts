@@ -220,7 +220,11 @@ describe("an expert's payout account", () => {
 
     expect(outcome).toMatchObject({
       status: "verified",
-      account: { id: saved.id, isVerified: true },
+      account: {
+        id: saved.id,
+        isVerified: false,
+        nameCheck: "AWAITING_PAN_NAME",
+      },
     });
     const [row, ...rest] = await accountsOf(expertProfileId);
     expect(rest).toEqual([]);

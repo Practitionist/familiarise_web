@@ -13,6 +13,8 @@ import { NO_PAN_BPS_194O } from "@/lib/compliance/tds";
 import { toneBadge, type Tone } from "@/lib/dashboard/money-state";
 import { newExpertHoldCopy } from "@/lib/dashboard/hold-copy";
 import {
+  heldNameCheck,
+  NAME_CHECK_LINE,
   PAYOUT_ACCOUNT_WAIT_COPY,
   type PayoutEligibilityReason,
   type Requirement,
@@ -28,14 +30,24 @@ import { PayoutAccountForm, ReverifyAccountButton } from "./PayoutAccountForm";
 import { ReversePennyDrop } from "./ReversePennyDrop";
 import { TaxInfoForm } from "./TaxInfoForm";
 
-/** The account card's four faces; the step list and the badge read the same word. */
-type AccountFace = "NONE" | "PENDING" | "VERIFIED" | "FAILED";
+/** The account card's faces; the step list and the badge read the same word. */
+type AccountFace =
+  | "NONE"
+  | "PENDING"
+  | "VERIFIED"
+  | "FAILED"
+  | "AWAITING_PAN_NAME"
+  | "NEEDS_REVIEW"
+  | "REFUSED";
 
 const ACCOUNT_FACE: Record<AccountFace, { label: string; tone: Tone }> = {
   NONE: { label: "Not added", tone: "caution" },
   PENDING: { label: "Pending verification", tone: "info" },
   VERIFIED: { label: "Verified", tone: "success" },
   FAILED: { label: "Verification failed", tone: "warning" },
+  AWAITING_PAN_NAME: { label: "Waiting for your PAN", tone: "info" },
+  NEEDS_REVIEW: { label: "Name under review", tone: "info" },
+  REFUSED: { label: "Name does not match", tone: "warning" },
 };
 
 /** What the first failing gate means for the person reading it. */
@@ -48,6 +60,12 @@ const REASON_LINE: Record<PayoutEligibilityReason, string> = {
     "Add a bank account or UPI ID so we have somewhere to send your earnings.",
   UNVERIFIED:
     "Your account is waiting on the ₹1 verification before payouts can start.",
+  PAN_NOT_CONFIRMED:
+    "Payouts start once we confirm your PAN and the name on your account matches it.",
+  NAME_UNDER_REVIEW:
+    "Payouts start once our team has checked the name on your account.",
+  NAME_MISMATCH:
+    "The name on your account doesn't match your PAN, so payouts cannot go to it.",
   PAYOUT_ACCOUNT_FROZEN:
     "Payouts are frozen on your account. Contact support to lift the freeze.",
   PAYOUT_ACCOUNT_COOLING_OFF:
@@ -64,6 +82,8 @@ export function accountFaceOf(
 ): AccountFace {
   if (!account) return "NONE";
   if (account.isVerified) return "VERIFIED";
+  const held = heldNameCheck(account.nameCheck);
+  if (held) return held;
   return lastCheckFailed ? "FAILED" : "PENDING";
 }
 
@@ -180,6 +200,7 @@ function AccountCard({
   }>({ failed: false, detail: null });
   const [changing, setChanging] = useState(false);
   const face = accountFaceOf(defaultAccount, lastCheck.failed);
+  const heldFace = heldNameCheck(face);
   const showForms = face === "NONE" || changing;
 
   return (
@@ -206,6 +227,24 @@ function AccountCard({
         </div>
       )}
 
+      {defaultAccount && heldFace && !changing && (
+        <div className="mb-3 space-y-1 text-sm">
+          <p
+            className={
+              heldFace === "REFUSED"
+                ? "text-amber-700"
+                : "text-muted-foreground"
+            }
+          >
+            {NAME_CHECK_LINE[heldFace]}
+          </p>
+          {defaultAccount.bankRegisteredName && (
+            <p className="text-xs text-muted-foreground">
+              {`Your bank has this account under "${defaultAccount.bankRegisteredName}".`}
+            </p>
+          )}
+        </div>
+      )}
       {face === "PENDING" && !changing && (
         <p className="mb-3 text-sm text-muted-foreground">
           {lastCheck.detail ??
@@ -300,6 +339,11 @@ function TaxCard({
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2">
             <div>
               <p className="font-medium">PAN {taxInfo.panMasked}</p>
+              {taxInfo.panHolderName && (
+                <p className="text-xs text-muted-foreground">
+                  Name on PAN: {taxInfo.panHolderName}
+                </p>
+              )}
               <p className="text-xs text-muted-foreground">
                 {taxInfo.taxEntityType
                   ? ENTITY_LABEL[taxInfo.taxEntityType]
@@ -315,9 +359,15 @@ function TaxCard({
               Change
             </Button>
           </div>
+          {!taxInfo.panHolderName && (
+            <p className="text-sm text-amber-700">
+              Add your name exactly as it is on your PAN. We check every payout
+              account against it.
+            </p>
+          )}
           {!taxInfo.isPanVerified && (
             <p className="text-sm text-muted-foreground">
-              {`PAN pending verification: TDS is withheld at ${NO_PAN_BPS_194O / 100}% until Familiarise verifies your PAN.`}
+              {`PAN pending verification: TDS is withheld at ${NO_PAN_BPS_194O / 100}% and payouts wait until Familiarise verifies your PAN.`}
             </p>
           )}
           <p id="gstin" className="scroll-mt-24 text-xs text-muted-foreground">

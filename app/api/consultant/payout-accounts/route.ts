@@ -15,6 +15,8 @@ import {
 } from "@/lib/payments/payouts";
 import { requireFreshSession } from "@/lib/auth/step-up";
 import { saveExpertPayoutAccount } from "@/lib/payments/payouts/payout-account-change";
+import type { ValidationAnswer } from "@/lib/payments/payouts/payout-account-name-check";
+import { PAYOUT_ACCOUNT_SAFE_SELECT } from "@/lib/data/consultant-payout-setup";
 import { readJsonBody } from "@/lib/api/parse";
 
 // Validation schemas
@@ -41,8 +43,9 @@ export async function GET() {
     // Get consultant profile
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
-      include: {
+      select: {
         payoutAccounts: {
+          select: PAYOUT_ACCOUNT_SAFE_SELECT,
           orderBy: { createdAt: "desc" },
         },
       },
@@ -137,8 +140,8 @@ export async function POST(req: NextRequest) {
 
     let razorpayContactId: string | undefined;
     let razorpayFundAccId: string;
-    // Payout selection requires isVerified; null until RazorpayX answers, and the PATCH reverify action retries.
-    let pennyDrop: boolean | null = null;
+    // Null until RazorpayX answers; the webhook or the PATCH reverify action records the answer then.
+    let pennyDrop: ValidationAnswer | null = null;
 
     const razorpayPayouts = getRazorpayPayoutsService();
 
@@ -183,16 +186,17 @@ export async function POST(req: NextRequest) {
       razorpayFundAccId = fundAccount.id;
     }
 
-    // Penny-drop the fresh fund account. A "created" (async) or failed
-    // validation leaves isVerified:false — the PATCH reverify action
-    // retries it; a synchronous "valid" verifies on the spot.
+    // Penny-drop the fresh fund account; a definite answer is scored against the PAN name now.
     try {
       const validation = await razorpayPayouts.validateBankAccount(
         razorpayFundAccId,
         { accountType: data.accountType === "UPI" ? "vpa" : "bank_account" },
       );
       if (validation.accountStatus !== "unknown") {
-        pennyDrop = validation.accountStatus === "valid";
+        pennyDrop = {
+          valid: validation.accountStatus === "valid",
+          registeredName: validation.registeredName,
+        };
       }
     } catch (err) {
       // Non-fatal: creation must not fail because the validator did.
@@ -213,11 +217,12 @@ export async function POST(req: NextRequest) {
         razorpayContactId,
         razorpayFundAccId,
       },
-      verified: pennyDrop,
+      validation: pennyDrop,
       replacesUnverifiedDefault: false,
     });
     const payoutAccount = await prisma.payoutAccount.findUniqueOrThrow({
       where: { id: accountId },
+      select: PAYOUT_ACCOUNT_SAFE_SELECT,
     });
 
     return NextResponse.json({

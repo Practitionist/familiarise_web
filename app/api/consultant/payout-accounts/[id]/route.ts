@@ -20,7 +20,9 @@ import {
   consultantPayoutFreezeUrl,
   emailPayoutAccountChanged,
   lockExpertPayoutDefault,
+  recordAccountValidation,
 } from "@/lib/payments/payouts/payout-account-change";
+import { PAYOUT_ACCOUNT_SAFE_SELECT } from "@/lib/data/consultant-payout-setup";
 interface RouteParams {
   params: Promise<{ id: string }>;
 }
@@ -29,10 +31,7 @@ type PayoutAccountRecord = NonNullable<
   Awaited<ReturnType<typeof prisma.payoutAccount.findUnique>>
 >;
 
-// #1230 — retry the penny-drop for an unverified Razorpay account. The
-// creation-time validation can come back async ("created") or fail
-// transiently; without this action the account stayed isVerified:false
-// forever while payout selection filters on the flag.
+/** Retries the bank validation of an account whose first answer was async or failed. */
 async function handleReverify(account: PayoutAccountRecord) {
   if (account.provider !== "RAZORPAY" || !account.razorpayFundAccId) {
     return NextResponse.json(
@@ -56,25 +55,25 @@ async function handleReverify(account: PayoutAccountRecord) {
   try {
     const validation = await getRazorpayPayoutsService().validateBankAccount(
       account.razorpayFundAccId,
+      { accountType: account.accountType === "UPI" ? "vpa" : "bank_account" },
     );
-    const verified = validation.accountStatus === "valid";
-    // #1675 PR-Y2 — an async "created" reply is not an answer; only a
-    // definite valid/invalid may move the flag.
-    const updated =
-      validation.accountStatus === "unknown"
-        ? account
-        : await prisma.payoutAccount.update({
-            where: { id: account.id },
-            data: { isVerified: verified },
-          });
+    // An async "created" reply is not an answer; a definite one is scored against the PAN name.
+    if (validation.accountStatus !== "unknown") {
+      await recordAccountValidation(
+        account.expertProfileId,
+        { id: account.id },
+        {
+          valid: validation.accountStatus === "valid",
+          registeredName: validation.registeredName,
+        },
+      );
+    }
     return NextResponse.json({
       success: true,
       accountStatus: validation.accountStatus,
       verification: validation.status,
-      // #1675 PR-Y2 — the name-match result the Get-paid page shows.
       registeredName: validation.registeredName,
-      nameMatchScore: validation.nameMatchScore,
-      account: updated,
+      account: await safeAccount(account.id),
     });
   } catch (err) {
     console.error("[payout-account] reverify failed:", err);
@@ -85,6 +84,14 @@ async function handleReverify(account: PayoutAccountRecord) {
       { status: 502 },
     );
   }
+}
+
+/** What the expert may see of their own account. */
+function safeAccount(id: string) {
+  return prisma.payoutAccount.findUnique({
+    where: { id },
+    select: PAYOUT_ACCOUNT_SAFE_SELECT,
+  });
 }
 
 /** The caller's expert profile and the payout account of it named by `id`: 404 for either one that is not theirs. */
@@ -186,13 +193,9 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       }
     }
 
-    const updatedAccount = await prisma.payoutAccount.findUnique({
-      where: { id },
-    });
-
     return NextResponse.json({
       success: true,
-      account: updatedAccount,
+      account: await safeAccount(id),
     });
   } catch (error) {
     Sentry.captureException(

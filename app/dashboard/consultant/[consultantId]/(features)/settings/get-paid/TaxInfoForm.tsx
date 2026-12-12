@@ -42,7 +42,7 @@ const selectClass =
   "flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm";
 
 /**
- * PAN + entity type, with GSTIN and the MSME declaration as optional extras,
+ * PAN, the name on it and the entity type, with GSTIN and the MSME declaration as optional extras,
  * all on the existing PUT route. The PAN goes over the wire once and is
  * encrypted at rest; the page only ever shows its last four characters back.
  */
@@ -56,6 +56,7 @@ export function TaxInfoForm({
   onSaved?: () => void;
 }>) {
   const [pan, setPan] = useState("");
+  const [panName, setPanName] = useState(current.panHolderName ?? "");
   const [entity, setEntity] = useState<TaxInfoInput["taxEntityType"]>(
     current.taxEntityType ?? undefined,
   );
@@ -96,6 +97,11 @@ export function TaxInfoForm({
       setFieldError("A PAN is ten characters, like ABCDE1234F.");
       return;
     }
+    const panNameValue = panName.trim().replace(/\s+/g, " ");
+    if ((panValue || !current.panHolderName) && panNameValue.length < 2) {
+      setFieldError("Enter your name exactly as it is on your PAN.");
+      return;
+    }
     if (!entity) {
       setFieldError("Tell us what kind of entity you file as.");
       return;
@@ -107,6 +113,9 @@ export function TaxInfoForm({
     }
     mutation.mutate({
       ...(panValue ? { panNumber: panValue } : {}),
+      ...(panValue || panNameValue !== (current.panHolderName ?? "")
+        ? { panHolderName: panNameValue }
+        : {}),
       taxEntityType: entity,
       ...(gstinValue ? { gstin: gstinValue } : {}),
       msmeStatus: msme,
@@ -131,6 +140,17 @@ export function TaxInfoForm({
             }
             autoComplete="off"
             maxLength={10}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pan-name-input">Name on your PAN</Label>
+          <Input
+            id="pan-name-input"
+            value={panName}
+            onChange={(e) => setPanName(e.target.value)}
+            placeholder="Exactly as printed on the card"
+            autoComplete="name"
+            maxLength={100}
           />
         </div>
         <div className="space-y-1.5">
@@ -211,6 +231,11 @@ export function TaxInfoForm({
           </span>
         </label>
       )}
+      <p className="text-xs text-muted-foreground">
+        We check every payout account against the name on your PAN. Changing
+        your PAN or this name means we verify it again, and payouts wait until
+        then.
+      </p>
       {fieldError && (
         <p role="alert" className="text-sm text-red-600">
           {fieldError}

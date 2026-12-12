@@ -53,7 +53,6 @@ export interface ReverifyResult {
   accountStatus: "valid" | "invalid" | "unknown";
   verification: "created" | "completed" | "failed";
   registeredName: string | null;
-  nameMatchScore: number | null;
   account: PayoutAccountView;
 }
 
@@ -128,6 +127,7 @@ export async function pollReversePennyDrop(
 
 export interface TaxInfoInput {
   panNumber?: string;
+  panHolderName?: string;
   taxEntityType?: "INDIVIDUAL" | "HUF" | "PARTNERSHIP" | "LLP" | "COMPANY";
   gstin?: string;
   msmeStatus?: "NONE" | "MICRO" | "SMALL" | "MEDIUM";

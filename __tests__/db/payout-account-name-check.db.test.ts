@@ -1,0 +1,319 @@
+/**
+ * A payout account pays only once the bank's holder name matches the expert's confirmed PAN
+ * name, on real Postgres through the real routes with RazorpayX faked: a match is paid; a close
+ * name waits for an administrator and a stranger's name is refused, neither paid; an account
+ * added before the PAN is confirmed waits and is scored when it is; the ₹1 reverse penny drop
+ * no longer verifies a stranger's account; an approval below the review line needs the expert's
+ * own document; and the database refuses a verified row in any other state.
+ */
+import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
+
+import prisma from "../../lib/prisma";
+import { seedHost } from "./booking/harness";
+import { seedUser } from "./seed";
+
+const mockSession = { user: { id: "", role: "USER" } };
+jest.mock("../../lib/auth-server", () => ({
+  getSession: async () => mockSession,
+}));
+jest.mock("../../lib/auth/step-up", () => ({
+  requireFreshSession: () => null,
+}));
+jest.mock("../../lib/auth-helpers", () => ({
+  ...jest.requireActual("../../lib/auth-helpers"),
+  requireBackofficeSurface: async () => ({ session: mockSession }),
+}));
+jest.mock("../../lib/redis", () => ({
+  ...jest.requireActual("../../lib/redis"),
+  acquireLock: async () => "token",
+  releaseLock: async () => undefined,
+  isMockRedis: () => false,
+  checkRedisHealth: async () => true,
+}));
+jest.mock("../../lib/email/senders/security", () => ({
+  sendSecurityNoticeEmail: async () => undefined,
+}));
+jest.mock("../../lib/feature-flags", () => ({
+  ...jest.requireActual("../../lib/feature-flags"),
+  ENABLE_LIVE_PAYOUTS: true,
+}));
+jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
+  __esModule: true,
+  assertPayoutBalance: async () => ({ ok: true }),
+}));
+
+/** The name RazorpayX reports the bank holds for the next account validated. */
+const mockBank = { registeredName: "" };
+const mockValidations = new Map<string, unknown>();
+jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
+  ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
+  isRazorpayPayoutsConfigured: () => true,
+  getRazorpayPayoutsService: () => ({
+    createContact: async () => ({ id: `cont_${randomUUID()}` }),
+    createFundAccount: async () => ({ id: `fa_${randomUUID()}` }),
+    validateBankAccount: async () => ({
+      status: "completed",
+      accountStatus: "valid",
+      registeredName: mockBank.registeredName,
+    }),
+    fetchFundAccountValidation: async (id: string) => mockValidations.get(id),
+  }),
+}));
+
+import { POST as addAccount } from "../../app/api/consultant/payout-accounts/route";
+import { POST as verifyPan } from "../../app/api/admin/users/[userId]/tax-info/verify-pan/route";
+import {
+  GET as listNameChecks,
+  POST as decideName,
+} from "../../app/api/admin/payout-accounts/name-checks/route";
+import { settleReversePennyDrop } from "../../lib/payments/payouts/reverse-penny-drop";
+import { createPayoutBatch } from "../../lib/payments/payouts/payout-service";
+
+const PAN_NAME = "Rajesh Kumar";
+let expert = { userId: "", expertProfileId: "" };
+let adminId = "";
+
+const post = (body: unknown) =>
+  new NextRequest("http://localhost/api", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+/** Acts as the expert, or as an administrator, for the next request. */
+function actAs(who: "expert" | "admin") {
+  mockSession.user.id = who === "expert" ? expert.userId : adminId;
+  mockSession.user.role = who === "expert" ? "USER" : "ADMIN";
+}
+
+async function addBankAccount(registeredName: string) {
+  actAs("expert");
+  mockBank.registeredName = registeredName;
+  const res = await addAccount(
+    post({
+      accountType: "BANK_ACCOUNT",
+      accountHolderName: PAN_NAME,
+      accountNumber: `${Date.now()}`.slice(-12),
+      ifscCode: "HDFC0000001",
+    }),
+  );
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { account: { id: string } }).account.id;
+}
+
+/** The expert states the PAN name, and an administrator verifies the PAN through the door. */
+async function confirmPan() {
+  await prisma.expertTaxInfo.create({
+    data: {
+      expertProfileId: expert.expertProfileId,
+      panEncrypted: new Uint8Array([1, 2, 3]),
+      panLast4: "234F",
+      panHolderName: PAN_NAME,
+    },
+  });
+  actAs("admin");
+  const res = await verifyPan(
+    post({ decision: "VERIFY", reason: "Checked on the IT portal" }),
+    { params: Promise.resolve({ userId: expert.userId }) },
+  );
+  expect(res.status).toBe(200);
+}
+
+const accountRow = (id: string) =>
+  prisma.payoutAccount.findUniqueOrThrow({
+    where: { id },
+    select: { nameCheck: true, isVerified: true, nameMatchScore: true },
+  });
+
+/** Whether the payout batch mints a payout for one READY earning. */
+async function paid(): Promise<boolean> {
+  const buyer = await seedUser();
+  const payment = await prisma.payment.create({
+    data: {
+      amountPaise: BigInt(80_000),
+      originalAmountPaise: BigInt(80_000),
+      paymentMethod: "CARD",
+      paymentIntent: `order_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: "SUCCEEDED",
+      userId: buyer.userId,
+      isMockPayment: true,
+      legs: { create: [{ source: "CARD", amountPaise: BigInt(80_000) }] },
+      expiresAt: null,
+    },
+  });
+  await prisma.expertEarnings.create({
+    data: {
+      expertProfileId: expert.expertProfileId,
+      paymentId: payment.id,
+      grossAmountPaise: BigInt(80_000),
+      platformFeePaise: BigInt(16_000),
+      expertSharePaise: BigInt(64_000),
+      status: "READY",
+      holdUntilAt: new Date(Date.now() - 60_000),
+    },
+  });
+  const run = await createPayoutBatch([expert.expertProfileId]);
+  return run.minted === 1;
+}
+
+const decide = (body: Record<string, unknown>) => {
+  actAs("admin");
+  return decideName(post({ reason: "Cheque checked by phone", ...body }), {
+    params: Promise.resolve({}),
+  });
+};
+
+beforeEach(async () => {
+  expert = await seedHost();
+  adminId = (await seedUser("ADMIN")).userId;
+});
+
+it.each([
+  ["RAJESH KUMAR", "MATCHED", true],
+  ["R KUMAR", "NEEDS_REVIEW", false],
+  ["SUNITA DEVI", "REFUSED", false],
+])(
+  "an account the bank holds under %s is %s, and paid only when it matches",
+  async (registeredName, nameCheck, payable) => {
+    await confirmPan();
+    const id = await addBankAccount(registeredName);
+    expect(await accountRow(id)).toMatchObject({
+      nameCheck,
+      isVerified: payable,
+    });
+    expect(await paid()).toBe(payable);
+  },
+);
+
+it("an account added before the PAN is confirmed waits, and is scored when it is", async () => {
+  const id = await addBankAccount("RAJESH KUMAR");
+  expect(await accountRow(id)).toEqual({
+    nameCheck: "AWAITING_PAN_NAME",
+    isVerified: false,
+    nameMatchScore: null,
+  });
+  expect(await paid()).toBe(false);
+
+  await confirmPan();
+  expect(await accountRow(id)).toEqual({
+    nameCheck: "MATCHED",
+    isVerified: true,
+    nameMatchScore: 100,
+  });
+  expect(await paid()).toBe(true);
+});
+
+it("the ₹1 reverse penny drop does not verify a stranger's account", async () => {
+  await confirmPan();
+  const validationId = `fav_${randomUUID().slice(0, 12)}`;
+  mockValidations.set(validationId, {
+    id: validationId,
+    status: "completed",
+    referenceId: expert.expertProfileId,
+    accountStatus: "valid",
+    registeredName: "SUNITA DEVI",
+    bankAccount: {
+      accountNumber: "555566667777",
+      ifsc: "HDFC0000001",
+      bankName: "HDFC Bank",
+    },
+  });
+
+  const outcome = await settleReversePennyDrop(
+    expert.expertProfileId,
+    validationId,
+  );
+
+  expect(outcome).toMatchObject({
+    status: "verified",
+    account: { isVerified: false, nameCheck: "REFUSED" },
+  });
+  expect(await paid()).toBe(false);
+});
+
+it("an approval below the review line needs the expert's own document, and then the account is paid", async () => {
+  await confirmPan();
+  const id = await addBankAccount("SUNITA DEVI");
+
+  actAs("admin");
+  const listed = await listNameChecks(
+    new NextRequest("http://localhost/api/admin/payout-accounts/name-checks"),
+  );
+  expect(await listed.json()).toMatchObject({
+    accounts: expect.arrayContaining([
+      expect.objectContaining({
+        id,
+        nameCheck: "REFUSED",
+        panHolderName: PAN_NAME,
+        bankRegisteredName: "SUNITA DEVI",
+      }),
+    ]),
+  });
+
+  const bare = await decide({ payoutAccountId: id, decision: "APPROVE" });
+  expect(bare.status).toBe(422);
+  expect((await bare.json()).code).toBe("DOCUMENT_REQUIRED");
+  expect(await accountRow(id)).toMatchObject({ nameCheck: "REFUSED" });
+
+  const supportCase = await prisma.supportCase.create({
+    data: {
+      referenceNumber: randomUUID().slice(0, 18),
+      title: "Joint account",
+      category: "GENERAL_INQUIRY",
+      description: "My wife's account",
+      requesterUserId: expert.userId,
+      submitterUserId: expert.userId,
+    },
+  });
+  const cheque = await prisma.supportCaseAttachment.create({
+    data: {
+      caseId: supportCase.id,
+      uploadedById: expert.userId,
+      originalName: "cancelled-cheque.pdf",
+      mimeType: "application/pdf",
+      fileSize: 1024,
+      storagePath: `support-cases/${supportCase.id}/${randomUUID()}`,
+      completedAt: new Date(),
+    },
+  });
+
+  const approved = await decide({
+    payoutAccountId: id,
+    decision: "APPROVE",
+    documentId: cheque.id,
+  });
+  expect(approved.status).toBe(200);
+  expect(
+    await prisma.payoutAccount.findUniqueOrThrow({
+      where: { id },
+      select: {
+        nameCheck: true,
+        isVerified: true,
+        nameDecidedById: true,
+        nameDecisionReason: true,
+        nameDocumentId: true,
+      },
+    }),
+  ).toEqual({
+    nameCheck: "APPROVED",
+    isVerified: true,
+    nameDecidedById: adminId,
+    nameDecisionReason: "Cheque checked by phone",
+    nameDocumentId: cheque.id,
+  });
+  expect(await paid()).toBe(true);
+
+  const again = await decide({ payoutAccountId: id, decision: "REFUSE" });
+  expect((await again.json()).code).toBe("NOT_AWAITING_DECISION");
+});
+
+it("the database refuses a verified account in any state but matched or approved", async () => {
+  const id = await addBankAccount("R KUMAR");
+  await expect(
+    prisma.payoutAccount.update({
+      where: { id },
+      data: { isVerified: true, nameCheck: "NEEDS_REVIEW" },
+    }),
+  ).rejects.toThrow(/payout_account_verified_name_passed/);
+});

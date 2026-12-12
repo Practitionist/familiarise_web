@@ -1386,6 +1386,7 @@ export async function scrubUser(
           accountNumberLast4: null,
           ifscCode: null,
           upiId: null,
+          bankRegisteredName: null,
         },
       });
     }

@@ -18,9 +18,17 @@ import prisma from "@/lib/prisma";
 import { acquireLock, releaseLock } from "@/lib/redis";
 import { Refusal } from "@/lib/errors/refusal";
 import { PaymentError } from "@/lib/payments/core/types";
-import { PaymentGateway, PayoutAccountType, Prisma } from "@prisma/client";
+import {
+  PaymentGateway,
+  PayoutAccountType,
+  Prisma,
+  type PayoutAccountNameCheck,
+} from "@prisma/client";
 import { PAYOUT_ACCOUNT_SAFE_SELECT } from "@/lib/data/consultant-payout-setup";
-import { saveExpertPayoutAccount } from "./payout-account-change";
+import {
+  recordAccountValidation,
+  saveExpertPayoutAccount,
+} from "./payout-account-change";
 import {
   getRazorpayPayoutsService,
   isRazorpayPayoutsConfigured,
@@ -47,6 +55,7 @@ export type ReversePennyDropOutcome =
         accountNumberLast4: string | null;
         ifscCode: string | null;
         isVerified: boolean;
+        nameCheck: PayoutAccountNameCheck | null;
         isDefault: boolean;
       };
     };
@@ -217,7 +226,8 @@ async function persistVerifiedAccount(
       razorpayFundAccId: fundAccount.id,
       fundAccountValidationId: validation.id,
     },
-    verified: true,
+    // The account that paid the ₹1 is checked against the PAN name like any other; the profile name never stands in.
+    validation: { valid: true, registeredName: validation.registeredName },
     // Otherwise a pending manual entry would keep payouts blocked after the expert proved a working account.
     replacesUnverifiedDefault: true,
   });
@@ -282,22 +292,29 @@ async function applyVerifiedFundAccountUpdate(params: {
   fundAccountId: string;
   referenceId: string | null;
   vpaAddress?: string;
+  registeredName: string | null;
 }): Promise<void> {
-  const { fundAccountId, referenceId, vpaAddress } = params;
-  const consultantWhere: Prisma.PayoutAccountWhereInput = {
-    isVerified: false,
+  const { fundAccountId, referenceId, vpaAddress, registeredName } = params;
+  // Only an account the bank has not answered for yet; the typed holder name stays as typed.
+  const unanswered: Prisma.PayoutAccountWhereInput = {
+    nameCheck: null,
     razorpayFundAccId: fundAccountId,
-    ...(referenceId ? { expertProfileId: referenceId } : {}),
   };
-
-  // Verification keeps the holder name the payee typed; the bank's registered name is never written over it.
-  await prisma.payoutAccount.updateMany({
-    where: consultantWhere,
-    data: {
-      isVerified: true,
-      ...(vpaAddress ? { upiId: vpaAddress } : {}),
+  const account = await prisma.payoutAccount.findFirst({
+    where: {
+      ...unanswered,
+      ...(referenceId ? { expertProfileId: referenceId } : {}),
     },
+    select: { expertProfileId: true },
   });
+  if (account) {
+    await recordAccountValidation(
+      account.expertProfileId,
+      unanswered,
+      { valid: true, registeredName },
+      vpaAddress ? { upiId: vpaAddress } : {},
+    );
+  }
 
   const orgWhere: Prisma.OrganizationPayoutAccountWhereInput = {
     status: { in: ["PENDING_VERIFICATION", "FAILED_VERIFICATION"] },
@@ -369,6 +386,7 @@ export async function handleFundAccountValidationWebhook(
         fundAccountId,
         referenceId,
         vpaAddress,
+        registeredName: summary.registeredName,
       });
     } else if (
       referenceId &&

@@ -9,6 +9,11 @@ import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { EarningStatus, type Prisma } from "@prisma/client";
 import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "./payout-requirements";
+import {
+  confirmedPanName,
+  validationFields,
+  type ValidationAnswer,
+} from "./payout-account-name-check";
 
 /** Earnings the payee is still owed: a new destination for them needs the cooling-off. */
 const ACCRUED_EARNING_STATUSES: EarningStatus[] = [
@@ -24,8 +29,8 @@ interface DefaultSwitchStamp {
 }
 
 /**
- * Serialises every change of one expert's default payout account behind the expert row,
- * so two switches cannot both set a default; `payout_account_one_default` is the backstop.
+ * Serialises every change of one expert's default payout account, and every name check, behind
+ * the expert row, so two switches cannot both set a default; `payout_account_one_default` is the backstop.
  */
 export async function lockExpertPayoutDefault(
   tx: Tx,
@@ -82,12 +87,15 @@ interface ExpertAccountSubmission {
     Prisma.PayoutAccountUncheckedCreateInput,
     | "expertProfileId"
     | "isVerified"
+    | "bankRegisteredName"
+    | "nameCheck"
+    | "nameMatchScore"
     | "isDefault"
     | "payoutsAllowedFromAt"
     | "payoutsFrozenAt"
   > & { razorpayFundAccId: string };
-  /** The bank's answer: confirmed, refused, or null when it has not answered. */
-  verified: boolean | null;
+  /** The bank's answer, or null when it has not answered. */
+  validation: ValidationAnswer | null;
   /** True when the account also takes the default slot from an unverified default. */
   replacesUnverifiedDefault: boolean;
 }
@@ -99,7 +107,7 @@ interface ExpertAccountSubmission {
 export async function saveExpertPayoutAccount(
   submission: ExpertAccountSubmission,
 ): Promise<string> {
-  const { expertProfileId, details, verified } = submission;
+  const { expertProfileId, details, validation } = submission;
   const validationId = details.fundAccountValidationId ?? null;
   const { id, submitted } = await prisma.$transaction(async (tx) => {
     await lockExpertPayoutDefault(tx, expertProfileId);
@@ -112,6 +120,12 @@ export async function saveExpertPayoutAccount(
       return { id: saved.id, submitted: false };
 
     const stamp = await consultantDefaultSwitchStamp(tx, expertProfileId, null);
+    const nameFields = validation
+      ? validationFields(
+          await confirmedPanName(tx, expertProfileId),
+          validation,
+        )
+      : {};
     const accounts = await tx.payoutAccount.findMany({
       where: { expertProfileId },
       select: { isDefault: true, isVerified: true },
@@ -130,7 +144,7 @@ export async function saveExpertPayoutAccount(
           where: { id: saved.id },
           data: {
             ...stamp,
-            ...(verified === null ? {} : { isVerified: verified }),
+            ...nameFields,
             ...(validationId ? { fundAccountValidationId: validationId } : {}),
             ...(takesDefault ? { isDefault: true } : {}),
           },
@@ -140,8 +154,8 @@ export async function saveExpertPayoutAccount(
           data: {
             ...details,
             ...stamp,
+            ...nameFields,
             expertProfileId,
-            isVerified: verified ?? false,
             isDefault: takesDefault,
           },
           select: { id: true },
@@ -155,6 +169,24 @@ export async function saveExpertPayoutAccount(
     );
   }
   return id;
+}
+
+/** Writes the bank's answer for the accounts `where` names, scored under the expert's payout lock. */
+export async function recordAccountValidation(
+  expertProfileId: string,
+  where: Prisma.PayoutAccountWhereInput,
+  answer: ValidationAnswer,
+  extra: Prisma.PayoutAccountUpdateManyMutationInput = {},
+): Promise<number> {
+  return prisma.$transaction(async (tx) => {
+    await lockExpertPayoutDefault(tx, expertProfileId);
+    const panName = await confirmedPanName(tx, expertProfileId);
+    const { count } = await tx.payoutAccount.updateMany({
+      where: { ...where, expertProfileId },
+      data: { ...extra, ...validationFields(panName, answer) },
+    });
+    return count;
+  });
 }
 
 /** True when an org adding its first payout account already has money accruing. */

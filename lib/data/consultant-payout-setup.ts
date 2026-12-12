@@ -37,6 +37,8 @@ export const PAYOUT_ACCOUNT_SAFE_SELECT = {
   ifscCode: true,
   upiId: true,
   isVerified: true,
+  nameCheck: true,
+  bankRegisteredName: true,
   isDefault: true,
   createdAt: true,
 } as const;
@@ -44,6 +46,7 @@ export const PAYOUT_ACCOUNT_SAFE_SELECT = {
 /** Mirrors the shape `GET /api/consultant/tax-info` answers with. */
 const TAX_INFO_SELECT = {
   panLast4: true,
+  panHolderName: true,
   isPanVerified: true,
   gstin: true,
   isGstinVerified: true,
@@ -70,6 +73,7 @@ async function readRequirementInputs(
     where: { expertProfileId: consultantProfileId, isDefault: true },
     select: {
       isVerified: true,
+      nameCheck: true,
       payoutsAllowedFromAt: true,
       payoutsFrozenAt: true,
     },
@@ -143,6 +147,7 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
     taxInfo: {
       hasTaxInfo: taxInfo !== null,
       panMasked: taxInfo?.panLast4 ? `XXXXXX${taxInfo.panLast4}` : null,
+      panHolderName: taxInfo?.panHolderName ?? null,
       isPanVerified: taxInfo?.isPanVerified ?? false,
       gstin: taxInfo?.gstin ?? null,
       isGstinVerified: taxInfo?.isGstinVerified ?? false,

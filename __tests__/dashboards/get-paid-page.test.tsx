@@ -25,6 +25,11 @@ jest.mock("../../lib/prisma", () => ({
     expertPayout: { count: jest.fn().mockResolvedValue(0) },
     expertEarnings: { count: jest.fn().mockResolvedValue(0) },
     expertProfile: { findUniqueOrThrow: jest.fn() },
+    expertTaxInfo: {
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({ isPanVerified: true, panHolderName: "Asha Rao" }),
+    },
     $executeRaw: jest.fn().mockResolvedValue(1),
     $transaction: jest.fn(),
   },
@@ -48,6 +53,7 @@ import prisma from "@/lib/prisma";
 import { getRazorpayPayoutsService } from "@/lib/payments/payouts/razorpay-payouts";
 import { settleReversePennyDrop } from "@/lib/payments/payouts/reverse-penny-drop";
 import {
+  NAME_CHECK_LINE,
   PAYOUT_ACCOUNT_WAIT_COPY,
   payoutRequirements,
 } from "@/lib/payments/payouts/payout-requirements";
@@ -75,6 +81,8 @@ function account(
     ifscCode: "HDFC0000053",
     upiId: null,
     isVerified: true,
+    nameCheck: "MATCHED",
+    bankRegisteredName: "ASHA RAO",
     isDefault: true,
     createdAt: new Date("2026-09-20T00:00:00Z"),
     ...overrides,
@@ -90,6 +98,7 @@ function setup(overrides: SetupOverrides = {}): PayoutSetup {
   const taxInfo: PayoutSetup["taxInfo"] = {
     hasTaxInfo: false,
     panMasked: null,
+    panHolderName: null,
     isPanVerified: false,
     gstin: null,
     isGstinVerified: false,
@@ -109,6 +118,7 @@ function setup(overrides: SetupOverrides = {}): PayoutSetup {
       taxInfo: taxInfo.panMasked
         ? {
             panLast4: taxInfo.panMasked.slice(-4),
+            panHolderName: taxInfo.panHolderName,
             gstin: taxInfo.gstin,
             taxEntityType: taxInfo.taxEntityType,
           }
@@ -150,10 +160,17 @@ describe("Y2-2 Get-paid page faces", () => {
   });
 
   it("the ₹1 result names the account that paid, and says so when payouts still go elsewhere", () => {
-    const proven = { accountNumberLast4: "4321" };
+    const proven = { accountNumberLast4: "4321", nameCheck: "MATCHED" };
     expect(verifiedAccountMessage({ ...proven, isDefault: true })).toBe(
       "Payouts will go to •••• 4321.",
     );
+    expect(
+      verifiedAccountMessage({
+        ...proven,
+        isDefault: true,
+        nameCheck: "REFUSED",
+      }),
+    ).toBe(NAME_CHECK_LINE.REFUSED);
     expect(verifiedAccountMessage({ ...proven, isDefault: false })).toBe(
       "•••• 4321 is verified and saved. Payouts still go to your current account.",
     );
@@ -174,7 +191,7 @@ describe("Y2-2 Get-paid page faces", () => {
   it("unverified → penny-drop copy and Check again; verified → masked tail and Change", () => {
     const pending = render(
       setup({
-        accounts: [account({ isVerified: false })],
+        accounts: [account({ isVerified: false, nameCheck: null })],
         eligibilityReason: "UNVERIFIED",
       }),
     );
@@ -197,6 +214,28 @@ describe("Y2-2 Get-paid page faces", () => {
     expect(verified).toContain("reaches the minimum");
     expect(verified).not.toContain(FULL_ACCOUNT);
   });
+
+  it.each([
+    ["AWAITING_PAN_NAME", "Waiting for your PAN", "PAN_NOT_CONFIRMED"],
+    ["NEEDS_REVIEW", "Name under review", "NAME_UNDER_REVIEW"],
+    ["REFUSED", "Name does not match", "NAME_MISMATCH"],
+  ] as const)(
+    "an account held at %s shows its badge, its line, the bank's name and no Check again",
+    (nameCheck, badge, eligibilityReason) => {
+      const html = render(
+        setup({
+          accounts: [account({ isVerified: false, nameCheck })],
+          eligibilityReason,
+        }),
+      );
+      expect(html).toContain(badge);
+      expect(html).toContain(
+        NAME_CHECK_LINE[nameCheck].replaceAll("'", "&#x27;"),
+      );
+      expect(html).toContain("ASHA RAO");
+      expect(html).not.toContain("Check again");
+    },
+  );
 
   it.each([
     ["LIVE_PAYOUTS_OFF", "Payouts begin at launch"],
@@ -255,6 +294,8 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
       razorpayContactId: "cont_1",
       accountHolderName: "ASHA RAO",
       fundAccountValidationId: "fav_1",
+      bankRegisteredName: "ASHA RAO",
+      nameCheck: "MATCHED",
       isVerified: true,
       isDefault: true,
     });
@@ -308,13 +349,17 @@ describe("Y2-3 Home needs-you row", () => {
     ).toBe(true);
     expect(
       payoutSetupNeeded({
-        requirements: reqs({ defaultAccount: { isVerified: false } }),
+        requirements: reqs({
+          defaultAccount: { isVerified: false, nameCheck: null },
+        }),
         earningsCount: 2,
       }),
     ).toBe(true);
     expect(
       payoutSetupNeeded({
-        requirements: reqs({ defaultAccount: { isVerified: true } }),
+        requirements: reqs({
+          defaultAccount: { isVerified: true, nameCheck: "MATCHED" },
+        }),
         earningsCount: 2,
       }),
     ).toBe(false);

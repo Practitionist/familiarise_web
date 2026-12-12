@@ -3,8 +3,8 @@
  */
 
 /**
- * The 194-O rate reads a PAN as on file only once verified: the admin door
- * verifies or rejects it, and a consultant entering a PAN always resets it.
+ * The admin door verifies the PAN and the name stated on it together; a consultant
+ * entering a PAN must state that name, and a new PAN or a different name resets the check.
  */
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
@@ -37,14 +37,21 @@ jest.mock("../../lib/payments/tax/pan-crypto", () => ({
 
 const PAN = new Uint8Array([1, 2, 3]);
 const tx = {
-  expertProfile: { findUnique: jest.fn() },
-  payoutAccount: { findFirst: jest.fn() },
-  expertTaxInfo: { updateMany: jest.fn() },
+  $executeRaw: jest.fn(async () => 1),
+  expertProfile: { findUnique: jest.fn(async () => ({ id: "cp_1" })) },
+  expertTaxInfo: {
+    findUnique: jest.fn(),
+    updateMany: jest.fn(),
+    upsert: jest.fn(async () => ({ isPanVerified: false })),
+  },
+  payoutAccount: {
+    findMany: jest.fn(async () => []),
+    updateMany: jest.fn(async () => ({ count: 0 })),
+  },
   opsActionLog: { create: jest.fn(async (_args: unknown) => ({ id: "log" })) },
 };
 const db = {
   $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
-  expertTaxInfo: { upsert: jest.fn(async () => ({ isPanVerified: false })) },
   expertProfile: {
     update: jest.fn(),
     findUnique: jest.fn(async () => null),
@@ -70,32 +77,25 @@ const verifyPan = (body: Record<string, unknown>) =>
     { params: Promise.resolve({ userId: "u_1" }) },
   );
 
-function consultant(
-  name: string,
-  holder: string | null,
-  isPanVerified = false,
-) {
-  tx.expertProfile.findUnique.mockResolvedValue({
-    id: "cp_1",
-    user: { name },
-    taxInfo: {
-      id: "ti_1",
-      panEncrypted: PAN,
-      panLast4: "234F",
-      isPanVerified,
-    },
-  });
-  tx.payoutAccount.findFirst.mockResolvedValue(
-    holder ? { accountHolderName: holder } : null,
+const putTaxInfo = (body: Record<string, unknown>) =>
+  PUT(
+    new NextRequest("https://x.test/api", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
   );
-}
-
-const logged = () => tx.opsActionLog.create.mock.calls.at(-1)?.[0];
 
 beforeEach(() => {
   jest.clearAllMocks();
   role.current = "ADMIN";
   tx.expertTaxInfo.updateMany.mockResolvedValue({ count: 1 });
+  tx.expertTaxInfo.findUnique.mockResolvedValue({
+    id: "ti_1",
+    panEncrypted: PAN,
+    panLast4: "234F",
+    panHolderName: "Asha Rao",
+    isPanVerified: false,
+  });
 });
 
 describe("POST /api/admin/users/[userId]/tax-info/verify-pan", () => {
@@ -105,65 +105,21 @@ describe("POST /api/admin/users/[userId]/tax-info/verify-pan", () => {
     expect(tx.expertTaxInfo.updateMany).not.toHaveBeenCalled();
   });
 
-  it("verifies on a clean match after normalising case, punctuation and honorifics", async () => {
-    consultant("Dr. Asha  Rao", "ASHA RAO");
+  it("verifies only the PAN and the stated name it read, and answers with that name", async () => {
     const res = await verifyPan({ decision: "VERIFY" });
     expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ panHolderName: "Asha Rao" });
     expect(tx.expertTaxInfo.updateMany).toHaveBeenCalledWith({
-      where: { id: "ti_1", panEncrypted: { equals: PAN } },
+      where: {
+        id: "ti_1",
+        panEncrypted: { equals: PAN },
+        panHolderName: "Asha Rao",
+      },
       data: { isPanVerified: true },
     });
-    expect(logged()).toMatchObject({
-      data: {
-        action: "taxInfo.pan.verify",
-        after: { namesMatch: true, overrideNameMismatch: false },
-      },
-    });
   });
 
-  it.each([
-    ["a different name", "RAVI KUMAR"],
-    ["no verified payout account", null],
-  ])(
-    "answers 409 PAN_NAME_MISMATCH on %s, and verifies with the override logged",
-    async (_label, holder) => {
-      consultant("Asha Rao", holder);
-      const refused = await verifyPan({ decision: "VERIFY" });
-      expect(refused.status).toBe(409);
-      expect((await refused.json()).code).toBe("PAN_NAME_MISMATCH");
-      expect(tx.expertTaxInfo.updateMany).not.toHaveBeenCalled();
-
-      const res = await verifyPan({
-        decision: "VERIFY",
-        overrideNameMismatch: true,
-      });
-      expect(res.status).toBe(200);
-      expect(logged()).toMatchObject({
-        data: { after: { panVerified: true, overrideNameMismatch: true } },
-      });
-    },
-  );
-
-  it("answers 409 PAN_NOT_VERIFIED on a pending PAN, and rejects a verified one without a name check", async () => {
-    consultant("Asha Rao", null);
-    const refused = await verifyPan({ decision: "REJECT" });
-    expect(refused.status).toBe(409);
-    expect((await refused.json()).code).toBe("PAN_NOT_VERIFIED");
-    expect(tx.expertTaxInfo.updateMany).not.toHaveBeenCalled();
-
-    consultant("Asha Rao", null, true);
-    const res = await verifyPan({ decision: "REJECT" });
-    expect(res.status).toBe(200);
-    expect(tx.expertTaxInfo.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { isPanVerified: false } }),
-    );
-    expect(logged()).toMatchObject({
-      data: { action: "taxInfo.pan.reject" },
-    });
-  });
-
-  it("answers 409 PAN_CHANGED when the PAN changed under the read", async () => {
-    consultant("Asha Rao", "Asha Rao");
+  it("answers 409 PAN_CHANGED when the PAN or its name changed under the read", async () => {
     tx.expertTaxInfo.updateMany.mockResolvedValue({ count: 0 });
     const res = await verifyPan({ decision: "VERIFY" });
     expect(res.status).toBe(409);
@@ -171,17 +127,24 @@ describe("POST /api/admin/users/[userId]/tax-info/verify-pan", () => {
   });
 });
 
-it("PUT /api/consultant/tax-info never carries a verified PAN: create leaves it at the false default, update resets it", async () => {
-  await PUT(
-    new NextRequest("https://x.test/api", {
-      method: "PUT",
-      body: JSON.stringify({ panNumber: "ABCDE1234F" }),
-    }),
-  );
-  const upsertCalls: unknown[][] = db.expertTaxInfo.upsert.mock.calls;
-  expect(upsertCalls[0][0]).toMatchObject({
-    create: { panEncrypted: new Uint8Array([9]) },
-    update: { panEncrypted: new Uint8Array([9]), isPanVerified: false },
+describe("PUT /api/consultant/tax-info", () => {
+  it("refuses a PAN without the name on it", async () => {
+    const res = await putTaxInfo({ panNumber: "ABCDE1234F" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe("PAN_HOLDER_NAME_REQUIRED");
+    expect(tx.expertTaxInfo.upsert).not.toHaveBeenCalled();
   });
-  expect(upsertCalls[0][0]).not.toHaveProperty("create.isPanVerified");
+
+  it.each([
+    ["a new PAN", { panNumber: "ABCDE1234F", panHolderName: "Asha Rao" }, true],
+    ["a different name", { panHolderName: "Asha R Rao" }, true],
+    ["the same name", { panHolderName: "Asha Rao" }, false],
+  ])("%s resets the PAN check: %s", async (_label, body, resets) => {
+    await putTaxInfo(body);
+    const [{ update }] = tx.expertTaxInfo.upsert.mock.calls[0] as unknown as [
+      { update: Record<string, unknown> },
+    ];
+    expect(update.isPanVerified === false).toBe(resets);
+    expect(tx.payoutAccount.updateMany).toHaveBeenCalledTimes(resets ? 1 : 0);
+  });
 });

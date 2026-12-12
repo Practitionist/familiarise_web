@@ -20,8 +20,13 @@ const fullProfile = {
 
 const payoutDone = payoutRequirements({
   expertProfileId: ID,
-  taxInfo: { panLast4: "1234", gstin: null, taxEntityType: "INDIVIDUAL" },
-  defaultAccount: { isVerified: true },
+  taxInfo: {
+    panLast4: "1234",
+    panHolderName: "Asha Rao",
+    gstin: null,
+    taxEntityType: "INDIVIDUAL",
+  },
+  defaultAccount: { isVerified: true, nameCheck: "MATCHED" },
   earningsCount: 0,
   isIndianResident: true,
   livePayoutsEnabled: true,
@@ -152,7 +157,12 @@ describe("deriveConsultantChecklist", () => {
     it("stays open when the account is missing (blocked)", () => {
       const payout = payoutRequirements({
         ...base,
-        taxInfo: { panLast4: "1234", gstin: null, taxEntityType: "COMPANY" },
+        taxInfo: {
+          panLast4: "1234",
+          panHolderName: "Asha Rao",
+          gstin: null,
+          taxEntityType: "COMPANY",
+        },
         defaultAccount: null,
       });
       expect(payout.blocked).toBe(true);
@@ -162,8 +172,13 @@ describe("deriveConsultantChecklist", () => {
     it("stays open when the account is unverified (blocked)", () => {
       const payout = payoutRequirements({
         ...base,
-        taxInfo: { panLast4: "1234", gstin: null, taxEntityType: "COMPANY" },
-        defaultAccount: { isVerified: false },
+        taxInfo: {
+          panLast4: "1234",
+          panHolderName: "Asha Rao",
+          gstin: null,
+          taxEntityType: "COMPANY",
+        },
+        defaultAccount: { isVerified: false, nameCheck: null },
       });
       expect(payout.blocked).toBe(true);
       expect(stepOf({ ...setUp, payout }, "payout")?.done).toBe(false);
@@ -175,7 +190,7 @@ describe("deriveConsultantChecklist", () => {
           ...base,
           earningsCount,
           taxInfo: null,
-          defaultAccount: { isVerified: true },
+          defaultAccount: { isVerified: true, nameCheck: "MATCHED" },
         });
         expect(payout.blocked).toBe(false);
         expect(payoutAccountReady(payout)).toBe(false);

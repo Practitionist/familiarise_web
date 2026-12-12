@@ -9,7 +9,7 @@ export const NAME_MATCH_AUTO_VERIFY_MIN = 85;
 /** At or above this score (and below the automatic line) an administrator decides; below it a document is needed too. */
 export const NAME_MATCH_REVIEW_MIN = 60;
 
-export type HolderNameCheck =
+type HolderNameCheck =
   "AWAITING_PAN_NAME" | "MATCHED" | "NEEDS_REVIEW" | "REFUSED";
 
 /** Honorifics dropped only where they lead the name. */
@@ -72,7 +72,7 @@ interface ParsedName {
 }
 
 /** Upper-cased words with punctuation, leading honorifics and joint words dropped. */
-export function parseHolderName(name: string): ParsedName {
+function parseHolderName(name: string): ParsedName {
   const upper = name.toUpperCase();
   const joint = upper.replace(RELATION_MARKER, "&").includes("&");
   const words = upper
@@ -120,7 +120,7 @@ function isAbbreviation(short: string, long: string): boolean {
 }
 
 /** How alike two words are, 0 to 1. */
-export function wordSimilarity(a: string, b: string): number {
+function wordSimilarity(a: string, b: string): number {
   if (a === b) return 1;
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
   if (short.length === 1) return short === long[0] ? PARTIAL : 0;

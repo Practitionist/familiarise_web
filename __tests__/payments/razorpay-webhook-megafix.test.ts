@@ -82,7 +82,7 @@ import prismaMockDefault from "../../lib/prisma";
 interface MockDbShape {
   $transaction: jest.Mock;
   __tx: Record<string, unknown>;
-  payoutAccount: { updateMany: jest.Mock };
+  payoutAccount: { updateMany: jest.Mock; findFirst?: jest.Mock };
   organizationPayoutAccount: { updateMany: jest.Mock };
   payment: Record<string, jest.Mock>;
   organizationInvoice: Record<string, jest.Mock>;
@@ -181,9 +181,10 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
   });
 
   describe("2. Reverse Penny Drop Webhook Handler", () => {
-    it("marks consultant and organization payout accounts verified on completed validation", async () => {
+    it("verifies an organisation's account, and looks only for an expert's account the bank has not answered for", async () => {
       const db = getMockDb();
-      db.payoutAccount = { updateMany: jest.fn(async () => ({ count: 1 })) };
+      const findFirst = jest.fn(async () => null);
+      db.payoutAccount = { updateMany: jest.fn(), findFirst };
       db.organizationPayoutAccount = {
         updateMany: jest.fn(async () => ({ count: 1 })),
       };
@@ -198,16 +199,13 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         },
       );
 
-      expect(db.payoutAccount.updateMany).toHaveBeenCalledWith(
+      // The expert's side is scored against the PAN name on the database tier.
+      expect(findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: {
-            isVerified: false,
-            razorpayFundAccId: "fa_456",
-          },
-          // The name the account holder typed stays; the bank's registered name is never written over it.
-          data: { isVerified: true },
+          where: { nameCheck: null, razorpayFundAccId: "fa_456" },
         }),
       );
+      expect(db.payoutAccount.updateMany).not.toHaveBeenCalled();
       expect(db.organizationPayoutAccount.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
