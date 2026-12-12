@@ -701,6 +701,7 @@ async function collectConsulteeDmPairs(
   const [consultations, subscriptions] = await runBounded([
     () =>
       prisma.consultation.findMany({
+        relationLoadStrategy: "join",
         where: {
           requestedById: learnerProfileId,
           status: dmEligibleStatusFilter(),
@@ -719,6 +720,7 @@ async function collectConsulteeDmPairs(
       }),
     () =>
       prisma.mentorship.findMany({
+        relationLoadStrategy: "join",
         where: {
           requestedById: learnerProfileId,
           status: dmEligibleStatusFilter(),

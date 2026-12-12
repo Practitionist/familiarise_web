@@ -1214,5 +1214,21 @@ describe("Event Channel Actions", () => {
       }
       expect(mockPrisma.collaborator.findMany).toHaveBeenCalledWith(join);
     });
+
+    it("reads the learner's DM bookings with join loading", async () => {
+      const { syncUserEventChannels } =
+        await import("../../actions/stream/chat/event-channel.action");
+
+      await syncUserEventChannels("dual-user");
+
+      const learnerRead = expect.objectContaining({
+        where: expect.objectContaining({ requestedById: "ce-1" }),
+        relationLoadStrategy: "join",
+      });
+      expect(mockPrisma.consultation.findMany).toHaveBeenCalledWith(
+        learnerRead,
+      );
+      expect(mockPrisma.mentorship.findMany).toHaveBeenCalledWith(learnerRead);
+    });
   });
 });
