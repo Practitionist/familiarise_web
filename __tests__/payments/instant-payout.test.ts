@@ -51,6 +51,7 @@ function makeTx() {
   const created: Payout[] = [];
   const tx = {
     platformPayoutConfig: { findUnique: async () => mockControls },
+    expertProfile: { findUnique: async () => null },
     expertEarnings: {
       findMany: async () => {
         const rows = ready();

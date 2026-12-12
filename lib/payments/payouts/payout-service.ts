@@ -604,30 +604,29 @@ async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
 
   const method = resolvePayoutMethodFromAccountType(account.accountType);
 
-  const msmeProfile = await prisma.expertProfile.findUnique({
-    where: { id: consultantProfileId },
-    select: {
-      userId: true,
-      msmeStatus: true,
-      writtenAgreementWithFamiliarise: true,
-      payoutsPausedAt: true,
-    },
-  });
-  if (msmeProfile?.payoutsPausedAt) {
-    throw new PayoutExpertPausedError(consultantProfileId);
-  }
-
-  const resolvedCreatedBy = resolveMintedPayoutCreator(
-    draft,
-    msmeProfile?.userId,
-  );
-
   // Serializable: a clawback committing after the pause read conflicts and retries.
   return withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
         const controls = await readPayoutControls(tx);
         if (controls.payoutsStopped) throw new PayoutCreationStoppedError();
+        // Read in the transaction, so a pause committed before it began stops the mint.
+        const msmeProfile = await tx.expertProfile.findUnique({
+          where: { id: consultantProfileId },
+          select: {
+            userId: true,
+            msmeStatus: true,
+            writtenAgreementWithFamiliarise: true,
+            payoutsPausedAt: true,
+          },
+        });
+        if (msmeProfile?.payoutsPausedAt) {
+          throw new PayoutExpertPausedError(consultantProfileId);
+        }
+        const resolvedCreatedBy = resolveMintedPayoutCreator(
+          draft,
+          msmeProfile?.userId,
+        );
         // CLAWBACK_RECOVERY_PAUSE: an expert owing more than the pause line is
         // skipped, not netted, until the receivable comes down.
         const owed = await outstandingClawbackPaise(tx, {

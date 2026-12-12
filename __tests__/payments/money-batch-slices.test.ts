@@ -31,8 +31,16 @@ jest.mock("../../lib/prisma", () => {
   const platformPayoutConfig = {
     findUnique: async () => controls.OPEN_CONTROLS_ROW,
   };
+  const expertProfile = {
+    findUnique: jest.fn(async () => ({
+      msmeStatus: "NONE",
+      writtenAgreementWithFamiliarise: false,
+      payoutsPausedAt: null,
+    })),
+  };
   const tx = {
     platformPayoutConfig,
+    expertProfile,
     expertEarnings: {
       findMany: jest.fn(
         async ({ where }: { where: { expertProfileId: string } }) =>
@@ -105,12 +113,7 @@ jest.mock("../../lib/prisma", () => {
           accountType: "BANK_ACCOUNT",
         })),
       },
-      expertProfile: {
-        findUnique: jest.fn(async () => ({
-          msmeStatus: "NONE",
-          writtenAgreementWithFamiliarise: false,
-        })),
-      },
+      expertProfile,
       organization: {
         findMany: jest.fn(async ({ take }: { take: number }) =>
           ORGS.filter((o) => !billedOrgs.has(o))

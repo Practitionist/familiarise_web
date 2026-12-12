@@ -54,6 +54,27 @@ jest.mock("../../../lib/observability/report", () => ({
   reportSentryMessage: (...a: unknown[]) => reportSentryMessage(...a),
 }));
 
+/** Runs once, just before a chosen read of the controls: the hook for a write landing at that moment. */
+let mockBeforeControlsRead: { skip: number; run: () => Promise<void> } | null =
+  null;
+jest.mock("../../../lib/payments/payouts/payout-controls", () => {
+  const actual = jest.requireActual(
+    "../../../lib/payments/payouts/payout-controls",
+  );
+  return {
+    ...actual,
+    readPayoutControls: async (db: unknown) => {
+      const hook = mockBeforeControlsRead;
+      if (hook && hook.skip > 0) hook.skip -= 1;
+      else if (hook) {
+        mockBeforeControlsRead = null;
+        await hook.run();
+      }
+      return actual.readPayoutControls(db);
+    },
+  };
+});
+
 import {
   approvePayout,
   createInstantPayout,
@@ -118,6 +139,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockBeforeControlsRead = null;
   createPayout.mockImplementation(async () => ({ id: `pout_${randomUUID()}` }));
   await setControls();
 });
@@ -819,6 +841,35 @@ describe("the stop switch", () => {
 });
 
 describe("a paused expert", () => {
+  it("a pause that lands just before the mint's transaction stops the mint", async () => {
+    const cp = await seedExpert();
+    await earlierPayout(cp, 2_000, "COMPLETED");
+    const ready = await earning(cp, 1_000);
+    // The batch reads the controls once before it mints; the pause commits at the mint's own read.
+    mockBeforeControlsRead = {
+      skip: 1,
+      run: async () => {
+        await prisma.$transaction((tx) =>
+          pauseExpertPayouts(tx, cp, new Date()),
+        );
+      },
+    };
+
+    const run = await createPayoutBatch([cp]);
+
+    expect(run.minted).toBe(0);
+    expect(
+      await prisma.expertPayout.count({
+        where: { expertProfileId: cp, batchId: run.batchId },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.expertEarnings.findUniqueOrThrow({
+        where: { id: ready.id },
+      }),
+    ).toMatchObject({ status: "READY", payoutId: null });
+  });
+
   it("is skipped by the batch, refused Get paid now and approval, held at the send, and paid what accrued after resume", async () => {
     const cp = await seedExpert();
     await earlierPayout(cp, 2_000, "COMPLETED");
