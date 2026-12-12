@@ -59,6 +59,7 @@ import {
   parkUnappliedCapture,
   type ParkedCaptureOutcome,
 } from "@/lib/payments/webhooks/unapplied-capture";
+import { endIfRefundedAtGateway } from "@/lib/payments/webhooks/gateway-refunded-capture";
 import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
 import {
   GatewayCurrencyError,
@@ -196,6 +197,8 @@ export async function routeCapturedPayment(params: {
   notes: Record<string, string>;
   /** Captured amount in paise, for the parity check. */
   amountPaise?: number;
+  /** What this door read fresh at the gateway of the capture's refunds; absent, the booking rail reads them before confirming. */
+  refundedAtGatewayPaise?: number;
   /** The captured payment's currency as the gateway reported it; the booking rail parks anything but INR. */
   currency: string | undefined;
   /**
@@ -237,6 +240,7 @@ async function dispatchCapturedPayment(params: {
   orderId: string;
   notes: Record<string, string>;
   amountPaise?: number;
+  refundedAtGatewayPaise?: number;
   currency: string | undefined;
   gatewayPaymentId?: string;
   method?: string;
@@ -304,6 +308,22 @@ async function dispatchCapturedPayment(params: {
       );
       return "applied";
     default: {
+      // A capture refunded at the gateway before any door confirmed it ends refunded, never confirmed.
+      if (
+        rail.rail === "booking" &&
+        gatewayPaymentId &&
+        amountPaise !== undefined &&
+        params.refundedAtGatewayPaise === undefined &&
+        (await endIfRefundedAtGateway({
+          orderId,
+          notes,
+          amountPaise,
+          currency,
+          gatewayPaymentId,
+        }))
+      ) {
+        return "applied";
+      }
       // The booking pipeline stores the `pay_` id on the Payment row it confirms.
       const outcome = await handlePaymentSuccess(
         orderId,

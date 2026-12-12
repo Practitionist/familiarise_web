@@ -118,8 +118,16 @@ export function razorpayClientMock(): object {
   };
 }
 
-/** The gateway's REST answers the reconcile pass reads, from {@link gatewayOrders}; any other order fails. */
+/** The gateway's REST answers the reconcile pass and the capture doors read, from {@link gatewayOrders}; anything else fails. */
 export async function gatewayRest(url: string | URL | Request) {
+  // A capture door's read of one payment: as captured, nothing refunded.
+  const paymentId = /\/payments\/([^/?]+)$/.exec(String(url))?.[1];
+  if (paymentId) {
+    const payment = [...gatewayOrders.values()].find((p) => p.id === paymentId);
+    return payment
+      ? new Response(JSON.stringify(payment), { status: 200 })
+      : new Response("{}", { status: 500 });
+  }
   const match = /\/orders\/([^/]+)(\/payments)?$/.exec(String(url));
   const payment = match ? gatewayOrders.get(match[1]) : undefined;
   if (!match || !payment) return new Response("{}", { status: 500 });

@@ -51,8 +51,13 @@ import { isUnknownIdAnswer } from "@/lib/payments/core/razorpay-unknown-id";
 import {
   razorpayErrorDescription,
   razorpayGet,
-  recordGatewayRefunds,
 } from "@/lib/payments/webhooks/gateway-refund-import";
+import {
+  endGatewayRefundedCapture,
+  refundClosedOrderCapture,
+  reportHandRefundedCaptures,
+  type GatewayHeldCapture,
+} from "@/lib/payments/webhooks/gateway-refunded-capture";
 import { z } from "zod";
 
 // Only reconcile payments older than 5 minutes (give webhooks time)
@@ -440,15 +445,7 @@ const orderPaymentsSchema = z.object({
 
 /** What a closed order holds at the gateway; an authorisation alone is left to Razorpay's own auto-refund. */
 type ClosedOrderLookup =
-  | {
-      kind: "captured";
-      paymentId: string;
-      notes: Record<string, string>;
-      amountPaise: number;
-      currency: string | undefined;
-      /** Refunded at the gateway already, for example from the Razorpay dashboard. */
-      refundedPaise: number;
-    }
+  | ({ kind: "captured" } & GatewayHeldCapture)
   | { kind: "authorized" }
   | { kind: "nothing" }
   | { kind: "gateway_error"; detail: string };
@@ -495,51 +492,6 @@ const NON_BOOKING_CAPTURE_TYPES: ReadonlySet<string> = new Set([
   "invoice_payment",
   "digital_product_purchase",
 ]);
-
-/**
- * Records a closed booking order's capture and refunds what the gateway still holds. Refunds already made at
- * the gateway are recorded first by provider id, so only the rest is refunded. Returns false when another door
- * recorded the capture first; throws when a gateway refund could not be recorded or the refund failed.
- */
-async function refundClosedOrderCapture(
-  payment: { id: string; paymentIntent: string },
-  held: Extract<ClosedOrderLookup, { kind: "captured" }>,
-  deadlineAt: number,
-): Promise<boolean> {
-  // Dynamic, as Request again's re-check imports them: the capture handlers reach back into booking.
-  const { handlePaymentSuccess, refundLateCapture, settleAutoRefundMarker } =
-    await import("@/lib/payments/webhooks/handlers");
-  const outcome = await handlePaymentSuccess(
-    payment.paymentIntent,
-    held.notes,
-    held.amountPaise,
-    held.paymentId,
-    { deferLateCaptureRefund: true, currency: held.currency },
-  );
-  if (outcome !== "captured_after_release") return false;
-  if (held.refundedPaise > 0) {
-    const { pendingAtGateway } = await recordGatewayRefunds(
-      payment.paymentIntent,
-      held.paymentId,
-      deadlineAt,
-    );
-    // A gateway refund still in flight may fail: the marker stays for retry-auto-refunds.
-    if (pendingAtGateway) return true;
-  }
-  const owedPaise = held.amountPaise - held.refundedPaise;
-  if (owedPaise > 0) {
-    await refundLateCapture({
-      paymentId: payment.id,
-      amountPaise: owedPaise,
-      releasedBy: `payment ${PaymentStatus.EXPIRED}`,
-      gatewayPaymentId: held.paymentId,
-      failureReportedByCaller: true,
-    });
-  } else {
-    await settleAutoRefundMarker(payment.id);
-  }
-  return true;
-}
 
 /**
  * Map gateway payment status to our PaymentStatus
@@ -877,36 +829,25 @@ async function reconcilePaymentStatusUnlocked(
           skippedCount++;
           continue;
         }
-        const { expireGatewayRefundedOrder } =
-          await import("@/lib/payments/webhooks/handlers");
         try {
-          if (
-            !(await expireGatewayRefundedOrder(
-              payment.id,
-              payment.paymentIntent,
-            ))
-          ) {
+          // Once expired, the closed-order cohort finishes a step this run could not.
+          const ended = await endGatewayRefundedCapture(
+            payment,
+            {
+              paymentId: gatewayStatus.paymentId,
+              notes: gatewayStatus.notes ?? {},
+              amountPaise: gatewayStatus.amountPaise,
+              currency: gatewayStatus.currency,
+              refundedPaise: gatewayStatus.refundedPaise,
+            },
+            gatewayDeadlineAt,
+          );
+          if (!ended) {
             console.log(`   Skipped: ${payment.id} moved on before its close`);
             skippedCount++;
             continue;
           }
-          // Once expired, the closed-order cohort finishes a step this run could not.
-          if (
-            await refundClosedOrderCapture(
-              payment,
-              {
-                kind: "captured",
-                paymentId: gatewayStatus.paymentId,
-                notes: gatewayStatus.notes ?? {},
-                amountPaise: gatewayStatus.amountPaise,
-                currency: gatewayStatus.currency,
-                refundedPaise: gatewayStatus.refundedPaise,
-              },
-              gatewayDeadlineAt,
-            )
-          ) {
-            handRefunded.push(payment.id);
-          }
+          handRefunded.push(payment.id);
           reconciledCount++;
         } catch (err) {
           if (isCaptureDeferred(err)) {
@@ -1022,6 +963,8 @@ async function reconcilePaymentStatusUnlocked(
               orderId: payment.paymentIntent,
               notes,
               amountPaise: gatewayStatus.amountPaise,
+              // A refunded capture took the arm above.
+              refundedAtGatewayPaise: 0,
               currency: gatewayStatus.currency,
               gatewayPaymentId: gatewayStatus.paymentId,
               method: gatewayStatus.method,
@@ -1172,18 +1115,7 @@ async function reconcilePaymentStatusUnlocked(
   }
 
   // A closed row leaves every cohort, so each payment is in one run's alert.
-  if (handRefunded.length > 0) {
-    reportSentryMessage(
-      `reconcile-payment-status: ${handRefunded.length} capture(s) refunded at Razorpay before any confirmation closed as refunded, booking not confirmed`,
-      {
-        subsystem: "payments",
-        op: "reconcile-payment-status",
-        expected: true,
-        level: "warning",
-        extra: { handRefunded },
-      },
-    );
-  }
+  reportHandRefundedCaptures("reconcile-payment-status", handRefunded);
 
   // The stuck ids come from a moving cohort, so dedupe on ids already
   // reported inside the window, not on the exact set. `expected: "true"` is

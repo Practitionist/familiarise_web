@@ -28,13 +28,29 @@ export class CaptureTimeUnknownError extends Error {
   }
 }
 
+/** Razorpay could not say what it has refunded of a capture, so no door may confirm it yet; nothing was written. */
+export class GatewayRefundsUnreadError extends Error {
+  constructor(
+    readonly gatewayPaymentId: string,
+    options?: { cause?: unknown },
+  ) {
+    super(
+      `Razorpay could not say what it refunded of ${gatewayPaymentId}`,
+      options,
+    );
+    this.name = "GatewayRefundsUnreadError";
+  }
+}
+
 /** The capture is not decided yet and nothing was written: every door answers pending and a later pass decides it. */
 export function isCaptureDeferred(
   error: unknown,
-): error is CaptureLockBusyError | CaptureTimeUnknownError {
+): error is
+  CaptureLockBusyError | CaptureTimeUnknownError | GatewayRefundsUnreadError {
   return (
     error instanceof CaptureLockBusyError ||
-    error instanceof CaptureTimeUnknownError
+    error instanceof CaptureTimeUnknownError ||
+    error instanceof GatewayRefundsUnreadError
   );
 }
 
