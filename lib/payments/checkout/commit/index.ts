@@ -29,8 +29,9 @@ import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
 import type { PriorSeatPayment } from "@/lib/payments/checkout/seats";
 import {
   readSeatJoin,
-  stageFreeSeatNoticeTx,
-} from "@/lib/payments/checkout/free-seat-notice";
+  stageConsultationNoticeTx,
+  stageSeatNoticeTx,
+} from "@/lib/payments/checkout/booked-notice";
 import { stageCreditsApplied } from "@/lib/referrals/referral-notify";
 import {
   assertTimeForCommit,
@@ -283,9 +284,9 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             );
         }
 
-        // A free seat's booked notice is keyed on the join this commit wrote.
+        // A seat confirmed here never sees a capture, so its booked notice is keyed on the join this commit wrote.
         const seatJoin =
-          isZeroAmountPayment &&
+          skipPayment &&
           createdAppointment &&
           (validatedData.appointmentType === "WEBINAR" ||
             validatedData.appointmentType === "CLASS")
@@ -299,13 +300,13 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           seatHeldAt,
           eventPricePaise,
         });
-        // No capture follows a free seat, so its booked notice commits with the join here.
+        // No capture follows a seat confirmed here, so its booked notice commits with the join.
         const seatNotice =
           seatJoin &&
           createdAppointment &&
           (validatedData.appointmentType === "WEBINAR" ||
             validatedData.appointmentType === "CLASS")
-            ? await stageFreeSeatNoticeTx(tx, {
+            ? await stageSeatNoticeTx(tx, {
                 appointmentId: createdAppointment.id,
                 userId,
                 appointmentType: validatedData.appointmentType,
@@ -319,7 +320,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             appointmentId: createdAppointment?.id,
             paymentId: payment.id,
             reusedPaymentIntent: payment.reusedPaymentIntent,
-            seatNotice,
+            bookedNotice: seatNotice,
             holdExpiresAt: payment.expiresAt,
             creditsApplied: 0,
             creditNotices: {},
@@ -342,6 +343,18 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             payment,
           });
         await recordSynchronousEarnings(tx, input, { payment, skipPayment });
+        // A consultation confirmed here never sees a capture; a subscription is announced when placed.
+        const consultationNotice =
+          skipPayment &&
+          createdAppointment &&
+          validatedData.appointmentType === "CONSULTATION"
+            ? await stageConsultationNoticeTx(tx, {
+                appointmentId: createdAppointment.id,
+                userId,
+                buyerName: input.priced.buyerName,
+                paymentId: payment.id,
+              })
+            : null;
         // A gateway payment's notice waits for its capture; these rails never see one.
         const creditNotices =
           skipPayment && actualCreditsApplied > 0
@@ -358,7 +371,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           appointmentId: createdAppointment?.id,
           paymentId: payment.id,
           reusedPaymentIntent: null as string | null,
-          seatNotice,
+          bookedNotice: seatNotice ?? consultationNotice,
           holdExpiresAt: payment.expiresAt,
           creditsApplied: actualCreditsApplied,
           creditNotices,

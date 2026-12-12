@@ -3,17 +3,18 @@
  */
 
 /**
- * A free event seat has no capture, so its "you're registered" notice is staged
- * on the checkout commit's own transaction, keyed by the join that commit wrote:
- * the notice commits or rolls back with the seat, and a rejoin gets a notice of its own.
+ * A booking that checkout confirms itself has no capture, so its booked notice is staged on the
+ * checkout commit's own transaction: an event seat keyed by the join that commit wrote, a
+ * consultation keyed by its payment. The notice commits or rolls back with the booking.
  */
 
 const mockBooked = jest.fn(async (..._args: unknown[]) => [
   { success: true, staged: { id: "bell-1" } },
 ]);
+const mockPaymentSuccess = jest.fn();
 jest.mock("../../lib/novu", () => ({
   notifyAppointmentBooked: (...args: unknown[]) => mockBooked(...args),
-  notifyPaymentSuccess: jest.fn(),
+  notifyPaymentSuccess: (...args: unknown[]) => mockPaymentSuccess(...args),
 }));
 const mockStageEmails = jest.fn(async (..._args: unknown[]) => [
   { id: "mail-1" },
@@ -29,6 +30,9 @@ jest.mock("../../lib/email/senders/booking", () => ({
   prepareAppointmentBookedEmail: (...args: unknown[]) =>
     mockPrepareEmails(...args),
 }));
+const mockGlobalAppointmentRead = jest.fn(
+  async (_args: unknown): Promise<unknown> => mockAppointment,
+);
 // Reads before the commit go through the global client; nothing opens a transaction of its own.
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -40,16 +44,19 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: async () => ({ appointment: { id: "appt-1" } }),
     },
     user: { findUnique: async () => ({ name: "Riya" }) },
-    appointment: { findUnique: async () => mockAppointment },
+    appointment: {
+      findUnique: (args: unknown) => mockGlobalAppointmentRead(args),
+    },
   },
 }));
 
 import type { Tx } from "@/lib/prisma";
 import {
-  freeSeatRegisteredKey,
-  prepareFreeSeatNotice,
-  stageFreeSeatNoticeTx,
-} from "@/lib/payments/checkout/free-seat-notice";
+  prepareSeatNotice,
+  seatRegisteredKey,
+  stageConsultationNoticeTx,
+  stageSeatNoticeTx,
+} from "@/lib/payments/checkout/booked-notice";
 
 const mockAppointment = {
   id: "appt-1",
@@ -73,13 +80,24 @@ const mockAppointment = {
     },
   },
 };
+const mockConsultation = {
+  ...mockAppointment,
+  id: "appt-c",
+  webinar: null,
+  consultation: {
+    consultationPlan: {
+      title: "Career call",
+      expertProfile: { user: { id: "host-1", name: "Arjun" } },
+    },
+  },
+};
 const commitTx = {
   user: { findUnique: async () => ({ name: "Riya" }) },
   appointment: { findUnique: async () => mockAppointment },
 } as unknown as Tx;
 
 const stage = (joinId = "hist-join-1") =>
-  stageFreeSeatNoticeTx(commitTx, {
+  stageSeatNoticeTx(commitTx, {
     appointmentId: "appt-1",
     userId: "u-1",
     appointmentType: "WEBINAR",
@@ -112,21 +130,24 @@ it("with no preparation, stages the booked bell and emails on the commit's trans
 });
 
 it("gives a rejoin of the same seat a key of its own", () => {
-  expect(freeSeatRegisteredKey("part-1", "hist-rejoin")).not.toBe(
-    freeSeatRegisteredKey("part-1", "hist-join-1"),
+  expect(seatRegisteredKey("part-1", "hist-rejoin")).not.toBe(
+    seatRegisteredKey("part-1", "hist-join-1"),
   );
 });
 
-it("renders the email before the commit opens, so the commit only inserts the rows", async () => {
-  const prepared = await prepareFreeSeatNotice({
+it("renders the email before the commit opens, from one joined read, so the commit only inserts the rows", async () => {
+  const prepared = await prepareSeatNotice({
     appointmentType: "WEBINAR",
     eventId: "web-1",
     userId: "u-1",
   });
   expect(mockEvents).toEqual(["render"]);
+  expect(mockGlobalAppointmentRead).toHaveBeenCalledWith(
+    expect.objectContaining({ relationLoadStrategy: "join" }),
+  );
   // The commit's transaction has nothing to read: the notice was prepared from data read before it.
   const insertOnlyTx = {} as unknown as Tx;
-  await stageFreeSeatNoticeTx(insertOnlyTx, {
+  await stageSeatNoticeTx(insertOnlyTx, {
     appointmentId: "appt-1",
     userId: "u-1",
     appointmentType: "WEBINAR",
@@ -145,4 +166,61 @@ it("renders the email before the commit opens, so the commit only inserts the ro
     "seat-registered:part-1:hist-join-1",
     expect.objectContaining({ tx: insertOnlyTx }),
   );
+});
+
+describe("a consultation confirmed at checkout", () => {
+  const consultationRead = jest.fn(
+    async (_args: unknown): Promise<unknown> => mockConsultation,
+  );
+  // Only the booking is read in the commit: the buyer's name came from before it.
+  const consultationTx = {
+    appointment: { findUnique: (args: unknown) => consultationRead(args) },
+  } as unknown as Tx;
+  const stageConsultation = () =>
+    stageConsultationNoticeTx(consultationTx, {
+      appointmentId: "appt-c",
+      userId: "u-1",
+      buyerName: "Riya",
+      paymentId: "pay-1",
+    });
+
+  it("stages the booked bell and emails, keyed on its payment, from one joined read and no receipt", async () => {
+    await expect(stageConsultation()).resolves.toEqual({
+      bells: [{ id: "bell-1" }],
+      emails: [{ rows: [{ id: "mail-1" }], emailType: "APPOINTMENT_BOOKED" }],
+    });
+    expect(consultationRead).toHaveBeenCalledWith({
+      where: { id: "appt-c" },
+      include: expect.any(Object),
+      relationLoadStrategy: "join",
+    });
+    // Its appointment exists only after the commit's write, so its email renders here.
+    expect(mockStageEmails).toHaveBeenCalledWith(
+      consultationTx,
+      expect.objectContaining({
+        appointmentId: "appt-c",
+        consulteeName: "Riya",
+        consultantUserId: "host-1",
+      }),
+      undefined,
+    );
+    expect(mockBooked).toHaveBeenCalledWith(
+      ["u-1", "host-1"],
+      expect.objectContaining({
+        appointmentId: "appt-c",
+        appointmentType: "CONSULTATION",
+        consulteeName: "Riya",
+      }),
+      "checkout-booked:pay-1",
+      expect.objectContaining({ tx: consultationTx }),
+    );
+    expect(mockPaymentSuccess).not.toHaveBeenCalled();
+  });
+
+  it("stages nothing when the booking cannot be read", async () => {
+    consultationRead.mockResolvedValueOnce(null);
+    await expect(stageConsultation()).resolves.toEqual({});
+    expect(mockStageEmails).not.toHaveBeenCalled();
+    expect(mockBooked).not.toHaveBeenCalled();
+  });
 });
