@@ -10,7 +10,7 @@ depends on whether you are reasoning generally or working in this repository.
 
 The numeric prefixes are reading order, following the convention used elsewhere
 under `docs/`. They run from orientation through general reference to the
-launch plan, the per-change specification of the baseline, the sidecar plan, the rehearsals and what the cutover taught us.
+launch plan, the per-change specification of the baseline, the sidecar plan, the rehearsals, what the cutover taught us, and how a schema pull request is checked before it merges.
 
 | Document                                    | What it is                                                                                                                                                                                                                                                                                                                                                                                 | Read it when                                                                                                                                  |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -24,6 +24,8 @@ launch plan, the per-change specification of the baseline, the sidecar plan, the
 | `07-sidecars-to-migrations-plan.md`         | Where each `prisma/sql` statement landed in the twelve migrations after `0_baseline`, and the rules they meet. Kept as history; the generator was deleted after the cutover.                                                                                                                                                                                                               | You are looking for the migration that owns a constraint or trigger.                                                                          |
 | `08-cutover-rehearsals.md`                  | Rehearsals 3 to 8 on a throwaway local Postgres 17: the migration gate, a migration that fails halfway, dump and restore, the database tier, a booking refund and a payout, and Asia/Kolkata against UTC. What each proves, how to run it again, the result, and what is still unproven.                                                                                                   | You are running or repeating a rehearsal, recovering from a failed migration, or asking what the cutover has and has not been tested against. |
 | `09-cutover-lessons.md`                     | The traps the cutover met that the plan did not predict: merge commits that close other pull requests, chained pull requests after a squash, migrating from the wrong folder, a seed that confirmed a shared host, Netlify and GitHub settings, Supabase and backup facts, and what a recreated project moves. Each says what happened, why, what to do instead and where the guard lives. | You are merging a chain of pull requests, building or seeding a Supabase project, or meeting a cutover failure that looks like success.       |
+| `10-check-a-schema-pr-locally.md`           | How the owner checks a schema pull request's UI on a local Postgres 17 built from the pull request's own migrations, before it merges.                                                                                                                                                                                                                                                     | You are about to approve a pull request that adds a migration folder.                                                                         |
+| `11-preview-branches-design.md`             | The design, with exact API calls, for Supabase preview branches per schema pull request at the Pro upgrade. Not built yet.                                                                                                                                                                                                                                                                 | You are planning the Pro upgrade, or asking what a preview branch would cost and how it is cleaned up.                                        |
 
 ## The one thing to know first
 
@@ -72,14 +74,23 @@ migration in the same pull request. The shared `.mcp.json.example` entry stays
    `_contract`, and it merges only after every running copy of the code stopped
    using what it removes. A backfill is a batched script after the expand
    migration, never an `UPDATE` in it.
-3. **CI checks it.** The database job builds a throwaway Postgres 17 from the
+3. **Check its screen before it merges.** A migration and the code that uses it
+   are one unit, and the migration is never applied to the dev project before
+   the merge. The owner builds a local Postgres 17 from the pull request's own
+   migrations with `npm run db:schema-pr-local`, seeds it, and runs `npm run dev`
+   against it ([steps](10-check-a-schema-pr-locally.md); decision
+   [2026-12-12](../decisions/2026-12-12-schema-pr-is-one-unit-checked-on-its-own-database.md)).
+   When several schema pull requests are open, one merges at a time; the others
+   merge `dev` in and rename their migration folder to a later timestamp if it
+   now sorts before `dev`'s newest.
+4. **CI checks it.** The database job builds a throwaway Postgres 17 from the
    whole history, runs `scripts/ci/check-db-sidecars.ts` (every object the
    history declares is present, and the time zone is UTC),
    `scripts/ci/check-migrations.ts` (transaction shape, destructive DDL only in a
    contract folder, pinned `search_path`, linear history, no applied migration
    edited, and the history-versus-schema diff on a shadow database), Squawk on
    the new file, and the database tier.
-4. **The owner applies it.** After the merge into `dev`, the owner dispatches
+5. **The owner applies it.** After the merge into `dev`, the owner dispatches
    `db-migrate.yml` from `dev` and approves it in the `database-dev`
    environment. The run refuses a changed applied migration and an unnamed
    pending contract, runs `migrate deploy`, `migrate status` and the object
@@ -88,7 +99,7 @@ migration in the same pull request. The shared `.mcp.json.example` entry stays
    and warns on previews, which read the dev project and so lack the new column
    until then. The release into `prod` repeats the dispatch from `prod`, in the
    `database-production` environment, against production.
-5. **If it fails halfway,** follow "When a migration fails" in
+6. **If it fails halfway,** follow "When a migration fails" in
    `.claude/skills/schema/references/runbook-cutover.md`: never re-run
    `migrate deploy` hoping it passes.
 

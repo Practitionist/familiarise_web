@@ -7,7 +7,7 @@ last-reviewed: 2026-12-12
 
 # Giving a schema pull request its own database: the options and what each costs
 
-A deploy preview reads the `familiarise-dev` Supabase project. A pull request that adds a migration folder cannot show its screen there, because the folder is applied to that project only after the merge. This page records the research into the ways to give such a pull request a database of its own, and what each would cost. It is the reasoning behind the owner's rule of 12 December 2026 that a schema pull request is checked on a database built from its own migrations; the rule's decision record is added by the open pull request "docs(schema): a schema PR is one unit and its UI is checked on a database built from its own migrations".
+A deploy preview reads the `familiarise-dev` Supabase project. A pull request that adds a migration folder cannot show its screen there, because the folder is applied to that project only after the merge. This page records the research into the ways to give such a pull request a database of its own, and what each would cost. It is the reasoning behind the owner's rule of 12 December 2026 that a schema pull request is checked on a database built from its own migrations; the rule's decision record is [a schema pull request is one unit](../decisions/2026-12-12-schema-pr-is-one-unit-checked-on-its-own-database.md).
 
 Every vendor figure below was read from the vendor's own page on 12 December 2026 and names the page. Prices and limits change, so re-read the page before spending money on the strength of a number here. Where a page did not say what a claim needed, the claim is marked "not stated" and is not used.
 
