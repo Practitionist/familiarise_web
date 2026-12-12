@@ -18,7 +18,10 @@ const state = {
   spentCount: 1,
 };
 const tx = {
-  $queryRaw: jest.fn(async () => [{ now: NOW }]),
+  // The clock read, then the release's re-check on the clock as its write lands.
+  $queryRaw: jest.fn(async (q: { sql: string }) =>
+    q.sql.includes("AS clear") ? [{ clear: true }] : [{ now: NOW }],
+  ),
   appointmentOccurrence: {
     findUnique: jest.fn(async () => ({
       id: "occ-1",

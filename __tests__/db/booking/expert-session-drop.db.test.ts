@@ -25,6 +25,10 @@ import prisma from "../../../lib/prisma";
 import { POST as dropRoute } from "../../../app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/drop/route";
 import { dropRequest } from "../../../lib/booking/plan-session-request";
 import { DROP_BLOCK_COPY } from "../../../lib/booking/session-drop-rules";
+import {
+  readPlanSession,
+  releaseToPlan,
+} from "../../../lib/booking/session-return";
 import { HOUR_MS, seedConsultee, seedOneToOne } from "./harness";
 import { sessionUser } from "./harness-session";
 import {
@@ -173,4 +177,30 @@ it("lets only one of two concurrent drops spend the last one left", async () => 
     "SESSION_DROP_CAP_REACHED",
   );
   expect(await planAfter(plan)).toMatchObject({ extendedDays: 7, dropped: 2 });
+});
+
+it("re-checks the start on the database clock as the release lands, not on a time read earlier", async () => {
+  const startedAt = new Date(
+    Math.floor((Date.now() - HOUR_MS) / HOUR_MS) * HOUR_MS,
+  );
+  const plan = await seedLivePlan([startedAt, hoursAhead(30)]);
+  // A clock read before the session started, as a long transaction would hold it.
+  const stale = new Date(startedAt.getTime() - 60_000);
+  const releaseAt = (occurrenceId: string) =>
+    prisma
+      .$transaction(async (tx) => {
+        const occ = await readPlanSession(tx, plan.appointmentId, occurrenceId);
+        const result = await releaseToPlan(tx, occ, {
+          now: stale,
+          leadMs: 0,
+          strictlyAfter: true,
+          reason: "DROPPED_BY_EXPERT",
+          actorUserId: plan.host.userId,
+        });
+        throw Object.assign(new Error("roll back"), { result });
+      })
+      .catch((error: { result?: string }) => error.result);
+
+  expect(await releaseAt(plan.occurrenceIds[0])).toBe("late");
+  expect(await releaseAt(plan.occurrenceIds[1])).toBe("released");
 });

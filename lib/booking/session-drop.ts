@@ -114,12 +114,19 @@ export async function dropSessionToPlan(args: {
           }
 
           const released = await releaseToPlan(tx, occ, {
-            notBefore: now,
+            now,
+            leadMs: 0,
             strictlyAfter: true,
             reason: DROP_HISTORY_REASON,
             actorUserId: args.actorUserId,
           });
-          if (!released) {
+          if (released === "late") {
+            throw new BookingRuleError(
+              "SESSION_DROP_STARTED",
+              DROP_BLOCK_COPY.STARTED,
+            );
+          }
+          if (released === "moved") {
             throw new BookingRuleError("SESSION_NOT_DROPPABLE", NOT_DROPPABLE);
           }
           // The counter and the extension move together, so a plan is extended

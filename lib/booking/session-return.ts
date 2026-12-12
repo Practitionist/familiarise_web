@@ -132,9 +132,10 @@ export async function readPlanSession(
   return { ...occ, appointment: { ...occ.appointment, mentorship: sub } };
 }
 
+/** The database clock as this statement runs; `now()` would be the transaction's start. */
 export async function dbNow(tx: Tx): Promise<Date> {
   const [row] = await tx.$queryRaw<{ now: Date }[]>(
-    Prisma.sql`SELECT now() AS now`,
+    Prisma.sql`SELECT clock_timestamp() AS now`,
   );
   return row.now;
 }
@@ -187,28 +188,30 @@ export async function assertPlanSettled(
 }
 
 /**
- * Releases the session to CANCELLED by CAS while it still starts at or after
- * `notBefore`, and tells the expert's waiters the time is free. False when it moved.
+ * Releases the session to CANCELLED by CAS while it still starts at least
+ * `leadMs` after `now` (strictly after for a drop), then re-checks that lead on
+ * the database clock as the write lands; the caller rolls back a "late" one.
+ * The expert's waiters are told the time is free.
  */
 export async function releaseToPlan(
   tx: Tx,
   occ: PlanSession,
   args: {
-    notBefore: Date;
+    now: Date;
+    leadMs: number;
     strictlyAfter?: boolean;
     reason: string;
     actorUserId: string;
   },
-): Promise<boolean> {
+): Promise<"released" | "moved" | "late"> {
+  const notBefore = new Date(args.now.getTime() + args.leadMs);
   const moved = await transitionOccurrenceCompletion(tx, {
     where: {
       id: occ.id,
       appointmentId: occ.appointmentId,
       isTentative: false,
       deletedAt: null,
-      startsAt: args.strictlyAfter
-        ? { gt: args.notBefore }
-        : { gte: args.notBefore },
+      startsAt: args.strictlyAfter ? { gt: notBefore } : { gte: notBefore },
     },
     to: OccurrenceCompletionStatus.CANCELLED,
     fromIn: [OccurrenceCompletionStatus.SCHEDULED],
@@ -218,11 +221,16 @@ export async function releaseToPlan(
     appointmentId: occ.appointmentId,
     allowZero: true,
   });
-  if (moved === 0) return false;
+  if (moved === 0) return "moved";
+  const compare = args.strictlyAfter ? Prisma.sql`>` : Prisma.sql`>=`;
+  const [row] = await tx.$queryRaw<{ clear: boolean }[]>(Prisma.sql`
+    SELECT ("startsAt" - ${args.leadMs}::float8 * interval '1 millisecond') ${compare} clock_timestamp() AS clear
+    FROM "AppointmentOccurrence" WHERE "id" = ${occ.id}::uuid`);
+  if (!row?.clear) return "late";
   if (occ.expertProfileId) {
     await stageNoticesForFreedWindows(tx, occ.expertProfileId, [occ]);
   }
-  return true;
+  return "released";
 }
 
 /** The plan end one release moves to: 7 days after the end as it stands. */
@@ -280,11 +288,18 @@ export async function returnSessionToPlan(args: {
           );
 
           const released = await releaseToPlan(tx, occ, {
-            notBefore: cutoff,
+            now,
+            leadMs: RETURN_NOTICE_HOURS * HOUR_MS,
             reason: RETURN_HISTORY_REASON,
             actorUserId: args.actorUserId,
           });
-          if (!released) {
+          if (released === "late") {
+            throw refuse(
+              "RETURN_WINDOW_CLOSED",
+              RETURN_BLOCK_COPY.WINDOW_CLOSED,
+            );
+          }
+          if (released === "moved") {
             throw refuse("SESSION_NOT_RETURNABLE", NOT_RETURNABLE);
           }
 
