@@ -3,7 +3,7 @@ title: RazorpayX payouts and account validation
 type: reference
 audience: engineers integrating or debugging the bank rail
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-12-12
 ---
 
 # RazorpayX payouts and account validation
@@ -18,8 +18,12 @@ flowchart TD
     C --> E["Fund account validation: Rs 1 sent, holder name returned"]
     B -->|"UPI: reverse penny drop"| F["Validation with validation_type upi_intent"]
     F --> H["Payee pays Rs 1 in their UPI app, refunded at once"]
-    E --> I["PayoutAccount.isVerified = true"]
-    H --> I
+    E --> N{"Bank's holder name against the confirmed PAN name"}
+    H --> N
+    N -->|"85 or above"| I["MATCHED: PayoutAccount.isVerified = true"]
+    N -->|"60 to 84, or no name"| R["NEEDS_REVIEW: an administrator decides"]
+    N -->|"below 60"| X["REFUSED: a document and an administrator"]
+    N -->|"PAN not confirmed"| W["AWAITING_PAN_NAME: scored when it is"]
   end
   subgraph Payout
     J["Payout claimed PROCESSING"] --> K["POST /v1/payouts with X-Payout-Idempotency"]
@@ -30,13 +34,15 @@ flowchart TD
 
 ## Source files
 
-| File                                            | Responsibility                                                                                                                                               |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `lib/payments/payouts/razorpay-payouts.ts`      | The REST client, `determinePayoutMode`, `boundPayoutIdempotencyKey`, `isDefinitiveGatewayRejection`, the live-key guards                                     |
-| `lib/payments/payouts/reverse-penny-drop.ts`    | UPI intent verification: `startReversePennyDrop`, `settleReversePennyDrop`, `handleFundAccountValidationWebhook`                                             |
-| `lib/payments/payouts/payout-gateway-lookup.ts` | Polling reads: `getRazorpayPayoutStatus`, `findRazorpayPayoutByReference`; `classifyPayoutStatusRead` in `shared-lifecycle.ts` decides what an answer proves |
-| `lib/payments/payouts/balance-preflight.ts`     | `assertPayoutBalance`, the check before a run                                                                                                                |
-| `app/api/webhooks/utils.ts`                     | `handleRazorpayPayoutWebhook`, which routes `payout.*` events to the consultant or organisation handler                                                      |
+| File                                                | Responsibility                                                                                                                                               |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `lib/payments/payouts/razorpay-payouts.ts`          | The REST client, `determinePayoutMode`, `boundPayoutIdempotencyKey`, `isDefinitiveGatewayRejection`, the live-key guards                                     |
+| `lib/payments/payouts/reverse-penny-drop.ts`        | UPI intent verification: `startReversePennyDrop`, `settleReversePennyDrop`, `handleFundAccountValidationWebhook`                                             |
+| `lib/payments/payouts/holder-name-match.ts`         | `holderNameScore` and `decideHolderNameCheck`: the bank's holder name scored 0 to 100 against the PAN name, and the two band lines                           |
+| `lib/payments/payouts/payout-account-name-check.ts` | `confirmedPanName`, `validationFields`, `scoreAccountsAwaitingPan`, `returnAccountsToAwaitingPan`: where a name check is written                             |
+| `lib/payments/payouts/payout-gateway-lookup.ts`     | Polling reads: `getRazorpayPayoutStatus`, `findRazorpayPayoutByReference`; `classifyPayoutStatusRead` in `shared-lifecycle.ts` decides what an answer proves |
+| `lib/payments/payouts/balance-preflight.ts`         | `assertPayoutBalance`, the check before a run                                                                                                                |
+| `app/api/webhooks/utils.ts`                         | `handleRazorpayPayoutWebhook`, which routes `payout.*` events to the consultant or organisation handler                                                      |
 
 ## Contacts and fund accounts
 
@@ -49,6 +55,26 @@ A contact (`POST /v1/contacts`) carries the payee's name, email and phone with t
 **Reverse penny drop** is for a UPI payee. `startReversePennyDrop` creates a validation with `validation_type: "upi_intent"` and the payee's profile id as the reference, and returns deep links and a QR code. The payee pays Rs 1 in their UPI app, RazorpayX refunds it at once and resolves the underlying bank account. Two paths can finish the flow: the client polling `settleReversePennyDrop`, and the `fund_account.validation.completed` webhook (`handleFundAccountValidationWebhook`). Both take the Redis lock `rpd:settle:<validationId>` so only one creates the contact and fund account. `saveExpertPayoutAccount` then saves the result under the expert's row lock. It finds a saved account by its RazorpayX fund account id and never by its last four digits and IFSC, which two accounts at one branch can share, so the payee is always told about the account that paid the rupee.
 
 Every submission of payout details starts a 48-hour cooling-off, except a payee's first account added before any money is owed (see [how payouts work](01-how-payouts-work.md)).
+
+## The holder name must match the PAN
+
+A valid account is not yet a payable one. `isVerified` is the one gate every payout path reads (mint, the disbursement's destination check, eligibility, the requirements list, collaborators' readiness and referral vesting), and it is true only when the bank validated the account and its name check (`PayoutAccount.nameCheck`) is `MATCHED` or `APPROVED`. The `payout_account_verified_name_passed` CHECK refuses a verified row in any other state. Decision record: `docs/decisions/2026-12-12-payout-account-name-matches-pan.md`.
+
+The reference name is the one the expert states beside their PAN (`ExpertTaxInfo.panHolderName`, required by `PUT /api/consultant/tax-info` with a PAN). It counts only once an administrator verifies the PAN through `POST /api/admin/users/[userId]/tax-info/verify-pan`, which attests the PAN and that name together by compare-and-set and answers with the name. A new PAN or a different name resets the verification, and every name-checked account goes back to `AWAITING_PAN_NAME`; so does rejecting the PAN. An administrator's earlier approval goes with it.
+
+Every way an account is validated applies the same rule: the manual add's synchronous answer, the `fund_account.validation.completed` webhook (only for an account the bank has not answered for yet), the UPI id check, the reverse penny drop and the reverify action (which validates a UPI account as a VPA). After a valid answer, `validationFields` stores the bank's `registered_name` as `bankRegisteredName` and:
+
+| Name check          | When                                                                     | Paid |
+| ------------------- | ------------------------------------------------------------------------ | ---- |
+| `AWAITING_PAN_NAME` | The PAN is not confirmed, or has no stated name                          | No   |
+| `MATCHED`           | Score 85 or above (`NAME_MATCH_AUTO_VERIFY_MIN`)                         | Yes  |
+| `NEEDS_REVIEW`      | Score 60 to 84 (`NAME_MATCH_REVIEW_MIN`), or the bank gave no name       | No   |
+| `REFUSED`           | Score below 60                                                           | No   |
+| `APPROVED`          | An administrator approved it, with a document when the score is below 60 | Yes  |
+
+The score is ours, never RazorpayX's `name_match_score`, which compares against whatever name we sent and is not stored. `holderNameScore` upper-cases both names, drops punctuation and leading honorifics (MR, MRS, MS, MISS, DR, SHRI, SRI, SMT, KUMARI), pairs words in any order (an exact word 1, one extra vowel or doubled letter 0.9, an initial, an abbreviation or one other changed letter 0.5) and scores twice the paired total over both word counts. A joint or relationship name (AND, OR, &, W/O, S/O, D/O, C/O) is held at 59, so it always needs a document; a business word on a personal PAN is held at 84, so it is never automatic. For example, against "Rajesh Kumar": "KUMAR RAJESH" scores 100, "RAJESH KUMAAR" 95, "R KUMAR" 75, "RAJESH KUMAR AND SUNITA DEVI" 59 and "SUNITA DEVI" 0.
+
+An administrator decides an account under review or refused through `GET` and `POST /api/admin/payout-accounts/name-checks` (`payouts.manage`, step-up, a reason, an ops log row). Approving and refusing are compare-and-set on the name check and record who, when and why (`nameDecidedById`, `nameDecidedAt`, `nameDecisionReason`). Approving a score below 60 also needs `documentId`, a cancelled cheque or bank statement the expert uploaded to a support case (`nameDocumentId`, a `SupportCaseAttachment`). The 48-hour wait, the freeze and the rule that a payout goes only to the account recorded when it was minted are unchanged.
 
 ## Sending a payout
 
@@ -113,6 +139,7 @@ For example, a run has two approved payouts of ₹3,000 and ₹2,000. With ₹4,
 | A low or unread RazorpayX balance holds the run       | `assertPayoutBalance`                                             | `__tests__/enterprise/payout-balance-preflight.test.ts`      | Fund the RazorpayX account, or fix the read      |
 | Live payouts run only on RazorpayX settings           | `missingLivePayoutSettings`, the webhook route                    | `__tests__/payments/razorpayx-live-settings.test.ts`         | Set what the page names                          |
 | A reverse penny drop settles once                     | The Redis lock `rpd:settle:<validationId>`                        | none                                                         | Re-poll the validation                           |
+| Only a name-checked account is verified               | `payout_account_verified_name_passed`, `validationFields`         | `__tests__/db/payout-account-name-check.db.test.ts`          | An administrator decides on Name checks          |
 
 ## Where in code
 
@@ -130,3 +157,4 @@ See the source file table above. The ticker jobs that repair a missed webhook ar
 - **Razorpay Route** (linked accounts and transfers) was considered and not built. Route needs every expert onboarded as a sub-merchant with full Razorpay KYC, and it assumes one payment funds one transfer. Bookings here can be funded by wallets, invoices and multi-leg payments, so there is no single payment to split. RazorpayX lets the platform batch many earnings into one weekly transfer and withhold TDS on the cumulative figure. If you find `LinkedAccount` or `transfers.create` code, it is dead.
 - **Stripe Connect** payouts. Stripe is removed; the `STRIPE_CONNECT` account type is a dead enum value.
 - **RTGS in the mode table.** Older text listed RTGS and IFT as selectable. The code selects only UPI, IMPS and NEFT.
+- **A valid validation verified the account.** Any account the bank called active was paid, whoever held it, and the PAN door compared the editable profile name with the typed holder name. The bank's name is now checked against the confirmed PAN name.

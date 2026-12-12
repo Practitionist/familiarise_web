@@ -30,12 +30,12 @@ All amounts are integer paise. They live in `PAYOUT_CONSTANTS` (`lib/payments/pa
 1. `LIVE_PAYOUTS_OFF` — the `ENABLE_LIVE_PAYOUTS` flag is off.
 2. `NON_INDIA` — the expert's tax information says they are not an Indian resident.
 3. `NO_ACCOUNT` — there is no default payout account.
-4. `UNVERIFIED` — the default account has not passed verification (penny drop or reverse penny drop).
+4. `UNVERIFIED`, `PAN_NOT_CONFIRMED`, `NAME_UNDER_REVIEW` or `NAME_MISMATCH` — the default account has not passed verification (penny drop or reverse penny drop), or its holder name waits for the confirmed PAN, for an administrator, or does not match (see [the holder name must match the PAN](04-razorpayx.md#the-holder-name-must-match-the-pan)).
 5. `PAYOUT_ACCOUNT_FROZEN` or `PAYOUT_ACCOUNT_COOLING_OFF` — the payee froze the account, or it was submitted or became the default less than 48 hours ago (`payoutAccountHold`).
 6. `CLAWBACK_RECOVERY_PAUSE` — the expert owes more than ₹10,000.
 7. `BELOW_MINIMUM` — READY earnings net of refunds are under ₹250. An earning whose payment has money owed back on it (below) is not counted, as the batch would not take it.
 
-The same function feeds the Earnings banner, the Get-paid page and the Home needs-you row, so the three cannot disagree. `payoutRequirements` adds what the expert still has to give: a payout account and its verification block a transfer outright, while a missing PAN or entity type only raises the withholding rate, so those are due now only once earnings exist. A missing GSTIN is only ever "eventually due".
+The same function feeds the Earnings banner, the Get-paid page and the Home needs-you row, so the three cannot disagree. `payoutRequirements` adds what the expert still has to give: a payout account, its verification and its name check (`PAN_NAME`, `PAN_CONFIRMATION`, `ACCOUNT_NAME_REVIEW`, `ACCOUNT_NAME_MISMATCH`) block a transfer outright, while a missing PAN or entity type only raises the withholding rate, so those are due now only once earnings exist. A missing GSTIN is only ever "eventually due".
 
 ## Building a batch
 
