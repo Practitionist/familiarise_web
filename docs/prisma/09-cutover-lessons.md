@@ -73,13 +73,13 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 
 ## 7. CI's `.env` comes from the `ENV_FILE` secret
 
-**What happened.** The Build job, which prerenders pages and so reads a database, took its `.env` from the `ENV_FILE` secret. After the split, that job had to read the development database, and the `DATABASE_URL` inside the secret named another one.
+**What happened.** The Build job, which prerenders pages and so reads a database, took its `.env` from the `ENV_FILE` secret. After the split, that job had to read the development database, and the `DATABASE_URL` inside the secret named another one. The first fix appended the repository's `DATABASE_URL` and `DIRECT_URL` secrets after the file, so the Build job read dev. That coupled the build to the migration order: a pull request that renamed a table or added a column a prerendered page reads failed the Build job until the migration had run on dev, and that can only happen after the merge.
 
-**Why.** `dotenv` keeps the last value for a repeated key, so what is written after `ENV_FILE`'s contents overrides it, and what is written before does not.
+**Why.** `dotenv` keeps the last value for a repeated key, so what is written after `ENV_FILE`'s contents overrides it, and what is written before does not. And no hosted database can hold a pull request's schema before the pull request merges.
 
-**What to do instead.** Append the database lines after the file is written, from the repository secrets. The Build job in `.github/workflows/ci.yaml` writes `ENV_FILE`, then appends `DATABASE_URL` and `DIRECT_URL` from `secrets.DATABASE_URL` and `secrets.DIRECT_URL`, and says why in a comment. That pull request is `ci: the release build reads the development database` (#3407). Any new job that needs a different value from `ENV_FILE` must append it the same way.
+**What to do instead.** The Build job builds its own database: a throwaway `postgres:17` container, filled by `prisma migrate deploy` from the pull request's migrations, as the `checks` job does. It writes `ENV_FILE` with every `DATABASE_URL`, `DIRECT_URL` and `SHADOW_DATABASE_URL` line removed, then appends the container's two URLs. No repository database secret reaches the job. Any new job that needs a different value from `ENV_FILE` must override it the same way, after the file is written. The decision is `docs/decisions/2026-12-12-ci-build-on-a-throwaway-database.md`.
 
-**Where the guard lives.** The "Load environment" step of the Build job in `.github/workflows/ci.yaml`.
+**Where the guard lives.** The "Build the database from the migration history" and "Load environment" steps of the Build job in `.github/workflows/ci.yaml`.
 
 ## 8. GitHub settings
 
