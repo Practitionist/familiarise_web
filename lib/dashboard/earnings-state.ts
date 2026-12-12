@@ -100,10 +100,7 @@ export interface BucketSums {
   awaitingOrg: number;
 }
 
-/**
- * Mirrors the schedule in `.github/workflows/create-payout-batch.yml`
- * (`0 20 * * 1`); the workflow is never imported here.
- */
+/** Mirrors `create-payout-batch` in `lib/cron/schedule.ts` (Monday 20:00 UTC, Tuesday 01:30 IST). */
 export const PAYOUT_BATCH_UTC = { weekday: 1, hour: 20 } as const;
 
 /** Rows the page fetches in one read; the tiles sum these, so the cap is stated when it bites. */
@@ -117,6 +114,13 @@ const toDate = (d: Date | string): Date =>
 const toDateOrNull = (d: Date | string | null | undefined): Date | null =>
   d === null || d === undefined ? null : toDate(d);
 const day = (d: Date) => formatInTimeZone(d, PAYOUT_ZONE, "d MMM");
+/** A payout-zone day with its weekday, "Tue 26 Jan". */
+export const payoutDay = (d: Date) =>
+  formatInTimeZone(d, PAYOUT_ZONE, "EEE d MMM");
+
+/** The line under a READY earning while payouts are live. */
+export const weeklyPayoutLine = (now: Date) =>
+  `Goes out in the weekly payout on ${payoutDay(nextPayoutBatchAt(now))}, or use Get paid now.`;
 
 /** Which of the three consultant-facing buckets a status belongs to. */
 export function bucketOf(status: EarningStatus): EarningBucket {
@@ -147,7 +151,7 @@ export function deriveEarningPresentation(
         label: "Available",
         tone: "info",
         line: opts.livePayoutsEnabled
-          ? "Goes out in your next payout"
+          ? weeklyPayoutLine(opts.now)
           : "Reserved for you until payouts begin",
         availableOn: null,
       };
@@ -206,7 +210,7 @@ export function deriveEarningPresentation(
         bucket,
         label: "Refunded",
         tone: "caution",
-        line: "Returned to the client",
+        line: "Refunded to the learner.",
         availableOn: null,
       };
   }
@@ -300,7 +304,7 @@ export function derivePayoutPresentation(
       return {
         label: "Failed",
         tone: "warning",
-        line: `${capitalise(sanitizePayoutFailure(p.failureReason))}; we retry on Monday`,
+        line: `${capitalise(sanitizePayoutFailure(p.failureReason))}; it goes out with the next weekly payout`,
       };
     case "CANCELLED":
       return {
@@ -340,9 +344,8 @@ export function nextPayoutCopy(now: Date, livePayoutsEnabled: boolean): string {
   if (!livePayoutsEnabled) {
     return "Payouts begin at launch — your balance is safe with us";
   }
-  // The batch is a Monday event in UTC; formatted in UTC so the day word holds.
-  // #1771 row 6 — the free instant payout sits beside it, once a day.
-  return `Paid every Monday, or get paid now once a day · next: ${formatInTimeZone(nextPayoutBatchAt(now), "UTC", "EEE d MMM")}`;
+  // The Monday 20:00 UTC batch is Tuesday 01:30 in the payout zone.
+  return `Weekly payouts go out on Tuesday, or get paid now once a day · next: ${payoutDay(nextPayoutBatchAt(now))}`;
 }
 
 /**

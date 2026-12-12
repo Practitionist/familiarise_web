@@ -390,7 +390,7 @@ export function EarningsSummary({
           hint={
             nextClear
               ? `Next clears on ${onDay(nextClear)}`
-              : "Clears after your sessions and the hold"
+              : "Available after each session is delivered and its hold ends."
           }
         />
         <Stat
@@ -819,7 +819,8 @@ function EligibilityBar({
   if (eligibility.isEligible) {
     return (
       <p className="mt-1 text-xs text-muted-foreground">
-        {inr(eligibility.readyAmount)} ready — paid out weekly
+        {inr(eligibility.readyAmount)} ready. Goes out in Tuesday&apos;s weekly
+        payout.
       </p>
     );
   }

@@ -61,7 +61,12 @@ const payout = (
 
 describe("deriveEarningPresentation — every EarningStatus lands in one bucket", () => {
   it.each<[EarningStatus, string, string, RegExp]>([
-    ["READY", "AVAILABLE", "Available", /next payout/],
+    [
+      "READY",
+      "AVAILABLE",
+      "Available",
+      /^Goes out in the weekly payout on Tue 22 Sep, or use Get paid now\.$/,
+    ],
     ["BATCHED", "AVAILABLE", "In this week's payout", /this week/],
     ["PENDING", "PENDING", "Pending", /^available on 25 Sep$/],
     ["HELD", "PENDING", "On hold", /account review/],
@@ -72,7 +77,7 @@ describe("deriveEarningPresentation — every EarningStatus lands in one bucket"
       /Acme's first paid invoice/,
     ],
     ["PAID", "PAID_OUT", "Paid", /bank/],
-    ["REFUNDED", "REFUNDED", "Refunded", /client/],
+    ["REFUNDED", "REFUNDED", "Refunded", /^Refunded to the learner\.$/],
   ])("%s → %s", (status, bucket, label, line) => {
     const p = deriveEarningPresentation(
       earning(status, { sponsorOrgName: "Acme" }),
@@ -129,7 +134,7 @@ describe("derivePayoutPresentation — every PayoutStatus has one label and one 
       "FAILED",
       "Failed",
       "warning",
-      /^We couldn't send this payout; we retry on Monday$/,
+      /^We couldn't send this payout; it goes out with the next weekly payout$/,
     ],
     ["CANCELLED", "Cancelled", "neutral", /stays in your balance/],
     ["REVERSED", "Returned by your bank", "critical", /account details/],
@@ -161,16 +166,17 @@ describe("derivePayoutPresentation — every PayoutStatus has one label and one 
 });
 
 describe("nextPayoutCopy and the tile sums", () => {
-  it("is flag-aware: safe-with-us when off, the next Monday when on", () => {
+  it("is flag-aware: safe-with-us when off, the next Tuesday in the payout zone when on", () => {
     expect(nextPayoutCopy(NOW, false)).toBe(
       "Payouts begin at launch — your balance is safe with us",
     );
-    expect(nextPayoutCopy(NOW, true)).toBe(
-      "Paid every Monday, or get paid now once a day · next: Mon 21 Sep",
+    // The Monday 20:00 UTC batch is Tuesday 01:30 IST.
+    expect(nextPayoutCopy(new Date("2026-09-21T10:00:00Z"), true)).toBe(
+      "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 22 Sep",
     );
     // A Monday after 20:00 UTC rolls to the following week.
     expect(nextPayoutCopy(new Date("2026-09-21T20:00:01Z"), true)).toBe(
-      "Paid every Monday, or get paid now once a day · next: Mon 28 Sep",
+      "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 29 Sep",
     );
   });
 

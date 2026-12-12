@@ -12,6 +12,11 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 const rupees = (paise: number) =>
   `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
 
+/** The smallest balance a payout carries, "₹250". */
+export const MINIMUM_PAYOUT_TEXT = rupees(
+  PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
+);
+
 /** Tile title for earnings parked on a sponsor organisation that is not yet verified. */
 export const AWAITING_ORG_LABEL = "Awaiting organisation verification";
 
