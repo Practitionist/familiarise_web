@@ -399,7 +399,7 @@ left (`priorSeatStanding` answers `REJOINABLE`) revives on its earlier
 `SUCCEEDED` ₹0 payment: no payment insert, no re-mint, no tombstone, and the
 commit skips the legs, the utilisation meter and the synchronous earnings, so a
 rejoin moves no money and writes no money row. Its booked notice is staged in
-the commit's own transaction (`stageFreeSeatNoticeTx`), keyed on the join's own SEAT
+the commit's own transaction (`stageSeatNoticeTx`), keyed on the join's own SEAT
 row (`readSeatJoin`), so the notice commits or rolls back with the seat. A removed seat refuses
 before its EXPIRED, FAILED or PENDING row is looked at, so a removal outlasts
 its lapsed checkout, and the rejoin gate reads the event price under the lock.

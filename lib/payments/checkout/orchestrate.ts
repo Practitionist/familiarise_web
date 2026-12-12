@@ -38,7 +38,7 @@ import {
   hasBilledSupply,
   isZeroAmountOrder,
 } from "@/lib/payments/checkout/zero-amount";
-import { prepareFreeSeatNotice } from "@/lib/payments/checkout/free-seat-notice";
+import { prepareSeatNotice } from "@/lib/payments/checkout/booked-notice";
 import {
   DIRECT_CHECKOUT_HOLD_MS,
   SEAT_CHECKOUT_HOLD_MS,
@@ -425,6 +425,8 @@ export async function handleCheckout(
       amount,
       isOrgSponsoredPayment,
     );
+    const confirmsAtCheckout =
+      isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment;
 
     // STEP 4: Create payment intent (INSIDE LOCK)
 
@@ -706,13 +708,13 @@ export async function handleCheckout(
       // connection deadlocks (#1435, see lib/prisma.ts).
       await ensurePlatformCancellationPolicy(prisma);
 
-      // A free seat's booked email renders here, on the global client, before the Serializable commit opens.
+      // A seat's booked email on a rail with no capture renders here, on the global client, before the Serializable commit opens.
       const seatType = validatedData.appointmentType;
       const preparedSeatNotice =
-        isZeroAmountPayment &&
+        confirmsAtCheckout &&
         validatedData.eventId &&
         (seatType === "WEBINAR" || seatType === "CLASS")
-          ? await prepareFreeSeatNotice({
+          ? await prepareSeatNotice({
               appointmentType: seatType,
               eventId: validatedData.eventId,
               userId,
@@ -831,7 +833,7 @@ export async function handleCheckout(
 
       // Mock/zero-amount/org-sponsored payments never see a capture webhook,
       // so their post-commit follow-ups run here.
-      if (isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment) {
+      if (confirmsAtCheckout) {
         await flushNotificationsAfter(
           result.creditNotices,
           "referral.credits_applied",
@@ -847,12 +849,9 @@ export async function handleCheckout(
           });
         }
 
-        // A free seat's booked notice was staged in the commit; it is sent here.
-        if (result.seatNotice) {
-          await flushNotificationsAfter(
-            result.seatNotice,
-            "checkout.free-seat-booked",
-          );
+        // The booked notice was staged in the commit; it is sent here.
+        if (result.bookedNotice) {
+          await flushNotificationsAfter(result.bookedNotice, "checkout.booked");
         }
 
         const appointmentIdForChannels = result.appointmentId;

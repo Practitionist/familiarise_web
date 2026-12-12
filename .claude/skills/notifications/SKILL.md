@@ -39,7 +39,7 @@ Newsletter broadcasts, announcements versus newsletter, the appointment waitlist
 
 ## Decided, not yet built
 
-Free bookings will notify like paid ones minus the receipt, and a free approval and every decline will notify the buyer (`docs/decisions/2026-11-12-booking-follow-up-train.md`). Do not special-case free bookings out of a new booking notice.
+A free approval and every decline will notify the buyer (`docs/decisions/2026-11-12-booking-follow-up-train.md`). A booking that checkout confirms itself (₹0, organisation-funded or mock) already gets the booked notice minus the receipt (`lib/payments/checkout/booked-notice.ts`); do not special-case free bookings out of a new booking notice.
 
 ## Add an event
 

@@ -8,6 +8,10 @@
       "command": "npx",
       "args": ["-y", "@netlify/mcp@1.15.1"]
     },
+    "godaddy": {
+      "type": "http",
+      "url": "https://api.godaddy.com/v1/domains/mcp"
+    },
     "supabase": {
       "command": "npx",
       "args": [
