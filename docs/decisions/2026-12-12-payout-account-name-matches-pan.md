@@ -28,6 +28,10 @@ Rajesh Kumar states "Rajesh Kumar" beside his PAN and adds an account by penny d
 - **Approving every account by hand.** It would put an administrator in front of every expert's first payout, including the large majority whose bank name matches their PAN exactly, and adds nothing the score does not already catch.
 - **An external PAN lookup.** A paid identity service could return the PAN holder's name without trusting the expert's statement. It is a new vendor, a new consent and a new cost; the operator's existing PAN check on the income-tax portal already attests the name.
 
+## Existing rows
+
+The migration adds columns and CHECKs and changes no row: a backfill is never an `UPDATE` in a migration (`.claude/skills/schema/references/this-repo.md`). Production has no payout accounts. On the dev project the verified rows are marked unverified by one data write after the merge and before `db-migrate.yml` is dispatched; if that step is skipped, the migration fails on `payout_account_verified_name_passed` and rolls back whole. The dev data is then reseeded. A row left unverified with no name check reads everywhere as an account the bank has not validated yet, so its expert validates it again.
+
 ## Consequences
 
 - A PAN change by the expert pauses their payouts until it is verified again, and drops any earlier approval of an account's name.

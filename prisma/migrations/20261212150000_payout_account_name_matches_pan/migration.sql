@@ -1,6 +1,5 @@
 -- A payout account pays out only once the bank's registered holder name matches the expert's
--- confirmed PAN name, or an administrator approved it. Additive; a verified row that was never
--- name-checked goes back to waiting for the PAN name and is scored when the PAN is confirmed.
+-- confirmed PAN name, or an administrator approved it. Additive.
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -20,9 +19,6 @@ ADD COLUMN "nameDocumentId" UUID;
 CREATE INDEX "PayoutAccount_nameDocumentId_idx" ON "PayoutAccount"("nameDocumentId");
 
 ALTER TABLE "PayoutAccount" ADD CONSTRAINT "PayoutAccount_nameDocumentId_fkey" FOREIGN KEY ("nameDocumentId") REFERENCES "SupportCaseAttachment"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- No row was ever name-checked, so none may stay verified; the bank's name is unknown until a re-validation.
-UPDATE "PayoutAccount" SET "isVerified" = false, "nameCheck" = 'AWAITING_PAN_NAME' WHERE "isVerified";
 
 ALTER TABLE "PayoutAccount" ADD CONSTRAINT "payout_account_verified_name_passed"
   CHECK (NOT "isVerified" OR "nameCheck" IN ('MATCHED', 'APPROVED'));
