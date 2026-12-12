@@ -263,3 +263,23 @@ describe("DM eligibility rules and channel provisioning", () => {
     );
   });
 });
+
+describe("ensureChannelsForAppointment's appointment read", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it("loads the appointment and its booking branches in one statement", async () => {
+    const { ensureChannelsForAppointment } =
+      await import("../../lib/payments/webhooks/ensure-channels");
+    mockAppointmentFindUnique.mockResolvedValueOnce(null);
+
+    const res = await ensureChannelsForAppointment("appt-missing");
+
+    expect(res).toEqual({ ensured: false, reason: "appointment_not_found" });
+    expect(mockAppointmentFindUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "appt-missing" },
+        relationLoadStrategy: "join",
+      }),
+    );
+  });
+});

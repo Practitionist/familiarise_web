@@ -943,3 +943,45 @@ describe("resolveMeetingAccess still admits a live session", () => {
     expect(db.appointmentOccurrence.findMany).not.toHaveBeenCalled();
   });
 });
+
+describe("resolveMeetingAccess loads the meeting in one statement", () => {
+  const MEETING_ID = "0193a3c4-5b6d-7e8f-9a0b-1c2d3e4f5a6b";
+  const OCCURRENCE_ID = "0193a3c4-5b6d-7e8f-9a0b-1c2d3e4f5a6c";
+
+  it("joins the call-id lookup and the meeting-id lookup", async () => {
+    db.meeting.findUnique.mockResolvedValue(null);
+
+    await resolveMeetingAccess(MEETING_ID, "user_1");
+
+    expect(db.meeting.findUnique).toHaveBeenCalledTimes(2);
+    expect(db.meeting.findUnique).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: { streamCallId: MEETING_ID },
+        relationLoadStrategy: "join",
+      }),
+    );
+    expect(db.meeting.findUnique).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: { id: MEETING_ID },
+        relationLoadStrategy: "join",
+      }),
+    );
+  });
+
+  it("joins the occurrence lookup behind a stale call link", async () => {
+    db.meeting.findUnique.mockResolvedValue(null);
+
+    await resolveMeetingAccess(`occurrence-${OCCURRENCE_ID}`, "user_1");
+
+    expect(db.meeting.findUnique).toHaveBeenCalledTimes(2);
+    expect(db.meeting.findUnique).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: { appointmentOccurrenceId: OCCURRENCE_ID },
+        relationLoadStrategy: "join",
+      }),
+    );
+  });
+});
