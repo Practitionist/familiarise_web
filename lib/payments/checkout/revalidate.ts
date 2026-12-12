@@ -182,7 +182,7 @@ export async function revalidateInsideLock(
               ? freshExplicitLimit
               : Math.min(freshExplicitLimit, freshGovernanceLimit),
       };
-      const membership = await tx.membership.findUnique({
+      const membership = await tx.orgMembership.findUnique({
         where: { id: orgContext.callerMembershipId },
         select: { id: true, status: true, persona: true },
       });
@@ -303,7 +303,7 @@ export async function revalidateInsideLock(
     // exclusivity. Org-owned plans stay bookable. The "hide" half
     // (marketplace visibility filtering) remains future work per the ADR.
     if (plan.expertProfileId && !plan.organizationId) {
-      const exclusive = await tx.membership.findFirst({
+      const exclusive = await tx.orgMembership.findFirst({
         where: {
           expertProfileId: plan.expertProfileId,
           isExclusive: true,

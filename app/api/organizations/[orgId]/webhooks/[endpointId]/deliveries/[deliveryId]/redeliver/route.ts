@@ -115,7 +115,7 @@ export async function POST(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "WEBHOOK",
           action: AUDIT_ACTIONS.WEBHOOK.WEBHOOK_DELIVERY_REDELIVERED,
           description: `Re-queued a webhook delivery (event ${delivery.eventType})`,

@@ -2,7 +2,7 @@
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: { findUnique: jest.fn(), findMany: jest.fn() },
+    orgMembership: { findUnique: jest.fn(), findMany: jest.fn() },
     appointment: { findMany: jest.fn() },
     expertProfile: { findMany: jest.fn() },
   },
@@ -21,12 +21,12 @@ import {
 import { presenterAppointmentWhere } from "../../lib/support/evidence-parties";
 const prismaMock = jest.requireMock<{
   default: {
-    membership: { findUnique: jest.Mock; findMany: jest.Mock };
+    orgMembership: { findUnique: jest.Mock; findMany: jest.Mock };
     appointment: { findMany: jest.Mock };
     expertProfile: { findMany: jest.Mock };
   };
 }>("../../lib/prisma").default;
-const membership = prismaMock.membership;
+const membership = prismaMock.orgMembership;
 const appointment = prismaMock.appointment;
 const expertProfile = prismaMock.expertProfile;
 const personal = {

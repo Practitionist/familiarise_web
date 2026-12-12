@@ -12,11 +12,11 @@ sign-in, 2FA, SSO) is in [`../authentication/`](../authentication/README.md).
 
 ## 1. Three matrices
 
-| Axis         | Key               | Source of truth                                                                                              |
-| ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| Platform     | `User.role`       | `PlatformRole` enum: `USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN`; personas from the profile rows                |
-| Organisation | `Membership.role` | `ORG_PERMISSIONS` in [`lib/auth/org-permissions.ts`](../../lib/auth/org-permissions.ts)                      |
-| Back office  | `User.role`       | `BACKOFFICE_PERMISSIONS` in [`lib/auth/backoffice-permissions.ts`](../../lib/auth/backoffice-permissions.ts) |
+| Axis         | Key                  | Source of truth                                                                                              |
+| ------------ | -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Platform     | `User.role`          | `PlatformRole` enum: `USER`, `ORG_OPERATOR`, `STAFF`, `ADMIN`; personas from the profile rows                |
+| Organisation | `OrgMembership.role` | `ORG_PERMISSIONS` in [`lib/auth/org-permissions.ts`](../../lib/auth/org-permissions.ts)                      |
+| Back office  | `User.role`          | `BACKOFFICE_PERMISSIONS` in [`lib/auth/backoffice-permissions.ts`](../../lib/auth/backoffice-permissions.ts) |
 
 Only `ADMIN` and `STAFF` are privileged (`isPrivileged()`). `ORG_ROLE_RANK` in
 `lib/auth/role-ranks.ts` is display order only and never an authorization input.
@@ -70,17 +70,17 @@ requireOrgAccess(orgId, {
 
 Order of checks and their answers:
 
-| Check                                             | Status          | Body                                         |
-| ------------------------------------------------- | --------------- | -------------------------------------------- |
-| `requireApiAuth()`                                | 401/403/428/503 | as above                                     |
-| Org missing                                       | 404             | `Organization not found`                     |
-| Org `DEACTIVATED`                                 | 403             | `Organization has been deactivated`          |
-| `requireActive` and org not `ACTIVE`              | 409             | `error: "ORG_NOT_VERIFIED"`                  |
-| `canSponsor` / `canHost` / `fundingSource` miss   | 404             | the endpoint does not exist for this org     |
-| Not a member                                      | 403             | `Not a member of this organization`          |
-| Membership not `ACTIVE` (unless `allowSuspended`) | 403             | `Membership is <status>`                     |
-| Role lacks `permission`                           | 403             | `Forbidden — your role does not grant <key>` |
-| Platform `ADMIN` on a gate without `readOnly`     | 403             | `code: "ADMIN_READ_ONLY"`                    |
+| Check                                                | Status          | Body                                         |
+| ---------------------------------------------------- | --------------- | -------------------------------------------- |
+| `requireApiAuth()`                                   | 401/403/428/503 | as above                                     |
+| Org missing                                          | 404             | `Organization not found`                     |
+| Org `DEACTIVATED`                                    | 403             | `Organization has been deactivated`          |
+| `requireActive` and org not `ACTIVE`                 | 409             | `error: "ORG_NOT_VERIFIED"`                  |
+| `canSponsor` / `canHost` / `fundingSource` miss      | 404             | the endpoint does not exist for this org     |
+| Not a member                                         | 403             | `Not a member of this organization`          |
+| OrgMembership not `ACTIVE` (unless `allowSuspended`) | 403             | `OrgMembership is <status>`                  |
+| Role lacks `permission`                              | 403             | `Forbidden — your role does not grant <key>` |
+| Platform `ADMIN` on a gate without `readOnly`        | 403             | `code: "ADMIN_READ_ONLY"`                    |
 
 Capability gates answer **404**, not 403: a host-only org has no sponsor API, so
 "not found" is the honest answer. A platform `ADMIN` skips the membership and

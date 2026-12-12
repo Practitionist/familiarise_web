@@ -21,7 +21,7 @@ import { sumPaise } from "@/lib/payments/utils/money";
 
 export interface OveragePreviewParams {
   organizationId: string;
-  membershipId: string;
+  orgMembershipId: string;
   coveredPlanType: CoveredPlanType;
   bookingPricePaise: number;
   /** Engagements this booking consumes (1 for CONSULTATION/WEBINAR). */
@@ -63,7 +63,7 @@ const NOT_APPLICABLE: OveragePreviewResult = {
 export async function previewOverageForBooking(
   params: OveragePreviewParams,
 ): Promise<OveragePreviewResult> {
-  const { organizationId, membershipId, coveredPlanType } = params;
+  const { organizationId, orgMembershipId, coveredPlanType } = params;
   const bookingPricePaise = Math.max(0, Math.floor(params.bookingPricePaise));
   const engagementsConsumed = Math.max(
     1,
@@ -81,7 +81,7 @@ export async function previewOverageForBooking(
   const now = new Date();
   const assignment = await prisma.programAssignment.findFirst({
     where: {
-      membershipId,
+      orgMembershipId,
       periodStart: { lte: now },
       periodEnd: { gte: now },
       program: {

@@ -117,7 +117,7 @@ export async function POST(
       userId: access.session.user.id,
       name:
         access.session.user.name ?? access.session.user.email ?? "An operator",
-      membershipId: access.member.id,
+      orgMembershipId: access.member.id,
       role: access.member.role,
     },
     origin: new URL(req.url).origin,

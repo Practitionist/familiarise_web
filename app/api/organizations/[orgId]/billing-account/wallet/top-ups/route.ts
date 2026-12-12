@@ -467,7 +467,7 @@ export async function POST(
     await prisma.orgAuditLog.create({
       data: {
         organizationId: orgId,
-        actorMembershipId: access.member.id,
+        actorOrgMembershipId: access.member.id,
         category: "WALLET",
         action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP,
         description: `Top-up initiated: ₹${(effectiveAmountPaise / 100).toLocaleString("en-IN")}`,

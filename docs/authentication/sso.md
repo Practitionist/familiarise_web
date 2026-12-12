@@ -139,7 +139,7 @@ sequenceDiagram
    before `provisionUser` gets no cookie.
 
 5. **JIT** (`lib/sso/jit-membership.ts`). This runs after the claim checks.
-   It writes the typed `Membership`, after the org-status and seat-cap gates,
+   It writes the typed `OrgMembership`, after the org-status and seat-cap gates,
    in a Serializable transaction. A PENDING, unexpired `Invitation` for the
    email and org supplies the role, and is CAS-marked ACCEPTED in the same
    transaction. Otherwise the role is `defaultPersonaForAutoJoin` (LEARNER). Any

@@ -62,7 +62,7 @@ export async function hasRetainedHistory(
     db.appointmentFeedback.count({ where: { userId } }),
     db.rescheduleRequest.count({ where: { initiatedById: userId } }),
     db.rescheduleProposedTime.count({ where: { proposedById: userId } }),
-    db.membership.count({ where: { userId } }),
+    db.orgMembership.count({ where: { userId } }),
     db.invitation.count({ where: { inviterId: userId } }),
     db.collaborator.count({ where: { ...ownPlan, acceptedAt: { not: null } } }),
     db.digitalProductPurchase.count({ where: { buyerId: userId } }),

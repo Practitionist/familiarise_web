@@ -5,7 +5,7 @@ import { resolveOrgScope, scopeOrgId, type Scope } from "./parse";
 
 /** The orgs a user may address through `?orgScope=`: their active memberships, with each org's status. */
 export function readScopeMemberships(userId: string) {
-  return prisma.membership.findMany({
+  return prisma.orgMembership.findMany({
     where: { userId, status: "ACTIVE" },
     select: {
       organizationId: true,

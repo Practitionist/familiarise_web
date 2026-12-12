@@ -101,7 +101,7 @@ An account belongs to the platform, an organisation or a consultant, and its id 
 
 Examples: `CASH|_|_|INR`, `WALLET|<org id>|_|INR`, `EXPERT_PAYABLE|_|<expertProfileId>|INR`. `ledgerAccountId` in `lib/payments/ledger/post.ts` builds the string, and `resolveAccountId` upserts on it, so two concurrent first postings to one scope converge on one row. A composite unique index on the owner columns and kind exists too, but Postgres treats `NULL` owners as distinct in a unique index, so the literal `_` inside the primary key is the guard that actually dedupes. The last segment is always `INR` (`SETTLEMENT_CURRENCY`); no account row stores a currency.
 
-The schema comment on `LedgerAccount.id` still says `membershipId`; the third segment is `expertProfileId`.
+The schema comment on `LedgerAccount.id` still says `orgMembershipId`; the third segment is `expertProfileId`.
 
 ## Worked example
 
@@ -129,4 +129,4 @@ Debits 1,180,000 equal credits 1,180,000. Had Aarav been a salaried expert (`pay
 
 ## Deprecated & Superseded Approaches
 
-Older chart documents debited `CASH` for every card capture and top-up. Card money now sits in `GATEWAY_CLEARING` until a settlement journal moves its net to `CASH`, and RazorpayX payouts and bank-transfer receipts are the flows that still use `CASH` directly; delete any posting or doc that debits `CASH` on a capture. An earlier worked example showed LearnPro entries of 10, 10 and 80 that did not balance; the rate card is 1,000, 1,000 and 8,000 bps. A schema comment calls the third id segment `membershipId`, and a code comment on `EXPERT_RECEIVABLE` says it has no recovery path; both are stale.
+Older chart documents debited `CASH` for every card capture and top-up. Card money now sits in `GATEWAY_CLEARING` until a settlement journal moves its net to `CASH`, and RazorpayX payouts and bank-transfer receipts are the flows that still use `CASH` directly; delete any posting or doc that debits `CASH` on a capture. An earlier worked example showed LearnPro entries of 10, 10 and 80 that did not balance; the rate card is 1,000, 1,000 and 8,000 bps. A schema comment calls the third id segment `orgMembershipId`, and a code comment on `EXPERT_RECEIVABLE` says it has no recovery path; both are stale.

@@ -263,7 +263,7 @@ export async function PATCH(
 
       await recordBillingAccountUpdate(tx, {
         organizationId: orgId,
-        actorMembershipId: access.member.id,
+        actorOrgMembershipId: access.member.id,
         before: ba,
         after: next,
       });

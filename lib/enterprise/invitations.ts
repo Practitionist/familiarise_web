@@ -38,7 +38,7 @@ export interface IssueInvitationInput {
   inviter: {
     userId: string;
     name: string;
-    membershipId: string;
+    orgMembershipId: string;
     role: OrgRole;
   };
   /** Absolute origin for the accept link, e.g. https://familiarisenow.com. */
@@ -79,7 +79,7 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
   const { orgId, email, role, persona, expiresAt, inviter } = input;
   const actor = {
     kind: "member" as const,
-    membershipId: inviter.membershipId,
+    orgMembershipId: inviter.orgMembershipId,
     role: inviter.role,
   };
   // #1851 decision 6 — only an OWNER invites an OWNER, MAINTAINER or
@@ -89,7 +89,7 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
   }
   assertActorMayManage(actor, role, role);
 
-  const member = await tx.membership.findFirst({
+  const member = await tx.orgMembership.findFirst({
     where: { organizationId: orgId, user: { email } },
     select: { status: true },
   });
@@ -124,7 +124,7 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
   // capped until a domain is verified. A re-invite is already counted.
   if (!existing && !(await hasVerifiedDomain(tx, orgId))) {
     const [activeMembers, pendingInvites] = await Promise.all([
-      tx.membership.count({
+      tx.orgMembership.count({
         where: { organizationId: orgId, status: "ACTIVE" },
       }),
       tx.invitation.count({
@@ -156,7 +156,7 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
   await tx.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId: inviter.membershipId,
+      actorOrgMembershipId: inviter.orgMembershipId,
       category: "MEMBER",
       action: existing
         ? AUDIT_ACTIONS.MEMBER.INVITE_RESENT

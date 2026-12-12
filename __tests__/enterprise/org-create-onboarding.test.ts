@@ -46,7 +46,7 @@ const tx = {
     update: jest.fn(),
   },
   billingAccount: { create: jest.fn(async () => ({ id: "ba_1" })) },
-  membership: {
+  orgMembership: {
     create: jest.fn(async () => {
       calls.push("membership");
       return { id: "m_1" };

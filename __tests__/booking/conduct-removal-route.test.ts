@@ -90,7 +90,7 @@ jest.mock("@/lib/prisma", () => ({
         },
       ),
     },
-    membership: {
+    orgMembership: {
       findFirst: jest.fn(async () => null),
       count: jest.fn(async () => mockPlan.activeExpertMemberships),
     },
@@ -164,8 +164,9 @@ it("on an organisation's plan the host may remove only while an active expert of
   try {
     mockPlan.activeExpertMemberships = 1;
     expect((await post()).status).toBe(200);
-    const { membership } = jest.requireMock("@/lib/prisma").default as {
-      membership: { count: jest.Mock };
+    const { orgMembership: membership } = jest.requireMock("@/lib/prisma")
+      .default as {
+      orgMembership: { count: jest.Mock };
     };
     expect(membership.count).toHaveBeenCalledWith({
       where: {

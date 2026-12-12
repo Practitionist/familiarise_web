@@ -65,7 +65,7 @@ jest.mock("../../../lib/prisma", () => ({
     // No dispute on these payments waits for its figure.
     dispute: { findFirst: async () => null },
     appointment: { findUnique: async () => appointmentRow },
-    membership: { findUnique: async () => null },
+    orgMembership: { findUnique: async () => null },
     payment: { updateMany: async () => ({ count: 1 }) },
     refund: { findUnique: async () => null },
     $transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb(makeTx()),

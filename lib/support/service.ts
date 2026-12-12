@@ -918,7 +918,7 @@ async function escalationOwnershipTx(
     !prior.organizationId
   )
     return prior.ownershipScope;
-  const member = await tx.membership.findFirst({
+  const member = await tx.orgMembership.findFirst({
     where: { userId, organizationId: prior.organizationId, status: "ACTIVE" },
     select: { role: true },
   });

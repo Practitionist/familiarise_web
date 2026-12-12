@@ -210,7 +210,7 @@ describe("a new review rings its seller", () => {
     ) => {
       const { userId } = await seedUser("USER", "learner");
       const seat = role === "MEMBER" ? await learnerSeat(userId) : {};
-      await prisma.membership.create({
+      await prisma.orgMembership.create({
         data: { userId, organizationId: org.id, role, status, ...seat },
       });
       return userId;
@@ -523,7 +523,7 @@ describe("the seller reaches a review of an archived product from its bell", () 
       [learner.userId, "MEMBER"],
     ] as const) {
       const seat = role === "MEMBER" ? await learnerSeat(userId) : {};
-      await prisma.membership.create({
+      await prisma.orgMembership.create({
         data: { userId, organizationId: org.id, role, ...seat },
       });
     }

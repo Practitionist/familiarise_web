@@ -108,7 +108,7 @@ async function retireSettledOrder(
   await tx.orgAuditLog.create({
     data: {
       organizationId: invoice.organizationId,
-      actorMembershipId: null,
+      actorOrgMembershipId: null,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_PAYMENT_ORDER_RETIRED,
       description:
@@ -230,7 +230,7 @@ async function reconcileOrgInvoicePaymentsUnlocked(
                 await tx.orgAuditLog.create({
                   data: {
                     organizationId: result.settled.organizationId,
-                    actorMembershipId: null,
+                    actorOrgMembershipId: null,
                     category: "INVOICE",
                     action: AUDIT_ACTIONS.INVOICE.INVOICE_PAID,
                     description: `Invoice ${result.settled.invoiceNumber} paid by gateway recovery`,

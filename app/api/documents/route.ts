@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
   if (auth.error) return auth.error;
   const session = auth.session;
 
-  const memberships = await prisma.membership.findMany({
+  const memberships = await prisma.orgMembership.findMany({
     where: { userId: session.user.id, status: "ACTIVE" },
     select: {
       organizationId: true,

@@ -17,7 +17,7 @@ const mockEditorDb = {
   webinarPlan: { findUnique: jest.fn() },
   expertProfile: { findFirst: jest.fn() },
   collaborator: { findFirst: jest.fn() },
-  membership: { findUnique: jest.fn(), count: jest.fn() },
+  orgMembership: { findUnique: jest.fn(), count: jest.fn() },
 };
 const mockEditorAuth = jest.fn();
 
@@ -96,8 +96,8 @@ function seedPlan(organizationId: string | null = null) {
       TEAM[args.where.expertProfileId] ?? null,
   );
   // The named expert holds no active membership of the owning organisation.
-  mockEditorDb.membership.count.mockResolvedValue(0);
-  mockEditorDb.membership.findUnique.mockImplementation(
+  mockEditorDb.orgMembership.count.mockResolvedValue(0);
+  mockEditorDb.orgMembership.findUnique.mockImplementation(
     async (args: { where: { userId_organizationId: { userId: string } } }) =>
       args.where.userId_organizationId.userId === "operator-user"
         ? {

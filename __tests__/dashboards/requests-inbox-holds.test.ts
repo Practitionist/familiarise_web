@@ -107,7 +107,7 @@ beforeEach(() => {
     m[model].findMany.mockImplementation(empty.findMany);
     m[model].count.mockImplementation(empty.count);
   }
-  m.membership.findMany.mockResolvedValue([]);
+  m.orgMembership.findMany.mockResolvedValue([]);
 });
 
 describe("direct checkout holds", () => {

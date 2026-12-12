@@ -63,8 +63,8 @@ async function stageExpiredContractNotifications(
 }> {
   const orgName = contract.organization?.name ?? "Organization";
   const dashboardUrl = `${getAppUrl()}/dashboard/organization/${contract.organizationId}/billing`;
-  const operatorRows = tx.membership?.findMany
-    ? await tx.membership.findMany({
+  const operatorRows = tx.orgMembership?.findMany
+    ? await tx.orgMembership.findMany({
         where: {
           organizationId: contract.organizationId,
           status: "ACTIVE",
@@ -233,7 +233,7 @@ async function expireContracts(opts: {
           const assignmentsClosed = await closeContractSeats(tx, {
             contractId: c.id,
             organizationId: c.organizationId,
-            actorMembershipId: null,
+            actorOrgMembershipId: null,
             contractStatus: "EXPIRED",
             now,
           });
@@ -241,8 +241,8 @@ async function expireContracts(opts: {
           await tx.orgAuditLog.create({
             data: {
               organizationId: c.organizationId,
-              actorMembershipId: null,
-              targetMembershipId: null,
+              actorOrgMembershipId: null,
+              targetOrgMembershipId: null,
               category: "CONTRACT",
               action: AUDIT_ACTIONS.CONTRACT.CONTRACT_EXPIRED,
               description: `Contract auto-expired${c.effectiveTo ? ` (ended ${formatAuditDate(c.effectiveTo)})` : ""}`,

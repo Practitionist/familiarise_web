@@ -67,7 +67,7 @@ describe("booleans start with is or has", () => {
     ["SupportFinancialRecommendation", "releasesSeat", "releaseSeat"],
     ["DigitalProductDownload", "isStreamed", "streamed"],
     ["ExpertProfile", "isAcceptingRequests", "acceptingRequests"],
-    ["Membership", "isExclusive", "exclusiveEngagement"],
+    ["OrgMembership", "isExclusive", "exclusiveEngagement"],
     ["OrganizationInvoice", "isReverseCharge", "reverseCharge"],
     ["ExpertTaxInfo", "isPanVerified", "panVerified"],
     ["ExpertTaxInfo", "isGstinVerified", "gstinVerified"],

@@ -15,7 +15,9 @@ jest.mock("../../lib/prisma", () => ({
     consultation: {
       findUnique: (...a: unknown[]) => consultationFindUnique(...a),
     },
-    membership: { findUnique: (...a: unknown[]) => membershipFindUnique(...a) },
+    orgMembership: {
+      findUnique: (...a: unknown[]) => membershipFindUnique(...a),
+    },
     appointment: { findFirst: (...a: unknown[]) => appointmentFindFirst(...a) },
     orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
   },
@@ -174,7 +176,7 @@ describe("allocate rule-waiving flags", () => {
     expect(orgAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         organizationId: "org-host",
-        actorMembershipId: "mem-op",
+        actorOrgMembershipId: "mem-op",
         action: "APPOINTMENT_ALLOCATED_FOR_ORG",
       }),
     });

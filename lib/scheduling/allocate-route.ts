@@ -83,7 +83,7 @@ async function operatorAuditFor(
     await tx.orgAuditLog.create({
       data: {
         organizationId: member.organizationId,
-        actorMembershipId: member.membershipId,
+        actorOrgMembershipId: member.orgMembershipId,
         category: "MEMBER",
         action: AUDIT_ACTIONS.MEMBER.APPOINTMENT_ALLOCATED_FOR_ORG,
         description: "Set a booking's times for the organization",

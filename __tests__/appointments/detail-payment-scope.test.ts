@@ -472,7 +472,7 @@ describe("refundRailLine — one sentence per rail (#1675 X6)", () => {
 
 describe("managesGroupPlanAsNamedExpert", () => {
   const count = jest.fn();
-  const db = { membership: { count } } as unknown as PrismaLike;
+  const db = { orgMembership: { count } } as unknown as PrismaLike;
   const booking = (organizationId: string | null) => ({
     webinar: {
       webinarPlan: {

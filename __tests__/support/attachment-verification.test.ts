@@ -38,7 +38,7 @@ jest.mock("../../lib/prisma", () => {
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
     supportCaseEvidenceRequest: { findUnique: jest.fn() },
-    membership: { findUnique: jest.fn() },
+    orgMembership: { findUnique: jest.fn() },
   };
   return {
     __esModule: true,

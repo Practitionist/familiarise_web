@@ -106,7 +106,9 @@ export const CASCADES: Record<string, Fate> = {
   "RescheduleProposedTime.proposedById": { keeps: "The history of a booking" },
   "RescheduleProposedTime.rescheduleRequestId":
     withParent("reschedule request"),
-  "Membership.userId": { keeps: "An organisation's record of who had access" },
+  "OrgMembership.userId": {
+    keeps: "An organisation's record of who had access",
+  },
   "Invitation.inviterId": { keeps: "An organisation's invitation to someone" },
   "ProgramExpertAllowlist.expertProfileId": {
     goes: "A permission to book somebody who is gone",
@@ -464,7 +466,7 @@ export const COLUMNS: Record<string, Columns> = {
   Invitation: {
     undecided: { email: "The invitee's address, which may be the person's" },
   },
-  Membership: {
+  OrgMembership: {
     undecided: { departmentLabel: "The organisation's label for them" },
   },
   ErasureRequest: {

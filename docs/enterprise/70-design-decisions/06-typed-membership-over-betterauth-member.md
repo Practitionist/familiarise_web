@@ -1,5 +1,5 @@
 ---
-title: Typed Membership over BetterAuth's member table
+title: Typed OrgMembership over BetterAuth's member table
 band: 70-design-decisions
 audience: sde3
 status: live
@@ -9,11 +9,11 @@ last-reviewed: 2026-06-05
 # ADR 06 — Every gate reads the typed `Membership`, never BetterAuth's `member`
 
 > **Update (auth productionization, D11):** BetterAuth's organization plugin
-> is no longer mounted, so the `member` table and `Membership.betterAuthMemberId`
-> are gone. SSO JIT writes `Membership` directly from the sso() `provisionUser`
+> is no longer mounted, so the `member` table and `OrgMembership.betterAuthMemberId`
+> are gone. SSO JIT writes `OrgMembership` directly from the sso() `provisionUser`
 > hook (`lib/sso/jit-membership.ts`). The decision below — gate only on the
-> typed `Membership` — stands; the bridge it describes no longer exists.
-> SCIM was removed as well, and with it `Membership.externalScimId`.
+> typed `OrgMembership` — stands; the bridge it describes no longer exists.
+> SCIM was removed as well, and with it `OrgMembership.externalScimId`.
 
 ## Context
 
@@ -31,9 +31,9 @@ maintain a typed sibling and gate exclusively on it.
 
 ## Decision
 
-The enterprise layer maintains its own typed `Membership` model
-(`prisma/schema.prisma`, `model Membership`) and _every_ permission gate
-reads it, never BetterAuth's `member`. The `Membership` row carries a
+The enterprise layer maintains its own typed `OrgMembership` model
+(`prisma/schema.prisma`, `model OrgMembership`) and _every_ permission gate
+reads it, never BetterAuth's `member`. The `OrgMembership` row carries a
 typed `role OrgRole` and `status MemberStatus @default(ACTIVE)`, the
 role-specific profile FKs, `payoutRecipient`, the rate-card override, and
 `externalScimId`, and it holds an optional `betterAuthMemberId` that
@@ -47,7 +47,7 @@ any membership whose status is not `ACTIVE`. When BetterAuth's SSO
 plugin auto-provisions a user it writes only a bare `member` row; the
 `customSession` hook in `lib/auth.ts` detects the missing typed sibling
 (`findMany members WHERE membership IS null`) and mints the typed
-`Membership` as `LEARNER`, so the rest of the codebase only ever reads the
+`OrgMembership` as `LEARNER`, so the rest of the codebase only ever reads the
 typed row (see [JIT
 auto-join](../20-iam-and-security/02-jit-and-session-refresh.md)).
 
@@ -93,7 +93,7 @@ schema from theirs.
 
 The real cost is the dual-write and the reconciliation it implies: an
 SSO-provisioned user has a BetterAuth `member` row and must get a typed
-`Membership`, and the `customSession` JIT path has to mint the missing
+`OrgMembership`, and the `customSession` JIT path has to mint the missing
 sibling on first session load, inside a transaction, with a narrowed
 `P2002` catch so a concurrent session-create race is tolerated but every
 other failure surfaces (`lib/auth.ts`). If that bridge ever fails

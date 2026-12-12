@@ -11,7 +11,7 @@ SELECT u.email, u.id AS "userId", u.timezone, u.role,
        cp.id AS "expertProfileId", cp."scheduleType", cp."isIndependent",
        ce.id AS "learnerProfileId", sp.id AS "staffProfileId",
        (SELECT json_agg(json_build_object('org', m."organizationId", 'role', m.role, 'status', m.status))
-          FROM "Membership" m WHERE m."userId" = u.id) AS memberships
+          FROM "OrgMembership" m WHERE m."userId" = u.id) AS memberships
 FROM "User" u
 LEFT JOIN "ExpertProfile" cp ON cp."userId" = u.id
 LEFT JOIN "LearnerProfile" ce ON ce."userId" = u.id

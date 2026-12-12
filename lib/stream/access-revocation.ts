@@ -1478,7 +1478,7 @@ async function redriveDmRemoval(
 async function redriveOrgRevocation(
   row: AccessRevocationRow,
 ): Promise<string | null> {
-  const rejoined = await prisma.membership.findFirst({
+  const rejoined = await prisma.orgMembership.findFirst({
     where: {
       userId: row.userId,
       organizationId: row.planId,

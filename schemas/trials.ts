@@ -12,7 +12,7 @@ export const CreateTrialSchema = z.object({
   // LEARNER of an org, passing the orgId here stamps the trial with
   // `TrialSession.organizationId` so analytics can segment org-tagged
   // trials from organic ones and measure conversion. The org pays
-  // nothing — this is *attribution*, not sponsorship. Membership is
+  // nothing — this is *attribution*, not sponsorship. OrgMembership is
   // verified server-side before persisting.
   organizationId: z.string().optional(),
   // The buyer's pick: one window of the plan's trial length, from the

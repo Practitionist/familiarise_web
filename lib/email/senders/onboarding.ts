@@ -111,11 +111,11 @@ export const prepareVerificationDecidedEmail =
     buildVerificationDecidedSpec,
   );
 
-// ── Membership role change / removal / operator invite acceptance ───────────
+// ── OrgMembership role change / removal / operator invite acceptance ───────────
 
 export interface OrgMembershipChangedEmailArgs {
   userId: string;
-  membershipId: string;
+  orgMembershipId: string;
   kind: OrgMembershipChangeKind;
   orgName: string;
   roleBefore?: string;
@@ -142,7 +142,7 @@ function buildOrgMembershipChangedSpec(args: OrgMembershipChangedEmailArgs): {
     spec: {
       emailType: MEMBERSHIP_EMAIL_TYPE[args.kind],
       category: null,
-      entityRef: `membership:${args.membershipId}`,
+      entityRef: `membership:${args.orgMembershipId}`,
       from: SENDERS.notifications,
       subject: () =>
         orgMembershipChangedSubject({
@@ -173,7 +173,7 @@ export const stageOrgMembershipChangedEmail =
 
 export interface OrgInviteAcceptedOperatorEmailArgs {
   recipientUserIds: string[];
-  membershipId: string;
+  orgMembershipId: string;
   orgName: string;
   role: string;
   memberName: string;
@@ -193,7 +193,7 @@ function buildOrgInviteAcceptedOperatorSpec(
     spec: {
       emailType: ONBOARDING_EMAIL_TYPES.ORG_INVITE_ACCEPTED_OPERATOR,
       category: null,
-      entityRef: `membership:${args.membershipId}:operator`,
+      entityRef: `membership:${args.orgMembershipId}:operator`,
       from: SENDERS.notifications,
       subject: () =>
         orgMembershipChangedSubject({
@@ -262,7 +262,7 @@ export const stageOrgCreatedEmail =
 
 export interface OrgWelcomeEmailArgs {
   userId: string;
-  membershipId: string;
+  orgMembershipId: string;
   orgName: string;
   role: string;
   dashboardUrl: string;
@@ -278,7 +278,7 @@ function buildOrgWelcomeSpec(args: OrgWelcomeEmailArgs): {
     spec: {
       emailType: ONBOARDING_EMAIL_TYPES.ORG_WELCOME,
       category: null,
-      entityRef: `membership:${args.membershipId}`,
+      entityRef: `membership:${args.orgMembershipId}`,
       from: SENDERS.onboarding,
       subject: () => orgWelcomeSubject(args.orgName),
       render: (r) =>
