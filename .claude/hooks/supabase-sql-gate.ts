@@ -158,6 +158,39 @@ export function stripSql(sql: string): string | null {
 }
 
 /**
+ * True when `text` has an INTO that does not follow a real INSERT/MERGE command
+ * head: SELECT … INTO creates a table, and `insert` or `merge` can be a column
+ * label (`SELECT 1 AS merge INTO t`). A head is the statement's first word, the
+ * first word inside a CTE body (`AS (` or `AS [NOT] MATERIALIZED (`), or the
+ * word after the closing `)` of a WITH list's last CTE. Anything else asks.
+ */
+function hasStrayInto(text: string): boolean {
+  const tokens = text.match(/[a-z_][a-z0-9_$]*|\S/g) ?? [];
+  const isCteBody: boolean[] = [];
+  const heads = new Set<number>();
+  let closedCteList = false;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    const prev = tokens[i - 1];
+    const afterCteList = closedCteList;
+    closedCteList = false;
+    if (token === "(") {
+      isCteBody.push(prev === "as" || prev === "materialized");
+    } else if (token === ")") {
+      closedCteList = isCteBody.pop() === true && isCteBody.length === 0;
+    } else if (token === "insert" || token === "merge") {
+      const opensBody =
+        prev === "(" && isCteBody[isCteBody.length - 1] === true;
+      const afterWith = tokens[0] === "with" && afterCteList;
+      if (i === 0 || opensBody || afterWith) heads.add(i);
+    } else if (token === "into" && !heads.has(i - 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Why `statement` is not a read, or null when it is one. With `dataWrites`,
  * INSERT, UPDATE, DELETE and MERGE count as allowed; DDL, SELECT … INTO, row
  * locks and mutating calls still do not.
@@ -187,13 +220,11 @@ function classifyStatement(
   if (/\bfor (no key |key )?(update|share)\b/.test(text))
     return "row lock (FOR UPDATE/SHARE)";
   const words = text.match(/[a-z_][a-z0-9_$]*/g) ?? [];
-  // `insert into` / `merge into` name a target; any other `into` creates a table.
-  const write = words.find(
-    (w, i) =>
-      WRITE_WORDS.has(w) &&
-      !(dataWrites && w !== "into") &&
-      !(w === "into" && /^(insert|merge)$/.test(words[i - 1] ?? "")),
-  );
+  const write = dataWrites
+    ? hasStrayInto(text)
+      ? "into"
+      : undefined
+    : words.find((w) => WRITE_WORDS.has(w));
   if (write === "into") return "SELECT … INTO";
   if (write) {
     return first === "with"

@@ -244,6 +244,15 @@ describe("decide by project", () => {
     ["INSERT INTO t SELECT * FROM s ON CONFLICT DO NOTHING RETURNING id"],
     ["WITH gone AS (DELETE FROM t RETURNING *) SELECT * FROM gone"],
     ["SELECT 1; UPDATE t SET a = 1; DELETE FROM u"],
+    ["WITH x AS (SELECT 1 AS a) INSERT INTO t SELECT a FROM x"],
+    [
+      "WITH x AS (INSERT INTO t VALUES (1) RETURNING id) INSERT INTO u SELECT id FROM x",
+    ],
+    ["WITH x AS NOT MATERIALIZED (INSERT INTO t VALUES (1)) SELECT 1"],
+    [
+      "WITH x AS (SELECT 1 AS a) MERGE INTO t USING x ON t.a = x.a WHEN MATCHED THEN DELETE",
+    ],
+    ["EXPLAIN INSERT INTO t VALUES (1)"],
     ["SELECT 1"],
   ])(
     "runs the data write or read on familiarise-dev without a prompt: %s",
@@ -264,6 +273,13 @@ describe("decide by project", () => {
     ["INSERT INTO t SELECT cron.schedule('j', '* * * * *', 'select 1')"],
     ["SELECT * INTO backup FROM t"],
     ["WITH x AS (SELECT 1) SELECT * INTO backup FROM x"],
+    ["SELECT 1 AS merge INTO public.review_gate_probe"],
+    ["SELECT 1 AS insert INTO public.review_gate_probe"],
+    ["SELECT 1 merge INTO public.review_gate_probe"],
+    ["SELECT (1) merge INTO public.review_gate_probe"],
+    ["WITH x AS (SELECT 1) SELECT (1) merge INTO public.review_gate_probe"],
+    ["WITH x AS (SELECT 1) SELECT 1 AS insert INTO public.review_gate_probe"],
+    ["WITH x AS (SELECT 1 AS merge INTO t2) SELECT 1"],
     ["DO $$ BEGIN DELETE FROM t; END $$"],
     ["COPY t FROM STDIN"],
     ["BEGIN"],
@@ -277,6 +293,12 @@ describe("decide by project", () => {
     expect(onDev("DROP TABLE t", "bypassPermissions")).toMatchObject({
       permissionDecision: "deny",
     });
+    expect(
+      onDev(
+        "SELECT 1 AS merge INTO public.review_gate_probe",
+        "bypassPermissions",
+      ),
+    ).toMatchObject({ permissionDecision: "deny" });
   });
 
   it("asks for a data write on familiarise-prod and denies it in bypass mode", () => {
