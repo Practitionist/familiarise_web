@@ -91,6 +91,19 @@ export async function resolvePriorPlanEnd(
   return subscriptionPlanEnd(priorSub);
 }
 
+/** A renewal that blocks another: not deleted, and not cancelled, rejected or expired. */
+export function isLiveRenewal(child: {
+  status: AppointmentStatus;
+  deletedAt: Date | null;
+}): boolean {
+  return (
+    child.deletedAt === null &&
+    child.status !== AppointmentStatus.CANCELLED &&
+    child.status !== AppointmentStatus.REJECTED &&
+    child.status !== AppointmentStatus.EXPIRED
+  );
+}
+
 export async function resolvePriorSubscriptionForRenewal(
   tx: Tx,
   renewsSubscriptionId: string | undefined,
@@ -131,12 +144,7 @@ export async function resolvePriorSubscriptionForRenewal(
 
   if (priorSubscription.renewal) {
     const child = priorSubscription.renewal;
-    const isChildDead =
-      child?.deletedAt !== null ||
-      child.status === AppointmentStatus.CANCELLED ||
-      child.status === AppointmentStatus.REJECTED ||
-      child.status === AppointmentStatus.EXPIRED;
-    if (!isChildDead) {
+    if (isLiveRenewal(child)) {
       throw Object.assign(
         new Error("This subscription has already been renewed."),
         { httpStatus: 409, code: "ALREADY_RENEWED" },

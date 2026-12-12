@@ -16,6 +16,7 @@ import { planBuyBlockedFor } from "@/lib/booking/plan-demand";
 import { leadMsFor } from "@/lib/booking/lead-time";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import {
+  isLiveRenewal,
   resolvePlanStart,
   resolvePriorPlanEnd,
 } from "@/lib/payments/checkout/renewal";
@@ -48,6 +49,12 @@ async function renewalStartFor(
     planId,
   );
   if (!priorPlanEnd) return null;
+  // Checkout refuses a subscription already renewed, so it shows no start either.
+  const source = await prisma.mentorship.findUnique({
+    where: { id: query.renewsSubscriptionId },
+    select: { renewal: { select: { status: true, deletedAt: true } } },
+  });
+  if (source?.renewal && isLiveRenewal(source.renewal)) return null;
   try {
     return resolvePlanStart(query.startsAt, priorPlanEnd, now).toISOString();
   } catch (error) {

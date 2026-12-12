@@ -200,6 +200,21 @@ describe("a renewal's start", () => {
     },
   );
 
+  it("answers like no renewal once the subscription has a live renewal, which checkout refuses", async () => {
+    db.mentorship.findUnique.mockResolvedValue(
+      prior({ renewal: { status: "APPROVED", deletedAt: null } }),
+    );
+    const body = await (await read(`?renewsSubscriptionId=${PRIOR_ID}`)).json();
+    expect(body.renewalStartsAt).toBeNull();
+  });
+
+  it("still starts after the plan when its only renewal was cancelled", async () => {
+    const owned = prior({ renewal: { status: "CANCELLED", deletedAt: null } });
+    db.mentorship.findUnique.mockResolvedValue(owned);
+    const body = await (await read(`?renewsSubscriptionId=${PRIOR_ID}`)).json();
+    expect(body.renewalStartsAt).toBe(owned.planEndsAt.toISOString());
+  });
+
   it("rejects a renewal id that is not a uuid", async () => {
     expect((await read("?renewsSubscriptionId=abc")).status).toBe(400);
   });

@@ -164,6 +164,15 @@ const SOLD_SUBSCRIPTION_STATUSES = new Set([
   "COMPLETED",
 ]);
 
+/** Sold now, or before an open whole-booking move parked it at PENDING. */
+function wasSold(status: string, moveOrigin: string | null | undefined) {
+  return (
+    SOLD_SUBSCRIPTION_STATUSES.has(status) ||
+    (typeof moveOrigin === "string" &&
+      SOLD_SUBSCRIPTION_STATUSES.has(moveOrigin))
+  );
+}
+
 function mapSubscription(
   s: TSubscriptionWithPlan,
   now: Date,
@@ -203,7 +212,7 @@ function mapSubscription(
     group: {
       ...groupProgress(occurrences, now),
       total:
-        (SOLD_SUBSCRIPTION_STATUSES.has(status)
+        (wasSold(status, target?.rescheduleRequests?.[0]?.originStatus)
           ? schedulableSessionsOf(s)
           : null) ?? liveOccurrences(occurrences).length,
     },

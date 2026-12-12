@@ -46,7 +46,7 @@ function subscriptionRow(
       id: "appt-1",
       organizationId: null,
       _count: { occurrences: 0 },
-      rescheduleRequests: [],
+      rescheduleRequests: [] as unknown[],
       statusHistory: [],
       occurrences,
       payments: [],
@@ -106,4 +106,37 @@ it("a refunded session leaves the total, a delivered one counts as done", () => 
       subscriptionRow({ sessionsTotal: 4, sessionsRefunded: 1 }, [delivered]),
     ),
   ).toEqual({ total: 3, completed: 1 });
+});
+
+it("a sold plan parked at PENDING by an open whole-booking move keeps its sold sessions", () => {
+  const row = subscriptionRow(
+    { sessionsTotal: 4, sessionsRefunded: 0, status: "PENDING" },
+    [],
+  );
+  // The reader's open-proposal shape: the move the expert has not answered yet.
+  row.appointment.rescheduleRequests = [
+    {
+      id: "rr-1",
+      status: "PENDING",
+      reason: null,
+      round: 1,
+      expiresAt: new Date(NOW.getTime() + 24 * HOUR),
+      originStatus: "APPROVED",
+      initiatorRole: "CONSULTEE",
+      initiatedById: "u-l",
+      proposedTimes: [],
+    },
+  ];
+  expect(groupOf(row)).toEqual({ total: 4, completed: 0 });
+});
+
+it("a PENDING request with no move was never sold, so it counts no sessions", () => {
+  expect(
+    groupOf(
+      subscriptionRow(
+        { sessionsTotal: 4, sessionsRefunded: 0, status: "PENDING" },
+        [],
+      ),
+    ),
+  ).toEqual({ total: 0, completed: 0 });
 });
