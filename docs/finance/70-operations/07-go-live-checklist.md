@@ -4,7 +4,7 @@ type: how-to
 band: 70-operations
 audience: sde3
 status: live
-last-reviewed: 2026-12-10
+last-reviewed: 2026-12-13
 ---
 
 # Money go-live checklist
@@ -166,7 +166,7 @@ The owner's booking gate of 3 Dec 2026 (classes and paid plans are not promoted 
 
 - Before the live keys go in, [Gate 1](#gate-1-a-separate-production-database-before-the-live-razorpay-keys) is met and the daily ops digest reads clean ([Part 3](#part-3-the-daily-ops-digest-reads-clean)). Live collection keys are what turn a standing config skip into a page, except the expected GST skips while `PLATFORM_GSTIN` is unset.
 - Before the live keys go in, the payment alerts in [1.7](#17-sentry-alerts-for-payments) exist and each has sent its test notification, so the first live failure reaches a person.
-- `RAZORPAY_KEY_ID` and `RAZORPAY_SECRET` hold the live pair (`rzp_live_...`). `NEXT_PUBLIC_RAZORPAY_KEY_ID` holds the same key id. A secret is never given a `NEXT_PUBLIC_` prefix.
+- `RAZORPAY_KEY_ID` and `RAZORPAY_SECRET` hold the live pair (`rzp_live_...`). `NEXT_PUBLIC_RAZORPAY_KEY_ID` holds the same key id. A secret is never given a `NEXT_PUBLIC_` prefix. The live values are set on the production context only; every other context keeps the test pair ([9.1, item 4](#91-mandatory-at-go-live)).
 - `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION` is deleted from production. While it is unset, `lib/payments/core/razorpay.ts` throws `RAZORPAY_TEST_KEY_IN_PRODUCTION` at boot if a test key ever reaches production; set to `true` it only logs, which is for a pre-launch deploy that must not move money.
 - `RAZORPAY_WEBHOOK_SECRET` holds the live payment-webhook secret.
 - `PLATFORM_GSTIN` holds the platform's GSTIN as soon as GST registration is granted. Until then `heal-consumer-invoices`, `gst-outward-register-export`, `irp-uploader` and `settle-invoice-accruals` record a config skip on every run (reason `PLATFORM_GSTIN not configured`), and checkout mints no consumer tax invoice. These skips are expected: the digest lists them as a note and `/api/health/jobs` does not page on them. After setting it and redeploying, run `heal-consumer-invoices` from the System Jobs page and confirm its row is `completed`, then confirm `/api/health/jobs` no longer lists any of the four under `configSkips`. From then on any config skip pages. A malformed or other-state value fails these runs instead of skipping them.
@@ -497,8 +497,8 @@ Email and in-app notifications do not move money, but a wrong cutover silently d
 
 - [ ] Both sending subdomains, `mail.familiarisenow.com` and `news.familiarisenow.com`, show as verified in Resend (region `ap-northeast-1`), with the DKIM, return-path MX, SPF and `rsend` CNAME records live in Netlify DNS ([Domains and DNS records](../../deployment/README.md#domains-and-dns-records)).
 - [ ] The one Svix webhook, `https://<production-host>/api/webhooks/resend`, is enabled and subscribed to exactly `email.sent`, `email.delivered`, `email.delivery_delayed`, `email.bounced`, `email.complained`, `email.failed`, `email.suppressed`, `domain.updated` and `domain.deleted` (set 2026-11-07). Its signing secret is stored as `RESEND_WEBHOOK_SECRET` in the production context. Check this in the dashboard or with `mcp__resend__list-webhooks`, not from the code: the handler also understands `contact.*` and `domain.created`, but the app does not use Resend Contacts, so those are deliberately not subscribed.
-- [ ] Vendor-side settings match this list. The code cannot show them, and they drifted unnoticed before 2026-11-07. Check the webhook events above, Novu Production HMAC on the In-App integration (4.2), the DMARC report-authorisation TXT `familiarisenow.com._report._dmarc` on `practitionist.com` (`v=DMARC1`), Netlify's "contains secret values" flag on `RESEND_API_KEY`, `NOVU_DEVELOPMENT_KEY` and `NOVU_PRODUCTION_KEY`, no stale `RESEND_API_KEY` in the `dev` context, and a sending-only Resend key for the app.
-- [ ] Resend is on a plan that fits launch volume. The Free plan stops sending at 100 emails a day ([Resend billing guardrails](../../../.claude/skills/billing-guardrails/references/resend.md)).
+- [ ] Vendor-side settings match this list. The code cannot show them, and they drifted unnoticed before 2026-11-07. Check the webhook events above, Novu Production HMAC on the In-App integration (4.2), the DMARC report-authorisation TXT `familiarisenow.com._report._dmarc` on `practitionist.com` (`v=DMARC1`), Netlify's "contains secret values" flag on `RESEND_API_KEY`, `NOVU_DEVELOPMENT_KEY` and `NOVU_PRODUCTION_KEY`, a `dev` context that holds only the non-production `RESEND_API_KEY`, and a sending-only production Resend key restricted to the mail domain ([9.1, item 2](#91-mandatory-at-go-live)).
+- [ ] Resend is on Pro before `EMAIL_DELIVERY_MODE=live` ([9.1, item 2](#91-mandatory-at-go-live)). The Free plan stops sending at 100 emails a day ([Resend billing guardrails](../../../.claude/skills/billing-guardrails/references/resend.md)).
 - [ ] Then flip `EMAIL_DELIVERY_MODE=live` ([Part 3](#part-3-the-daily-ops-digest-reads-clean)). Until it is live, mail to outside recipients is held as `DEAD_LETTER` `held:pre-launch`.
 
 ### 4.2 Novu Production at the release promotion
@@ -544,6 +544,83 @@ Stuck work lists a capture no booking can take from its `ParkedCapture` row. A c
 4. [ ] Run the backfill again: a capture the old code parked between step 2 and the deploy wrote only its finding, and this run gives it its row.
 5. [ ] Verify that no finding is left without a row; expect `0`: `SELECT count(*) FROM "SystemEvent" e WHERE e."correlationId" LIKE 'unapplied-capture:%' AND e."context" ? 'reason' AND NOT EXISTS (SELECT 1 FROM "ParkedCapture" p WHERE p."gatewayPaymentId" = substring(e."correlationId" FROM 19));`
 
+## Part 9: dev and production use separate vendor accounts
+
+Production must not share a vendor account, key or bucket with previews, the `dev` branch deploy or a laptop, because a value on Netlify's `all` context is a value on production and a destructive sweep or a leaked laptop key then reaches real data. The rule is one variable name with one value per Netlify context, never a suffixed name; the context table and the three separations that are already done or being applied (R2, Upstash and Netlify hygiene), each with its verify command, are in [the vendor environment reference](../../deployment/vendor-environment-separation.md). Supabase's two projects are in [the database environment facts](../../deployment/database-environment-facts.md). The owner decided this on 12 December 2026 ([decision record](../../decisions/2026-12-12-dev-and-production-use-separate-vendor-accounts.md)).
+
+Everything below is an owner step, because each changes a live vendor setting: the agent prepares, reads back the Netlify contexts with the names-only command in the reference page (never a value), and verifies. The items are numbered in the order they fall in [the go-live sequence](../../../.claude/skills/go-live/SKILL.md#the-ordered-sequence), and each says which step it belongs to.
+
+### 9.1 Mandatory at go-live
+
+1. **New production `BETTER_AUTH_SECRET` and `AUTH_CONFIG_ENCRYPTION_KEY`. Owner. With sequence step 2, and before any real operator enrols two-factor sign-in.**
+   - [ ] Generate a fresh production value for each. `AUTH_CONFIG_ENCRYPTION_KEY` is 64 hexadecimal characters (`openssl rand -hex 32`, checked by `parseKey` in `lib/sso/secret-crypto.ts`).
+   - [ ] On the production context only, set `BETTER_AUTH_SECRET` to the new value and `BETTER_AUTH_SECRETS` to `2:<new>,1:<current>`: the first entry signs and encrypts and later entries only decrypt (`cookieSigningSecret` in `lib/auth/session-cookie.ts`), so a two-factor secret already sealed under the current value still decrypts. The non-production contexts keep the current `BETTER_AUTH_SECRET`, which the dev seed and `npm run qa:totp` derive their codes from.
+   - [ ] Confirm the production database holds no organisation sign-in configuration to re-encrypt: `SELECT count(*) FROM "SsoProvider" WHERE "oidcConfig" IS NOT NULL;` returns `0`. If it does not, set the current key as `AUTH_CONFIG_ENCRYPTION_KEY_PREVIOUS` and run `scripts/rotate-sso-secret-key.ts` ([rotation runbook 9.2](../../maintenance/09-secret-rotation-runbook.md)).
+   - [ ] Expect every email link already signed under the old `BETTER_AUTH_SECRET` (newsletter confirm and unsubscribe, calendar and support links) to stop verifying, because those keys derive from `BETTER_AUTH_SECRET` itself and have no grace slot. That is harmless before real mail goes out.
+   - **Verify:** the names-only read shows `BETTER_AUTH_SECRET` and `AUTH_CONFIG_ENCRYPTION_KEY` with a production row and a non-production row and no `all` row, and `BETTER_AUTH_SECRETS` on `production` only. Then one production sign-in and one TOTP sign-in by a real operator succeed. Do not drop the old `BETTER_AUTH_SECRETS` entry in the same sitting; retiring it is a later rotation ([runbook 9.2](../../maintenance/09-secret-rotation-runbook.md)).
+   - **Why:** the secret decrypts two-factor secrets and signs email links, so a leaked laptop or preview build must not reach production's. Vendor: [Better Auth options](https://www.better-auth.com/docs/reference/options) (`secrets` is a versioned list; the docs say nothing about sharing across environments).
+
+2. **A production Resend key restricted to the mail domain, Resend Pro, and live mode on production only. Owner. With sequence step 5; the key before the first real mail and Pro before `EMAIL_DELIVERY_MODE=live`.**
+   - [ ] Create a second API key, `familiarise-production`, with sending access restricted to `mail.familiarisenow.com`, and set it as `RESEND_API_KEY` on the production context only. The current key (`practitionist`) stays on every other context, so a laptop's key can no longer send from the production domain or mix its logs into production's. Keep one Resend team and the same two verified domains and one webhook ([4.1](#41-resend-domains-and-webhook)).
+   - [ ] Move the team to Resend Pro before live mode. The Free plan allows 100 emails a day and 3,000 a month for the whole team, so dev or CI mail can starve production (a test run burned the quota on 1 December 2026); Pro allows 50,000 a month with no daily cap.
+   - [ ] Set `EMAIL_DELIVERY_MODE=live` on the production context only. Any other value, or no value, holds mail to addresses outside `familiarisenow.com` and `EMAIL_ALLOWLIST` (`heldRecipientDomain` in `lib/email/delivery-guard.ts`), and never set it on `all`.
+   - **Verify:** the names-only read shows `RESEND_API_KEY` with a production row and a non-production row, and `EMAIL_DELIVERY_MODE` on `production` only. The Resend dashboard shows `familiarise-production` as last used after one production send and `practitionist` unused by production. The ops digest's "Settings" line reads `EMAIL_DELIVERY_MODE: live` ([Part 3](#part-3-the-daily-ops-digest-reads-clean)). A preview's mail to an outside address is still held as `DEAD_LETTER` `held:pre-launch`.
+   - **Caution:** the newsletter sender is `newsletter@news.familiarisenow.com` (`SENDERS` in `lib/email/config.ts`), and a key restricted to one domain cannot send from the other. See the open question in 9.4 before the first newsletter send.
+   - **Vendor:** [Resend API keys](https://resend.com/docs/dashboard/api-keys/introduction) (several keys to isolate actions, a key can be restricted to one domain; the page does not mention environments, so per-environment keys are our inference) and [pricing](https://resend.com/pricing).
+
+3. **Supabase Pro. Owner. Before sequence step 7, because the production project's backup posture must be recorded before the live keys ([Gate 1](#gate-1-a-separate-production-database-before-the-live-razorpay-keys)).**
+   - [ ] Move the production project to the Pro plan, which adds daily backups kept for 7 days. The Free plan has none.
+   - [ ] Record the backup posture in the cutover issue, and prove a restore once: the `pg_dump` routine is rehearsal 5 in [the cutover rehearsals](../../prisma/08-cutover-rehearsals.md).
+   - **Verify:** the dashboard's Database, Backups page lists a daily backup the day after the upgrade. The dev project's plan is an open question (9.4); never switch on point-in-time recovery or a larger compute without confirming the monthly line ([facts](../../deployment/database-environment-facts.md)).
+   - **Vendor:** Supabase [managing environments](https://supabase.com/docs/guides/deployment/managing-environments) (separate projects for staging and production), [billing](https://supabase.com/docs/guides/platform/billing-on-supabase), [compute](https://supabase.com/docs/guides/platform/manage-your-usage/compute) and [pricing](https://supabase.com/pricing).
+
+4. **Razorpay live keys and webhook secret on the production context only. Owner. Sequence step 7, with [1.2](#12-keys-and-the-test-key-guard).**
+   - [ ] In one sitting, move every Razorpay name off `all`: production gets the live values and every other context keeps the test values. The names are `RAZORPAY_KEY_ID`, `RAZORPAY_SECRET`, `NEXT_PUBLIC_RAZORPAY_KEY_ID` and `RAZORPAY_WEBHOOK_SECRET`. The RazorpayX names, `ENABLE_LIVE_PAYOUTS` and `RAZORPAYX_EGRESS_PROXY_URL` are production-only names and are never set elsewhere.
+   - [ ] Delete `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION` from every context, in the same change as the live keys.
+   - [ ] Register the live webhook URL in the Live-mode dashboard and keep the test URL in Test mode (1.3).
+   - **Verify:** the names-only read shows no Razorpay name on `all` and no `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION` at all. Production boots without `RAZORPAY_TEST_KEY_IN_PRODUCTION` (`lib/payments/core/razorpay.ts`), a deploy preview still opens checkout with a `rzp_test_` key, and the live ₹1 tests in [1.6](#16-proof-for-collection-the-live-1-tests) pass.
+   - **Vendor:** Razorpay [Test and Live modes](https://razorpay.com/docs/payments/dashboard/test-live-modes/) (a separate set of API keys for each mode, and test data never appears in live) and [webhooks](https://razorpay.com/docs/webhooks/) (URLs can be set separately for Live and Test, up to 30 URLs).
+
+5. **A new production Stream app, with the current app becoming the development app. Owner for the dashboard, agent for the scripts. Sequence step 12, before any real learner or expert is invited.**
+   - [ ] In the Stream dashboard, create a new app in production mode, which disables destructive dashboard actions.
+   - [ ] Split the three Stream names off `all` in one sitting: production gets the new app's `STREAM_API_KEY`, `STREAM_API_SECRET` and `NEXT_PUBLIC_STREAM_API_KEY`; every other context keeps the current app's values, so no laptop's `.env` and no preview changes. The public key is inlined at build, so rebuild production.
+   - [ ] With the new keys in the shell, run `npx tsx scripts/stream/ensure.ts --apply --routes-are-deployed`. It sets the app settings, the `default` call-type grants, the messaging grants, reminders, and hardens the call types in `UNUSED_CALL_TYPES` (`livestream`, `audio_room`, `development`; `lib/stream/control-plane-contract.ts`).
+   - [ ] Add `audio_call` and `agent` to that hardening **(planned: a code change, not on `dev` yet)**. Today the contract does not name them, so `ensure.ts` leaves their grants alone, the daily drift check cannot see them, and a new app starts with `user` and `call_member` able to create calls and start recordings on `audio_call`. Merge the change first so `ensure.ts` closes them; otherwise the owner removes those grants by hand and reads both types back with the Stream tools.
+   - [ ] Create the first event hook in the dashboard, pointing at `https://familiarisenow.com/api/stream/webhooks`. A fresh app has none, and `scripts/stream/ensure-webhook-subscription.ts --apply` refuses to create a hook at a URL no existing hook delivers to; once one exists it creates the second product hook and reconciles both (`--check` exits 2 on drift).
+   - [ ] Delete or repoint the old app's hooks, so a call made from a preview no longer fires production's handler.
+   - [ ] Add the new public key to the production-key constant in the guard from the parked pull request "fix(stream): refuse the production Stream key outside production", merge it, and rebuild previews. The old app, which holds mostly orphaned mock data, is left alone as the development app.
+   - **Verify:** the names-only read shows the three names with a production row and a non-production row and no `all` row. `ensure.ts` as a dry run and `ensure-webhook-subscription.ts --check` report no drift against the new app, and the daily `stream-control-plane-drift` check reads clean. A test session on production reaches `/api/stream/webhooks`; a call created from a preview does not.
+   - **Vendor:** Stream [production and development mode](https://getstream.io/chat/docs/production_and_development_mode) (no page says one app per environment is required, so the split is our risk call) and [pricing](https://getstream.io/pricing/).
+
+### 9.2 Optional
+
+Each is the owner's choice; none blocks launch.
+
+1. **Move Cloudflare (R2 and Turnstile) from the personal account to a company account.** Owner decides at go-live; it is an ownership and continuity question, not a dev/prod one. A move changes the account-level `R2_S3_ENDPOINT`, needs new buckets in the new account with their objects copied and new bucket-scoped tokens, and replaces the Turnstile widget and its two keys (`NEXT_PUBLIC_TURNSTILE_SITE_KEY` is inlined at build, so rebuild). It is cheapest before launch, when the buckets hold little. Verify: the names-only read shows the new values, a recording and a product file open from production, and sign-up with the captcha works on production. Vendor: [R2 API tokens](https://developers.cloudflare.com/r2/api/tokens/) and [R2 pricing](https://developers.cloudflare.com/r2/pricing/) (10 GB free, 100,000 buckets included).
+2. **A separate non-production Google OAuth client.** Owner. Needed only if previews must offer Google sign-in, because each preview URL would have to be a registered redirect. The Google and GitHub client pairs are shared on every context today. Split `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` the same way as the other names. Verify: a Google sign-in works on `dev.familiarisenow.com` and on production. Vendor guidance for Google and GitHub OAuth clients was not read.
+3. **A 30-day expiry rule on the non-production R2 buckets only.** Owner, in the Cloudflare dashboard. It keeps test files from accumulating, at the cost that after 30 days a dev database row can name an object that is gone. Never put an age rule on a production bucket: retention there is the app's (`expire-recordings`), as [the Cloudflare guardrail](../../../.claude/skills/billing-guardrails/references/cloudflare.md) says. Verify: the rule is listed on the two non-production buckets and on neither production bucket. The vendor's lifecycle page was not read.
+4. **PostHog, production only, when it is built.** **(Planned: PostHog is not built.)** Set `NEXT_PUBLIC_POSTHOG_KEY` on the production context only and initialise it only when `NEXT_PUBLIC_SENTRY_ENVIRONMENT` is `production`, so dev events stay out of the production funnel and out of the free allowance. Vendor: [PostHog projects](https://posthog.com/docs/settings/environments) (a project is a silo of data; the free plan has one project) and [pricing](https://posthog.com/pricing) (1,000,000 events and 5,000 replays a month).
+
+### 9.3 Done or being applied now
+
+R2 (one bucket pair and one scoped token pair per environment), Upstash (one database per environment) and the Netlify hygiene corrections are being applied by the infra session. Their done-when checks are in [the reference page, section 3](../../deployment/vendor-environment-separation.md#3-done-or-being-applied-now); run them before go-live and tick:
+
+- [ ] R2: the four buckets exist, each token names only its own pair, production's `expire-recordings` lists zero orphans.
+- [ ] Upstash: no Redis name is on `all`, `familiarise-e2e` has a budget, and a preview does not move production's command count.
+- [ ] Hygiene: `NOVU_DEVELOPMENT_KEY` is off production, `BETTERSTACK_API_KEY` is on production only, `ERASURE_SALT` is on `branch-deploy`.
+
+### 9.4 Questions still open
+
+1. **The newsletter sender and a domain-restricted key.** The newsletter is sent from `news.familiarisenow.com` and the production key is restricted to `mail.familiarisenow.com`. Recommended: decide before the first newsletter send whether it uses a second restricted key or the production key is left unrestricted.
+2. **Supabase dev project.** Keep it in the same Pro organisation (about $10 a month more, never pauses) or move it to a separate free organisation (free, pauses after a week idle)?
+3. **Does a second Stream app cost extra?** The pricing page does not say; confirm in the dashboard before creating it.
+4. **Novu plan.** The pricing page lists 5 workflows on Free and 20 on Pro, yet each environment holds 16. Which plan is the account on?
+5. **Do previews need Google sign-in?** Answering yes makes optional item 2 worth doing.
+6. **Razorpay webhook secrets.** The vendor page confirms separate Live and Test webhook URLs but not separate secrets; confirm when the live webhook is created.
+7. **A laptop running background jobs.** `jobsMayRunHere()` (`lib/cron/dispatch-refusal.ts`) is true for a local `next dev` process, so a laptop holding production credentials could run the sweeps. With only non-production credentials in every `.env` this is safe. Recommended: add no code for it.
+
+Related issues: #3438 (the Stream app's orphaned data and the unhardened `audio_call` and `agent` call types).
+
 ## Where in code
 
 | Concern                                             | File                                                                                                           |
@@ -555,6 +632,9 @@ Stuck work lists a capture no booking can take from its `ParkedCapture` row. A c
 | Live-payout gate                                    | `lib/feature-flags.ts`, `lib/payments/payouts/payout-service.ts`, `lib/payments/payouts/org-payout-service.ts` |
 | Sandbox smoke                                       | `scripts/smoke/org-payout-sandbox-smoke.ts`                                                                    |
 | Novu sync and drift check                           | `scripts/novu/sync-workflows.ts`                                                                               |
+| Email delivery guard (live mode)                    | `lib/email/delivery-guard.ts`                                                                                  |
+| Stream configuration and hook scripts               | `scripts/stream/ensure.ts`, `scripts/stream/ensure-webhook-subscription.ts`                                    |
+| Auth secret list and encryption key                 | `lib/auth/session-cookie.ts`, `lib/sso/secret-crypto.ts`                                                       |
 
 ## Related
 
@@ -573,3 +653,4 @@ Stuck work lists a capture no booking can take from its `ParkedCapture` row. A c
 8. **A tax invoice and credit note from the ₹1 tests while unregistered.** Checkout mints neither while `PLATFORM_GSTIN` is unset; the invoice checks run once it is set.
 9. **Subscribing to whole webhook groups (`payment.*`, `payout.*`).** The subscription is the exact list in 1.3, checked against the dispatcher by a test.
 10. **Rolling back to test keys after live traffic.** Test keys cannot touch live payments; the rollback is 1.8, which keeps the live keys.
+11. **One Stream app, one R2 bucket pair and one Redis database for every environment until launch.** Each environment gets its own: R2 and Redis now, and a new production Stream app at go-live ([Part 9](#part-9-dev-and-production-use-separate-vendor-accounts)).
