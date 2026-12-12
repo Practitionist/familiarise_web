@@ -2,6 +2,8 @@
 
 This is a how-to for the owner. A pull request that adds a folder under `prisma/migrations` is checked on a database built from that pull request's own migrations before it merges, never on the dev project, which does not have the migration until after the merge. The rule and its reasons are in [the decision record](../decisions/2026-12-12-schema-pr-is-one-unit-checked-on-its-own-database.md). Until the Supabase Pro upgrade at go-live, the database is Postgres 17 on this Mac. At Pro it becomes a Supabase preview branch ([design](11-preview-branches-design.md)).
 
+CI's Build job already builds a throwaway database from the same migrations ([record](../decisions/2026-12-12-ci-build-on-a-throwaway-database.md)); this check adds a person looking at the screen.
+
 What this proves: the migrations apply to an empty database, every object they declare is present (`scripts/ci/check-db-sidecars.ts` runs for you), and the screens render and work on the seed data. What it does not prove: behaviour on live data, the Supabase transaction pooler, Supabase roles, or any money flow, because `.env` keeps its vendor keys. Do not run a payment or payout against this database.
 
 ## Steps
