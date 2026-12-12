@@ -255,6 +255,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
 
   const payments = await prisma.payment.findMany({
     where: { id: { in: [...netByPayment.keys()] } },
+    relationLoadStrategy: "join",
     select: {
       id: true,
       appointment: {
@@ -263,6 +264,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
           mentorship: { select: { mentorshipPlanId: true } },
           webinar: { select: { webinarPlanId: true } },
           class: { select: { classPlanId: true } },
+          trial: { select: { mentorshipPlanId: true } },
         },
       },
     },
@@ -280,6 +282,9 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
     } else if (a?.class?.classPlanId) {
       paidClassPlanIds.add(a.class.classPlanId);
       key = offeringStatKey("class", a.class.classPlanId);
+    } else if (a?.trial) {
+      // A paid trial earns for the plan it trials.
+      key = offeringStatKey("subscription", a.trial.mentorshipPlanId);
     }
     if (!key) continue;
     byPlan.set(key, (byPlan.get(key) ?? 0) + (netByPayment.get(p.id) ?? 0));

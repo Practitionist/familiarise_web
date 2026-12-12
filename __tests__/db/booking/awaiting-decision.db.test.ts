@@ -764,8 +764,8 @@ describe("a plan with parked sessions", () => {
       opsStep: labels.timeline.includes("Our team decides 2 sessions"),
       completedStep: labels.timeline.includes("Completed"),
     }).toEqual({
-      // Two parked sessions are over but not done; one is still ahead.
-      learnerProgress: { total: 3, completed: 0 },
+      // The list counts the 4 sessions sold, as the page does; the 2 parked ones are over but not done.
+      learnerProgress: { total: 4, completed: 0 },
       parkedRows: { learnerList: 2, page: 2, staffDrawer: 2 },
       nextSession: true,
       opsStep: true,
