@@ -88,6 +88,12 @@ export const RescheduleSlotIdsSchema = z
 /** Returning one subscription session to the plan; the path names the session, so the body carries nothing. */
 export const SessionReturnSchema = z.object({}).strict();
 
+/** The expert dropping one plan session back to the plan: whether the confirm they saw named a strike. */
+export const SessionDropSchema = z
+  .object({ acceptsStrike: z.boolean() })
+  .strict();
+export type SessionDropBody = z.infer<typeof SessionDropSchema>;
+
 /** A free rebook of an incident-voided 1:1: the new start; its length is the voided session's. */
 export const IncidentRebookSchema = z
   .object({ startsAt: z.string().datetime({ offset: true }) })
