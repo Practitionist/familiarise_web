@@ -2,7 +2,7 @@
 type: explanation
 audience: intern
 status: live
-last-reviewed: 2026-12-11
+last-reviewed: 2026-12-12
 ---
 
 # The environment split: what differs between local, previews, the branch deploy and production
@@ -75,15 +75,17 @@ npm run qa:totp -- qa-admin-1@qa.familiarise.invalid
 
 Because local checkouts, previews and the `dev` branch deploy share the dev database and one `BETTER_AUTH_SECRET`, re-running the seed or the repair with any other secret re-encrypts these three rows with the wrong key, and TOTP sign-in then fails on every one of them with a 500 (`invalid tag` in the function log). Production holds no QA operator. If the code is fresh and still rejected, the stored row has drifted from the seed derivation, which section 5 explains.
 
+Two more facts matter when a QA run signs up a new account. Email codes cannot be read back from the database: Better Auth stores both the verification identifier and the one-time code hashed (`verification.storeIdentifier` and `emailOTP.storeOTP` in `lib/auth.ts`), so the `Verification` table holds a SHA-256 hash and an attempt count, and the outbox mail that the pre-launch guard holds (`DEAD_LETTER`, `held:pre-launch`) carries a placeholder body. A QA brief must not tell an agent to read the code from either place. And an agent that needs QA onboarding rows on `familiarise-dev` may write data there through the Supabase MCP without a prompt, because the SQL hook allows `INSERT`, `UPDATE`, `DELETE` and `MERGE` on that project only (`prisma/AGENTS.md`, rule 7); a column or constraint is never created that way. The full list of such facts, with the vendor pages they came from, is `docs/deployment/database-environment-facts.md`.
+
 A worked example. Asha, an intern, needs to check that a staff member can see the support inbox on the preview for her pull request. She signs in as `qa-staff-1@qa.familiarise.invalid` with the operator password, and lands straight in the back office because the preview's Sentry environment is `preview`. Next she needs to check the "Reset 2FA" flow, so she signs out and signs in as `qa-admin-1@qa.familiarise.invalid`. This time the sign-in answers with a TOTP challenge. She runs `npm run qa:totp -- qa-admin-1@qa.familiarise.invalid`, sees `482913 (17s left)`, and types it in. If the timer had shown two seconds, she would wait for the next code rather than race it.
 
 ## 5. How the seed derives the TOTP secret
 
-The seed never stores a published or constant secret. For each TOTP operator, `deriveSeedOperatorTotpSecret()` in `prisma/seedFiles/seed-two-factor.ts` computes an HMAC-SHA256 of `seed-operator-2fa:totp:<lower-cased email>` keyed with `BETTER_AUTH_SECRET`, and `buildSeedOperatorTwoFactorRow()` encrypts that secret and ten derived backup codes the same way Better Auth does. Only someone who already holds the deployment's auth secret can compute a code, so knowing the operator password and reading this page is still not enough to sign in.
+The seed refuses the production project outright, and on a Supabase URL it demands that `SEED_TARGET_CONFIRM` equals the project ref in `DATABASE_URL` (`seedTargetRefusal()` in `prisma/seedFiles/seed-target.ts`), so a seed cannot be pointed at the wrong project by a host that every project in the region shares. The seed never stores a published or constant secret. For each TOTP operator, `deriveSeedOperatorTotpSecret()` in `prisma/seedFiles/seed-two-factor.ts` computes an HMAC-SHA256 of `seed-operator-2fa:totp:<lower-cased email>` keyed with `BETTER_AUTH_SECRET`, and `buildSeedOperatorTwoFactorRow()` encrypts that secret and ten derived backup codes the same way Better Auth does. Only someone who already holds the deployment's auth secret can compute a code, so knowing the operator password and reading this page is still not enough to sign in.
 
 The seed (`prisma/seedFiles/1a-create-users.ts`) writes that row with the update `seedOperatorEnrolmentUpdate()` builds for every TOTP operator, whether it created the user in this run or the user already existed. The write is one upsert keyed on the user, so it replaces a secret that someone minted by enrolling by hand, sets `twoFactorEnabled`, and clears the failed-attempt counter and the lock.
 
-The live rows drifted once: three accounts had been enrolled by hand through the setup page, which stores Better Auth's own random secret (144 hex characters stored, against 208 for the seed's), and the seed used to skip existing users. `scripts/auth/repair-qa-operator-2fa.ts` puts them back. It is a dry run unless you pass `--apply`, and it refuses any address other than a `qa-admin-N` or `qa-staff-N` account on the QA domain outside the exemption list, so it cannot touch a real operator. Only the owner runs it with `--apply`, because the database is production's.
+The live rows drifted once: three accounts had been enrolled by hand through the setup page, which stores Better Auth's own random secret (144 hex characters stored, against 208 for the seed's), and the seed used to skip existing users. `scripts/auth/repair-qa-operator-2fa.ts` puts them back. It is a dry run unless you pass `--apply`, and it refuses any address other than a `qa-admin-N` or `qa-staff-N` account on the QA domain outside the exemption list, so it cannot touch a real operator. Only the owner runs it with `--apply`, because it writes the `familiarise-dev` database that every local checkout, preview and the branch deploy share.
 
 ## 6. Owner steps
 

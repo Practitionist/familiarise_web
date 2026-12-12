@@ -108,21 +108,26 @@ Do not add `IF NOT EXISTS`: after a failed run it would keep the invalid index.
 
 ## The release build's database in CI
 
-The `build` job of `ci.yaml` (release runs only) runs `next build`, which
-prerenders pages that query the database. It reads no hosted database. It starts
-the same throwaway `postgres:17` container as the `checks` job (the composite
-action `.github/actions/postgres-17`, phases `start` and `wait`), runs
-`prisma migrate deploy` from the pull request's own migrations, drops every
-`DATABASE_URL`, `DIRECT_URL` and `SHADOW_DATABASE_URL` line from the decoded
-`ENV_FILE`, appends the container's two URLs and builds. A migration and the
-code that reads it are therefore built together before either is merged. The
-container is empty apart from the history: a prerendered page reads zero rows or
-its fallback (`readActiveFeeSchedule`, `ensurePlatformCancellationPolicy`), which
-is enough to prove that every column and table it names exists. The repository
-`DATABASE_URL` and `DIRECT_URL` secrets stay with `db-live-drift.yml`,
-`race-condition-tests.yml` and `db-migrate.yml`. Netlify's own builds still
-prerender against dev or prod behind the build check below. The decision is
-`docs/decisions/2026-12-12-ci-build-on-a-throwaway-database.md`.
+The `build` job of `ci.yaml` (release runs only) runs `next build`, which prerenders pages that query the database. It reads no hosted database. A migration and the code that reads it are therefore built together before either is merged.
+
+**Keep these steps of the `build` job, in this order, and change them only together:**
+
+1. `Start Postgres 17` and `Wait for Postgres`: both call the composite action `.github/actions/postgres-17` (phases `start` and `wait`), the same throwaway `postgres:17` container the `checks` job uses. Never replace it with a `services:` block, because one registry's anonymous pull quota fails the job.
+2. `Build the database from the migration history`: runs `prisma migrate deploy` from the pull request's own migrations, with `DATABASE_URL` and `DIRECT_URL` set in the step to the container (`localhost:5432/ci`), and sets the database time zone to UTC.
+3. `Load environment`: writes `.env` from `secrets.ENV_FILE` with every `DATABASE_URL`, `DIRECT_URL` and `SHADOW_DATABASE_URL` line removed (`grep -Ev`), then appends the container's two URLs. Dotenv keeps the last value, so the appended pair must stay after the filtered file.
+
+**Never put a hosted database URL in the `build` job.** Do not reference `secrets.DATABASE_URL` or `secrets.DIRECT_URL` there, do not paste a Supabase URL into a step, and do not move the `Load environment` step before `Build the database from the migration history`. Those secrets belong to `db-live-drift.yml`, `race-condition-tests.yml` and `db-migrate.yml`, and a `build` job that read them would prerender against the dev project and fail on every pull request that adds a column. A new step that needs a database in this job uses the container's URLs.
+
+**Verify the wiring** from the repository root after any edit to `ci.yaml`. Both commands must print nothing:
+
+```bash
+awk '/^  build:/,/^  test-and-build:/' .github/workflows/ci.yaml | grep -nE 'secrets\.(DATABASE_URL|DIRECT_URL)'
+awk '/^  build:/,/^  test-and-build:/' .github/workflows/ci.yaml | grep -nE 'postgres(ql)?://' | grep -v 'localhost:5432/ci'
+```
+
+The first finds a repository database secret in the job; the second finds a connection string that is not the container's. No test pins this wiring, so these two commands, and a green `Build` job in a dispatched run, are the check.
+
+The container holds only the history, so a prerendered page reads zero rows or its fallback (`readActiveFeeSchedule`, `ensurePlatformCancellationPolicy`). That is enough to prove that every column and table the page names exists. Netlify's own builds still prerender against dev or prod behind the build check below. The decision is `docs/decisions/2026-12-12-ci-build-on-a-throwaway-database.md`.
 
 ## The build check on Netlify
 
