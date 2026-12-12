@@ -216,8 +216,12 @@ the first session alike (`classSeatQuote` in `lib/booking/seat-leave.ts`):
 each remaining session at its own notice, delivered sessions not at all. Only a
 webinar seat obeys the host's `refundWindowHours` (409 `REFUND_WINDOW_CLOSED`);
 a class seat neither reads nor stamps it. What a class seat is sold, live
-sessions ahead plus misses still owed a make-up, is `classSessionsSold` in
-`lib/booking/class-enrolment.ts`, shared by the quote and the checkout.
+sessions ahead plus misses still owed a make-up whatever their time, is
+`classSessionsSold` in `lib/booking/class-enrolment.ts`, shared by the quote
+and the checkout, and the checkout stores the numbers on the seat
+(`AppointmentParticipant.sessionsSold`). Every refund and holding reader reads
+that list; a paid class seat with none is refused with `SEAT_SESSIONS_UNKNOWN`,
+never guessed from its join time.
 
 ## 5. Refunds travel on three rails, and the rail is named before the click
 
