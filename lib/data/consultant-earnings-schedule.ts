@@ -1,0 +1,109 @@
+import "server-only";
+
+import { EarningStatus, PayoutStatus } from "@prisma/client";
+import { z } from "zod";
+import prisma from "@/lib/prisma";
+import {
+  SCHEDULE_PLAN_TYPES,
+  type EarningsScheduleRow,
+} from "@/lib/dashboard/earnings-schedule";
+import { sumPaise } from "@/lib/payments/utils/money";
+
+/** Paid and refunded earnings stay on the schedule this long after they settled. */
+export const SCHEDULE_SETTLED_DAYS = 90;
+
+const rawRowSchema = z.object({
+  planType: z.enum(SCHEDULE_PLAN_TYPES),
+  planId: z.string().nullable(),
+  title: z.string().nullable(),
+  appointmentId: z.string().nullable(),
+  startedOn: z.date().nullable(),
+  ordinal: z.number().int().nullable(),
+  status: z.nativeEnum(EarningStatus),
+  holdUntilAt: z.date().nullable(),
+  wasPaid: z.boolean(),
+  payoutStatus: z.nativeEnum(PayoutStatus).nullable(),
+  disputeHold: z.boolean(),
+  sharePaise: z.bigint(),
+  refundedPaise: z.bigint(),
+  paidAt: z.date().nullable(),
+});
+
+/**
+ * Every earning of one expert, personal and organisation-funded (one payout
+ * carries both), summed per booking, part and state in one statement: every
+ * unsettled earning, and the paid or refunded ones of the last 90 days.
+ */
+export async function readEarningsSchedule(
+  expertProfileId: string,
+  now: Date,
+): Promise<EarningsScheduleRow[]> {
+  const raw = await prisma.$queryRaw<unknown[]>`
+    SELECT
+      CASE WHEN a."classId" IS NOT NULL THEN 'class'
+           WHEN a."mentorshipId" IS NOT NULL OR t."id" IS NOT NULL THEN 'subscription'
+           WHEN a."webinarId" IS NOT NULL THEN 'webinar'
+           WHEN a."consultationId" IS NOT NULL THEN 'consultation'
+           WHEN dpp."id" IS NOT NULL THEN 'product'
+           ELSE 'other' END                                  AS "planType",
+      COALESCE(c."classPlanId", m."mentorshipPlanId", t."mentorshipPlanId",
+               w."webinarPlanId", con."consultationPlanId", dpp."productId")::text
+                                                             AS "planId",
+      COALESCE(cp."title", mp."title", tp."title", wp."title", conp."title",
+               dp."title")                                   AS "title",
+      pay."appointmentId"::text                              AS "appointmentId",
+      s."startedOn"                                          AS "startedOn",
+      e."cycleOrdinal"                                       AS "ordinal",
+      e."status"::text                                       AS "status",
+      e."holdUntilAt"                                        AS "holdUntilAt",
+      (e."paidAt" IS NOT NULL)                               AS "wasPaid",
+      po."status"::text                                      AS "payoutStatus",
+      (dh."held" IS NOT NULL)                                AS "disputeHold",
+      SUM(e."expertSharePaise")::bigint                      AS "sharePaise",
+      SUM(e."refundedSharePaise")::bigint                    AS "refundedPaise",
+      MAX(e."paidAt")                                        AS "paidAt"
+    FROM "ExpertEarnings" e
+    JOIN "Payment" pay                ON pay."id" = e."paymentId"
+    LEFT JOIN "Appointment" a         ON a."id" = pay."appointmentId"
+    LEFT JOIN "Class" c               ON c."id" = a."classId"
+    LEFT JOIN "ClassPlan" cp          ON cp."id" = c."classPlanId"
+    LEFT JOIN "Mentorship" m          ON m."id" = a."mentorshipId"
+    LEFT JOIN "MentorshipPlan" mp     ON mp."id" = m."mentorshipPlanId"
+    LEFT JOIN "Trial" t               ON t."appointmentId" = a."id"
+    LEFT JOIN "MentorshipPlan" tp     ON tp."id" = t."mentorshipPlanId"
+    LEFT JOIN "Webinar" w             ON w."id" = a."webinarId"
+    LEFT JOIN "WebinarPlan" wp        ON wp."id" = w."webinarPlanId"
+    LEFT JOIN "Consultation" con      ON con."id" = a."consultationId"
+    LEFT JOIN "ConsultationPlan" conp ON conp."id" = con."consultationPlanId"
+    LEFT JOIN "DigitalProductPurchase" dpp ON dpp."paymentId" = pay."id"
+    LEFT JOIN "DigitalProduct" dp     ON dp."id" = dpp."productId"
+    LEFT JOIN "ExpertPayout" po       ON po."id" = e."payoutId"
+    LEFT JOIN LATERAL (
+      SELECT MIN(o."startsAt") AS "startedOn"
+      FROM "AppointmentOccurrence" o
+      WHERE o."appointmentId" = a."id"
+        AND o."deletedAt" IS NULL
+        AND o."isTentative" = false
+    ) s ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT TRUE AS "held"
+      FROM "EarningsHold" h
+      WHERE h."expertEarningsId" = e."id"
+        AND h."releasedAt" IS NULL
+        AND h."reason" = 'DISPUTE'
+      LIMIT 1
+    ) dh ON TRUE
+    WHERE e."expertProfileId" = ${expertProfileId}::uuid
+      AND (e."status" NOT IN ('PAID', 'REFUNDED')
+           OR COALESCE(e."paidAt", e."updatedAt")
+              >= ${now}::timestamptz - make_interval(days => ${SCHEDULE_SETTLED_DAYS}::int))
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11`;
+  return raw.map((value) => {
+    const row = rawRowSchema.parse(value);
+    return {
+      ...row,
+      sharePaise: sumPaise(row.sharePaise),
+      refundedPaise: sumPaise(row.refundedPaise),
+    };
+  });
+}

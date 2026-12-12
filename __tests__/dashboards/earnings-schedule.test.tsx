@@ -1,0 +1,185 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * The "When you get paid" section: each earning's state, the day its hold ends
+ * and the Tuesday batch that takes it, in the payout zone; money that cannot be
+ * dated, or payouts that are not live, carry no date.
+ */
+
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  deriveEarningsSchedule,
+  type EarningsScheduleRow,
+} from "@/lib/dashboard/earnings-schedule";
+import { EarningsScheduleView } from "@/app/dashboard/consultant/[consultantId]/(features)/earnings/EarningsSchedule";
+
+// ₹12,000 mentorship, four weeks of one session, 20% fee: ₹9,600 in four ₹2,400 parts.
+const PART = 240_000;
+const WEEK_ONE_DATED = "2027-01-13T14:00:00.000Z"; // Wed; week one ended Wed 6 Jan 14:00 UTC
+const TUE_19_JAN_BATCH = new Date("2027-01-18T20:00:00.000Z");
+
+const row = (over: Partial<EarningsScheduleRow>): EarningsScheduleRow => ({
+  planType: "subscription",
+  planId: "plan_1",
+  title: "Career mentorship",
+  appointmentId: "appt_1",
+  startedOn: "2027-01-06T13:00:00.000Z",
+  ordinal: null,
+  status: "PENDING",
+  holdUntilAt: null,
+  wasPaid: false,
+  payoutStatus: null,
+  disputeHold: false,
+  sharePaise: PART,
+  refundedPaise: 0,
+  paidAt: null,
+  ...over,
+});
+
+const mentorship = (week1: Partial<EarningsScheduleRow>) => [
+  row({ ordinal: 0, holdUntilAt: WEEK_ONE_DATED, ...week1 }),
+  row({ ordinal: 1 }),
+  row({ ordinal: 2 }),
+  row({ ordinal: 3 }),
+];
+
+const derive = (
+  rows: EarningsScheduleRow[],
+  now: string,
+  livePayoutsEnabled = true,
+) =>
+  deriveEarningsSchedule({ rows, livePayoutsEnabled }, { now: new Date(now) });
+
+describe("deriveEarningsSchedule", () => {
+  it("dates a delivered week's hold and its Tuesday batch; later weeks carry no date", () => {
+    const [group] = derive(mentorship({}), "2027-01-10T10:00:00Z").groups;
+    expect(group.title).toBe("Career mentorship");
+    expect(group.lines.map((l) => [l.partLabel, l.state, l.label])).toEqual([
+      ["Week 1", "IN_HOLD", "Pending"],
+      ["Week 2", "NOT_DELIVERED", "Not delivered yet"],
+      ["Week 3", "NOT_DELIVERED", "Not delivered yet"],
+      ["Week 4", "NOT_DELIVERED", "Not delivered yet"],
+    ]);
+    const [week1, week2] = group.lines;
+    expect(week1.line).toBe(
+      "Available on Wed 13 Jan. Goes out in the weekly payout on Tue 19 Jan.",
+    );
+    expect(week1.availableOn).toEqual(new Date(WEEK_ONE_DATED));
+    expect(week1.expectedPayoutOn).toEqual(TUE_19_JAN_BATCH);
+    expect(week1.amountPaise).toBe(PART);
+    expect(week2.line).toBe(
+      "Week 2. You're paid 7 days after this week's sessions are delivered.",
+    );
+    expect(week2.expectedPayoutOn).toBeNull();
+  });
+
+  it("an available week goes out in the next Tuesday batch", () => {
+    const [week1] = derive(
+      mentorship({ status: "READY" }),
+      "2027-01-13T14:20:00Z",
+    ).groups[0].lines;
+    expect(week1.state).toBe("AVAILABLE");
+    expect(week1.line).toBe(
+      "Goes out in the weekly payout on Tue 19 Jan, or use Get paid now.",
+    );
+    expect(week1.expectedPayoutOn).toEqual(TUE_19_JAN_BATCH);
+  });
+
+  it("names a batched earning by its payout's status", () => {
+    const states = (["PENDING", "APPROVED", "PROCESSING"] as const).map(
+      (payoutStatus) =>
+        derive(
+          [row({ status: "BATCHED", payoutStatus })],
+          "2027-01-13T14:20:00Z",
+        ).groups[0].lines[0],
+    );
+    expect(states.map((l) => [l.state, l.label, l.line])).toEqual([
+      [
+        "IN_REVIEW",
+        "Being reviewed",
+        "Our team is checking this payout before it's sent.",
+      ],
+      ["APPROVED", "Approved", "Approved and waiting to be sent."],
+      ["ON_ITS_WAY", "On its way", "Sent to your bank"],
+    ]);
+  });
+
+  it("tells money taken back after a payout from money refunded before one", () => {
+    const lines = derive(
+      [
+        row({ appointmentId: "a1", status: "REFUNDED", wasPaid: true }),
+        row({ appointmentId: "a2", status: "REFUNDED", wasPaid: false }),
+      ],
+      "2027-01-13T14:20:00Z",
+    ).groups.map((g) => g.lines[0]);
+    expect(lines.map((l) => [l.state, l.label, l.line])).toEqual([
+      ["CLAWED_BACK", "Taken back", "Taken back after a refund."],
+      ["REFUNDED", "Refunded", "Refunded to the learner."],
+    ]);
+  });
+
+  it("nets refunds out of a line and sums rows that read the same line", () => {
+    const [line] = derive(
+      [
+        row({ status: "READY", sharePaise: 200_000, refundedPaise: 50_000 }),
+        row({ status: "READY", holdUntilAt: WEEK_ONE_DATED }),
+      ],
+      "2027-01-13T14:20:00Z",
+    ).groups[0].lines;
+    expect(line.amountPaise).toBe(150_000 + PART);
+  });
+
+  it("promises no date while payouts are not live", () => {
+    const schedule = derive(
+      [...mentorship({}), row({ appointmentId: "a2", status: "READY" })],
+      "2027-01-10T10:00:00Z",
+      false,
+    );
+    const lines = schedule.groups.flatMap((g) => g.lines);
+    expect(lines.every((l) => l.expectedPayoutOn === null)).toBe(true);
+    expect(lines.map((l) => l.line)).toEqual(
+      expect.arrayContaining([
+        "Available on Wed 13 Jan.",
+        "Reserved for you until payouts begin",
+      ]),
+    );
+    expect(schedule.minimumNote).toBeNull();
+  });
+
+  it("says when the available balance is below the minimum payout", () => {
+    const now = "2027-01-13T14:20:00Z";
+    expect(
+      derive([row({ status: "READY", sharePaise: 20_000 })], now).minimumNote,
+    ).toBe("Weekly payouts start once your available balance reaches ₹250.");
+    expect(
+      derive([row({ status: "READY", sharePaise: 25_000 })], now).minimumNote,
+    ).toBeNull();
+  });
+});
+
+it("renders the section with each line's state, amount and sentence", () => {
+  const html = renderToStaticMarkup(
+    <EarningsScheduleView
+      read={{
+        rows: mentorship({}).map((r) => ({
+          ...r,
+          startedOn: String(r.startedOn),
+        })),
+        livePayoutsEnabled: true,
+      }}
+      now={new Date("2027-01-10T10:00:00Z")}
+    />,
+  );
+  expect(html).toContain("When you get paid");
+  expect(html).toContain("Career mentorship");
+  expect(html).toContain("6 Jan 2027");
+  expect(html).toContain("₹2,400.00");
+  expect(html).toContain(
+    "Available on Wed 13 Jan. Goes out in the weekly payout on Tue 19 Jan.",
+  );
+  expect(html).toContain("Not delivered yet");
+  expect(html).toContain("Weekly payouts start once your available balance");
+});

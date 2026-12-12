@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 
 import { EmptyState } from "@/components/dashboard/DataCard";
+import { DashboardContent } from "@/components/dashboard/PageScaffold";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { useSession } from "@/lib/auth-client";
 import { EARNINGS_FETCH_CAP } from "@/lib/dashboard/earnings-state";
@@ -17,6 +18,7 @@ import {
   EarningsSummary,
   type EarningsResponse,
 } from "./EarningsBuckets";
+import { EarningsSchedule } from "./EarningsSchedule";
 
 /**
  * The query container behind the Summary and Activity tabs. One read, no
@@ -92,11 +94,17 @@ export function EarningsSummaryPanel({
 
   if (view === "activity") {
     return (
-      <EarningsActivity
-        consultantId={consultantId}
-        data={data}
-        isStale={isPlaceholderData}
-      />
+      <DashboardContent>
+        <EarningsSchedule
+          consultantId={consultantId}
+          isOwnDashboard={isOwnDashboard}
+        />
+        <EarningsActivity
+          consultantId={consultantId}
+          data={data}
+          isStale={isPlaceholderData}
+        />
+      </DashboardContent>
     );
   }
   let offeringStats: typeof stats.data | null | undefined;

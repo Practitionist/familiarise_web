@@ -1,0 +1,326 @@
+/**
+ * The "When you get paid" section of the consultant Earnings page: every
+ * earning, grouped by booking and part, with the state it is in and the day it
+ * goes out. Pure and Prisma-free (type-only imports), so the client and a jest
+ * pin both run it; `lib/data/consultant-earnings-schedule.ts` reads its input.
+ */
+
+import type { EarningStatus, PayoutStatus } from "@prisma/client";
+import type { Tone } from "@/lib/dashboard/money-state";
+import {
+  UNSENT_PAYOUT_WORDS,
+  deriveEarningPresentation,
+  nextPayoutBatchAt,
+  payoutDay,
+  weeklyPayoutLine,
+} from "@/lib/dashboard/earnings-state";
+import { MINIMUM_PAYOUT_TEXT } from "@/lib/dashboard/hold-copy";
+import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
+
+export const SCHEDULE_PLAN_TYPES = [
+  "class",
+  "subscription",
+  "webinar",
+  "consultation",
+  "product",
+  "other",
+] as const;
+export type SchedulePlanType = (typeof SCHEDULE_PLAN_TYPES)[number];
+
+/** One grouped row of the read: earnings of one booking, part and state, summed. */
+export interface EarningsScheduleRow {
+  planType: SchedulePlanType;
+  planId: string | null;
+  title: string | null;
+  appointmentId: string | null;
+  /** The booking's first live session; null when it has none. */
+  startedOn: Date | string | null;
+  /** `cycleOrdinal`: the 0-based subscription week; null for a whole booking. */
+  ordinal: number | null;
+  status: EarningStatus;
+  holdUntilAt: Date | string | null;
+  wasPaid: boolean;
+  payoutStatus: PayoutStatus | null;
+  disputeHold: boolean;
+  sharePaise: number;
+  refundedPaise: number;
+  paidAt: Date | string | null;
+}
+
+export interface EarningsScheduleRead {
+  rows: EarningsScheduleRow[];
+  livePayoutsEnabled: boolean;
+}
+
+export type ScheduleState =
+  | "NOT_DELIVERED"
+  | "IN_HOLD"
+  | "AWAITING_ORG"
+  | "AVAILABLE"
+  | "IN_REVIEW"
+  | "APPROVED"
+  | "ON_ITS_WAY"
+  | "PAID"
+  | "HELD"
+  | "CLAWED_BACK"
+  | "REFUNDED";
+
+export interface ScheduleLine {
+  /** The 0-based subscription week; null for a whole booking. */
+  ordinal: number | null;
+  /** "Week 2", or null for a whole booking. */
+  partLabel: string | null;
+  state: ScheduleState;
+  label: string;
+  tone: Tone;
+  line: string;
+  /** Share less refunds, never below 0. */
+  amountPaise: number;
+  /** The instant the hold ends, for money still in it. */
+  availableOn: Date | null;
+  /** The weekly batch that first takes it; null when no date can be promised. */
+  expectedPayoutOn: Date | null;
+}
+
+export interface ScheduleGroup {
+  key: string;
+  planType: SchedulePlanType;
+  title: string;
+  startedOn: Date | null;
+  lines: ScheduleLine[];
+}
+
+export interface EarningsSchedule {
+  groups: ScheduleGroup[];
+  /** Shown under the list while the available balance is below the minimum payout. */
+  minimumNote: string | null;
+}
+
+const toDate = (d: Date | string | null): Date | null =>
+  d === null ? null : new Date(d);
+const WEEK_HOLD_DAYS = PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP / 24;
+const FINISHED: ReadonlySet<ScheduleState> = new Set([
+  "PAID",
+  "CLAWED_BACK",
+  "REFUNDED",
+]);
+const STATE_ORDER: ScheduleState[] = [
+  "PAID",
+  "ON_ITS_WAY",
+  "APPROVED",
+  "IN_REVIEW",
+  "AVAILABLE",
+  "IN_HOLD",
+  "AWAITING_ORG",
+  "HELD",
+  "NOT_DELIVERED",
+  "CLAWED_BACK",
+  "REFUNDED",
+];
+
+export function scheduleStateOf(row: EarningsScheduleRow): ScheduleState {
+  switch (row.status) {
+    case "PENDING":
+      return row.holdUntilAt === null ? "NOT_DELIVERED" : "IN_HOLD";
+    case "PENDING_TRUST":
+      return "AWAITING_ORG";
+    case "READY":
+      return "AVAILABLE";
+    case "BATCHED":
+      // A failed, cancelled or returned payout hands its earnings back to the balance.
+      if (row.payoutStatus === "PENDING") return "IN_REVIEW";
+      if (row.payoutStatus === "APPROVED") return "APPROVED";
+      if (row.payoutStatus === "PROCESSING" || row.payoutStatus === "COMPLETED")
+        return "ON_ITS_WAY";
+      return "AVAILABLE";
+    case "HELD":
+      return "HELD";
+    case "PAID":
+      return "PAID";
+    case "REFUNDED":
+      return row.wasPaid ? "CLAWED_BACK" : "REFUNDED";
+  }
+}
+
+type Words = Pick<ScheduleLine, "label" | "tone" | "line" | "expectedPayoutOn">;
+
+function wordsFor(
+  state: ScheduleState,
+  row: EarningsScheduleRow,
+  partLabel: string | null,
+  now: Date,
+  live: boolean,
+): Words {
+  const existing = (status: EarningStatus): Words => {
+    const p = deriveEarningPresentation(
+      {
+        status,
+        holdUntilAt: row.holdUntilAt,
+        holds: row.disputeHold ? [{ reason: "DISPUTE" }] : [],
+        expertSharePaise: row.sharePaise,
+      },
+      { now, livePayoutsEnabled: live },
+    );
+    return {
+      label: p.label,
+      tone: p.tone,
+      line: p.line,
+      expectedPayoutOn: null,
+    };
+  };
+  switch (state) {
+    case "NOT_DELIVERED":
+      return partLabel
+        ? {
+            label: "Not delivered yet",
+            tone: "neutral",
+            line: `${partLabel}. You're paid ${WEEK_HOLD_DAYS} days after this week's sessions are delivered.`,
+            expectedPayoutOn: null,
+          }
+        : existing("PENDING");
+    case "IN_HOLD": {
+      const on = toDate(row.holdUntilAt);
+      if (!on || on <= now) return existing("PENDING");
+      const batch = nextPayoutBatchAt(on);
+      return {
+        label: "Pending",
+        tone: "neutral",
+        line: live
+          ? `Available on ${payoutDay(on)}. Goes out in the weekly payout on ${payoutDay(batch)}.`
+          : `Available on ${payoutDay(on)}.`,
+        expectedPayoutOn: live ? batch : null,
+      };
+    }
+    case "AVAILABLE":
+      return live
+        ? {
+            label: "Available",
+            tone: "info",
+            line: weeklyPayoutLine(now),
+            expectedPayoutOn: nextPayoutBatchAt(now),
+          }
+        : existing("READY");
+    case "IN_REVIEW":
+      return { ...UNSENT_PAYOUT_WORDS.PENDING, expectedPayoutOn: null };
+    case "APPROVED":
+      return { ...UNSENT_PAYOUT_WORDS.APPROVED, expectedPayoutOn: null };
+    case "ON_ITS_WAY":
+      return { ...UNSENT_PAYOUT_WORDS.PROCESSING, expectedPayoutOn: null };
+    case "PAID": {
+      const at = toDate(row.paidAt);
+      return {
+        label: "Paid",
+        tone: "success",
+        line: at ? `Paid on ${payoutDay(at)}.` : "Paid out to your bank",
+        expectedPayoutOn: null,
+      };
+    }
+    case "CLAWED_BACK":
+      return {
+        label: "Taken back",
+        tone: "caution",
+        line: "Taken back after a refund.",
+        expectedPayoutOn: null,
+      };
+    case "AWAITING_ORG":
+      return existing("PENDING_TRUST");
+    case "HELD":
+      return existing("HELD");
+    case "REFUNDED":
+      return existing("REFUNDED");
+  }
+}
+
+const GROUP_TITLE_FALLBACK = "Booking";
+
+/**
+ * Groups the read by booking, one line per part and state (rows that read the
+ * same line are summed), active bookings first by the soonest date, then
+ * finished ones by the latest payment.
+ */
+export function deriveEarningsSchedule(
+  read: EarningsScheduleRead,
+  opts: { now: Date },
+): EarningsSchedule {
+  const live = read.livePayoutsEnabled;
+  const groups = new Map<string, ScheduleGroup>();
+  const lastPaidMs = new Map<string, number>();
+  let availablePaise = 0;
+  for (const row of read.rows) {
+    const key = `${row.planType}:${row.planId ?? ""}:${row.appointmentId ?? ""}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        key,
+        planType: row.planType,
+        title: row.title ?? GROUP_TITLE_FALLBACK,
+        startedOn: toDate(row.startedOn),
+        lines: [],
+      };
+      groups.set(key, group);
+    }
+    const state = scheduleStateOf(row);
+    const partLabel = row.ordinal === null ? null : `Week ${row.ordinal + 1}`;
+    const words = wordsFor(state, row, partLabel, opts.now, live);
+    const amountPaise = Math.max(0, row.sharePaise - row.refundedPaise);
+    if (state === "AVAILABLE") availablePaise += amountPaise;
+    lastPaidMs.set(
+      key,
+      Math.max(lastPaidMs.get(key) ?? 0, toDate(row.paidAt)?.getTime() ?? 0),
+    );
+    const same = group.lines.find(
+      (l) =>
+        l.ordinal === row.ordinal && l.state === state && l.line === words.line,
+    );
+    if (same) {
+      same.amountPaise += amountPaise;
+      continue;
+    }
+    group.lines.push({
+      ordinal: row.ordinal,
+      partLabel,
+      state,
+      ...words,
+      amountPaise,
+      availableOn: state === "IN_HOLD" ? toDate(row.holdUntilAt) : null,
+    });
+  }
+
+  const soonest = (g: ScheduleGroup) =>
+    Math.min(
+      ...g.lines.map(
+        (l) =>
+          (l.expectedPayoutOn ?? l.availableOn)?.getTime() ??
+          Number.POSITIVE_INFINITY,
+      ),
+    );
+  const isActive = (g: ScheduleGroup) =>
+    g.lines.some((l) => !FINISHED.has(l.state));
+  const ordered = [...groups.values()];
+  for (const g of ordered) {
+    g.lines.sort(
+      (a, b) =>
+        (a.ordinal ?? -1) - (b.ordinal ?? -1) ||
+        STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state),
+    );
+  }
+  ordered.sort((a, b) => {
+    const activeA = isActive(a);
+    if (activeA !== isActive(b)) return activeA ? -1 : 1;
+    const byDate = activeA
+      ? soonest(a) - soonest(b)
+      : (lastPaidMs.get(b.key) ?? 0) - (lastPaidMs.get(a.key) ?? 0);
+    return (
+      (Number.isNaN(byDate) ? 0 : byDate) || a.title.localeCompare(b.title)
+    );
+  });
+
+  const dated = ordered.some((g) => g.lines.some((l) => l.expectedPayoutOn));
+  return {
+    groups: ordered,
+    minimumNote:
+      dated && availablePaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
+        ? `Weekly payouts start once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`
+        : null,
+  };
+}
