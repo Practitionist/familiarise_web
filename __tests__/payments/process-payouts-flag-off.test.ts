@@ -30,13 +30,23 @@ import { classifyEmptyRun } from "../../lib/payments/payouts/scheduled-runs";
 
 describe("process-payouts job — flag off is not a failure (#1757)", () => {
   it("flag off + 3 APPROVED → parked notice, no error", () => {
-    const v = classifyEmptyRun({ waiting: 3, livePayoutsEnabled: false });
+    const v = classifyEmptyRun({
+      waiting: 3,
+      livePayoutsEnabled: false,
+      payoutsStopped: false,
+    });
     expect(v.kind).toBe("parked");
     expect(v).toMatchObject({ notice: expect.stringContaining("3 APPROVED") });
   });
 
   it("flag on + 3 APPROVED + [] → failed", () => {
-    expect(classifyEmptyRun({ waiting: 3, livePayoutsEnabled: true })).toEqual({
+    expect(
+      classifyEmptyRun({
+        waiting: 3,
+        livePayoutsEnabled: true,
+        payoutsStopped: false,
+      }),
+    ).toEqual({
       kind: "failed",
       error:
         "3 APPROVED payouts waiting; processing lock held or RazorpayX balance short",
@@ -44,8 +54,25 @@ describe("process-payouts job — flag off is not a failure (#1757)", () => {
   });
 
   it("nothing waiting → ok regardless of the flag", () => {
-    expect(classifyEmptyRun({ waiting: 0, livePayoutsEnabled: false })).toEqual(
-      { kind: "ok" },
-    );
+    expect(
+      classifyEmptyRun({
+        waiting: 0,
+        livePayoutsEnabled: false,
+        payoutsStopped: false,
+      }),
+    ).toEqual({ kind: "ok" });
+  });
+
+  it("payouts stopped by an administrator + 3 APPROVED → parked notice, no error", () => {
+    expect(
+      classifyEmptyRun({
+        waiting: 3,
+        livePayoutsEnabled: true,
+        payoutsStopped: true,
+      }),
+    ).toEqual({
+      kind: "parked",
+      notice: "payouts stopped by an administrator; 3 APPROVED payout(s) wait",
+    });
   });
 });

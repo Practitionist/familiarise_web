@@ -13,6 +13,7 @@ import {
   processPendingOrgPayouts,
   type OrgBatchResult,
 } from "./org-payout-service";
+import { readPayoutControls } from "./payout-controls";
 
 export interface CreatePayoutBatchesRun {
   success: boolean;
@@ -21,6 +22,8 @@ export interface CreatePayoutBatchesRun {
   org: OrgBatchResult;
   failed: number;
   remaining: number;
+  /** Why the run minted less than it could: the stop switch, or the cap per payout leaving earnings for later. */
+  notice: string | null;
 }
 
 /**
@@ -53,6 +56,14 @@ export async function runCreatePayoutBatches(opts: {
         createdBy: opts.createdBy,
         pastDeadline,
       });
+      const notices = [
+        consultant.stopped
+          ? "payouts are stopped; the batch minted nothing more"
+          : null,
+        consultant.capSplits.payouts > 0
+          ? `the cap per payout left ${consultant.capSplits.leftPaise} paise of ${consultant.capSplits.payouts} expert(s) for a later payout`
+          : null,
+      ].filter((n): n is string => n !== null);
       return {
         success: true,
         batchId: consultant.batchId,
@@ -60,6 +71,7 @@ export async function runCreatePayoutBatches(opts: {
         org,
         failed: consultant.failed + org.failed,
         remaining: consultant.remaining + org.remaining,
+        notice: notices.length > 0 ? notices.join("; ") : null,
       };
     },
   );
@@ -73,6 +85,7 @@ export async function runCreatePayoutBatches(opts: {
 export function classifyEmptyRun(input: {
   waiting: number;
   livePayoutsEnabled: boolean;
+  payoutsStopped: boolean;
 }):
   | { kind: "ok" }
   | { kind: "parked"; notice: string }
@@ -82,6 +95,12 @@ export function classifyEmptyRun(input: {
     return {
       kind: "parked",
       notice: `live payouts disabled (ENABLE_LIVE_PAYOUTS); ${input.waiting} APPROVED payout(s) parked by design`,
+    };
+  }
+  if (input.payoutsStopped) {
+    return {
+      kind: "parked",
+      notice: `payouts stopped by an administrator; ${input.waiting} APPROVED payout(s) wait`,
     };
   }
   return {
@@ -136,12 +155,20 @@ export async function runProcessPayouts(opts: {
         const verdict = classifyEmptyRun({
           waiting,
           livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
+          payoutsStopped:
+            waiting > 0 && (await readPayoutControls(prisma)).payoutsStopped,
         });
         if (verdict.kind === "parked") notice = verdict.notice;
         if (verdict.kind === "failed") {
           lockFault = true;
           errors.push(verdict.error);
         }
+      }
+      const capWaits = results.flatMap((r) => (r.capWait ? [r.capWait] : []));
+      if (capWaits.length > 0) {
+        const caps = [...new Set(capWaits.flatMap((w) => w.caps))];
+        const totalPaise = capWaits.reduce((s, w) => s + w.amountPaise, 0);
+        notice = `${capWaits.length} approved payout(s) totalling ${totalPaise} paise wait for ${caps.join(" and ")}`;
       }
 
       const org = await processPendingOrgPayouts({

@@ -1,0 +1,822 @@
+/**
+ * Risk-gated automatic approval and the payout controls on real Postgres,
+ * through the doors that move the money: the batch, "Get paid now", a person's
+ * approval and the send. A minted payout is approved without a person only
+ * when no gate holds it; the cap per payout splits by whole earnings; the two
+ * daily caps hold an approved payout until the next IST day unless an
+ * administrator bypasses them for that payout; the stop switch holds minting
+ * and sending on both rails and rejects nothing; a paused expert is neither
+ * minted, approved nor sent; a missing settings row holds everything.
+ */
+import { randomUUID } from "node:crypto";
+import prisma from "../../../lib/prisma";
+import { seedConsultee, seedHost } from "./harness";
+
+jest.mock("../../../lib/redis", () => ({
+  ...jest.requireActual("../../../lib/redis"),
+  acquireLock: jest.fn(async () => "tok"),
+  releaseLock: jest.fn(async () => undefined),
+  isMockRedis: jest.fn(() => false),
+  checkRedisHealth: jest.fn(async () => true),
+}));
+jest.mock("../../../lib/cron/with-cron-lock", () => ({
+  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+}));
+jest.mock("../../../lib/feature-flags", () => ({
+  ...jest.requireActual("../../../lib/feature-flags"),
+  ENABLE_LIVE_PAYOUTS: true,
+}));
+jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
+  ...jest.requireActual("../../../lib/payments/payouts/balance-preflight"),
+  assertPayoutBalance: jest.fn(async () => ({ ok: true })),
+}));
+const createPayout = jest.fn();
+jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
+  ...jest.requireActual("../../../lib/payments/payouts/razorpay-payouts"),
+  isRazorpayPayoutsConfigured: () => true,
+  resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
+  getRazorpayPayoutsService: () => ({
+    listPayouts: async () => ({ entity: "collection", items: [] }),
+    createPayout: (...a: unknown[]) => createPayout(...a),
+    fetchPayout: async () => {
+      throw new Error("not called in this suite");
+    },
+    determinePayoutMode: () => "IMPS",
+    generateIdempotencyKey: (id: string) => `idem_${id}`,
+  }),
+}));
+const reportSentryError = jest.fn();
+const reportSentryMessage = jest.fn();
+jest.mock("../../../lib/observability/report", () => ({
+  ...jest.requireActual("../../../lib/observability/report"),
+  reportSentryError: (...a: unknown[]) => reportSentryError(...a),
+  reportSentryMessage: (...a: unknown[]) => reportSentryMessage(...a),
+}));
+
+import {
+  approvePayout,
+  createInstantPayout,
+  createPayoutBatch,
+  createPayoutBatchSlice,
+  InstantPayoutError,
+  processPayoutById,
+} from "../../../lib/payments/payouts/payout-service";
+import {
+  bypassDailyPayoutCaps,
+  PayoutCreationStoppedError,
+  PayoutExpertPausedError,
+  pauseExpertPayouts,
+  resumeExpertPayouts,
+  sentTodayPaise,
+  setPayoutsStopped,
+} from "../../../lib/payments/payouts/payout-controls";
+import { runProcessPayouts } from "../../../lib/payments/payouts/scheduled-runs";
+import {
+  createOrgPayoutBatch,
+  processOrgPayout,
+} from "../../../lib/payments/payouts/org-payout-service";
+import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const COOLING_OFF_MS = 48 * 60 * 60 * 1000;
+const rupees = (r: number) => r * 100;
+
+/** The suite's settings unless a test states others; no daily cap, so nothing here waits on another suite's sends. */
+const SETTINGS = {
+  payoutsStopped: false,
+  autoApproveLimitPaise: rupees(2_500),
+  perPayoutCapPaise: rupees(5_000) as number | null,
+  platformDailyCapPaise: null as number | null,
+  expertDailyCapPaise: null as number | null,
+};
+
+async function setControls(over: Partial<typeof SETTINGS> = {}) {
+  await prisma.platformPayoutConfig.deleteMany();
+  await prisma.platformPayoutConfig.create({
+    data: { id: "singleton", ...SETTINGS, ...over },
+  });
+}
+
+let buyerId: string;
+let adminId: string;
+let savedDebitAccount: string | undefined;
+beforeAll(async () => {
+  process.env.ENABLE_LIVE_PAYOUTS = "true";
+  savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
+  process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230011112222";
+  buyerId = (await seedConsultee()).userId;
+  adminId = (await seedConsultee()).userId;
+});
+afterAll(async () => {
+  await prisma.platformPayoutConfig.deleteMany();
+  if (savedDebitAccount === undefined) {
+    delete process.env.RAZORPAYX_ACCOUNT_NUMBER;
+  } else {
+    process.env.RAZORPAYX_ACCOUNT_NUMBER = savedDebitAccount;
+  }
+});
+beforeEach(async () => {
+  jest.clearAllMocks();
+  createPayout.mockImplementation(async () => ({ id: `pout_${randomUUID()}` }));
+  await setControls();
+});
+
+/** An expert with a verified default account; `changedDaysAgo` dates its last details submission. */
+async function seedExpert(opts: { changedDaysAgo?: number } = {}) {
+  const host = await seedHost();
+  await prisma.payoutAccount.create({
+    data: {
+      expertProfileId: host.expertProfileId,
+      provider: "RAZORPAY",
+      accountType: "BANK_ACCOUNT",
+      razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
+      isVerified: true,
+      isDefault: true,
+      payoutsAllowedFromAt:
+        opts.changedDaysAgo === undefined
+          ? null
+          : new Date(
+              Date.now() - opts.changedDaysAgo * DAY_MS + COOLING_OFF_MS,
+            ),
+    },
+  });
+  return host.expertProfileId;
+}
+
+/** One earning of the expert on a fresh card payment, READY unless stated; `ageMinutes` orders the earnings. */
+async function earning(
+  expertProfileId: string,
+  shareRupees: number,
+  opts: { ageMinutes?: number; status?: "READY" | "PENDING" } = {},
+) {
+  const gross = BigInt(rupees(shareRupees) * 2);
+  const payment = await prisma.payment.create({
+    data: {
+      amountPaise: gross,
+      originalAmountPaise: gross,
+      paymentMethod: "CARD",
+      paymentIntent: `order_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: "SUCCEEDED",
+      userId: buyerId,
+      isMockPayment: true,
+      legs: { create: [{ source: "CARD", amountPaise: gross }] },
+      expiresAt: null,
+    },
+  });
+  return prisma.expertEarnings.create({
+    data: {
+      expertProfileId,
+      paymentId: payment.id,
+      grossAmountPaise: gross,
+      platformFeePaise: gross - BigInt(rupees(shareRupees)),
+      expertSharePaise: BigInt(rupees(shareRupees)),
+      status: opts.status ?? "READY",
+      holdUntilAt: new Date(Date.now() - 60_000),
+      createdAt: new Date(Date.now() - (opts.ageMinutes ?? 0) * 60_000),
+    },
+  });
+}
+
+/** An earlier payout of the expert, as an earlier send left it. */
+async function earlierPayout(
+  expertProfileId: string,
+  amountRupees: number,
+  status: "COMPLETED" | "FAILED" | "REVERSED" | "CANCELLED",
+) {
+  await prisma.expertPayout.create({
+    data: {
+      expertProfileId,
+      provider: "RAZORPAY",
+      amountPaise: BigInt(rupees(amountRupees)),
+      status,
+      method: "BANK_TRANSFER",
+      idempotencyKey: `dbtier_earlier_${randomUUID()}`,
+      createdAt: new Date(Date.now() - 30 * DAY_MS),
+    },
+  });
+}
+
+/** The administrator's batch for one expert, and the payout it minted. */
+async function mint(expertProfileId: string) {
+  const run = await createPayoutBatch([expertProfileId]);
+  expect(run).toMatchObject({ minted: 1, failed: 0 });
+  return prisma.expertPayout.findFirstOrThrow({
+    where: { expertProfileId, batchId: run.batchId },
+  });
+}
+
+const payoutOf = (id: string) =>
+  prisma.expertPayout.findUniqueOrThrow({ where: { id } });
+
+describe("the risk gates at mint", () => {
+  it("a first payout of ₹1,800 is held with FIRST_PAYOUT", async () => {
+    const cp = await seedExpert();
+    await earning(cp, 1_800);
+    const payout = await mint(cp);
+    expect(payout).toMatchObject({
+      amountPaise: rupees(1_800),
+      status: "PENDING",
+      holdGates: ["FIRST_PAYOUT"],
+      approvedBy: null,
+    });
+  });
+
+  it("a second payout of ₹1,900 after a completed ₹1,800 goes automatically", async () => {
+    const cp = await seedExpert();
+    await earlierPayout(cp, 1_800, "COMPLETED");
+    await earning(cp, 1_900);
+    expect(await mint(cp)).toMatchObject({
+      status: "APPROVED",
+      approvedBy: "SYSTEM_AUTO_APPROVE",
+      holdGates: [],
+    });
+  });
+
+  it("a failed ₹1,800 does not count: the next ₹1,800 is still FIRST_PAYOUT", async () => {
+    const cp = await seedExpert();
+    await earlierPayout(cp, 1_800, "FAILED");
+    await earlierPayout(cp, 1_800, "CANCELLED");
+    await earning(cp, 1_800);
+    expect(await mint(cp)).toMatchObject({
+      status: "PENDING",
+      holdGates: ["FIRST_PAYOUT"],
+    });
+  });
+
+  it("₹6,500 after a largest earlier of ₹2,000 is held with THREE_TIMES_LARGEST only", async () => {
+    await setControls({
+      autoApproveLimitPaise: rupees(10_000),
+      perPayoutCapPaise: rupees(10_000),
+    });
+    const cp = await seedExpert();
+    await earlierPayout(cp, 2_000, "COMPLETED");
+    await earlierPayout(cp, 1_000, "COMPLETED");
+    await earning(cp, 6_500);
+    expect(await mint(cp)).toMatchObject({
+      status: "PENDING",
+      holdGates: ["THREE_TIMES_LARGEST"],
+    });
+  });
+
+  it("₹2,000 after a largest earlier of ₹500 is held with THREE_TIMES_LARGEST under a ₹2,500 limit", async () => {
+    const cp = await seedExpert();
+    await earlierPayout(cp, 500, "COMPLETED");
+    await earning(cp, 2_000);
+    expect(await mint(cp)).toMatchObject({
+      status: "PENDING",
+      holdGates: ["THREE_TIMES_LARGEST"],
+    });
+  });
+
+  it("a REVERSED ₹3,000 is not the largest earlier: ₹3,500 after a completed ₹1,000 is held", async () => {
+    await setControls({
+      autoApproveLimitPaise: rupees(10_000),
+      perPayoutCapPaise: rupees(10_000),
+    });
+    const cp = await seedExpert();
+    await earlierPayout(cp, 3_000, "REVERSED");
+    await earlierPayout(cp, 1_000, "COMPLETED");
+    await earning(cp, 3_500);
+    expect(await mint(cp)).toMatchObject({
+      status: "PENDING",
+      holdGates: ["THREE_TIMES_LARGEST"],
+    });
+  });
+
+  it("₹2,600 is held with ABOVE_AUTO_LIMIT and ₹2,500 goes, in the batch and in Get paid now", async () => {
+    const expert = async (amount: number) => {
+      const cp = await seedExpert();
+      await earlierPayout(cp, 2_000, "COMPLETED");
+      await earning(cp, amount);
+      return cp;
+    };
+    expect(await mint(await expert(2_600))).toMatchObject({
+      status: "PENDING",
+      holdGates: ["ABOVE_AUTO_LIMIT"],
+    });
+    expect(await mint(await expert(2_500))).toMatchObject({
+      status: "APPROVED",
+      holdGates: [],
+    });
+
+    const held = await createInstantPayout(await expert(2_600));
+    expect(held).toMatchObject({ awaitingApproval: true, processed: null });
+    expect(await payoutOf(held.payoutId)).toMatchObject({
+      status: "PENDING",
+      isInstant: true,
+      holdGates: ["ABOVE_AUTO_LIMIT"],
+    });
+    const sent = await createInstantPayout(await expert(2_500));
+    expect(sent).toMatchObject({ awaitingApproval: false });
+    expect(await payoutOf(sent.payoutId)).toMatchObject({
+      status: "PROCESSING",
+      approvedBy: "SYSTEM_AUTO_APPROVE",
+      holdGates: [],
+    });
+  });
+
+  it("details changed 3 days ago hold a ₹1,200 payout with ACCOUNT_CHANGED; 8 days ago it goes", async () => {
+    const recent = await seedExpert({ changedDaysAgo: 3 });
+    await earlierPayout(recent, 1_000, "COMPLETED");
+    await earning(recent, 1_200);
+    expect(await mint(recent)).toMatchObject({
+      status: "PENDING",
+      holdGates: ["ACCOUNT_CHANGED"],
+    });
+
+    const settled = await seedExpert({ changedDaysAgo: 8 });
+    await earlierPayout(settled, 1_000, "COMPLETED");
+    await earning(settled, 1_200);
+    expect(await mint(settled)).toMatchObject({
+      status: "APPROVED",
+      holdGates: [],
+    });
+  });
+
+  it("a first payout of ₹6,000 records FIRST_PAYOUT and ABOVE_AUTO_LIMIT", async () => {
+    await setControls({ perPayoutCapPaise: rupees(10_000) });
+    const cp = await seedExpert();
+    await earning(cp, 6_000);
+    expect(await mint(cp)).toMatchObject({
+      status: "PENDING",
+      holdGates: ["FIRST_PAYOUT", "ABOVE_AUTO_LIMIT"],
+    });
+  });
+
+  it("the database refuses SYSTEM_AUTO_APPROVE on a held payout", async () => {
+    const cp = await seedExpert();
+    await earning(cp, 1_800);
+    const held = await mint(cp);
+    await expect(
+      prisma.expertPayout.updateMany({
+        where: { id: held.id, status: "PENDING" },
+        data: { status: "APPROVED", approvedBy: "SYSTEM_AUTO_APPROVE" },
+      }),
+    ).rejects.toThrow(/expert_payout_held_never_auto_approved/);
+    // A person may approve it.
+    await approvePayout(held.id, adminId);
+    expect(await payoutOf(held.id)).toMatchObject({
+      status: "APPROVED",
+      approvedBy: adminId,
+      holdGates: ["FIRST_PAYOUT"],
+    });
+  });
+
+  it("with no settings row every payout waits for a person: ₹300 records ABOVE_AUTO_LIMIT", async () => {
+    await prisma.platformPayoutConfig.deleteMany();
+    const cp = await seedExpert();
+    await earlierPayout(cp, 1_000, "COMPLETED");
+    await earning(cp, 300);
+    expect(await mint(cp)).toMatchObject({
+      status: "PENDING",
+      holdGates: ["ABOVE_AUTO_LIMIT"],
+      approvedBy: null,
+    });
+  });
+});
+
+describe("the cap per payout", () => {
+  it("cap ₹5,000 mints ₹4,500 from earnings of ₹3,000, ₹1,500 and ₹1,000, leaving ₹1,000 READY for the next window, reported once", async () => {
+    const cp = await seedExpert();
+    await earlierPayout(cp, 3_000, "COMPLETED");
+    await setControls({ autoApproveLimitPaise: rupees(5_000) });
+    const oldest = await earning(cp, 3_000, { ageMinutes: 30 });
+    const middle = await earning(cp, 1_500, { ageMinutes: 20 });
+    const newest = await earning(cp, 1_000, { ageMinutes: 10 });
+    const windowStart = new Date(Date.now() - 60_000);
+
+    const slice = await createPayoutBatchSlice({ limit: 500, windowStart });
+    expect(slice.stopped).toBe(false);
+    const payout = await prisma.expertPayout.findFirstOrThrow({
+      where: { expertProfileId: cp, batchId: slice.batchId },
+    });
+    expect(payout).toMatchObject({
+      amountPaise: rupees(4_500),
+      status: "APPROVED",
+    });
+    const statusOf = async (id: string) =>
+      (await prisma.expertEarnings.findUniqueOrThrow({ where: { id } })).status;
+    expect(await statusOf(oldest.id)).toBe("BATCHED");
+    expect(await statusOf(middle.id)).toBe("BATCHED");
+    expect(await statusOf(newest.id)).toBe("READY");
+    expect(
+      reportSentryMessage.mock.calls.filter(
+        ([op]) => op === "payout-batch-cap-split",
+      ),
+    ).toHaveLength(1);
+
+    // One batch payout per window: a later slice of the same window leaves the ₹1,000 for the next one.
+    const again = await createPayoutBatchSlice({ limit: 500, windowStart });
+    expect(
+      await prisma.expertPayout.count({
+        where: { expertProfileId: cp, batchId: again.batchId },
+      }),
+    ).toBe(0);
+    expect(await statusOf(newest.id)).toBe("READY");
+  });
+
+  it("a single ₹8,000 earning over a ₹5,000 cap is minted alone and held with ABOVE_PAYOUT_CAP", async () => {
+    const cp = await seedExpert();
+    await earlierPayout(cp, 3_000, "COMPLETED");
+    await setControls({ autoApproveLimitPaise: rupees(5_000) });
+    await earning(cp, 8_000, { ageMinutes: 20 });
+    const later = await earning(cp, 1_000, { ageMinutes: 10 });
+    expect(await mint(cp)).toMatchObject({
+      amountPaise: rupees(8_000),
+      status: "PENDING",
+      holdGates: ["ABOVE_AUTO_LIMIT", "ABOVE_PAYOUT_CAP"],
+    });
+    expect(
+      (
+        await prisma.expertEarnings.findUniqueOrThrow({
+          where: { id: later.id },
+        })
+      ).status,
+    ).toBe("READY");
+  });
+});
+
+describe("the daily caps", () => {
+  const TEN_AM_IST = new Date("2031-01-15T04:30:00.000Z");
+  const FIVE_PAST_MIDNIGHT_IST = new Date("2031-01-15T18:35:00.000Z");
+  // Only the clock is faked, so Prisma's and pg's timers keep running.
+  const atTime = (now: Date) =>
+    jest.useFakeTimers({
+      now,
+      doNotFake: [
+        "nextTick",
+        "setImmediate",
+        "clearImmediate",
+        "setInterval",
+        "clearInterval",
+        "setTimeout",
+        "clearTimeout",
+        "queueMicrotask",
+        "hrtime",
+        "performance",
+      ],
+    });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  /** An approved payout of the expert, past every gate; daily caps act only at the send. */
+  async function approved(cp: string, amountRupees: number) {
+    await earning(cp, amountRupees);
+    const payout = await mint(cp);
+    expect(payout.status).toBe("APPROVED");
+    return payout.id;
+  }
+  async function trustedExpert() {
+    const cp = await seedExpert();
+    await earlierPayout(cp, 10_000, "COMPLETED");
+    return cp;
+  }
+  const status = async (id: string) => (await payoutOf(id)).status;
+
+  it("platform ₹25,000 and per expert ₹10,000: a payout waits if it would cross either, and goes after IST midnight", async () => {
+    atTime(TEN_AM_IST);
+    // Another suite's unsent claims count too; the platform cap sits ₹25,000 above them.
+    const already = await sentTodayPaise(prisma, new Date());
+    await setControls({
+      autoApproveLimitPaise: rupees(1_00_000),
+      perPayoutCapPaise: null,
+      platformDailyCapPaise: already + rupees(25_000),
+      expertDailyCapPaise: rupees(10_000),
+    });
+    const a = await trustedExpert();
+    const a1 = await approved(a, 6_000);
+    expect(await processPayoutById(a1)).toMatchObject({ success: true });
+    const a2 = await approved(a, 3_000);
+    expect(await processPayoutById(a2)).toMatchObject({ success: true });
+    const a3 = await approved(a, 2_000);
+    expect(await processPayoutById(a3)).toMatchObject({
+      skipped: true,
+      capWait: { caps: ["EXPERT_DAILY_CAP"], amountPaise: rupees(2_000) },
+    });
+
+    const b1 = await approved(await trustedExpert(), 9_000);
+    expect(await processPayoutById(b1)).toMatchObject({ success: true });
+    // ₹25,000 exactly: a cap may be reached, not crossed.
+    const c1 = await approved(await trustedExpert(), 7_000);
+    expect(await processPayoutById(c1)).toMatchObject({ success: true });
+    const d1 = await approved(await trustedExpert(), 500);
+    expect(await processPayoutById(d1)).toMatchObject({
+      skipped: true,
+      capWait: { caps: ["PLATFORM_DAILY_CAP"] },
+    });
+    expect(await status(a3)).toBe("APPROVED");
+    expect(await status(d1)).toBe("APPROVED");
+    expect(createPayout).toHaveBeenCalledTimes(4);
+
+    atTime(FIVE_PAST_MIDNIGHT_IST);
+    // A payout first sent yesterday is not counted today, though it is still in flight.
+    expect(await status(a1)).toBe("PROCESSING");
+    expect(await sentTodayPaise(prisma, new Date(), a)).toBe(0);
+    expect(await processPayoutById(a3)).toMatchObject({ success: true });
+    expect(await processPayoutById(d1)).toMatchObject({ success: true });
+    expect(await status(a3)).toBe("PROCESSING");
+    expect(await status(d1)).toBe("PROCESSING");
+  });
+
+  it("a cap set to NULL never holds", async () => {
+    atTime(TEN_AM_IST);
+    await setControls({
+      autoApproveLimitPaise: rupees(1_00_000),
+      perPayoutCapPaise: null,
+      platformDailyCapPaise: null,
+      expertDailyCapPaise: null,
+    });
+    const cp = await trustedExpert();
+    const big = await approved(cp, 26_000);
+    expect(await processPayoutById(big)).toMatchObject({ success: true });
+    const more = await approved(cp, 26_000);
+    expect(await processPayoutById(more)).toMatchObject({ success: true });
+  });
+
+  it("the bypass sends one payout over a daily cap and nothing else, and its amount counts for later ones", async () => {
+    atTime(TEN_AM_IST);
+    await setControls({
+      autoApproveLimitPaise: rupees(1_00_000),
+      perPayoutCapPaise: null,
+      expertDailyCapPaise: rupees(10_000),
+    });
+    const cp = await trustedExpert();
+    const big = await approved(cp, 12_000);
+    expect(await processPayoutById(big)).toMatchObject({ skipped: true });
+    const small = await approved(cp, 500);
+
+    await prisma.$transaction((tx) =>
+      bypassDailyPayoutCaps(tx, big, adminId, new Date()),
+    );
+    expect(await payoutOf(big)).toMatchObject({
+      dailyCapBypassedBy: adminId,
+      dailyCapBypassedAt: expect.any(Date),
+    });
+    expect(await processPayoutById(big)).toMatchObject({ success: true });
+    // The ₹12,000 counts toward the expert's day, so the ₹500 waits.
+    expect(await processPayoutById(small)).toMatchObject({
+      skipped: true,
+      capWait: { caps: ["EXPERT_DAILY_CAP"] },
+    });
+    // A payout already sent cannot be bypassed.
+    await expect(
+      prisma.$transaction((tx) =>
+        bypassDailyPayoutCaps(tx, big, adminId, new Date()),
+      ),
+    ).rejects.toMatchObject({ code: "PAYOUT_NOT_APPROVED" });
+  });
+
+  it("the bypass does not beat the stop switch or a pause", async () => {
+    atTime(TEN_AM_IST);
+    await setControls({
+      autoApproveLimitPaise: rupees(1_00_000),
+      perPayoutCapPaise: null,
+      expertDailyCapPaise: rupees(10_000),
+    });
+    const cp = await trustedExpert();
+    const big = await approved(cp, 11_000);
+    await prisma.$transaction((tx) =>
+      bypassDailyPayoutCaps(tx, big, adminId, new Date()),
+    );
+
+    await prisma.$transaction((tx) => setPayoutsStopped(tx, true));
+    expect(await processPayoutById(big)).toMatchObject({ skipped: true });
+    expect(await status(big)).toBe("APPROVED");
+    await prisma.$transaction((tx) => setPayoutsStopped(tx, false));
+
+    await prisma.$transaction((tx) => pauseExpertPayouts(tx, cp, new Date()));
+    expect(await processPayoutById(big)).toMatchObject({ skipped: true });
+    expect(await status(big)).toBe("APPROVED");
+    expect(createPayout).not.toHaveBeenCalled();
+
+    await prisma.$transaction((tx) => resumeExpertPayouts(tx, cp));
+    expect(await processPayoutById(big)).toMatchObject({ success: true });
+  });
+
+  it("the run reports once when payouts wait on a cap, with how many, their total and which cap", async () => {
+    atTime(TEN_AM_IST);
+    await setControls({
+      autoApproveLimitPaise: rupees(1_00_000),
+      perPayoutCapPaise: null,
+      expertDailyCapPaise: rupees(10_000),
+    });
+    const cp = await trustedExpert();
+    const first = await approved(cp, 6_000);
+    expect(await processPayoutById(first)).toMatchObject({ success: true });
+    const second = await approved(cp, 5_000);
+    const third = await approved(cp, 6_000);
+
+    const run = await runProcessPayouts({ limit: 200 });
+
+    expect(await status(second)).toBe("APPROVED");
+    expect(await status(third)).toBe("APPROVED");
+    const reports = reportSentryError.mock.calls.filter(
+      ([, opts]) => opts?.op === "payout.held-by-daily-cap",
+    );
+    expect(reports).toHaveLength(1);
+    const extra = reports[0][1].extra.sample[0];
+    expect(extra.waiting).toBeGreaterThanOrEqual(2);
+    expect(extra.totalPaise).toBeGreaterThanOrEqual(rupees(11_000));
+    expect(extra.caps).toContain("EXPERT_DAILY_CAP");
+    expect(run.notice).toMatch(
+      /approved payout\(s\) totalling \d+ paise wait for/,
+    );
+  });
+});
+
+describe("the stop switch", () => {
+  async function seedOrg() {
+    const org = await prisma.organization.create({
+      data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
+    });
+    const account = await prisma.organizationPayoutAccount.create({
+      data: {
+        organizationId: org.id,
+        accountHolderName: "Host org",
+        accountNumberLast4: "4321",
+        bankName: "Test Bank",
+        ifscCode: "TEST0000001",
+        razorpayFundAccountId: `fa_dbtier_${randomUUID()}`,
+        status: "VERIFIED",
+        verifiedAt: new Date(Date.now() - 30 * DAY_MS),
+      },
+    });
+    return { orgId: org.id, accountId: account.id };
+  }
+
+  async function orgEarning(orgId: string, orgPayoutId: string | null) {
+    const payment = await prisma.payment.create({
+      data: {
+        amountPaise: BigInt(50_000),
+        originalAmountPaise: BigInt(50_000),
+        paymentMethod: "CARD",
+        paymentIntent: `order_dbtier_${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+        paymentStatus: "SUCCEEDED",
+        userId: buyerId,
+        isMockPayment: true,
+        legs: { create: [{ source: "CARD", amountPaise: BigInt(50_000) }] },
+        expiresAt: null,
+      },
+    });
+    await prisma.organizationEarnings.create({
+      data: {
+        organizationId: orgId,
+        paymentId: payment.id,
+        grossAmountPaise: BigInt(50_000),
+        platformFeePaise: BigInt(10_000),
+        orgSharePaise: BigInt(40_000),
+        expertSharePaise: BigInt(0),
+        status: orgPayoutId ? "BATCHED" : "READY",
+        orgPayoutId,
+        holdUntilAt: null,
+        createdAt: new Date(Date.now() - DAY_MS),
+      },
+    });
+  }
+
+  it("mints nothing on either rail, holds APPROVED payouts on both rails at the claim, and rejects nothing", async () => {
+    const cp = await seedExpert();
+    await earlierPayout(cp, 2_000, "COMPLETED");
+    await earning(cp, 1_000);
+    const approvedPayout = await mint(cp);
+    expect(approvedPayout.status).toBe("APPROVED");
+    const firstTimer = await seedExpert();
+    await earning(firstTimer, 1_000);
+    const pending = await mint(firstTimer);
+    expect(pending.status).toBe("PENDING");
+    const waiting = await seedExpert();
+    await earlierPayout(waiting, 2_000, "COMPLETED");
+    await earning(waiting, 900);
+
+    const { orgId, accountId } = await seedOrg();
+    await orgEarning(orgId, null);
+    const approvedOrg = await prisma.organizationPayout.create({
+      data: {
+        organizationId: orgId,
+        orgPayoutAccountId: accountId,
+        amountPaise: BigInt(40_000),
+        netPayoutPaise: BigInt(40_000),
+        grossRevenuePaise: BigInt(50_000),
+        platformFeePaise: BigInt(10_000),
+        status: "APPROVED",
+        paymentGateway: "RAZORPAY",
+        periodStart: new Date(Date.now() - 3 * DAY_MS),
+        periodEnd: new Date(Date.now() - 2 * DAY_MS),
+        idempotencyKey: `dbtier_${randomUUID()}`,
+      },
+    });
+    await orgEarning(orgId, approvedOrg.id);
+
+    await prisma.$transaction((tx) => setPayoutsStopped(tx, true));
+
+    const slice = await createPayoutBatchSlice({ limit: 500 });
+    expect(slice).toMatchObject({ minted: 0, stopped: true });
+    await expect(createPayoutBatch([waiting])).rejects.toBeInstanceOf(
+      PayoutCreationStoppedError,
+    );
+    await expect(createInstantPayout(waiting)).rejects.toMatchObject({
+      code: "PAYOUTS_STOPPED",
+      userMessage: "Payouts are paused for a short while.",
+    });
+    await expect(
+      createOrgPayoutBatch(
+        orgId,
+        new Date(Date.now() - 10 * DAY_MS),
+        new Date(),
+      ),
+    ).rejects.toBeInstanceOf(PayoutCreationStoppedError);
+    expect(
+      await prisma.expertPayout.count({ where: { expertProfileId: waiting } }),
+    ).toBe(1);
+
+    expect(await processPayoutById(approvedPayout.id)).toMatchObject({
+      skipped: true,
+    });
+    await processOrgPayout(approvedOrg.id);
+    expect(createPayout).not.toHaveBeenCalled();
+    expect((await payoutOf(approvedPayout.id)).status).toBe("APPROVED");
+    expect(
+      (
+        await prisma.organizationPayout.findUniqueOrThrow({
+          where: { id: approvedOrg.id },
+        })
+      ).status,
+    ).toBe("APPROVED");
+
+    // A PENDING payout may still be approved while stopped, and nothing was rejected.
+    expect((await payoutOf(pending.id)).status).toBe("PENDING");
+    await approvePayout(pending.id, adminId);
+    expect((await payoutOf(pending.id)).status).toBe("APPROVED");
+
+    await prisma.$transaction((tx) => setPayoutsStopped(tx, false));
+    expect(await processPayoutById(approvedPayout.id)).toMatchObject({
+      success: true,
+    });
+    await processOrgPayout(approvedOrg.id);
+    expect(createPayout.mock.calls.map(([body]) => body.referenceId)).toEqual(
+      expect.arrayContaining([approvedPayout.id, approvedOrg.id]),
+    );
+  });
+});
+
+describe("a paused expert", () => {
+  it("is skipped by the batch, refused Get paid now and approval, held at the send, and paid what accrued after resume", async () => {
+    const cp = await seedExpert();
+    await earlierPayout(cp, 2_000, "COMPLETED");
+    await earning(cp, 1_000);
+    const approvedPayout = await mint(cp);
+    expect(approvedPayout.status).toBe("APPROVED");
+    await setControls({ autoApproveLimitPaise: 0 });
+    await earning(cp, 700);
+    const pending = await mint(cp);
+    expect(pending.status).toBe("PENDING");
+    await setControls();
+
+    const open = await prisma.$transaction((tx) =>
+      pauseExpertPayouts(tx, cp, new Date()),
+    );
+    expect(open).toEqual({ pendingPayouts: 1, approvedPayouts: 1 });
+
+    const accrued = await earning(cp, 900, { status: "PENDING" });
+    await releaseEarningsFromHold();
+    expect(
+      await prisma.expertEarnings.findUniqueOrThrow({
+        where: { id: accrued.id },
+      }),
+    ).toMatchObject({ status: "READY", payoutId: null });
+
+    const slice = await createPayoutBatchSlice({ limit: 500 });
+    expect(
+      await prisma.expertPayout.count({
+        where: { expertProfileId: cp, batchId: slice.batchId },
+      }),
+    ).toBe(0);
+    await expect(createInstantPayout(cp)).rejects.toMatchObject({
+      code: "PAYOUTS_PAUSED",
+      userMessage: "Payouts are paused for a short while.",
+    });
+    await expect(createInstantPayout(cp)).rejects.toBeInstanceOf(
+      InstantPayoutError,
+    );
+    await expect(approvePayout(pending.id, adminId)).rejects.toBeInstanceOf(
+      PayoutExpertPausedError,
+    );
+    expect((await payoutOf(pending.id)).status).toBe("PENDING");
+    expect(await processPayoutById(approvedPayout.id)).toMatchObject({
+      skipped: true,
+    });
+    expect((await payoutOf(approvedPayout.id)).status).toBe("APPROVED");
+    expect(createPayout).not.toHaveBeenCalled();
+
+    await prisma.$transaction((tx) => resumeExpertPayouts(tx, cp));
+    expect(await processPayoutById(approvedPayout.id)).toMatchObject({
+      success: true,
+    });
+    const after = await mint(cp);
+    expect(after.amountPaise).toBe(rupees(900));
+  });
+});

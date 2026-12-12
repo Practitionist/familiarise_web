@@ -46,10 +46,15 @@ jest.mock("../../lib/prisma", () => {
       },
     })),
   };
+  const controls = jest.requireActual("../fixtures/payout-controls-open");
   const client = {
+    platformPayoutConfig: {
+      findUnique: async () => controls.OPEN_CONTROLS_ROW,
+    },
     expertEarnings,
     organizationEarnings: mem.memTable([], "oe"),
     expertPayout: {
+      aggregate: async () => controls.TRUSTED_EXPERT_PAYOUTS,
       create: jest.fn(async ({ data }: { data: Row }) => ({
         id: "po_1",
         ...data,
@@ -148,6 +153,7 @@ beforeEach(() => {
     ...Object.entries(payments).map(([key, payment]) => ({
       id: `ce_${key}`,
       expertProfileId: CP,
+      expertProfile: { payoutsPausedAt: null },
       status: "READY",
       payoutId: null,
       expertSharePaise: 40_000,

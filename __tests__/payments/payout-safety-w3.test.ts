@@ -11,6 +11,8 @@ type Row = Record<string, unknown>;
 
 const runTx = jest.fn();
 const db = {
+  platformPayoutConfig: { findUnique: async () => OPEN_CONTROLS_ROW },
+  expertProfile: { findUnique: async () => ({ payoutsPausedAt: null }) },
   expertEarnings: {
     groupBy: jest.fn(),
     updateMany: jest.fn(),
@@ -95,6 +97,7 @@ jest.mock(
   { virtual: true },
 );
 
+import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 import {
   createPayoutBatch,
   handlePayoutWebhook,

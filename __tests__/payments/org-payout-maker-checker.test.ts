@@ -27,6 +27,11 @@ const recordEvent = jest.fn(async (..._args: unknown[]) => undefined);
 
 jest.mock("../../lib/prisma", () => {
   const client = {
+    platformPayoutConfig: {
+      findUnique: async () =>
+        jest.requireActual("../fixtures/payout-controls-open")
+          .OPEN_CONTROLS_ROW,
+    },
     organizationEarnings: {
       groupBy: jest.fn(async () => [
         {

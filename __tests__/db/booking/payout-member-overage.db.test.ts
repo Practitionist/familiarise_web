@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { seedConsultee, seedHost } from "./harness";
+import { openPayoutControlsForSuite } from "./harness-payout-controls";
 import { seedLicensedMember } from "./harness-overage";
 
 let mockUserId = "";
@@ -120,6 +121,7 @@ const BASE = 160_000;
 
 let mine: Set<string>;
 let savedDebitAccount: string | undefined;
+openPayoutControlsForSuite();
 beforeAll(() => {
   process.env.ENABLE_LIVE_PAYOUTS = "true";
   // The first sends here record this debit account, so the stuck-payout job may look them up.

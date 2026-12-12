@@ -46,7 +46,12 @@ const mockPayoutCreate = jest.fn();
 const mockEarningsUpdateMany = jest.fn();
 
 jest.mock("../../lib/prisma", () => {
+  const controls = jest.requireActual("../fixtures/payout-controls-open");
+  const platformPayoutConfig = {
+    findUnique: async () => controls.OPEN_CONTROLS_ROW,
+  };
   const tx = {
+    platformPayoutConfig,
     expertEarnings: {
       findMany: jest.fn(
         async ({ where }: { where: { status: string; payoutId: null } }) =>
@@ -54,13 +59,17 @@ jest.mock("../../lib/prisma", () => {
       ),
       updateMany: (...a: unknown[]) => mockEarningsUpdateMany(...a),
     },
-    expertPayout: { create: (...a: unknown[]) => mockPayoutCreate(...a) },
+    expertPayout: {
+      aggregate: async () => controls.TRUSTED_EXPERT_PAYOUTS,
+      create: (...a: unknown[]) => mockPayoutCreate(...a),
+    },
     ledgerTransaction: { findMany: jest.fn(async () => []) },
     ledgerEntry: { groupBy: jest.fn(async () => []) },
   };
   return {
     __esModule: true,
     default: {
+      platformPayoutConfig,
       expertEarnings: {
         groupBy: jest.fn(
           async ({ where }: { where: { status: string; payoutId: null } }) => {

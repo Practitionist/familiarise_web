@@ -30,6 +30,11 @@
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    platformPayoutConfig: {
+      findUnique: async () =>
+        jest.requireActual("../fixtures/payout-controls-open")
+          .OPEN_CONTROLS_ROW,
+    },
     organizationPayout: {
       findMany: jest.fn(),
       updateMany: jest.fn(),

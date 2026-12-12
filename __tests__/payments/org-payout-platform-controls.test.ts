@@ -129,6 +129,7 @@ jest.mock("../../lib/payments/payouts", () => ({
 }));
 
 const db = {
+  platformPayoutConfig: { findUnique: async () => OPEN_CONTROLS_ROW },
   organizationPayout: {
     findFirst: jest.fn(async () => payout),
     findUnique: jest.fn(async (): Promise<Row | null> => payout),
@@ -199,6 +200,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { NextRequest } from "next/server";
+import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 import { PATCH as tenantPatch } from "../../app/api/organizations/[orgId]/payouts/[payoutId]/route";
 import { POST as approve } from "../../app/api/admin/org-payouts/[id]/approve/route";
 import { POST as hold } from "../../app/api/admin/org-payouts/[id]/hold/route";

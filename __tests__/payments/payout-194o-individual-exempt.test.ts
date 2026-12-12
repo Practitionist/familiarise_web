@@ -52,6 +52,12 @@ const sums = (gross: number) => ({
 
 jest.mock("../../lib/prisma", () => {
   const db = {
+    platformPayoutConfig: {
+      findUnique: async () =>
+        jest.requireActual("../fixtures/payout-controls-open")
+          .OPEN_CONTROLS_ROW,
+    },
+    expertProfile: { findUnique: async () => ({ payoutsPausedAt: null }) },
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
     overageEvent: { updateMany: async () => ({ count: 0 }) },
     expertPayout: {

@@ -18,9 +18,6 @@ export const PAYOUT_CONSTANTS = {
   /** Minimum payout amount in paise (₹250) */
   MINIMUM_PAYOUT_AMOUNT: 25000,
 
-  /** Auto-approve threshold in paise (₹5000) - below this, auto-approve */
-  AUTO_APPROVE_THRESHOLD: 500000,
-
   /** Hold periods in hours before earnings become payable */
   HOLD_PERIOD_HOURS: {
     CONSULTATION: 48, // covers the 48-hour scope-claim window after a 1:1
@@ -46,14 +43,6 @@ export const PAYOUT_CONSTANTS = {
   /** A payout above this multiple of the expert's largest completed payout waits for a person. */
   LARGEST_COMPLETED_MULTIPLE: 3,
 } as const;
-
-/** Instant payouts at or below this (default ₹5,000, env-overridable) send at once; larger ones queue for admin approval. */
-export const INSTANT_PAYOUT_AUTO_APPROVE_PAISE = (() => {
-  const fromEnv = Number(process.env.INSTANT_PAYOUT_AUTO_APPROVE_PAISE);
-  return Number.isSafeInteger(fromEnv) && fromEnv > 0
-    ? fromEnv
-    : PAYOUT_CONSTANTS.AUTO_APPROVE_THRESHOLD;
-})();
 
 /** The administrator-set payout controls; a null cap is no cap. */
 export interface PayoutControlValues {

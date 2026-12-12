@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-// #1771 row 6 — the free instant payout: flag gate, the approval cap, once per
+// #1771 row 6 — the free instant payout: flag gate, the approval limit, once per
 // IST day, and a READY row claimed by exactly one of instant and Monday batch.
 
 type Earning = {
@@ -16,6 +16,20 @@ type Earning = {
 type Payout = { id: string; idempotencyKey: string; status: string };
 
 const CP = "cp_1";
+/** A stored ₹5,000 automatic-approval limit with no cap; the expert has a large completed payout, so only the limit can hold. */
+const mockControls = {
+  id: "singleton",
+  payoutsStopped: false,
+  autoApproveLimitPaise: 500_000,
+  perPayoutCapPaise: null,
+  platformDailyCapPaise: null,
+  expertDailyCapPaise: null,
+  updatedAt: new Date(0),
+};
+const mockCompleted = {
+  _count: { _all: 1 },
+  _max: { amountPaise: 10_000_000 },
+};
 const store = { earnings: [] as Earning[], payouts: [] as Payout[] };
 const flags = { live: true };
 // When set, both transactions read READY rows before either claims them.
@@ -36,6 +50,7 @@ const earning = (id: string, share: number): Earning => ({
 function makeTx() {
   const created: Payout[] = [];
   const tx = {
+    platformPayoutConfig: { findUnique: async () => mockControls },
     expertEarnings: {
       findMany: async () => {
         const rows = ready();
@@ -58,6 +73,7 @@ function makeTx() {
     ledgerTransaction: { findMany: async () => [] },
     ledgerEntry: { groupBy: async () => [] },
     expertPayout: {
+      aggregate: async () => mockCompleted,
       create: async ({ data }: { data: Payout }) => {
         const keys = [...store.payouts, ...created].map(
           (p) => p.idempotencyKey,
@@ -82,6 +98,7 @@ function makeTx() {
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    platformPayoutConfig: { findUnique: async () => mockControls },
     expertEarnings: {
       aggregate: async () => ({
         _sum: {
@@ -163,7 +180,7 @@ it("refuses with a typed 503 while live payouts are off", async () => {
   });
 });
 
-it("above the cap the payout waits in the approval queue", async () => {
+it("above the automatic-approval limit the payout waits in the approval queue", async () => {
   store.earnings = [earning("e1", 3_000_000)];
   const outcome = await createInstantPayout(CP);
   expect(outcome.awaitingApproval).toBe(true);

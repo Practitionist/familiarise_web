@@ -16,6 +16,12 @@
  */
 jest.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
+    platformPayoutConfig: {
+      findUnique: async () =>
+        jest.requireActual("../fixtures/payout-controls-open")
+          .OPEN_CONTROLS_ROW,
+    },
+    expertProfile: { findUnique: async () => ({ payoutsPausedAt: null }) },
     expertPayout: {
       findMany: jest.fn(),
       // The send boundary reads the payout and its account again.

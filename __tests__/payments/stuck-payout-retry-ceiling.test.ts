@@ -14,6 +14,7 @@
  * in-memory row; RazorpayX is the faked transport.
  */
 
+import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 import {
   DISPUTE_GATED_PAYMENT_WHERE,
   MEMBER_OVERAGE_GATED_PAYMENT_WHERE,
@@ -90,6 +91,9 @@ let mockTrail: string[];
 const mockPlanTds = jest.fn();
 
 const mockDb = strict("prisma", {
+  platformPayoutConfig: strict("prisma.platformPayoutConfig", {
+    findUnique: async () => OPEN_CONTROLS_ROW,
+  }),
   expertPayout: strict("prisma.expertPayout", {
     // Copies, as Prisma returns: a later write never changes what a reader saw.
     findMany: jest.fn(async ({ where }: { where: Where }) =>

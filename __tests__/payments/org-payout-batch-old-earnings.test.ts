@@ -23,6 +23,11 @@ const inRange = (at: Date, r: Range) => (!r.gte || at >= r.gte) && at < r.lt;
 
 jest.mock("../../lib/prisma", () => {
   const client = {
+    platformPayoutConfig: {
+      findUnique: async () =>
+        jest.requireActual("../fixtures/payout-controls-open")
+          .OPEN_CONTROLS_ROW,
+    },
     organizationEarnings: {
       groupBy: jest.fn(async ({ where }: { where: { createdAt: Range } }) =>
         inRange(earning.createdAt, where.createdAt)
