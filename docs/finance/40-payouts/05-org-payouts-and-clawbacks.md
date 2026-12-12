@@ -3,7 +3,7 @@ title: Organisation payouts and clawbacks
 type: reference
 audience: engineers and finance operators who pay host organisations or recover money after a payout
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-12-12
 ---
 
 # Organisation payouts and clawbacks
@@ -60,6 +60,8 @@ The transitions are defined in `PAYOUT_ALLOWED_FROM` (`lib/enterprise/transition
 **By the platform.** The organisation's approval is not enough when `orgPayoutNeedsPlatformApproval` says so: the payout's `amountPaise` (the cash after TDS and any clawback recovery) is above ₹50,000 (5,000,000 paise), or it was created within 7 days of the organisation changing its payout account. The payout then stays PENDING with `platformApprovalRequiredAt` and `orgApprovedBy` set, and a platform administrator co-approves it at `POST /api/admin/org-payouts/[id]/approve` (step-up and a reason). `approveOrgPayout` refuses an administrator who created the payout or who approved it at the organisation (`PayoutMakerCheckerError`). The door also needs a second administrator when the payout's net exceeds ₹25,000 and two or more administrators are active (an `OpsActionProposal`, see [admin money doors](../70-operations/02-admin-money-doors.md)).
 
 **Platform hold.** An administrator can hold a PENDING or APPROVED payout at `POST /api/admin/org-payouts/[id]/hold` (step-up, reason). `holdOrgPayout` stamps `platformHeldAt`. The run's claim refuses a held payout and `processPendingOrgPayouts` does not select it, so a held payout is never sent. `.../release` clears the stamp. A payout already PROCESSING cannot be held.
+
+**The stop switch.** Of the payout controls (see [consultant payouts](03-consultant-payouts.md#the-stored-controls)), only the stop switch applies to this rail: while it is on, `createOrgPayoutBatch` refuses inside its transaction (409, "Payouts are paused for a short while."), the scheduled `createOrgPayoutBatches` mints nothing, and the platform hold that `decidePayoutSend` reads at the claim, at the send boundary and at every retry in place (`orgSendHeld`) is on for every payout, so an APPROVED payout waits where it is. Nothing is rejected, and approval is not stopped. The risk gates and the caps stay on the consultant rail, because every organisation payout already needs the organisation's approval and, above ₹50,000 or within 7 days of an account change, the platform's.
 
 While maintenance is DEGRADED, the admin approve, hold and release doors are blocked, and so are the organisation's own payout and payout-account writes (`/api/admin/org-payouts`, `/api/organizations/*/payouts` and `/api/organizations/*/payout-account` in `WRITE_BLOCKED_IN_DEGRADED`, `lib/maintenance-edge.ts`). Webhooks stay open.
 
