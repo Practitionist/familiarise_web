@@ -27,7 +27,7 @@ The story of how the databases came to be, and the order in which a migration re
 
 ### 1.1 Reading a project's identity without a secret
 
-A project is identified by its ref, which is public in every URL it serves but is still kept out of this repository's prose. To see which project a URL names, run `databaseTarget()` on it (it prints nothing secret) or read the user part of the pooler URL before the dot. The seed, `db-migrate.yml` and the Supabase SQL hook each check the ref for that reason: a host is shared by every project in a region and proves nothing.
+A project is identified by its ref, which is public in every URL it serves but is still kept out of this repository's prose. To see which project a URL names, run `databaseTarget()` on it (it prints nothing secret) or read the user part of the pooler URL (`postgres.<project ref>`): the ref is what follows the dot. The seed, `db-migrate.yml` and the Supabase SQL hook each check the ref for that reason: a host is shared by every project in a region and proves nothing.
 
 ## 2. Netlify
 

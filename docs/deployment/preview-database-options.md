@@ -46,7 +46,7 @@ All rows are one branch on the default Micro compute at $0.01344 per hour, which
 | One branch that never stops, in an average 730-hour month |   730 |                        $9.81 |
 | Five branches that never stop, 730 hours                  |   730 |                       $49.06 |
 
-Worked example. Suppose three schema pull requests are open and each stays open for four days, which is 96 hours. Three branches cost 3 × 96 × $0.01344 = $3.87. The owner reads each branch's screen on a Monday, merges on Tuesday, and Supabase deletes the branch at the merge, so the bill stops with the pull request. If one of those pull requests is forgotten for a whole month, that single branch costs $9.81, and the Spend Cap will not stop it. That is why the design deletes a branch when its pull request closes, sweeps any branch older than 7 days, and lists open branches in the daily digest.
+Worked example. Suppose three schema pull requests are open and each stays open for four days, which is 96 hours. Three branches cost 3 × 96 × $0.01344 = $3.87. The owner reads each branch's screen on a Monday and merges on Tuesday. Under the design, which is **planned and not built**, the close workflow deletes the branch when the pull request closes, so the bill stops with the pull request; nothing here may be assumed to delete an API-created branch automatically (section 5). If one of those pull requests is forgotten for a whole month, that single branch costs $9.81, and the Spend Cap will not stop it. That is why the design deletes a branch when its pull request closes, sweeps any branch older than 7 days, and lists open branches in the daily digest.
 
 ## 3. Neon
 

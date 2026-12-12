@@ -108,7 +108,7 @@ Do not add `IF NOT EXISTS`: after a failed run it would keep the invalid index.
 
 ## The release build's database in CI
 
-The `build` job of `ci.yaml` (release runs only) runs `next build`, which prerenders pages that query the database. It reads no hosted database. A migration and the code that reads it are therefore built together before either is merged.
+The `build` job of `ci.yaml` runs for a release pull request into `prod` and for any dispatched run; a pull request into `dev` gets no such build. It runs `next build`, which prerenders pages that query the database, and it reads no hosted database. For those runs, a migration and the code that reads it are built together before either is merged.
 
 **Keep these steps of the `build` job, in this order, and change them only together:**
 
@@ -127,7 +127,7 @@ awk '/^  build:/,/^  test-and-build:/' .github/workflows/ci.yaml | grep -nE 'pos
 
 The first finds a repository database secret in the job; the second finds a connection string that is not the container's. No test pins this wiring, so these two commands, and a green `Build` job in a dispatched run, are the check.
 
-The container holds only the history, so a prerendered page reads zero rows or its fallback (`readActiveFeeSchedule`, `ensurePlatformCancellationPolicy`). That is enough to prove that every column and table the page names exists. Netlify's own builds still prerender against dev or prod behind the build check below. The decision is `docs/decisions/2026-12-12-ci-build-on-a-throwaway-database.md`.
+The container holds only the history, so a prerendered page reads zero rows or its fallback (`readActiveFeeSchedule`, `ensurePlatformCancellationPolicy`). That proves the tables and columns that the prerendered queries reach. A page that works only when a table has rows (a `notFound()` on an empty list, say) is not exercised, and the decision record lists what stays untested. Netlify's own builds still prerender against dev or prod behind the build check below. The decision is `docs/decisions/2026-12-12-ci-build-on-a-throwaway-database.md`.
 
 ## The build check on Netlify
 
