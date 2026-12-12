@@ -1,5 +1,3 @@
-import "server-only";
-
 import * as Sentry from "@sentry/nextjs";
 import type { AppointmentDocument } from "@prisma/client";
 import { z } from "zod";
