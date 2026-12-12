@@ -336,11 +336,11 @@ const ORG_LEARNER_REQUIRED_MESSAGE =
 
 /** Whether `userId` is an ACTIVE learner of the organisation: the only membership that tags a trial with it. */
 async function isActiveOrgLearner(
-  db: Pick<Tx, "membership">,
+  db: Pick<Tx, "orgMembership">,
   organizationId: string,
   userId: string,
 ): Promise<boolean> {
-  const membership = await db.membership.findFirst({
+  const membership = await db.orgMembership.findFirst({
     where: { organizationId, userId, status: "ACTIVE", persona: "LEARNER" },
     select: { id: true },
   });

@@ -61,7 +61,7 @@ jest.mock("../../lib/prisma", () => ({
     get expertReview() {
       return mockConsultantReview;
     },
-    get membership() {
+    get orgMembership() {
       return mockMembership;
     },
     get user() {
@@ -571,7 +571,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     const tx = {
       user: mockUser,
       supportCase: mockSupportCase,
-      membership: mockMembership,
+      orgMembership: mockMembership,
       notificationOutbox: { upsert: jest.fn() },
       emailSuppression: { findUnique: jest.fn().mockResolvedValue(null) },
       emailOutbox: {

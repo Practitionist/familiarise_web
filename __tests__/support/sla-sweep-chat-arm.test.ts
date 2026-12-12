@@ -39,7 +39,7 @@ const mockTx = {
       args.where.id.in.map((id) => ({ id })),
     ),
   },
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
 };
 
 function scanKey(where: Row): string {

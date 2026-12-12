@@ -9,7 +9,7 @@ export async function stampProviderProven(input: {
   organizationId: string;
   userId: string;
 }): Promise<boolean> {
-  const owner = await prisma.membership.findFirst({
+  const owner = await prisma.orgMembership.findFirst({
     where: {
       userId: input.userId,
       organizationId: input.organizationId,

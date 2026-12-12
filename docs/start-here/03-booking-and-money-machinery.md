@@ -53,9 +53,9 @@ erDiagram
   User ||--o| LearnerProfile : "consumer facet"
   User ||--o| ConsultantProfile : "expert facet"
   User ||--o| OrgWorkspaceProfile : "org operator facet"
-  User ||--o{ Membership : "1 role per (user, org)"
+  User ||--o{ OrgMembership : "1 role per (user, org)"
 
-  Organization ||--o{ Membership : "OWNER/MAINTAINER/BILLING_ADMIN/MANAGER/SUPPORT/EXPERT/LEARNER"
+  Organization ||--o{ OrgMembership : "OWNER/MAINTAINER/BILLING_ADMIN/MANAGER/SUPPORT/EXPERT/LEARNER"
   Organization ||--o| BillingAccount : "if canSponsor=true"
   Organization ||--o| OrganizationPayoutAccount : "if canHost=true"
   Organization ||--o{ RateCard : "platformBps + orgBps + expertBps = 10000"
@@ -209,7 +209,7 @@ Price derivation, the chart of accounts (thirteen account kinds), the four confi
 ### Permutation 3: Buyer Books a Salaried `HOST` Org Expert (`payoutRecipient = ORGANIZATION`)
 
 - **Buyer**: **Daniel Brown** (`daniel.brown@gmail.com`).
-- **Seller**: **Andrew Anderson** (`andrew.anderson@gmail.com`), salaried professor at **IIT Madras** (`iit-madras`, `RateCard` `1000 / 1000 / 8000` bps) with `Membership.payoutRecipient = ORGANIZATION` (or an advisor at **Acme Advisory** with `1500 / 1000 / 7500` bps and `payoutRecipient = ORGANIZATION`).
+- **Seller**: **Andrew Anderson** (`andrew.anderson@gmail.com`), salaried professor at **IIT Madras** (`iit-madras`, `RateCard` `1000 / 1000 / 8000` bps) with `OrgMembership.payoutRecipient = ORGANIZATION` (or an advisor at **Acme Advisory** with `1500 / 1000 / 7500` bps and `payoutRecipient = ORGANIZATION`).
 - **Offering**: **₹10,000** (`1,000,000` paise) session + 18% GST (**₹1,800** = `180,000` paise) = **₹11,800** (`1,180,000` paise).
 
 #### How `payoutRecipient = ORGANIZATION` Changes the Split

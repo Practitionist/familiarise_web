@@ -8,9 +8,9 @@
  *                   + Consultant payout (configurable, default 85%)
  *
  * The split is controlled by the org's active `RateCard` row and can be
- * overridden per-membership via `Membership.rateCardOverrideId`.
+ * overridden per-membership via `OrgMembership.rateCardOverrideId`.
  *
- * When `Membership.payoutRecipient = ORGANIZATION`, the consultant's share
+ * When `OrgMembership.payoutRecipient = ORGANIZATION`, the consultant's share
  * is redirected to the org (internal / salaried consultant case) and the
  * consultant's personal payout for that booking is zero.
  */
@@ -341,7 +341,7 @@ async function resolveOrgSplit(
   // require a consultantProfileId, so an org can never solely own one.
   const ownerOrgId = await resolveScopeOrganizationId(tx, plan);
 
-  // Arch-4: Membership where role=EXPERT and parent org canHost=true.
+  // Arch-4: OrgMembership where role=EXPERT and parent org canHost=true.
   // Rate card resolved via the time-scoped resolver at the booking instant.
   //
   // The owning org is tried FIRST. The membership still has to exist and be
@@ -350,7 +350,7 @@ async function resolveOrgSplit(
   // thing at publish time.
   const membership =
     (ownerOrgId
-      ? await tx.membership.findFirst({
+      ? await tx.orgMembership.findFirst({
           where: {
             expertProfileId: consultantProfileId,
             persona: "EXPERT",
@@ -363,7 +363,7 @@ async function resolveOrgSplit(
       : null) ??
     // Fallback: oldest membership wins, so multi-org consultants selling their
     // OWN plans route deterministically to the same org.
-    (await tx.membership.findFirst({
+    (await tx.orgMembership.findFirst({
       where: {
         expertProfileId: consultantProfileId,
         persona: "EXPERT",

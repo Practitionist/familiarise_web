@@ -3,7 +3,7 @@
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: { findMany: jest.fn(async () => []) },
+    orgMembership: { findMany: jest.fn(async () => []) },
     supportCase: { findMany: jest.fn() },
     supportCaseMessage: { findMany: jest.fn() },
     supportCaseEvidenceRequest: { findMany: jest.fn() },

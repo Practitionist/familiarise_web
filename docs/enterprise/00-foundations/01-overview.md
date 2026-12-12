@@ -17,7 +17,7 @@ with the related `lib/api/organizations/**`, `lib/labels/org-labels.ts`, and
 
 The enterprise layer is a capability-driven B2B surface that sits on top of the
 marketplace. Every organization is defined by two orthogonal booleans and, if it
-sponsors, one funding source. Every API gate reads from a typed `Membership` row
+sponsors, one funding source. Every API gate reads from a typed `OrgMembership` row
 rather than from BetterAuth's own member table. For the reasoning behind the big
 structural choices in this layer — double-entry over three logs, integer paise,
 deterministic ledger account ids, typed membership, and the rest — see
@@ -44,7 +44,7 @@ See [programs](../30-programs-and-lifecycle/02-programs.md) for the full treatme
 
 ### `OrgWorkspaceProfile`
 
-`OrgWorkspaceProfile` is orthogonal to `Membership`. It is a per-user profile row
+`OrgWorkspaceProfile` is orthogonal to `OrgMembership`. It is a per-user profile row
 that mirrors `StaffProfile` and `AdminProfile`, and it exists for any user who
 operates at least one org. `POST /api/organizations` provisions one inside the
 creation transaction, and `prisma/scripts/backfill-org-workspace-profiles.ts`
@@ -146,7 +146,7 @@ This band reads cleaner than the road that built it. The chronology below is
 the journey — each entry links to the band doc that carries the full story.
 
 - **#655 — enterprise foundation.** The first cut of the org subsystem:
-  capability booleans, `Membership`, the role ladder, and the
+  capability booleans, `OrgMembership`, the role ladder, and the
   `BILLING_ADMIN` finance role gated by a disjunction (not a rank). That
   disjunction lives on today as the `billing.manage` key of the permission
   matrix in `lib/auth/org-permissions.ts` (#1860). See [roles-and-permissions](04-roles-and-permissions.md).
@@ -228,7 +228,7 @@ nightly against `ProgramAssignment.engagementsUsed`.
 
 ```mermaid
 erDiagram
-    Organization ||--o{ Membership          : "typed members"
+    Organization ||--o{ OrgMembership          : "typed members"
     Organization ||--o{ Member              : "BetterAuth bridge"
     Organization ||--o{ Invitation          : "pending invites"
     Organization ||--o| BillingAccount      : "at most one (canSponsor)"
@@ -250,13 +250,13 @@ erDiagram
     Organization ||--o| OrgBrandingProfile  : "public directory & branding (1:1)"
     Organization ||--o{ Payment             : "organizationId (buyer) / hostOrganizationId (supply)"
 
-    User ||--o{ Membership                  : "joined orgs"
+    User ||--o{ OrgMembership                  : "joined orgs"
     User ||--o| OrgWorkspaceProfile         : "operator identity"
     User ||--o{ ConsentArtifact             : "DPDP grants"
 
-    Membership ||--o{ ProgramAssignment     : "entitled to"
-    Membership ||--o{ UsageLedgerEntry      : "consumption log"
-    Membership }o--o| RateCard              : "override (optional)"
+    OrgMembership ||--o{ ProgramAssignment     : "entitled to"
+    OrgMembership ||--o{ UsageLedgerEntry      : "consumption log"
+    OrgMembership }o--o| RateCard              : "override (optional)"
 
     BillingAccount ||--o{ Contract          : "funded by"
     BillingAccount ||--o| BillingSubscription : "recurring billing"
@@ -360,7 +360,7 @@ erDiagram
     ProgramAssignment {
         string id            PK
         string programId     FK
-        string membershipId  FK
+        string orgMembershipId  FK
         date   periodStart
         date   periodEnd
         int    engagementsUsed "LICENSED_SEAT meter"
@@ -373,7 +373,7 @@ erDiagram
     UsageLedgerEntry {
         string   id                  PK
         string   programAssignmentId FK "nullable"
-        string   membershipId        FK
+        string   orgMembershipId        FK
         string   paymentId           FK "nullable"
         int      engagementsConsumed "signed (+consume / -reverse)"
         bigint   priceAtBookingPaise
@@ -479,7 +479,7 @@ erDiagram
         string  razorpayFundAccountId
         OrgPayoutAccountStatus status
     }
-    Membership {
+    OrgMembership {
         string       id                 PK
         string       organizationId     FK
         string       userId             FK
@@ -499,7 +499,7 @@ erDiagram
     OrgDataExportJob {
         string              id                      PK
         string              organizationId          FK
-        string              requestedByMembershipId
+        string              requestedByOrgMembershipId
         OrgDataExportKind   kind                    "FULL|PEOPLE|FINANCE"
         OrgDataExportStatus status                  "PENDING|PROCESSING|COMPLETED|FAILED|EXPIRED"
         string              fileUrl
@@ -626,7 +626,7 @@ flowchart TD
         OrgBranding["OrgBrandingProfile\nlogo · bannerImage · directoryType"]
     end
     subgraph IAM["Identity & Access"]
-        Membership["Membership\nrole · status"]
+        OrgMembership["OrgMembership\nrole · status"]
         Invitation["Invitation"]
         SSOSettings["OrganizationSSOSettings\nenforceSSO · ssoEnforcedAt · defaultPersonaForAutoJoin"]
         DomainClaim["OrgDomainClaim\n@@unique([organizationId, domain])\npartial UK on verified domain"]
@@ -672,7 +672,7 @@ flowchart TD
         TdsAdj["TdsAdjustment (schema-only)"]
         GstTcs["GstTcsBatch\nGSTR-8 u/s 52"]
     end
-    Org --> Membership & SSOSettings & BA & PayoutAcct & AuditLog & DataExport
+    Org --> OrgMembership & SSOSettings & BA & PayoutAcct & AuditLog & DataExport
     BA --> Contract & TopUp & Invoice
     Contract --> Program
     Program --> Assignment --> BookUtil

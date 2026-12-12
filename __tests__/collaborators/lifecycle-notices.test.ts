@@ -115,7 +115,7 @@ const tx: Record<string, Record<string, jest.Mock> | jest.Mock> & {
   };
   notificationOutbox: { upsert: jest.Mock; createManyAndReturn: jest.Mock };
   emailOutbox: { create: jest.Mock; createManyAndReturn: jest.Mock };
-  membership: { findFirst: jest.Mock; findMany: jest.Mock };
+  orgMembership: { findFirst: jest.Mock; findMany: jest.Mock };
   appointmentParticipant: { findMany: jest.Mock };
   collaborator: { findMany: jest.Mock; updateManyAndReturn: jest.Mock };
 } = {
@@ -175,7 +175,7 @@ const tx: Record<string, Record<string, jest.Mock> | jest.Mock> & {
       return fresh.map(({ userId }) => ({ userId }));
     }),
   },
-  membership: {
+  orgMembership: {
     findFirst: jest.fn(async () => ({
       id: "m-1",
       organizationId: "org",
@@ -315,7 +315,7 @@ describe("the host side", () => {
       expertProfile: null,
     };
     await stage("ACCEPTED");
-    expect(tx.membership.findMany).toHaveBeenCalledWith(
+    expect(tx.orgMembership.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           organizationId: "org",
@@ -482,7 +482,7 @@ it("an org member removal stages one WITHDRAWN notice per row for the host and n
   await removeMember({
     orgId: "org",
     memberId: "m-1",
-    actor: { membershipId: "m-admin", role: "OWNER" },
+    actor: { orgMembershipId: "m-admin", role: "OWNER" },
     actorUserId: "u-admin",
     force: false,
   });

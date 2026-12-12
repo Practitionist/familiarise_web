@@ -18,6 +18,7 @@ excluded_rules = [
   "ban-drop-table",
   "renaming-column",
   "renaming-table",
+  "renaming-object",
   # check-migrations.ts allows the drop only in _contract, or beside the same file's replacement.
   "ban-drop-constraint",
   # DROP NOT NULL relaxes a rule: it is the expand step of a column removal.

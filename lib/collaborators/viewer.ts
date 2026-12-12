@@ -53,7 +53,7 @@ export async function activeOrgRole(
   userId: string,
 ): Promise<OrgRole | null> {
   if (!organizationId) return null;
-  const membership = await db.membership.findUnique({
+  const membership = await db.orgMembership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
     select: { status: true, role: true },
   });

@@ -3,7 +3,7 @@
  * POST /api/organizations/[orgId]/invitations
  *
  * Backed by the app's own `Invitation` table (BetterAuth's organization
- * plugin is not mounted). The typed `Membership` row is created at accept
+ * plugin is not mounted). The typed `OrgMembership` row is created at accept
  * time (see /api/organizations/invitations/accept/route.ts).
  *
  * Persona EXPERT requires canHost=true and LEARNER canSponsor=true (checked
@@ -184,7 +184,7 @@ export async function POST(
             inviter: {
               userId: access.session.user.id,
               name: access.session.user.name ?? access.session.user.email,
-              membershipId: access.member.id,
+              orgMembershipId: access.member.id,
               role: access.member.role,
             },
             origin,

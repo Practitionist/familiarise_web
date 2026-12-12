@@ -32,7 +32,11 @@ const columns: ResponsiveColumn<QueuedOrg>[] = [
       </div>
     ),
   },
-  { key: "members", header: "Members", cell: (o) => `${o._count.memberships}` },
+  {
+    key: "members",
+    header: "Members",
+    cell: (o) => `${o._count.orgMemberships}`,
+  },
   {
     key: "created",
     header: "Created",

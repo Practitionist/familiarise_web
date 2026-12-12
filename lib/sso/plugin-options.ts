@@ -13,7 +13,7 @@ export const ssoPluginOptions = {
   domainVerification: { enabled: true },
   // Belt to `/sso/register` being disabled: no user may own a provider.
   providersLimit: 0,
-  // Membership comes from `provisionUser`, which applies our lifecycle and
+  // OrgMembership comes from `provisionUser`, which applies our lifecycle and
   // seat gates; the plugin's org-plugin provisioning would skip them.
   organizationProvisioning: { disabled: true },
   // Every login, so a join refused by the seat cap goes through once a seat

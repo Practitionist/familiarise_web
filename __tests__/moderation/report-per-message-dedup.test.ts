@@ -66,7 +66,9 @@ jest.mock("../../lib/prisma", () => ({
     expertReview: {
       findFirst: (...args: unknown[]) => mockReview(...args),
     },
-    membership: { findFirst: (...args: unknown[]) => mockMembership(...args) },
+    orgMembership: {
+      findFirst: (...args: unknown[]) => mockMembership(...args),
+    },
   },
 }));
 

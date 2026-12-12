@@ -51,7 +51,7 @@ jest.mock("../../lib/prisma", () => {
         { id: "u_c2", erasedAt: null, notificationPreferences: null },
       ]),
     },
-    membership: { findMany: jest.fn(async () => []) },
+    orgMembership: { findMany: jest.fn(async () => []) },
     $queryRaw: jest.fn(async () => []),
     notificationOutbox: {
       findMany: jest.fn(async () => []),

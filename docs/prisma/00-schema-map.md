@@ -109,7 +109,7 @@ flowchart TD
     end
     subgraph Ent["Enterprise"]
         Organization
-        Membership
+        OrgMembership
         BillingAccount
         Contract
         Program
@@ -1244,7 +1244,7 @@ erDiagram
 
 ## 18. Enterprise Core — Org & Membership
 
-An Organization can sponsor employees (`canSponsor`) and/or host consultants (`canHost`). `Membership` is the only membership table.
+An Organization can sponsor employees (`canSponsor`) and/or host consultants (`canHost`). `OrgMembership` is the only membership table.
 
 ```mermaid
 erDiagram
@@ -1265,7 +1265,7 @@ erDiagram
         int paymentTermsDays
         string parentId
     }
-    Membership {
+    OrgMembership {
         string id
         string userId
         string organizationId
@@ -1306,16 +1306,16 @@ erDiagram
         string organizationId
         OrgAuditCategory category
         string action
-        string actorMembershipId
+        string actorOrgMembershipId
     }
 
-    Organization ||--o{ Membership : "typed members"
+    Organization ||--o{ OrgMembership : "typed members"
     Organization ||--o{ Invitation : "pending invites"
     Organization ||--o| OrganizationSSOSettings : "SSO"
     Organization ||--o{ OrgDomainClaim : "domain claims"
     Organization ||--o{ OrgAuditLog : "audit trail"
     Organization ||--o{ OrgInvoiceCounter : "fiscal-year seq"
-    User ||--o{ Membership : "member of orgs"
+    User ||--o{ OrgMembership : "member of orgs"
 ```
 
 ### 18.1 New 2026-05-15 fields on `Organization`
@@ -1447,7 +1447,7 @@ erDiagram
     ProgramAssignment {
         string id
         string programId
-        string membershipId
+        string orgMembershipId
         AssignmentStatus status
         datetime periodStart
         datetime periodEnd
@@ -1497,7 +1497,7 @@ erDiagram
     BookingUtilization ||--o{ OverageEvent : "one per over-cap batch"
     OverageEvent ||--o| InvoiceLineItem : "CHARGE_ORG line"
     OverageEvent ||--o| Payment : "CHARGE_MEMBER side-payment"
-    Membership ||--o{ ProgramAssignment : "assigned to program"
+    OrgMembership ||--o{ ProgramAssignment : "assigned to program"
 ```
 
 ---
@@ -1634,7 +1634,7 @@ erDiagram
     UsageLedgerEntry {
         string id
         string programAssignmentId
-        string membershipId
+        string orgMembershipId
         string paymentId
         int engagementsConsumed
         int priceAtBookingPaise
@@ -1812,7 +1812,7 @@ erDiagram
         string id
         string hrisConfigId
         string organizationId
-        string membershipId
+        string orgMembershipId
         string externalEmployeeId
         string externalEmail
         datetime syncedAt

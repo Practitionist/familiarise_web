@@ -22,12 +22,15 @@ type MockTx = {
 
 const params = {
   programId: "prog_1",
-  membershipId: "mem_1",
+  orgMembershipId: "mem_1",
   periodStart: new Date("2026-04-01"),
   periodEnd: new Date("2026-05-01"),
 };
 
-function makeTx(insertedCount: number, overlapping: { id: string } | null = null): MockTx {
+function makeTx(
+  insertedCount: number,
+  overlapping: { id: string } | null = null,
+): MockTx {
   return {
     programAssignment: {
       createMany: jest.fn().mockResolvedValue({ count: insertedCount }),

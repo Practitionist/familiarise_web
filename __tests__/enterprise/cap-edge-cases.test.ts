@@ -51,7 +51,7 @@ function makeTx(opts: {
     programAssignment: {
       findUniqueOrThrow: jest.fn().mockResolvedValue({
         programId: "prog-1",
-        membershipId: "mem-1",
+        orgMembershipId: "mem-1",
         program: {
           licensedSeatConfig: {
             coveredEngagementsPerCycle: opts.cap,
@@ -60,9 +60,7 @@ function makeTx(opts: {
         },
       }),
       // CHARGE_* / unlimited path: resolves to the post-increment row.
-      update: jest
-        .fn()
-        .mockResolvedValue(opts.chargeReturning?.[0] ?? {}),
+      update: jest.fn().mockResolvedValue(opts.chargeReturning?.[0] ?? {}),
       // BLOCK path: count===0 ⇒ cap exceeded → throws.
       updateMany: jest
         .fn()
@@ -74,7 +72,9 @@ function makeTx(opts: {
     },
     usageLedgerEntry: {
       create: jest.fn().mockResolvedValue({}),
-      aggregate: jest.fn().mockResolvedValue({ _sum: { engagementsConsumed: 0 } }),
+      aggregate: jest
+        .fn()
+        .mockResolvedValue({ _sum: { engagementsConsumed: 0 } }),
     },
   };
 }

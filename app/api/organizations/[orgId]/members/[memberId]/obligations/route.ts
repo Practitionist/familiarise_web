@@ -30,7 +30,7 @@ export async function GET(
   });
   if (access.error) return access.error;
 
-  const membership = await prisma.membership.findFirst({
+  const membership = await prisma.orgMembership.findFirst({
     where: { id: memberId, organizationId: orgId },
     select: {
       id: true,
@@ -55,7 +55,7 @@ export async function GET(
     assertActorMayManage(
       {
         kind: "member",
-        membershipId: access.member.id,
+        orgMembershipId: access.member.id,
         role: access.member.role,
       },
       membership.role,

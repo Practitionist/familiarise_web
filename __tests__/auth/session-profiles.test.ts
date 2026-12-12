@@ -48,7 +48,7 @@ function read(row: Record<string, unknown>): SessionProfilesAndMemberships {
       staffProfile: null,
       adminProfile: null,
       orgWorkspaceProfile: null,
-      memberships: [],
+      orgMemberships: [],
       ...row,
     },
     { select: SESSION_PROFILES_AND_MEMBERSHIPS_SELECT },
@@ -59,7 +59,7 @@ describe("the session's profiles and memberships", () => {
   it("carries the wallet balance as a number of paise, as the payer picker reads it", () => {
     const out = sessionProfilesAndMemberships(
       read({
-        memberships: [
+        orgMemberships: [
           {
             ...membership("wipro", "MEMBER", "LEARNER"),
             organization: org("wipro", {
@@ -79,7 +79,7 @@ describe("the session's profiles and memberships", () => {
     const out = sessionProfilesAndMemberships(
       read({
         expertProfile: { id: "ep_charlotte", headline: "x" },
-        memberships: [membership("iitm", "OWNER", "EXPERT")],
+        orgMemberships: [membership("iitm", "OWNER", "EXPERT")],
       }),
     );
     expect(out.personas).toEqual(["EXPERT"]);
@@ -97,7 +97,7 @@ describe("the session's profiles and memberships", () => {
     const out = sessionProfilesAndMemberships(
       read({
         learnerProfile: { id: "lp_priya" },
-        memberships: [
+        orgMemberships: [
           membership("wipro", "MEMBER", "LEARNER"),
           membership("old", "MEMBER", "LEARNER", "REMOVED"),
         ],

@@ -29,7 +29,7 @@ async function seedAssignment(userId: string) {
   const program = await prisma.program.create({
     data: { contractId: contract.id, type: "LICENSED_SEAT", name: "Seat" },
   });
-  const membership = await prisma.membership.create({
+  const membership = await prisma.orgMembership.create({
     data: {
       userId,
       organizationId: org.id,
@@ -40,7 +40,7 @@ async function seedAssignment(userId: string) {
   return prisma.programAssignment.create({
     data: {
       programId: program.id,
-      membershipId: membership.id,
+      orgMembershipId: membership.id,
       periodStart: new Date(Date.now() - DAY_MS),
       periodEnd: new Date(Date.now() + 30 * DAY_MS),
     },

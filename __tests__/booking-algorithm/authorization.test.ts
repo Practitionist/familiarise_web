@@ -49,7 +49,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: jest.fn().mockResolvedValue([]),
       findFirst: jest.fn().mockResolvedValue(null),
     },
-    membership: { count: jest.fn(), findUnique: jest.fn() },
+    orgMembership: { count: jest.fn(), findUnique: jest.fn() },
     appointmentOccurrence: { findMany: jest.fn(), deleteMany: jest.fn() },
     // #1008 — reschedule/cancel routes read prisma.dispute.findFirst.
     dispute: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -485,9 +485,9 @@ describe("authorizeEventAccess", () => {
           organizationId: "org-1",
         },
       });
-      const membershipCount = prisma.membership.count as jest.Mock;
+      const membershipCount = prisma.orgMembership.count as jest.Mock;
       // Suspended in the organisation: no operator rights either.
-      (prisma.membership.findUnique as jest.Mock).mockResolvedValue({
+      (prisma.orgMembership.findUnique as jest.Mock).mockResolvedValue({
         status: "SUSPENDED",
         persona: "EXPERT",
         organization: { status: "ACTIVE" },

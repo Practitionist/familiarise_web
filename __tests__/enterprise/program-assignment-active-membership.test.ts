@@ -28,7 +28,7 @@ jest.mock("../../lib/prisma", () => ({
     // through `tx`, not the top-level client.
     $transaction: (fn: unknown) =>
       (fn as (tx: unknown) => Promise<unknown>)({
-        membership: {
+        orgMembership: {
           findFirst: (...a: unknown[]) => mockMembershipFindFirst(...a),
         },
         program: { updateMany: jest.fn() },
@@ -70,7 +70,7 @@ function request() {
   return new Request("http://localhost/api", {
     method: "POST",
     body: JSON.stringify({
-      membershipId: MEMBERSHIP,
+      orgMembershipId: MEMBERSHIP,
       periodStart: "2026-09-01T00:00:00.000Z",
       periodEnd: "2026-12-01T00:00:00.000Z",
     }),
@@ -158,7 +158,7 @@ describe("program assignment requires an ACTIVE membership (B2B gap 10)", () => 
     await POST(request(), params());
 
     // The route's only membership read is the one the tx mock serves; a
-    // top-level `prisma.membership` would throw on an undefined delegate.
+    // top-level `prisma.orgMembership` would throw on an undefined delegate.
     expect(mockMembershipFindFirst).toHaveBeenCalledTimes(1);
     expect(mockMembershipFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({

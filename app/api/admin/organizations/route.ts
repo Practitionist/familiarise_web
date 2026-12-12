@@ -75,7 +75,7 @@ export async function GET(req: NextRequest) {
         },
         _count: {
           select: {
-            memberships: true,
+            orgMemberships: true,
             contracts: true,
           },
         },

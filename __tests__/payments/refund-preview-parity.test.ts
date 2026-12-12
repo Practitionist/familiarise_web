@@ -148,7 +148,7 @@ jest.mock("../../lib/prisma", () => ({
     appointmentOccurrence: { findMany: jest.fn().mockResolvedValue([]) },
     rescheduleRequest: { findMany: jest.fn().mockResolvedValue([]) },
     dispute: { findFirst: jest.fn().mockResolvedValue(null) },
-    membership: { findUnique: jest.fn().mockResolvedValue(null) },
+    orgMembership: { findUnique: jest.fn().mockResolvedValue(null) },
     systemEvent: { findFirst: jest.fn().mockResolvedValue(null) },
     referralCreditUsage: {
       aggregate: (...a: unknown[]) => mockCreditUsage(...a),
@@ -1008,16 +1008,16 @@ describe("a consultation whose voided session still waits for its verdict", () =
 });
 
 const prismaMock = jest.requireMock("../../lib/prisma").default as {
-  membership: { findUnique: jest.Mock };
+  orgMembership: { findUnique: jest.Mock };
 };
 
 describe("preview and POST share one cancel actor", () => {
   afterEach(() => {
-    prismaMock.membership.findUnique.mockResolvedValue(null);
+    prismaMock.orgMembership.findUnique.mockResolvedValue(null);
   });
 
   it("a host-org operator is quoted and charged at the consultant tier", async () => {
-    prismaMock.membership.findUnique.mockResolvedValue({
+    prismaMock.orgMembership.findUnique.mockResolvedValue({
       status: "ACTIVE",
       role: "OWNER",
       organization: { status: "ACTIVE" },

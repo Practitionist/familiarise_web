@@ -186,7 +186,7 @@ class RequestRefusal extends Error {
  * checkout applies), and the requester an ACTIVE learner in it.
  */
 async function sponsorRefusal(
-  db: Pick<Tx, "organization" | "membership">,
+  db: Pick<Tx, "organization" | "orgMembership">,
   organizationId: string,
   userId: string,
 ): Promise<{ httpStatus: number; body: Record<string, unknown> } | null> {
@@ -195,7 +195,7 @@ async function sponsorRefusal(
       where: { id: organizationId },
       select: { canSponsor: true, status: true },
     }),
-    db.membership.findUnique({
+    db.orgMembership.findUnique({
       where: { userId_organizationId: { userId, organizationId } },
       select: { status: true, persona: true },
     }),

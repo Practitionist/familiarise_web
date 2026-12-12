@@ -8,7 +8,7 @@
  * Pure-logic coverage of the two new behaviors:
  *   - ENT-2: re-fetch org status inside the tx; reject SUSPENDED/DEACTIVATED.
  *   - ENT-5: P2002 retry once when two concurrent accepts collide on
- *            Membership(userId_organizationId).
+ *            OrgMembership(userId_organizationId).
  *
  * The route handler itself is exercised in higher-level integration tests
  * (manual smoke + future E2E). Here we only assert the two helper
@@ -71,7 +71,7 @@ describe("who-is-acting identity gates (#819)", () => {
   it("admin direct-add (POST /members) is retired: joining is invite + accept (#1846)", () => {
     const src = read("app/api/organizations/[orgId]/members/route.ts");
     expect(src).toContain("USE_INVITATIONS");
-    expect(src).not.toContain("membership.create");
+    expect(src).not.toContain("orgMembership.create");
   });
 
   it("accept is the one door back from REMOVED, through the CAS, never from ERASED (#1846)", () => {

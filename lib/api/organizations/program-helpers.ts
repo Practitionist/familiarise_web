@@ -4,7 +4,7 @@ import type { Tx, PrismaLike } from "@/lib/prisma";
  * (acquireSeat / releasesSeat) with program-entitlement primitives.
  *
  * A `ProgramAssignment` is the per-member entitlement row — one per
- * (Program, Membership, periodStart) tuple.
+ * (Program, OrgMembership, periodStart) tuple.
  *
  * LICENSED_SEAT programs:
  *   - An assignment represents one "seat" consumed in the current cycle.
@@ -43,10 +43,10 @@ type ProgramAssignmentRow = Omit<ProgramAssignment, "consumedPaise"> & {
 export class ProgramAssignmentLimitError extends Error {
   constructor(
     public programId: string,
-    public membershipId: string,
+    public orgMembershipId: string,
   ) {
     super(
-      `Program assignment at overage cap for program=${programId} membership=${membershipId}`,
+      `Program assignment at overage cap for program=${programId} membership=${orgMembershipId}`,
     );
     this.name = "ProgramAssignmentLimitError";
   }
@@ -84,13 +84,13 @@ export class ProgramAssignmentUnderflowError extends Error {
  */
 export async function resolveActiveAssignment(
   prisma: PrismaLike,
-  params: { programId: string; membershipId: string; at?: Date },
+  params: { programId: string; orgMembershipId: string; at?: Date },
 ): Promise<ProgramAssignmentRow | null> {
   const at = params.at ?? new Date();
   return prisma.programAssignment.findFirst({
     where: {
       programId: params.programId,
-      membershipId: params.membershipId,
+      orgMembershipId: params.orgMembershipId,
       periodStart: { lte: at },
       periodEnd: { gte: at },
     },
@@ -103,17 +103,17 @@ export async function resolveActiveAssignment(
 
 /**
  * Create or upsert a ProgramAssignment. Used when:
- *   - An org admin assigns a Program to a Membership.
+ *   - An org admin assigns a Program to an OrgMembership.
  *   - A cycle rolls over (cron creates next-period rows).
  *
- * The unique constraint (programId, membershipId, periodStart) enforces
+ * The unique constraint (programId, orgMembershipId, periodStart) enforces
  * idempotency.
  */
 export class ProgramAssignmentOverlapError extends Error {
   readonly httpStatus = 409;
   constructor(
     public programId: string,
-    public membershipId: string,
+    public orgMembershipId: string,
   ) {
     super(
       `An assignment for this member already covers an overlapping period on program=${programId}`,
@@ -126,12 +126,12 @@ export async function claimProgramAssignment(
   tx: Tx,
   params: {
     programId: string;
-    membershipId: string;
+    orgMembershipId: string;
     periodStart: Date;
     periodEnd: Date;
   },
 ): Promise<{ assignment: ProgramAssignmentRow; created: boolean }> {
-  // #778 §B — the @@unique on (programId, membershipId, periodStart) can't
+  // #778 §B — the @@unique on (programId, orgMembershipId, periodStart) can't
   // stop two OVERLAPPING cycles with different starts, and Postgres exclusion
   // constraints aren't Prisma-expressible. Overlap double-counts caps/seats in
   // reconcile, so reject here; the exact-same-periodStart re-claim stays
@@ -139,7 +139,7 @@ export async function claimProgramAssignment(
   const overlapping = await tx.programAssignment.findFirst({
     where: {
       programId: params.programId,
-      membershipId: params.membershipId,
+      orgMembershipId: params.orgMembershipId,
       status: "ACTIVE",
       periodStart: { lt: params.periodEnd, not: params.periodStart },
       periodEnd: { gt: params.periodStart },
@@ -149,14 +149,14 @@ export async function claimProgramAssignment(
   if (overlapping) {
     throw new ProgramAssignmentOverlapError(
       params.programId,
-      params.membershipId,
+      params.orgMembershipId,
     );
   }
 
   // #785 — report whether THIS call created the row so the caller can
   // increment activeSeatCount exactly once. `createMany({ skipDuplicates })`
   // is INSERT … ON CONFLICT DO NOTHING: it returns count===1 for the single
-  // racer that wins the unique (programId, membershipId, periodStart) and
+  // racer that wins the unique (programId, orgMembershipId, periodStart) and
   // count===0 for a re-claim/concurrent duplicate — and, unlike a caught
   // P2002, does NOT poison the surrounding transaction. Replaces the route's
   // racy preexisting-probe that let two concurrent POSTs both seat-count.
@@ -164,7 +164,7 @@ export async function claimProgramAssignment(
     data: [
       {
         programId: params.programId,
-        membershipId: params.membershipId,
+        orgMembershipId: params.orgMembershipId,
         periodStart: params.periodStart,
         periodEnd: params.periodEnd,
       },
@@ -173,9 +173,9 @@ export async function claimProgramAssignment(
   });
   const assignment = await tx.programAssignment.findUniqueOrThrow({
     where: {
-      programId_membershipId_periodStart: {
+      programId_orgMembershipId_periodStart: {
         programId: params.programId,
-        membershipId: params.membershipId,
+        orgMembershipId: params.orgMembershipId,
         periodStart: params.periodStart,
       },
     },
@@ -262,7 +262,7 @@ export async function recordBookingUtilization(
     where: { id: params.programAssignmentId },
     select: {
       programId: true,
-      membershipId: true,
+      orgMembershipId: true,
       // #768 #22 — pre-increment count. The BLOCK / unlimited branches use a
       // bare conditional UPDATE (no RETURNING) so we derive engagementsUsedAfter
       // as preCount + delta; the CHARGE_* branch reads the post value directly.
@@ -380,7 +380,7 @@ export async function recordBookingUtilization(
       if (exceedsEngagementCap) {
         throw new ProgramAssignmentLimitError(
           assignment.programId,
-          assignment.membershipId,
+          assignment.orgMembershipId,
         );
       }
       const res = await tx.programAssignment.updateMany({
@@ -396,7 +396,7 @@ export async function recordBookingUtilization(
       if (res.count === 0) {
         throw new ProgramAssignmentLimitError(
           assignment.programId,
-          assignment.membershipId,
+          assignment.orgMembershipId,
         );
       }
     } else {
@@ -434,7 +434,7 @@ export async function recordBookingUtilization(
     if (res.count === 0) {
       throw new ProgramAssignmentLimitError(
         assignment.programId,
-        assignment.membershipId,
+        assignment.orgMembershipId,
       );
     }
   } else {
@@ -487,7 +487,7 @@ export async function recordBookingUtilization(
   const ledgerEntry = await tx.usageLedgerEntry.create({
     data: {
       programAssignmentId: params.programAssignmentId,
-      membershipId: assignment.membershipId,
+      orgMembershipId: assignment.orgMembershipId,
       paymentId: params.paymentId,
       engagementsConsumed: actualDelta,
       priceAtBookingPaise: params.priceAtBookingPaise,
@@ -707,7 +707,7 @@ export async function reverseBookingUtilization(
   await tx.usageLedgerEntry.create({
     data: {
       programAssignmentId: util.programAssignmentId,
-      membershipId: util.programAssignment.membershipId,
+      orgMembershipId: util.programAssignment.orgMembershipId,
       paymentId: params.paymentId,
       engagementsConsumed: -actualReversal,
       priceAtBookingPaise: -priceReversal,

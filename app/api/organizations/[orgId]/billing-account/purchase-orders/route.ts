@@ -116,7 +116,7 @@ export async function POST(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "INVOICE",
           action: AUDIT_ACTIONS.INVOICE.PURCHASE_ORDER_CREATED,
           description: `PO ${body.poNumber} created (${formatCurrencyAmount(body.totalAmountPaise, SETTLEMENT_CURRENCY)})`,

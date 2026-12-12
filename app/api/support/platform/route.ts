@@ -158,7 +158,7 @@ async function buildPlatformContext(
   userId: string,
 ): Promise<PlatformSupportContext> {
   const [memberships, expertProfile] = await Promise.all([
-    prisma.membership.findMany({
+    prisma.orgMembership.findMany({
       where: { userId, status: "ACTIVE" },
       select: { organizationId: true, role: true },
     }),

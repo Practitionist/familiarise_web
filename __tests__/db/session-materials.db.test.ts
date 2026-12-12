@@ -155,7 +155,7 @@ async function seedMatrix() {
       },
     },
   });
-  await prisma.membership.create({
+  await prisma.orgMembership.create({
     data: {
       userId: host.userId,
       organizationId: org.id,
@@ -182,7 +182,7 @@ async function seedMatrix() {
     data: { status: "ACCEPTED" },
   });
   const { userId: orgManager } = await seedUser("USER", "learner");
-  await prisma.membership.create({
+  await prisma.orgMembership.create({
     data: { userId: orgManager, organizationId: org.id, role: "MANAGER" },
   });
   const viewers = {

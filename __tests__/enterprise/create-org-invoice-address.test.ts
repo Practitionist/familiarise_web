@@ -186,7 +186,7 @@ describe("createOrgInvoice", () => {
     await expect(
       createOrgInvoice(tx as unknown as Tx, {
         orgId: "org-wipro",
-        actorMembershipId: "m-1",
+        actorOrgMembershipId: "m-1",
         input: input(true),
       }),
     ).rejects.toMatchObject({ code: "ORG_ADDRESS_REQUIRED" });
@@ -197,7 +197,7 @@ describe("createOrgInvoice", () => {
     const tx = txFor(wipro(NO_ADDRESS));
     const { invoice } = await createOrgInvoice(tx as unknown as Tx, {
       orgId: "org-wipro",
-      actorMembershipId: "m-1",
+      actorOrgMembershipId: "m-1",
       input: input(false),
     });
     expect(invoice.status).toBe("DRAFT");
@@ -207,7 +207,7 @@ describe("createOrgInvoice", () => {
     const tx = txFor(wipro(ADDRESS));
     await createOrgInvoice(tx as unknown as Tx, {
       orgId: "org-wipro",
-      actorMembershipId: "m-1",
+      actorOrgMembershipId: "m-1",
       input: input(true),
     });
     const { data } = tx.organizationInvoice.create.mock.calls[0][0];
@@ -219,7 +219,7 @@ describe("createOrgInvoice", () => {
       const tx = txFor(acme());
       await createOrgInvoice(tx as unknown as Tx, {
         orgId: "org-wipro",
-        actorMembershipId: "m-1",
+        actorOrgMembershipId: "m-1",
         input: input(true),
       });
       const { data } = tx.organizationInvoice.create.mock.calls[0][0];
@@ -250,7 +250,7 @@ describe("createOrgInvoice", () => {
     );
     await createOrgInvoice(tx as unknown as Tx, {
       orgId: "org-wipro",
-      actorMembershipId: "m-1",
+      actorOrgMembershipId: "m-1",
       input: input(true),
     });
     const { data } = tx.organizationInvoice.create.mock.calls[0][0];
@@ -273,7 +273,7 @@ describe("createOrgInvoice", () => {
     await expect(
       createOrgInvoice(tx as unknown as Tx, {
         orgId: "org-wipro",
-        actorMembershipId: "m-1",
+        actorOrgMembershipId: "m-1",
         input: input(true),
       }),
     ).rejects.toMatchObject({ code: "ORG_ADDRESS_COUNTRY_MISMATCH" });
@@ -314,7 +314,7 @@ describe("issueDraftOrgInvoice", () => {
         orgId: "org-wipro",
         invoiceId: "inv-1",
         purchaseOrderId: null,
-        actorMembershipId: "m-1",
+        actorOrgMembershipId: "m-1",
       }),
     ).rejects.toMatchObject({ code: "ORG_ADDRESS_REQUIRED" });
     expect(tx.organizationInvoice.updateMany).not.toHaveBeenCalled();
@@ -331,7 +331,7 @@ describe("issueDraftOrgInvoice", () => {
         orgId: "org-wipro",
         invoiceId: "inv-1",
         purchaseOrderId: null,
-        actorMembershipId: "m-1",
+        actorOrgMembershipId: "m-1",
       }),
     ).rejects.toMatchObject({ code: "INVOICE_BUYER_STATE_CHANGED" });
     expect(tx.organizationInvoice.updateMany).not.toHaveBeenCalled();
@@ -355,7 +355,7 @@ describe("issueDraftOrgInvoice", () => {
       orgId: "org-wipro",
       invoiceId: "inv-1",
       purchaseOrderId: null,
-      actorMembershipId: "m-1",
+      actorOrgMembershipId: "m-1",
     });
 
   it("refuses a zero-rated export draft once the LUT has lapsed", async () => {
@@ -471,7 +471,7 @@ describe("issueDraftOrgInvoice", () => {
       orgId: "org-wipro",
       invoiceId: "inv-1",
       purchaseOrderId: null,
-      actorMembershipId: "m-1",
+      actorOrgMembershipId: "m-1",
     });
     const { data } = tx.organizationInvoice.updateMany.mock.calls[0][0];
     expect(data).toMatchObject({ status: "ISSUED", ...ISSUE_DAY_PARTIES });

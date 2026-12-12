@@ -105,7 +105,7 @@ function makeTx(
         status: "PENDING",
       }),
     },
-    membership: { findMany: jest.fn().mockResolvedValue([]) },
+    orgMembership: { findMany: jest.fn().mockResolvedValue([]) },
     user: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   return { tx, updateMany };

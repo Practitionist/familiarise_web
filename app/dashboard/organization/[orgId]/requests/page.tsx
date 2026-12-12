@@ -45,7 +45,7 @@ export default async function OrgRequestsPage({
     notFound();
   }
 
-  // `Membership.expertProfileId` is set when the member joined as an
+  // `OrgMembership.expertProfileId` is set when the member joined as an
   // EXPERT; the global profile is what the bookings endpoints key on.
   const consultantProfileId = access.member.expertProfileId;
 

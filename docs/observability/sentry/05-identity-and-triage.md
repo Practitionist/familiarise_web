@@ -59,7 +59,7 @@ still attributable — "user X was bounced off org Y" is a real support
 question), and upgrades it to the real `org_role` + `membership_id` only at the
 grant. A platform admin crossing a tenant boundary gets `org_role: "ADMIN"`
 and **no** membership id: the `__admin_stub_${userId}` value that path
-synthesises is not a real `Membership.id` and would be a broken join key.
+synthesises is not a real `OrgMembership.id` and would be a broken join key.
 
 ## `setUser` replaces, it does not merge
 

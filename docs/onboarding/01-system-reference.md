@@ -46,7 +46,7 @@ decide the "Personal Dashboard" target.
 
 `POST /api/organizations` upserts an `OrgWorkspaceProfile` for the caller
 inside the same transaction that creates the `Organization`,
-`BillingAccount`, and OWNER `Membership` (for a first-time owner the same
+`BillingAccount`, and OWNER `OrgMembership` (for a first-time owner the same
 transaction also completes onboarding, §2), and returns the
 `orgWorkspaceProfileId` on the response body so the client can
 immediately navigate to `/dashboard/org-workspace/:id/home`. See

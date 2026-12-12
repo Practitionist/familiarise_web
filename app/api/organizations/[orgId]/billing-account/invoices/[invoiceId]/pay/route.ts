@@ -185,7 +185,7 @@ export async function POST(
               await tx.orgAuditLog.create({
                 data: {
                   organizationId: orgId,
-                  actorMembershipId: access.member.id,
+                  actorOrgMembershipId: access.member.id,
                   category: "INVOICE",
                   action: AUDIT_ACTIONS.INVOICE.INVOICE_PAYMENT_INITIATED,
                   description: `Payment initiated for invoice ${invoice.invoiceNumber}`,
@@ -489,7 +489,7 @@ async function inspectStoredOrder(args: {
               await tx.orgAuditLog.create({
                 data: {
                   organizationId: orgId,
-                  actorMembershipId: null,
+                  actorOrgMembershipId: null,
                   category: "INVOICE",
                   action: AUDIT_ACTIONS.INVOICE.INVOICE_PAID,
                   description:

@@ -67,7 +67,7 @@ already holds its neighbours:
 | `0_baseline_04_booking_guards`       | `relation:` `AvailabilityWindowCustom`, `AvailabilityWindowWeekly`, `RescheduleProposedTime`, `WindowBackupInterest`, `CancellationPolicyTier`, `PlanFaq` | 13         |
 | `0_baseline_05_payment_guards`       | `relation:` `Referral`, `ReferralCode`                                                                                                                    | 4          |
 | `0_baseline_07_earnings_tax_guards`  | `relation:` `OrganizationInvoiceReceipt`, `PayoutAccount`; `function:` `assert_tds_rate_append_only`                                                      | 5          |
-| `0_baseline_08_organisation_guards`  | `relation:` `BillingSubscription`, `BookingUtilization`, `Membership`, `OrgAuditLog`; `function:` `assert_org_audit_log_append_only`                      | 15         |
+| `0_baseline_08_organisation_guards`  | `relation:` `BillingSubscription`, `BookingUtilization`, `OrgMembership`, `OrgAuditLog`; `function:` `assert_org_audit_log_append_only`                   | 15         |
 | `0_baseline_10_support_trust_guards` | `relation:` `PlatformFeedback`, `SupportCaseEvent`; `function:` `assert_support_case_event_append_only`, `assert_moderation_action_append_only`           | 6          |
 | `0_baseline_11_platform_guards`      | `relation:` `MaintenanceRemediation`, `announcements`, `ops_action_logs`; `function:` `assert_ops_action_log_append_only`                                 | 7          |
 

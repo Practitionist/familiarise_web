@@ -227,7 +227,7 @@ async function recoverBeforeSuspension(
           await tx.orgAuditLog.create({
             data: {
               organizationId: captured.settled.organizationId,
-              actorMembershipId: null,
+              actorOrgMembershipId: null,
               category: "INVOICE",
               action: AUDIT_ACTIONS.INVOICE.INVOICE_PAID,
               description: `Invoice ${captured.settled.invoiceNumber} paid by dunning gateway recovery`,
@@ -331,8 +331,8 @@ async function dunning(opts: {
           await tx.orgAuditLog.create({
             data: {
               organizationId: inv.organizationId,
-              actorMembershipId: null,
-              targetMembershipId: null,
+              actorOrgMembershipId: null,
+              targetOrgMembershipId: null,
               category: "INVOICE",
               action: AUDIT_ACTIONS.INVOICE.INVOICE_OVERDUE,
               description: `Invoice ${inv.invoiceNumber} marked overdue (due ${formatAuditDate(inv.dueDate)})`,
@@ -517,7 +517,7 @@ async function dunning(opts: {
             await tx.orgAuditLog.create({
               data: {
                 organizationId: inv.organizationId,
-                actorMembershipId: null,
+                actorOrgMembershipId: null,
                 category: "INVOICE",
                 action: AUDIT_ACTIONS.INVOICE.INVOICE_DUNNING_SUSPENDED,
                 description: `Invoice ${inv.invoiceNumber} unpaid past dunning grace — org sponsored bookings suspended`,

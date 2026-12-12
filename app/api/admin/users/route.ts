@@ -48,7 +48,11 @@ export async function GET(req: NextRequest) {
         : {}),
       // Users with an ACTIVE membership at one org, for "all members of Acme".
       ...(orgId
-        ? { memberships: { some: { organizationId: orgId, status: "ACTIVE" } } }
+        ? {
+            orgMemberships: {
+              some: { organizationId: orgId, status: "ACTIVE" },
+            },
+          }
         : {}),
     };
 

@@ -396,7 +396,7 @@ interface AssignmentListItem {
   periodEnd: string;
   engagementsUsed?: number;
   consumedPaise?: number;
-  membership: {
+  orgMembership: {
     id: string;
     role: string;
     user: { id: string; name: string | null; email: string };
@@ -458,8 +458,8 @@ async function createAssignment(
   orgId: string,
   programId: string,
   body: {
-    membershipId?: string;
-    membershipIds?: string[];
+    orgMembershipId?: string;
+    orgMembershipIds?: string[];
     periodStart: string;
     periodEnd: string;
   },
@@ -1929,13 +1929,13 @@ function ProgramAssignmentsTable({
           return (
             <TableRow key={a.id}>
               <TableCell className="text-sm">
-                {a.membership.user.name ?? a.membership.user.email}
+                {a.orgMembership.user.name ?? a.orgMembership.user.email}
               </TableCell>
               <TableCell>
                 <Badge variant="secondary" className="text-xs">
                   {MEMBER_ROLE_LABEL[
-                    a.membership.role as keyof typeof MEMBER_ROLE_LABEL
-                  ] ?? humanizeEnum(a.membership.role)}
+                    a.orgMembership.role as keyof typeof MEMBER_ROLE_LABEL
+                  ] ?? humanizeEnum(a.orgMembership.role)}
                 </Badge>
               </TableCell>
               <TableCell className="text-xs text-zinc-600">
@@ -1972,7 +1972,7 @@ function ProgramAssignmentsTable({
                 {canAssign && isLiveAssignment(a) && (
                   <ConfirmDialog
                     title="End this assignment?"
-                    description={`${a.membership.user.name ?? a.membership.user.email} stops drawing on ${program.name} now. Sessions already booked and the usage record stay as they are.`}
+                    description={`${a.orgMembership.user.name ?? a.orgMembership.user.email} stops drawing on ${program.name} now. Sessions already booked and the usage record stay as they are.`}
                     confirmLabel="End assignment"
                     tone="destructive"
                     onConfirm={async () => {
@@ -2046,7 +2046,7 @@ function ManageProgramDialog({
 
   const assignMutation = useMutation({
     mutationFn: (body: {
-      membershipIds: string[];
+      orgMembershipIds: string[];
       periodStart: string;
       periodEnd: string;
     }) => createAssignment(orgId, program.id, body),
@@ -2104,7 +2104,7 @@ function ManageProgramDialog({
       return;
     }
     assignMutation.mutate({
-      membershipIds: selectedMembershipIds,
+      orgMembershipIds: selectedMembershipIds,
       periodStart,
       periodEnd,
     });
@@ -2113,7 +2113,7 @@ function ManageProgramDialog({
   const memberList = members.data?.data ?? [];
   const assignmentList = assignments.data?.data ?? [];
   const activeAssignedMemberIds = new Set(
-    assignmentList.filter(isLiveAssignment).map((a) => a.membership.id),
+    assignmentList.filter(isLiveAssignment).map((a) => a.orgMembership.id),
   );
   const assignableMembers = memberList.filter(
     (m) =>

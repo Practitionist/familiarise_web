@@ -31,7 +31,7 @@ Three actor classes meet here, and a fourth watches from the back office:
 
 - A **consultant** (expert) publishes offerings, opens availability, allocates sessions, approves or rejects requests, earns, and is paid out.
 - A **consultee** (learner) books, pays, uploads documents, rates sessions, and asks for reschedules.
-- An **organisation member** holds a role inside a sponsoring organisation (`OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `SUPPORT`, `MEMBER`, with `Membership.persona` `EXPERT` or `LEARNER`). `EXPERT` is an expert employed by the organisation; `LEARNER` is a sponsored seat.
+- An **organisation member** holds a role inside a sponsoring organisation (`OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `SUPPORT`, `MEMBER`, with `OrgMembership.persona` `EXPERT` or `LEARNER`). `EXPERT` is an expert employed by the organisation; `LEARNER` is a sponsored seat.
 - **Staff** and **admin** operate the back office: moderation, support, manual refunds, disputes, payouts, compliance filings and system jobs.
 
 Everything below explains how those actors' intentions are made safe.

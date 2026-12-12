@@ -743,7 +743,7 @@ async function loadRejoinedMemberKeys(
   uniquePairs: { userId: string; organizationId: string }[],
 ): Promise<Set<string>> {
   const rejoinedRows =
-    (await prisma.membership.findMany({
+    (await prisma.orgMembership.findMany({
       where: {
         status: { in: ["ACTIVE", "PENDING"] },
         OR: uniquePairs.map((p) => ({
@@ -799,7 +799,7 @@ async function drainPendingMemberRemovals(
     now.getTime() - STREAM_REVOCATION_RETRY_WINDOW_HOURS * 3_600_000,
   );
   const readPage = (after: string | null) =>
-    prisma.membership.findMany({
+    prisma.orgMembership.findMany({
       where: {
         status: "REMOVED",
         updatedAt: { gte: windowFrom },

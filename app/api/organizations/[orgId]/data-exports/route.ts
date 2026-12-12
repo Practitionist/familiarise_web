@@ -55,7 +55,7 @@ export async function GET(
       id: true,
       kind: true,
       status: true,
-      requestedByMembershipId: true,
+      requestedByOrgMembershipId: true,
       fileSizeBytes: true,
       expiresAt: true,
       createdAt: true,
@@ -115,7 +115,7 @@ export async function POST(
     const job = await tx.orgDataExportJob.create({
       data: {
         organizationId: orgId,
-        requestedByMembershipId: access.member.id,
+        requestedByOrgMembershipId: access.member.id,
         kind,
         status: "PENDING",
       },
@@ -123,7 +123,7 @@ export async function POST(
     await tx.orgAuditLog.create({
       data: {
         organizationId: orgId,
-        actorMembershipId: access.member.id,
+        actorOrgMembershipId: access.member.id,
         category: "SYSTEM",
         action: AUDIT_ACTIONS.SYSTEM.DATA_EXPORT_REQUESTED,
         description: `Requested org data export (${kind.toLowerCase()})`,

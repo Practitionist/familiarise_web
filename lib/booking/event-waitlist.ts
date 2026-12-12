@@ -605,7 +605,7 @@ export async function stageSeatOpenedNotices(
   const orgOnly = !MARKETPLACE_VISIBILITY.includes(plan.visibility);
   if (orgOnly) {
     const members = plan.organizationId
-      ? await tx.membership.findMany({
+      ? await tx.orgMembership.findMany({
           where: {
             organizationId: plan.organizationId,
             status: "ACTIVE",

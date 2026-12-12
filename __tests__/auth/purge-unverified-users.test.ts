@@ -61,7 +61,7 @@ describe("unverifiedUserPurgeWhere", () => {
       appointmentParticipations: { none: {} },
       referralCredits: { none: {} },
       referral: { is: null },
-      memberships: { none: {} },
+      orgMemberships: { none: {} },
       erasureRequests: { none: {} },
       dpdpGrievances: { none: {} },
       supportCasesSubmitted: { none: {} },
