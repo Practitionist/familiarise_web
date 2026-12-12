@@ -1,7 +1,8 @@
 /**
  * Once either party of a booking has been erased, its documents take no new
  * file, on real Postgres: no upload URL, no commit of one handed out before
- * the erasure, and no commit that overlaps the erasure's own transaction.
+ * the erasure, and no commit that overlaps the erasure's own transaction. The
+ * learner can still withdraw their own file waiting for review after the expert's.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
@@ -25,7 +26,9 @@ jest.mock("../../lib/auth-helpers", () => ({
 
 import { POST as requestUploadUrl } from "../../app/api/appointments/[appointmentId]/documents/upload-url/route";
 import { POST as review } from "../../app/api/appointments/[appointmentId]/documents/[documentId]/review/route";
+import { DELETE as removeDocument } from "../../app/api/appointments/[appointmentId]/documents/[documentId]/route";
 import { commitDocumentUpload } from "../../lib/documents/upload-pipeline";
+import { readDocumentWorkspace } from "../../lib/documents/workspace";
 
 const FILE = {
   originalName: "notes.pdf",
@@ -198,4 +201,88 @@ it("an expert's reply file that overlaps the erasure waits for it and is refused
   });
   expect(await documentsOf(room)).toBe(1);
   expect(fakeStorage.keys("documents")).toEqual([]);
+});
+
+const fileOf = (
+  room: Room,
+  by: "LEARNER" | "EXPERT",
+  reviewStatus: "PENDING" | "APPROVED" = "PENDING",
+) =>
+  prisma.appointmentDocument.create({
+    data: {
+      appointmentId: room.appointmentId,
+      fileName: "f.pdf",
+      originalName: "f.pdf",
+      fileSize: 8,
+      mimeType: "application/pdf",
+      storagePath: `appointments/${room.appointmentId}/x/${randomUUID()}.pdf`,
+      uploadedByRole: by,
+      reviewStatus,
+    },
+  });
+
+async function remove(room: Room, caller: Side, documentId: string) {
+  mockCaller.id = idOf(room, caller);
+  const res = await removeDocument(
+    new Request("http://localhost/x", { method: "DELETE" }),
+    {
+      params: Promise.resolve({
+        appointmentId: room.appointmentId,
+        documentId,
+      }),
+    },
+  );
+  return { status: res.status, body: await res.json() };
+}
+
+const withdrawOffered = async (room: Room) =>
+  (await readDocumentWorkspace(
+    room.appointmentId,
+    room.learnerId,
+  ))!.threads[0]!.allowedActions.includes("withdraw_latest");
+
+describe("after the expert's erasure", () => {
+  it("the learner withdraws their own file waiting for review", async () => {
+    const room = await seedConsultationRoom();
+    const file = await fileOf(room, "LEARNER");
+    await erase(room, "expert");
+
+    expect(await withdrawOffered(room)).toBe(true);
+    expect(await remove(room, "learner", file.id)).toMatchObject({
+      status: 200,
+    });
+    expect(
+      await prisma.appointmentDocument.findUniqueOrThrow({
+        where: { id: file.id },
+        select: { deletedAt: true, deletedById: true, removalReason: true },
+      }),
+    ).toEqual({
+      deletedAt: expect.any(Date),
+      deletedById: room.learnerId,
+      removalReason: "USER_REQUEST",
+    });
+  });
+
+  it("a file the expert already reviewed stays", async () => {
+    const room = await seedConsultationRoom();
+    const file = await fileOf(room, "LEARNER", "APPROVED");
+    await erase(room, "expert");
+
+    expect(await withdrawOffered(room)).toBe(false);
+    expect(await remove(room, "learner", file.id)).toMatchObject({
+      status: 409,
+      body: { code: "DOCUMENT_NOT_DELETABLE" },
+    });
+  });
+});
+
+it("after the learner's erasure the expert still cannot delete a shared file", async () => {
+  const room = await seedConsultationRoom();
+  const file = await fileOf(room, "EXPERT");
+  await erase(room, "learner");
+
+  expect(await remove(room, "expert", file.id)).toMatchObject({
+    status: 409,
+    body: { code: "DOCUMENTS_CLOSED" },
+  });
 });

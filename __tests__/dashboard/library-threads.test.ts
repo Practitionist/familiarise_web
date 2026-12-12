@@ -49,7 +49,7 @@ describe("Documents library threads", () => {
           uploadedAt: new Date("2026-10-03T10:00:00Z"),
         }),
       ],
-      { viewerRole: "learner", writable: true },
+      { viewerRole: "learner", writable: true, withdrawable: true },
     );
     const thread = toLibraryThread(view!, {
       viewerRole: "learner",
