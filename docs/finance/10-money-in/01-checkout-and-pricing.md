@@ -192,7 +192,7 @@ Four rails confirm in the checkout transaction itself, because there is nothing 
 - **Free** (`amount === 0` with credits applied): the order id is `free_…` and no funding leg is written because there is no funding amount; the only leg is the `REFERRAL_CREDIT` leg for the credit.
 - **Mock** (`isMockPayment`, honoured only when `NODE_ENV === "development"`): an `order_mock_…` id and a `SUCCEEDED` row for local work.
 
-These payments never see a capture webhook, so checkout also mints the consumer tax invoice and ensures the chat channels itself. Their refunds do not go to a gateway; see [refunds](../30-refunds-disputes/01-refunds.md).
+These payments never see a capture webhook, so checkout also mints the consumer tax invoice, stages the booked notice in its commit (no receipt; a subscription's waits until its sessions are placed) and ensures the chat channels itself. Their refunds do not go to a gateway; see [refunds](../30-refunds-disputes/01-refunds.md).
 
 ## 6. Event seats, late joiners and guards
 

@@ -524,6 +524,8 @@ export async function calculateAmountAndValidate(
       // What this order was derived from apart from its code and the credit balance, so
       // the commit can quote it again with the same derivation.
       quoteTerms,
+      // A booking confirmed at checkout names its buyer in the notice its commit stages.
+      buyerName: user.name,
     };
   }, txOptions);
 }

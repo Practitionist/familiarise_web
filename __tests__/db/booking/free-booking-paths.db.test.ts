@@ -1,7 +1,8 @@
 /**
- * The two free booking writes end to end on real Postgres: a free webinar
- * seat confirms on the no-gateway rail with no tax invoice, and a free trial
- * request commits its trial with both bells and both emails staged. Run with
+ * The free booking writes end to end on real Postgres: a free webinar seat
+ * confirms on the no-gateway rail with no tax invoice, a free trial request
+ * commits its trial with both bells and both emails staged, and a consultation
+ * that checkout confirms itself stages its booked notice. Run with
  * `scripts/dev/db-tier-local.sh --log-statements` to count their statements.
  */
 import { randomUUID } from "node:crypto";
@@ -9,8 +10,15 @@ import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { toPlain } from "../../../lib/data/serialize";
 import { EARNINGS_PAYMENT_INCLUDE } from "../../../lib/payments/payouts/earnings-service";
-import { futureAt, seedHost } from "./harness";
-import { publishEveryHour, seedBuyer } from "./harness-host";
+import { APPOINTMENT_FOR_EMAILS_INCLUDE } from "../../../lib/payments/webhooks/staged-emails";
+import { futureAt, seedHost, type SeededConsultee } from "./harness";
+import {
+  consultationCheckout,
+  publishEveryHour,
+  seedBuyer,
+  seedConsultationPlan,
+} from "./harness-host";
+import { seedWalletMember } from "./harness-overage";
 import {
   seatCheckoutInput,
   seedHeldSeat,
@@ -41,6 +49,9 @@ jest.mock("../../../lib/rate-limit", () => ({
 }));
 jest.mock("../../../lib/novu/stage-then-attempt", () =>
   jest.requireActual("./harness-edges").noFlushMock(),
+);
+jest.mock("../../../lib/novu/org-workflows", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule(),
 );
 // React Email's renderer needs ESM dynamic import, which jest lacks; rendering issues no statement.
 jest.mock("../../../lib/email/render", () => ({
@@ -241,4 +252,135 @@ it("a free trial request commits its trial with both bells and both emails", asy
       where: { entityRef: `trial:${data.id}` },
     }),
   ).toBe(2);
+});
+
+describe("a consultation that checkout confirms itself", () => {
+  const OLD_GSTIN = process.env.PLATFORM_GSTIN;
+  // Organisation rails need a GST-registered platform.
+  beforeAll(() => {
+    process.env.PLATFORM_GSTIN = "06AAFCF1234Q1ZN";
+  });
+  afterAll(() => {
+    if (OLD_GSTIN === undefined) delete process.env.PLATFORM_GSTIN;
+    else process.env.PLATFORM_GSTIN = OLD_GSTIN;
+  });
+
+  /** Checks out a consultation on a fresh host who publishes every hour; `pricePaise` sets the plan's price. */
+  async function checkoutConsultation(
+    pricePaise: number,
+    fund?: (buyer: SeededConsultee) => Promise<{ orgId: string }>,
+  ) {
+    const host = await seedHost();
+    await publishEveryHour(host);
+    const plan = await seedConsultationPlan(host, "Booked notice call");
+    await prisma.consultationPlan.update({
+      where: { id: plan.id },
+      data: { pricePaise: BigInt(pricePaise) },
+    });
+    const buyer = await seedBuyer();
+    const funded = fund ? await fund(buyer) : null;
+    const published = await prisma.availabilityWindowCustom.findFirstOrThrow({
+      where: { expertProfileId: host.expertProfileId },
+      select: { id: true },
+    });
+    await handleCheckout(
+      {
+        ...consultationCheckout(
+          plan.id,
+          futureAt(4, 11),
+          `booked-${randomUUID()}`,
+        ),
+        availabilityWindowCustomId: published.id,
+        ...(funded ? { organizationId: funded.orgId } : {}),
+      },
+      buyer.userId,
+    );
+    const payment = await prisma.payment.findFirstOrThrow({
+      where: { userId: buyer.userId },
+      select: {
+        id: true,
+        paymentStatus: true,
+        paymentIntent: true,
+        appointmentId: true,
+      },
+    });
+    const bells = (workflowId: string) =>
+      prisma.notificationOutbox.findMany({
+        where: {
+          workflowId,
+          recipients: { hasSome: [buyer.userId, host.userId] },
+        },
+        select: { recipients: true },
+      });
+    const booked = await bells("appointment-booked");
+    return {
+      payment,
+      bookedRecipients: [...new Set(booked.flatMap((b) => b.recipients))],
+      receiptBells: (await bells("payment-success")).length,
+      bookedEmails: await prisma.emailOutbox.count({
+        where: {
+          emailType: "APPOINTMENT_BOOKED",
+          entityRef: `appointment:${payment.appointmentId}`,
+        },
+      }),
+      receiptEmails: await prisma.emailOutbox.count({
+        where: {
+          emailType: "PAYMENT_SUCCESS",
+          entityRef: `payment:${payment.id}`,
+        },
+      }),
+      people: [buyer.userId, host.userId].sort(),
+    };
+  }
+
+  it.each([
+    ["wallet-funded", "org_wallet_", 150_000, true],
+    ["₹0", "free_", 0, false],
+  ])(
+    "a %s consultation stages its booked bell and emails for the buyer and the host, and no receipt",
+    async (_rail, intentPrefix, pricePaise, walletFunded) => {
+      const booked = await checkoutConsultation(
+        pricePaise,
+        walletFunded
+          ? (buyer) => seedWalletMember(buyer.userId, 1_000_000)
+          : undefined,
+      );
+
+      expect(booked.payment.paymentStatus).toBe("SUCCEEDED");
+      expect(booked.payment.paymentIntent.startsWith(intentPrefix)).toBe(true);
+      expect(booked.bookedRecipients.sort()).toEqual(booked.people);
+      expect(booked.bookedEmails).toBe(2);
+      expect(booked.receiptBells).toBe(0);
+      expect(booked.receiptEmails).toBe(0);
+    },
+  );
+
+  it("a card consultation waits for its capture to announce it", async () => {
+    const booked = await checkoutConsultation(150_000);
+
+    expect(booked.payment.paymentStatus).toBe("PENDING");
+    expect(booked.bookedRecipients).toEqual([]);
+    expect(booked.bookedEmails).toBe(0);
+  });
+
+  it("the joined notice read returns what the per-relation read does, for a consultation and a webinar", async () => {
+    const consultation = await checkoutConsultation(0);
+    const webinar = await seedWebinar({ capacity: 20, price: 0 });
+    const appointmentIds = [
+      consultation.payment.appointmentId,
+      webinar.appointmentId,
+    ].filter((id): id is string => id !== null);
+    expect(appointmentIds).toHaveLength(2);
+    for (const appointmentId of appointmentIds) {
+      const noticeRead = (relationLoadStrategy: "join" | "query") =>
+        prisma.appointment.findUniqueOrThrow({
+          where: { id: appointmentId },
+          include: APPOINTMENT_FOR_EMAILS_INCLUDE,
+          relationLoadStrategy,
+        });
+      expect(toPlain(await noticeRead("join"))).toEqual(
+        toPlain(await noticeRead("query")),
+      );
+    }
+  });
 });
