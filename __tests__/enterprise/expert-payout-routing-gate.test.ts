@@ -9,15 +9,15 @@
  */
 
 jest.mock("../../lib/prisma", () => {
-  const membership = { findFirst: jest.fn(), updateMany: jest.fn() };
+  const orgMembership = { findFirst: jest.fn(), updateMany: jest.fn() };
   const orgAuditLog = { create: jest.fn().mockResolvedValue({}) };
   return {
     __esModule: true,
     default: {
-      membership,
+      orgMembership,
       orgAuditLog,
       $transaction: jest.fn((fn: (tx: unknown) => unknown) =>
-        fn({ membership, orgAuditLog }),
+        fn({ orgMembership, orgAuditLog }),
       ),
     },
   };
@@ -30,7 +30,7 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { PATCH } from "@/app/api/organizations/[orgId]/expert-payout-routing/route";
 
 const db = prisma as unknown as {
-  membership: { findFirst: jest.Mock; updateMany: jest.Mock };
+  orgMembership: { findFirst: jest.Mock; updateMany: jest.Mock };
   orgAuditLog: { create: jest.Mock };
 };
 
@@ -44,7 +44,7 @@ function patchAs(role: string) {
     {
       method: "PATCH",
       body: JSON.stringify({
-        membershipId: "m-expert",
+        orgMembershipId: "m-expert",
         payoutRecipient: "ORGANIZATION",
       }),
     },
@@ -57,11 +57,11 @@ function patchAs(role: string) {
 describe("PATCH expert-payout-routing — finance gate", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    db.membership.findFirst.mockResolvedValue({
+    db.orgMembership.findFirst.mockResolvedValue({
       id: "m-expert",
       payoutRecipient: "SELF",
     });
-    db.membership.updateMany.mockResolvedValue({ count: 1 });
+    db.orgMembership.updateMany.mockResolvedValue({ count: 1 });
   });
 
   it("lets a BILLING_ADMIN change it and writes the PAYOUT audit row", async () => {
@@ -70,7 +70,7 @@ describe("PATCH expert-payout-routing — finance gate", () => {
     expect(db.orgAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         category: "PAYOUT",
-        targetMembershipId: "m-expert",
+        targetOrgMembershipId: "m-expert",
         details: { from: "SELF", to: "ORGANIZATION", viaRoleChange: false },
       }),
     });
@@ -80,6 +80,6 @@ describe("PATCH expert-payout-routing — finance gate", () => {
     const res = await patchAs("MAINTAINER");
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe("PAYOUT_RECIPIENT_REQUIRES_FINANCE");
-    expect(db.membership.updateMany).not.toHaveBeenCalled();
+    expect(db.orgMembership.updateMany).not.toHaveBeenCalled();
   });
 });

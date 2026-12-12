@@ -34,6 +34,9 @@ jest.mock("../../lib/data/public-cache", () => ({
 
 const mockRevokeUserToken = jest.fn(async () => ({}));
 const mockDeleteUsers = jest.fn(async () => ({}));
+const mockQueryChannels = jest.fn(
+  async (..._args: unknown[]) => [] as unknown[],
+);
 let mockStreamConfigured = true;
 
 jest.mock("../../lib/stream-client", () => ({
@@ -48,6 +51,7 @@ jest.mock("../../lib/stream-client", () => ({
   getStreamChatClient: () => ({
     revokeUserToken: mockRevokeUserToken,
     deleteUsers: mockDeleteUsers,
+    queryChannels: mockQueryChannels,
   }),
 }));
 
@@ -95,7 +99,7 @@ const db = {
     })),
   },
   ...supportScrubModels(),
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
   payoutAccount: { findMany: jest.fn(async () => []) },
   streamRevocationOutbox: { updateMany: jest.fn(async () => ({ count: 1 })) },
   $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
@@ -174,6 +178,46 @@ describe("DPDP erasure Stream principal leg", () => {
     await expect(
       eraseStreamPrincipalFootprint("u-erased-1"),
     ).resolves.toBeUndefined();
+  });
+
+  describe("the other person's access to the one-to-one chats", () => {
+    const chat = (id: string) => ({
+      id,
+      updatePartial: jest.fn(async (_update: unknown) => ({})),
+    });
+
+    it("freezes them before the Stream user goes, and leaves group chats open", async () => {
+      const direct = ["dm-a-b", "dmo-org-pair", "dmh-pair", "consultation-1"];
+      const chats = direct.map(chat);
+      const team = chat("collab-webinar-plan-1");
+      mockQueryChannels.mockResolvedValueOnce([...chats, team]);
+
+      await eraseStreamPrincipalFootprint("u-erased-1");
+
+      expect(mockQueryChannels.mock.calls[0][0]).toEqual({
+        type: "messaging",
+        members: { $in: ["u-erased-1"] },
+        frozen: false,
+      });
+      for (const { updatePartial } of chats) {
+        expect(updatePartial).toHaveBeenCalledWith({ set: { frozen: true } });
+        expect(updatePartial.mock.invocationCallOrder[0]).toBeLessThan(
+          mockDeleteUsers.mock.invocationCallOrder[0],
+        );
+      }
+      expect(team.updatePartial).not.toHaveBeenCalled();
+    });
+
+    it("keeps the Stream user, whose membership finds them, until all are frozen", async () => {
+      const stuck = chat("dm-a-b");
+      stuck.updatePartial.mockRejectedValueOnce(new Error("Stream 503"));
+      mockQueryChannels.mockResolvedValueOnce([stuck]);
+
+      await expect(eraseStreamPrincipalFootprint("u-erased-1")).rejects.toThrow(
+        "Stream 503",
+      );
+      expect(mockDeleteUsers).not.toHaveBeenCalled();
+    });
   });
 
   it("purges 1:1 recordings and withdraws RecordingConsent on scrubUser", async () => {

@@ -57,7 +57,6 @@ import { CHECKOUT_PRE_COMMIT_TX_OPTIONS } from "@/lib/payments/checkout/request-
 export async function calculateAmountAndValidate(
   validatedData: CheckoutInput,
   userId: string,
-  buyerCountry: string = "IN",
   /**
    * #1465-triage — the org scope `handleCheckout` already resolved (membership
    * verified) before it calls this. Only reaches the slot-availability gate,
@@ -472,7 +471,6 @@ export async function calculateAmountAndValidate(
     });
     const quoteTerms: CheckoutQuoteTerms = {
       basePaise: amount,
-      buyerCountry,
       gstRegime,
       serviceType: appointmentTypeToServiceType(validatedData.appointmentType),
       welcomeDiscount: attribution.welcomeDiscount,
@@ -499,8 +497,7 @@ export async function calculateAmountAndValidate(
     }
     // Original plan price before any discounts/credits, used for consultant
     // earnings — discounts are platform-funded, not consultant-funded.
-    const { originalAmount, taxAmount, creditsApplied, isInternational } =
-      derived;
+    const { originalAmount, taxAmount, creditsApplied } = derived;
     amount = derived.amount;
 
     // A total of 1 to 99 paise is refused; exactly 0 goes on to the zero-amount path.
@@ -517,8 +514,6 @@ export async function calculateAmountAndValidate(
       // that resolves the consultee so the invoice mint needs no extra read.
       consulteeBillingStateCode: user.learnerProfile.billingStateCode,
       creditsApplied,
-      buyerCountry,
-      isInternational,
       classSessionsQuoted,
       subscriptionSchedulingPeriod,
       attributionSource: attribution.source,

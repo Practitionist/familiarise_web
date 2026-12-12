@@ -13,6 +13,7 @@
 
 import { z } from "zod";
 import { idSchema } from "@/schemas/common/id";
+import { REGISTERED_ADDRESS_PATCH_FIELDS } from "@/schemas/registered-address";
 import { OrgOnboardingSchema } from "@/utils/onboarding";
 
 /** The credit limit's old body key: refused, so a stale client never has its limit silently dropped. */
@@ -68,6 +69,7 @@ export const CreateOrganizationPayloadSchema = z.object({
     .string()
     .regex(/^\d{2}$/)
     .optional(),
+  ...REGISTERED_ADDRESS_PATCH_FIELDS,
   /** First-time owner: completes onboarding in the org-create transaction. */
   onboarding: OrgOnboardingSchema.optional(),
 });
@@ -142,7 +144,7 @@ const MemberStatusSchema = z.enum(MEMBER_LIST_STATUSES);
 export const MemberRowSchema = z.object({
   id: z.string(),
   // memberId is the BetterAuth bridge row id — server returns it for
-  // legacy callers; the dashboard mostly uses `id` (Membership.id).
+  // legacy callers; the dashboard mostly uses `id` (OrgMembership.id).
   memberId: z.string().optional(),
   role: MemberRoleSchema,
   persona: PersonaSchema.nullable(),
@@ -270,9 +272,11 @@ export const MembersListResponseSchema = z.object({
       perPage: z.number().int().positive(),
     })
     .optional(),
-  counts: z.record(MemberRoleSchema, z.number().int().nonnegative()).optional(),
+  counts: z
+    .partialRecord(MemberRoleSchema, z.number().int().nonnegative())
+    .optional(),
   personaCounts: z
-    .record(PersonaSchema, z.number().int().nonnegative())
+    .partialRecord(PersonaSchema, z.number().int().nonnegative())
     .optional(),
 });
 

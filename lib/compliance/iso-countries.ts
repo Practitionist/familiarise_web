@@ -14,9 +14,17 @@ PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI
 SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR
 TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW`;
 
-const ISO_COUNTRIES = new Set(ASSIGNED.trim().split(/\s+/));
+export const ISO_COUNTRY_CODES: readonly string[] =
+  ASSIGNED.trim().split(/\s+/);
+
+const ISO_COUNTRIES = new Set(ISO_COUNTRY_CODES);
 
 /** PURE. True for an assigned code in upper case; false for `UK`, `ZZ` or `us`. */
 export function isIsoCountryCode(code: string): boolean {
   return ISO_COUNTRIES.has(code);
+}
+
+/** The English name of an ISO 3166-1 alpha-2 country, or the code when the runtime has none. */
+export function countryName(code: string): string {
+  return new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
 }

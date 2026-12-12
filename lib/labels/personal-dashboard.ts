@@ -108,7 +108,7 @@ export interface DashboardFacetMembership {
   organizationLogo?: string | null;
   role: OrgRole;
   persona?: Persona | null;
-  /** Membership status; the session only carries ACTIVE ones. */
+  /** OrgMembership status; the session only carries ACTIVE ones. */
   status?: MemberStatus;
   orgStatus?: OrgStatus;
 }

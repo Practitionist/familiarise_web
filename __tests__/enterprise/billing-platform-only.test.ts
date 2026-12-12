@@ -19,6 +19,7 @@ const tx = {
     findUniqueOrThrow: jest.fn(),
   },
   ledgerEntry: { findMany: jest.fn() },
+  creditNote: { findMany: jest.fn(async () => []) },
   overageEvent: {
     count: jest.fn(),
     updateMany: jest.fn(async () => ({ count: 0 })),
@@ -241,6 +242,7 @@ describe("admin billing-account door, approving a proposal stored under the old 
         },
         routeParams: { orgId: "org-1" },
         proposedById: "admin_1",
+        amountPaise: null,
       },
       actor: { userId: "admin_2", role: "ADMIN" },
     });

@@ -221,7 +221,7 @@ export async function handleOrgPaymentSuccess(
           .create({
             data: {
               organizationId,
-              actorMembershipId: null,
+              actorOrgMembershipId: null,
               category: "WALLET",
               action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP,
               description: `Top-up amount mismatch: ${formatCurrencyAmount(paise, "INR")} expected, ${formatCurrencyAmount(gatewayAmountPaise, "INR")} charged`,
@@ -263,14 +263,14 @@ export async function handleOrgPaymentSuccess(
           ? "the wallet is frozen"
           : "the organisation is closed";
       const lateRefundNote = lateRefund
-        ? `; late capture ${lateRefund.refundIssued ? "refunded to the card" : "owes a card refund"} because ${lateRefundWhy}`
+        ? `; late capture refunded to the card because ${lateRefundWhy}`
         : "";
       if (organizationId && result.confirmed) {
         await prisma.orgAuditLog
           .create({
             data: {
               organizationId,
-              actorMembershipId: null,
+              actorOrgMembershipId: null,
               category: "WALLET",
               action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP_CONFIRMED,
               description: `Top-up confirmed: ₹${(paise / 100).toLocaleString("en-IN")}${settledNote}${lateRefundNote}`,
@@ -286,6 +286,30 @@ export async function handleOrgPaymentSuccess(
           .catch((err) =>
             console.error(
               "[Webhook] Failed to write WALLET_TOPUP_CONFIRMED audit log:",
+              err,
+            ),
+          );
+      }
+      if (organizationId && !result.confirmed && lateRefund) {
+        await prisma.orgAuditLog
+          .create({
+            data: {
+              organizationId,
+              actorOrgMembershipId: null,
+              category: "WALLET",
+              action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP,
+              description: `Late top-up of ${formatCurrencyAmount(paise, "INR")} not credited: ${lateRefund.refundIssued ? "a card refund is on its way" : "it owes a card refund"} because ${lateRefundWhy}`,
+              details: {
+                walletEntryOrderId,
+                providerPaymentId: razorpayPaymentId,
+                amountPaise: paise,
+                lateCaptureRefund: lateRefund,
+              },
+            },
+          })
+          .catch((err) =>
+            console.error(
+              "[Webhook] Failed to write the late top-up refund audit log:",
               err,
             ),
           );
@@ -310,7 +334,7 @@ export async function handleOrgPaymentSuccess(
           const newBalancePaise =
             orgRow.billingAccount?.walletBalancePaise ?? 0;
           const owners =
-            (await prisma.membership?.findMany({
+            (await prisma.orgMembership?.findMany({
               where: { organizationId, status: "ACTIVE", role: "OWNER" },
               select: { userId: true },
             })) ?? [];
@@ -385,7 +409,7 @@ export async function handleOrgPaymentSuccess(
       .create({
         data: {
           organizationId: settled.organizationId,
-          actorMembershipId: null,
+          actorOrgMembershipId: null,
           category: "INVOICE",
           action: AUDIT_ACTIONS.INVOICE.INVOICE_PAID,
           description: `Invoice ${settled.invoiceNumber} paid via webhook`,
@@ -447,7 +471,7 @@ export async function handleOrgPaymentFailure(
         .create({
           data: {
             organizationId,
-            actorMembershipId: null,
+            actorOrgMembershipId: null,
             category: "WALLET",
             action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP,
             description: "Top-up failed at gateway",
@@ -480,7 +504,7 @@ export async function handleOrgPaymentFailure(
         .create({
           data: {
             organizationId,
-            actorMembershipId: null,
+            actorOrgMembershipId: null,
             category: "INVOICE",
             action: AUDIT_ACTIONS.INVOICE.INVOICE_PAYMENT_INITIATED,
             description: "Invoice payment failed at gateway",
@@ -791,9 +815,13 @@ export async function handleRefundCreated(
 
           // --- Enterprise wallet top-up refund ---
           const topUp = await tx.walletTopUp.findFirst({
-            where: { gatewayPaymentId: providerPaymentId, status: "CONFIRMED" },
+            where: {
+              gatewayPaymentId: providerPaymentId,
+              status: { in: ["CONFIRMED", "FAILED"] },
+            },
             select: {
               id: true,
+              status: true,
               billingAccountId: true,
               amountPaise: true,
               clientIdempotencyKey: true,
@@ -802,6 +830,13 @@ export async function handleRefundCreated(
           if (topUp) {
             toSettlementCurrency(currency);
             const mapped = mapGatewayRefundStatus(status);
+            // A late capture's credit and refunds are booked together, by its confirm.
+            if (topUp.status === "FAILED") {
+              console.log(
+                `Refund ${refundId} is for late top-up ${topUp.clientIdempotencyKey}; the orphaned-captures sweep books it`,
+              );
+              return;
+            }
             if (mapped === "SUCCEEDED") {
               // The refund-remaining door books the same key first when it issued this refund.
               const booked = await bookTopUpRefund(tx, {
@@ -900,7 +935,7 @@ export async function handleRefundCreated(
                 .create({
                   data: {
                     organizationId: invoice.organizationId,
-                    actorMembershipId: null,
+                    actorOrgMembershipId: null,
                     category: "INVOICE",
                     action: AUDIT_ACTIONS.INVOICE.INVOICE_REFUNDED,
                     description: `Invoice ${invoice.invoiceNumber} refunded (${formatCurrencyAmount(amount, SETTLEMENT_CURRENCY)})`,
@@ -2868,7 +2903,7 @@ async function applyOrgChargeback(
   await tx.orgAuditLog.create({
     data: {
       organizationId,
-      actorMembershipId: null,
+      actorOrgMembershipId: null,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_REFUNDED,
       description: `Chargeback settled: ${formatCurrencyAmount(amountPaise, "INR")} ${

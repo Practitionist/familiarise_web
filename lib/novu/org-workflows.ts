@@ -2,7 +2,7 @@
  * Enterprise Novu workflow helpers.
  *
  * Layered on top of `lib/novu/service.ts` — takes an `orgId` + payload context,
- * resolves active `Membership` recipients for the target role set, and stages
+ * resolves active `OrgMembership` recipients for the target role set, and stages
  * via the outbox (`lib/novu/outbox.ts`).
  */
 
@@ -128,10 +128,10 @@ async function triggerManyZoned(
 export async function rosterForOrg(
   orgId: string,
   roles: OrgRole[],
-  db: Pick<PrismaLike, "membership"> = prisma,
+  db: Pick<PrismaLike, "orgMembership"> = prisma,
 ): Promise<string[]> {
-  if (roles.length === 0 || !db.membership?.findMany) return [];
-  const members = await db.membership.findMany({
+  if (roles.length === 0 || !db.orgMembership?.findMany) return [];
+  const members = await db.orgMembership.findMany({
     where: { organizationId: orgId, status: "ACTIVE", role: { in: roles } },
     select: { userId: true },
   });

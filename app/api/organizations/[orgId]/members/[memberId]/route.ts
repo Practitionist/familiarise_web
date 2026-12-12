@@ -3,7 +3,7 @@
  * PATCH  /api/organizations/[orgId]/members/[memberId]
  * DELETE /api/organizations/[orgId]/members/[memberId]
  *
- * `memberId` is a `Membership.id` (not a User id). Operations produce an
+ * `memberId` is a `OrgMembership.id` (not a User id). Operations produce an
  * audit log row in the same transaction as the mutation.
  *
  * Every role and status move goes through the shared membership guard
@@ -109,7 +109,7 @@ export async function GET(
   const access = await requireOrgAccess(orgId, { readOnly: true });
   if (access.error) return access.error;
 
-  const membership = await prisma.membership.findFirst({
+  const membership = await prisma.orgMembership.findFirst({
     where: { id: memberId, organizationId: orgId },
     include: {
       user: {
@@ -148,7 +148,7 @@ export async function GET(
 
 type MemberPatch = z.infer<typeof PatchBodySchema>;
 type MemberRow = Awaited<
-  ReturnType<typeof prisma.membership.findUniqueOrThrow>
+  ReturnType<typeof prisma.orgMembership.findUniqueOrThrow>
 >;
 
 /** The role and persona a PATCH leaves the row with. */
@@ -187,7 +187,7 @@ async function auditMemberChange(
   tx: Tx,
   args: {
     orgId: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
     current: MemberRow;
     updated: MemberRow;
     patch: MemberPatch;
@@ -198,8 +198,8 @@ async function auditMemberChange(
   const { current, updated, patch } = args;
   const base = {
     organizationId: args.orgId,
-    actorMembershipId: args.actorMembershipId,
-    targetMembershipId: current.id,
+    actorOrgMembershipId: args.actorOrgMembershipId,
+    targetOrgMembershipId: current.id,
   };
   // #1851 decision 5 — a payout-recipient change is a money event: its own
   // PAYOUT-category row, visible to the finance readers.
@@ -299,7 +299,7 @@ async function emitMembershipStatusWebhook(
       organizationId: args.orgId,
       eventType: "member.removed",
       payload: {
-        membershipId: args.memberId,
+        orgMembershipId: args.memberId,
         userId: args.userId,
         role: args.role,
         persona: args.persona,
@@ -316,7 +316,7 @@ async function emitMembershipStatusWebhook(
       organizationId: args.orgId,
       eventType: "member.added",
       payload: {
-        membershipId: args.memberId,
+        orgMembershipId: args.memberId,
         userId: args.userId,
         role: args.role,
         persona: args.persona,
@@ -334,7 +334,7 @@ async function applyRoleAndStatusTransitions(
     memberId: string;
     current: MemberRow;
     patch: MemberPatch;
-    actor: { kind: "member"; membershipId: string; role: MemberRow["role"] };
+    actor: { kind: "member"; orgMembershipId: string; role: MemberRow["role"] };
     org: Parameters<typeof assertRoleChangeAllowed>[1]["org"];
     roleChanged: boolean;
     statusChanged: boolean;
@@ -436,7 +436,7 @@ export async function PATCH(
   }
   const actor = {
     kind: "member" as const,
-    membershipId: access.member.id,
+    orgMembershipId: access.member.id,
     role: access.member.role,
   };
 
@@ -460,7 +460,7 @@ export async function PATCH(
         actorUserId: access.session.user.id,
         force: new URL(req.url).searchParams.get("force") === "true",
       });
-      const membership = await prisma.membership.findFirst({
+      const membership = await prisma.orgMembership.findFirst({
         where: { id: memberId, organizationId: orgId },
       });
       return NextResponse.json({ membership });
@@ -480,7 +480,7 @@ export async function PATCH(
           stagedRoleEmail = null;
           stagedRoleBells = [];
           stagedSessionEnds = [];
-          const current = await tx.membership.findFirst({
+          const current = await tx.orgMembership.findFirst({
             where: { id: memberId, organizationId: orgId },
           });
           if (!current) {
@@ -519,11 +519,11 @@ export async function PATCH(
           );
           const updated =
             Object.keys(otherData).length > 0
-              ? await tx.membership.update({
+              ? await tx.orgMembership.update({
                   where: { id: memberId },
                   data: otherData,
                 })
-              : await tx.membership.findUniqueOrThrow({
+              : await tx.orgMembership.findUniqueOrThrow({
                   where: { id: memberId },
                 });
 
@@ -533,7 +533,7 @@ export async function PATCH(
 
           await auditMemberChange(tx, {
             orgId,
-            actorMembershipId: access.member.id,
+            actorOrgMembershipId: access.member.id,
             current,
             updated,
             patch,
@@ -561,7 +561,7 @@ export async function PATCH(
             stagedRoleEmail = await stageOrgMembershipChangedEmail(
               {
                 userId: current.userId,
-                membershipId: memberId,
+                orgMembershipId: memberId,
                 kind: "ROLE_CHANGED",
                 orgName: access.org.name,
                 roleBefore: memberRoleLabel(current.role, current.persona),
@@ -640,7 +640,7 @@ export async function DELETE(
     await removeMember({
       orgId,
       memberId,
-      actor: { membershipId: access.member.id, role: access.member.role },
+      actor: { orgMembershipId: access.member.id, role: access.member.role },
       actorUserId: access.session.user.id,
       force: new URL(req.url).searchParams.get("force") === "true",
     });

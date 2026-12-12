@@ -70,10 +70,10 @@ export async function GET(
       id: assignmentId,
       programId,
       program: { contract: { organizationId: orgId } },
-      ...(!canReadAll && { membershipId: access.member.id }),
+      ...(!canReadAll && { orgMembershipId: access.member.id }),
     },
     include: {
-      membership: {
+      orgMembership: {
         include: { user: { select: { id: true, name: true, email: true } } },
       },
       utilizations: { orderBy: { createdAt: "desc" }, take: 50 },
@@ -109,12 +109,12 @@ async function stageSeatRevokedNotices(
     orgName: string;
     programId: string;
     assignmentId: string;
-    membershipId: string;
+    orgMembershipId: string;
   },
 ): Promise<{ bells: StagedTrigger[]; emails: StagedEmail[] }> {
-  const targetMembership = tx.membership?.findUnique
-    ? await tx.membership.findUnique({
-        where: { id: args.membershipId },
+  const targetMembership = tx.orgMembership?.findUnique
+    ? await tx.orgMembership.findUnique({
+        where: { id: args.orgMembershipId },
         select: { userId: true },
       })
     : null;
@@ -164,11 +164,11 @@ async function cancelAssignment(
     orgName: string;
     programId: string;
     assignmentId: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
   },
-  current: { membershipId: string; periodStart: Date },
+  current: { orgMembershipId: string; periodStart: Date },
 ) {
-  const { orgId, orgName, programId, assignmentId, actorMembershipId } = ctx;
+  const { orgId, orgName, programId, assignmentId, actorOrgMembershipId } = ctx;
   const cancelEnd = new Date(
     Math.max(Date.now(), current.periodStart.getTime()),
   );
@@ -188,8 +188,8 @@ async function cancelAssignment(
   await tx.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId,
-      targetMembershipId: current.membershipId,
+      actorOrgMembershipId,
+      targetOrgMembershipId: current.orgMembershipId,
       category: "PROGRAM",
       action: AUDIT_ACTIONS.PROGRAM.PROGRAM_UNASSIGNED,
       description: "Program assignment cancelled early",
@@ -201,7 +201,7 @@ async function cancelAssignment(
     orgName,
     programId,
     assignmentId,
-    membershipId: current.membershipId,
+    orgMembershipId: current.orgMembershipId,
   });
   const assignment = await tx.programAssignment.findUniqueOrThrow({
     where: { id: assignmentId },
@@ -216,11 +216,11 @@ async function applyAssignmentPatch(
     orgName: string;
     programId: string;
     assignmentId: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
     body: z.infer<typeof PatchBodySchema>;
   },
 ) {
-  // actorMembershipId rides ctx for the extracted branches; this scope no
+  // actorOrgMembershipId rides ctx for the extracted branches; this scope no
   // longer consumes it directly (S1854).
   const { orgId, programId, assignmentId, body } = ctx;
   const current = await tx.programAssignment.findFirst({
@@ -262,12 +262,12 @@ async function editAssignmentPeriod(
     orgId: string;
     programId: string;
     assignmentId: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
     body: z.infer<typeof PatchBodySchema>;
   },
-  current: { membershipId: string; periodStart: Date; periodEnd: Date },
+  current: { orgMembershipId: string; periodStart: Date; periodEnd: Date },
 ) {
-  const { orgId, programId, assignmentId, actorMembershipId, body } = ctx;
+  const { orgId, programId, assignmentId, actorOrgMembershipId, body } = ctx;
   const nextStart = body.periodStart ?? current.periodStart;
   const nextEnd = body.periodEnd ?? current.periodEnd;
   if (nextEnd.getTime() <= nextStart.getTime()) {
@@ -304,8 +304,8 @@ async function editAssignmentPeriod(
   await tx.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId,
-      targetMembershipId: current.membershipId,
+      actorOrgMembershipId,
+      targetOrgMembershipId: current.orgMembershipId,
       category: "PROGRAM",
       action: AUDIT_ACTIONS.PROGRAM.PROGRAM_ASSIGNMENT_UPDATED,
       description: "Program assignment period updated",
@@ -414,7 +414,7 @@ export async function PATCH(
         orgName,
         programId,
         assignmentId,
-        actorMembershipId: member.id,
+        actorOrgMembershipId: member.id,
         body,
       }),
     );
@@ -493,14 +493,14 @@ export async function DELETE(
           orgName,
           programId,
           assignmentId,
-          membershipId: current.membershipId,
+          orgMembershipId: current.orgMembershipId,
         });
       }
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: member.id,
-          targetMembershipId: current.membershipId,
+          actorOrgMembershipId: member.id,
+          targetOrgMembershipId: current.orgMembershipId,
           category: "PROGRAM",
           action: AUDIT_ACTIONS.PROGRAM.PROGRAM_UNASSIGNED,
           description: "Member unassigned from a program",

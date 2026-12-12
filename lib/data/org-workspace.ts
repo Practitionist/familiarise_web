@@ -37,7 +37,7 @@ import {
  * ------------------------------------------------------------------ */
 
 export interface OperatorOrgRow {
-  membershipId: string;
+  orgMembershipId: string;
   role: OrgRole;
   status: string;
   organization: {
@@ -64,7 +64,7 @@ export interface OperatorOrgRow {
 export async function getOperatorOrganizations(
   userId: string,
 ): Promise<{ data: OperatorOrgRow[] }> {
-  const memberships = await prisma.membership.findMany({
+  const memberships = await prisma.orgMembership.findMany({
     where: { userId, status: "ACTIVE" },
     include: {
       organization: {
@@ -91,7 +91,7 @@ export async function getOperatorOrganizations(
 
   return {
     data: memberships.map((m) => ({
-      membershipId: m.id,
+      orgMembershipId: m.id,
       role: m.role,
       status: m.status,
       organization: {
@@ -157,7 +157,7 @@ export interface WorkspaceBillingRollup {
 export async function getWorkspaceBillingRollup(
   userId: string,
 ): Promise<WorkspaceBillingRollup> {
-  const ownedMemberships = await prisma.membership.findMany({
+  const ownedMemberships = await prisma.orgMembership.findMany({
     where: { userId, role: "OWNER", status: "ACTIVE" },
     select: {
       organizationId: true,
@@ -204,7 +204,7 @@ export async function getWorkspaceBillingRollup(
       _sum: { totalPaise: true },
       _count: { _all: true },
     }),
-    prisma.membership.groupBy({
+    prisma.orgMembership.groupBy({
       by: ["organizationId"],
       where: { organizationId: { in: orgIds }, status: "ACTIVE" },
       _count: { _all: true },
@@ -335,7 +335,7 @@ export async function getWorkspaceActivity(
   filters?: WorkspaceActivityFilters,
 ): Promise<WorkspaceActivityPage> {
   // A DEACTIVATED org's own routes refuse its OWNER, so its feed does too.
-  const ownedOrgs = await prisma.membership.findMany({
+  const ownedOrgs = await prisma.orgMembership.findMany({
     where: {
       userId,
       role: "OWNER",
@@ -388,8 +388,8 @@ export async function getWorkspaceActivity(
     select: {
       id: true,
       organizationId: true,
-      actorMembershipId: true,
-      targetMembershipId: true,
+      actorOrgMembershipId: true,
+      targetOrgMembershipId: true,
       category: true,
       action: true,
       description: true,
@@ -405,13 +405,13 @@ export async function getWorkspaceActivity(
   const actorIds = Array.from(
     new Set(
       slice
-        .map((r) => r.actorMembershipId)
+        .map((r) => r.actorOrgMembershipId)
         // A platform admin's stub id is a label, not a membership.
         .filter((v): v is string => !!v && isId(v)),
     ),
   );
   const actors = actorIds.length
-    ? await prisma.membership.findMany({
+    ? await prisma.orgMembership.findMany({
         where: { id: { in: actorIds } },
         select: {
           id: true,
@@ -424,8 +424,8 @@ export async function getWorkspaceActivity(
 
   const data = slice.map((r, i) => {
     const org = orgById.get(r.organizationId);
-    const actor = r.actorMembershipId
-      ? actorById.get(r.actorMembershipId)
+    const actor = r.actorOrgMembershipId
+      ? actorById.get(r.actorOrgMembershipId)
       : undefined;
     return {
       id: r.id,
@@ -506,7 +506,7 @@ export async function getWorkspaceSettings(
     throw notFoundErr;
   }
 
-  const ownedOrgs = await prisma.membership.findMany({
+  const ownedOrgs = await prisma.orgMembership.findMany({
     where: { userId, role: "OWNER", status: "ACTIVE" },
     select: {
       organization: { select: { id: true, name: true, status: true } },

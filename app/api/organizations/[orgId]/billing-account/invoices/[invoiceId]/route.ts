@@ -155,7 +155,7 @@ export async function PATCH(
         data: { pdfStoragePath: null, pdfGeneratedAt: null },
         audit: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "INVOICE",
           action: AUDIT_ACTIONS.INVOICE.INVOICE_CANCELLED,
           description: `Invoice ${current.invoiceNumber}: ${ORG_INVOICE_STATUS_LABEL[current.status]} → ${ORG_INVOICE_STATUS_LABEL.CANCELLED}`,

@@ -759,7 +759,7 @@ function main(base: string | undefined, filesOnly: boolean): void {
   const { inUse, errors } = appliedHistory(base, { ci: !!process.env.CI });
   if (!inUse) {
     console.log(
-      "check-migrations: inert (no prisma/migrations yet; the schema is still managed by db push)",
+      "check-migrations: inert (no prisma/migrations in this checkout)",
     );
     return;
   }

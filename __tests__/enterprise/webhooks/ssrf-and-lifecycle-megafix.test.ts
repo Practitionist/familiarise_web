@@ -380,7 +380,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
         findUnique: jest.fn().mockResolvedValue({ expertProfileId: null }),
         update: jest.fn().mockResolvedValue({}),
       },
-      membership: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      orgMembership: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       programAssignment: { ...zeroCount(), ...emptyFind() },
       payoutAccount: zeroCount(),
       // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
@@ -425,7 +425,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
           razorpayCustomerId: null,
         }),
       },
-      membership: {
+      orgMembership: {
         findMany: jest.fn().mockResolvedValue([
           {
             id: "mem-erase-1",
@@ -453,7 +453,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     expect(dispatched[0]).toMatchObject({
       eventType: "member.removed",
       payload: expect.objectContaining({
-        membershipId: "mem-erase-1",
+        orgMembershipId: "mem-erase-1",
         role: "EXPERT",
         previousStatus: "ACTIVE",
         source: "dpdp_erasure",

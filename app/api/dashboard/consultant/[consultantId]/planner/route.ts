@@ -290,7 +290,7 @@ export async function GET(
       select: { userId: true },
     });
     const callerMemberships = consultantUser
-      ? await prisma.membership.findMany({
+      ? await prisma.orgMembership.findMany({
           where: { userId: consultantUser.userId, status: "ACTIVE" },
           select: {
             organizationId: true,

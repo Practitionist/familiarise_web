@@ -5,7 +5,7 @@
 | Status        | Live                                                                                                                                                                           |
 | Audience      | Engineers changing auth code                                                                                                                                                   |
 | Last reviewed | 2026-10-10                                                                                                                                                                     |
-| Versions      | `better-auth`, `@better-auth/core`, `@better-auth/sso`, `@better-auth/passkey`: **1.7.14**, pinned exactly                                                                     |
+| Versions      | `better-auth`, `@better-auth/core`, `@better-auth/sso`, `@better-auth/passkey`: **1.7.30**, pinned exactly                                                                     |
 | Source        | `lib/auth.ts`, `lib/auth/*`, `lib/auth-server.ts`, `lib/auth-session-lookup.ts`, `lib/auth-helpers.ts`, `lib/auth-guard.ts`, `providers/AuthSyncProvider.tsx`, `middleware.ts` |
 
 ## 1. Request path
@@ -98,7 +98,7 @@ which is how staff onboarding calls `createUser` and step-up calls
   read anyway, so the cache would only have saved one indexed lookup.
 - `customSession` returns the user with role, profile ids, a `banned` flag
   (honouring `banExpires`, from the row BetterAuth just read),
-  `twoFactorEnabled` and `organizationMemberships` from the typed `Membership`
+  `twoFactorEnabled` and `organizationMemberships` from the typed `OrgMembership`
   table. It returns the session **without** `token` or `impersonatedBy`.
 - A session carries **no 2FA claim**. Every gate reads the user flag
   `twoFactorEnabled`, so the `verify-totp` call that enrols an operator ends
@@ -555,7 +555,7 @@ sequenceDiagram
   alt claim refused
     BA->>DB: delete the Account this login linked, no cookie
   else ok
-    BA->>DB: JIT Membership (invitation role or default, seat gate)
+    BA->>DB: JIT OrgMembership (invitation role or default, seat gate)
     BA->>DB: stamp provenAt when an org OWNER signs in
     BA-->>B: Set-Cookie, 302 callbackURL
     B->>B: requireOnboarded: first visit goes to /onboarding/gate
@@ -683,8 +683,8 @@ erDiagram
   User ||--o{ Account : "credential, google, github, or SSO providerId"
   User ||--o| TwoFactor : "operators enrol"
   User ||--o{ Passkey : "operators with TOTP"
-  User ||--o{ Membership : "typed org membership"
-  Organization ||--o{ Membership : has
+  User ||--o{ OrgMembership : "typed org membership"
+  Organization ||--o{ OrgMembership : has
   Organization ||--o{ OrgDomainClaim : "DNS-verified domains"
   Organization ||--o| OrganizationSSOSettings : configures
   Organization ||--o{ SsoProvider : owns

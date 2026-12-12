@@ -12,7 +12,7 @@ const LIMIT_RULE =
 
 /** The expert's limit on live 1:1 plan clients: a whole number in range, or null for none. */
 export const maxActivePlanClientsSchema = z
-  .number({ invalid_type_error: LIMIT_RULE })
+  .number({ error: LIMIT_RULE })
   .int({ message: `Use a whole number of clients. ${LIMIT_RULE}` })
   .min(MAX_ACTIVE_PLAN_CLIENTS_RANGE.min, {
     message: `The limit must be at least 1. ${LIMIT_RULE}`,

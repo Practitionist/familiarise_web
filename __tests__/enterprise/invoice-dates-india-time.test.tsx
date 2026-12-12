@@ -45,7 +45,7 @@ jest.mock("@/lib/prisma", () => ({
     consumerCreditNote: { findFirst: jest.fn(), update: jest.fn() },
     orgAuditLog: { create: jest.fn() },
     user: { findMany: jest.fn() },
-    membership: { findMany: jest.fn() },
+    orgMembership: { findMany: jest.fn() },
   },
 }));
 jest.mock("@/lib/auth-helpers", () => ({
@@ -171,7 +171,7 @@ const db = jest.mocked(prisma, { shallow: false }) as unknown as {
   consumerInvoice: { findUnique: jest.Mock };
   consumerCreditNote: { findFirst: jest.Mock };
   user: { findMany: jest.Mock };
-  membership: { findMany: jest.Mock };
+  orgMembership: { findMany: jest.Mock };
 };
 
 // 23:33 UTC on 19 Oct is 05:03 IST on 20 Oct and 16:33 PDT on 19 Oct.
@@ -390,7 +390,7 @@ beforeEach(() => {
       notificationPreferences: null,
     },
   ]);
-  db.membership.findMany.mockResolvedValue([{ userId: "owner-1" }]);
+  db.orgMembership.findMany.mockResolvedValue([{ userId: "owner-1" }]);
 });
 
 afterEach(() => jest.restoreAllMocks());

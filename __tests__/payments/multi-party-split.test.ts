@@ -230,7 +230,7 @@ function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
     ...(options.classOwner
       ? { classPlan: { findUnique: jest.fn(async () => options.classOwner) } }
       : {}),
-    membership: {
+    orgMembership: {
       findFirst: jest.fn(
         async ({
           where,

@@ -12,10 +12,9 @@ jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 const payoutAccount = {
   findUnique: jest.fn(),
-  findFirst: jest.fn(),
-  create: jest.fn(),
-  updateMany: jest.fn(),
+  findUniqueOrThrow: jest.fn(),
 };
+const mockSave = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -36,9 +35,7 @@ jest.mock("../../lib/redis", () => ({
   releaseLock: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("../../lib/payments/payouts/payout-account-change", () => ({
-  consultantDefaultSwitchStamp: jest.fn(),
-  consultantPayoutFreezeUrl: jest.fn(),
-  emailPayoutAccountChanged: jest.fn(),
+  saveExpertPayoutAccount: (...a: unknown[]) => mockSave(...a),
 }));
 
 const createFundAccount = jest.fn();
@@ -89,7 +86,6 @@ beforeEach(() => {
 
 it("a replayed poll returns the account its validation already created", async () => {
   payoutAccount.findUnique.mockResolvedValue(ACCOUNT);
-  payoutAccount.findFirst.mockResolvedValue(null);
 
   const outcome = await settleReversePennyDrop("ep-1", VALIDATION);
 
@@ -100,22 +96,20 @@ it("a replayed poll returns the account its validation already created", async (
     }),
   );
   expect(createFundAccount).not.toHaveBeenCalled();
-  expect(payoutAccount.create).not.toHaveBeenCalled();
+  expect(mockSave).not.toHaveBeenCalled();
 });
 
 it("a first settle stamps the validation id on the account it creates", async () => {
   payoutAccount.findUnique.mockResolvedValue(null);
-  // A verified default already holds the slot, so the plain create path runs.
-  payoutAccount.findFirst
-    .mockResolvedValueOnce(null)
-    .mockResolvedValueOnce({ isVerified: true });
-  payoutAccount.create.mockResolvedValue(ACCOUNT);
+  mockSave.mockResolvedValue(ACCOUNT.id);
+  payoutAccount.findUniqueOrThrow.mockResolvedValue(ACCOUNT);
 
   await settleReversePennyDrop("ep-1", VALIDATION);
 
-  expect(payoutAccount.create).toHaveBeenCalledWith(
+  expect(mockSave).toHaveBeenCalledWith(
     expect.objectContaining({
-      data: expect.objectContaining({
+      expertProfileId: "ep-1",
+      details: expect.objectContaining({
         fundAccountValidationId: VALIDATION,
         razorpayFundAccId: "fa_1",
       }),

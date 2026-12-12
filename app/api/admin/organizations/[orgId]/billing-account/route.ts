@@ -96,7 +96,7 @@ export const PATCH = withOpsAction(
       await recordBillingAccountUpdate(tx, {
         organizationId: params.orgId,
         // The org's audit page renders this prefix as "Platform admin".
-        actorMembershipId: `__admin_stub_${actor.userId}`,
+        actorOrgMembershipId: `__admin_stub_${actor.userId}`,
         before: ba,
         after: next,
       });

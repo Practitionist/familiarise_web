@@ -204,7 +204,7 @@ const mockDb = strict("prisma", {
   tDSRecord: strict("prisma.tDSRecord", {
     deleteMany: jest.fn(async () => ({ count: 0 })),
   }),
-  membership: strict("prisma.membership", {
+  orgMembership: strict("prisma.orgMembership", {
     findMany: jest.fn(async () => []),
   }),
   // Two administrators, so maker-checker applies.
@@ -265,6 +265,7 @@ const getAccountBalance = jest.fn();
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
   isRazorpayPayoutsConfigured: () => true,
+  missingLivePayoutSettings: () => [],
   getRazorpayPayoutsService: () => ({
     listPayouts: (...a: unknown[]) => listPayouts(...a),
     fetchPayout: (...a: unknown[]) => fetchPayout(...a),
@@ -1320,12 +1321,7 @@ describe("one report per run, however many payouts", () => {
       ["APPROVED", "APPROVED"],
       "RAZORPAYX_BALANCE_INSUFFICIENT",
     ],
-    [
-      "unknown",
-      null,
-      ["PROCESSING", "PROCESSING"],
-      "RAZORPAYX_BALANCE_UNKNOWN",
-    ],
+    ["unknown", null, ["APPROVED", "APPROVED"], "RAZORPAYX_BALANCE_UNKNOWN"],
   ])(
     "a %s balance on two payouts produces one report",
     async (_label, balance, statuses, summary) => {
@@ -1336,7 +1332,7 @@ describe("one report per run, however many payouts", () => {
       await processPendingOrgPayouts();
 
       expect(mockPayouts.map((p) => p.status)).toEqual(statuses);
-      expect(createPayout).toHaveBeenCalledTimes(balance === null ? 2 : 0);
+      expect(createPayout).not.toHaveBeenCalled();
       expect(recordSystemErrorSafe).toHaveBeenCalledTimes(1);
       expect(recordSystemErrorSafe.mock.calls[0][0]).toMatchObject({
         summary: expect.stringContaining(summary),

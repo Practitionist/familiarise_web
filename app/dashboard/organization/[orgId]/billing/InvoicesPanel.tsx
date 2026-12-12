@@ -2,6 +2,7 @@
 
 import { httpsHref } from "@/schemas/url";
 import { useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download } from "lucide-react";
@@ -10,6 +11,7 @@ import { Stat, StatRow, StatSkeleton } from "@/components/dashboard/Stat";
 import { Section } from "@/components/dashboard/Section";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { ErrorState } from "@/components/dashboard/ErrorState";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   ResponsiveTable,
@@ -362,10 +364,33 @@ export function InvoicesPanel({
   }
 
   const licenseFunded = summary.data?.fundingSource === "LICENSE";
+  const addressProblem = summary.data?.invoiceAddressProblem ?? null;
+  // Only an organisation that is invoiced, or has a draft waiting, needs telling.
+  const invoicesHeld =
+    addressProblem !== null &&
+    (licenseFunded ||
+      summary.data?.fundingSource === "INVOICE" ||
+      (invoices.data?.invoices ?? []).some((inv) => inv.status === "DRAFT"));
 
   return (
     <>
       {summaryBlock}
+      {invoicesHeld && (
+        <Alert>
+          <AlertDescription>
+            <span className="font-medium">Invoices are on hold.</span>{" "}
+            {addressProblem}{" "}
+            {canPay && (
+              <Link
+                href={`/dashboard/organization/${orgId}/settings/billing`}
+                className="font-medium underline underline-offset-2"
+              >
+                Open billing settings
+              </Link>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
       <Section
         title="Invoices"
         description="Invoices issued to this organization. Open one for its lines, PDF and credit notes."
@@ -389,6 +414,7 @@ export function InvoicesPanel({
       <InvoiceDetailSheet
         orgId={orgId}
         invoiceId={openInvoiceId}
+        draftHeldBecause={addressProblem}
         onClose={() => openInvoice(null)}
       />
     </>

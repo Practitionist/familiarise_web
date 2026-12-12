@@ -12,7 +12,7 @@ jest.mock("@/lib/prisma", () => ({
     learnerProfile: {
       findUnique: jest.fn().mockResolvedValue({ userId: "u-1" }),
     },
-    membership: { findMany: jest.fn().mockResolvedValue([]) },
+    orgMembership: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }));
 jest.mock("@/lib/auth-server", () => ({

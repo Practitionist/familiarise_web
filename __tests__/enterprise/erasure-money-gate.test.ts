@@ -26,6 +26,7 @@ jest.mock("../../lib/stream-client", () => ({
   getStreamChatClient: () => ({
     revokeUserToken: async () => ({}),
     deleteUsers: async () => ({}),
+    queryChannels: async () => [],
   }),
   getStreamVideoClient: () => ({
     video: { queryCalls: async () => ({ calls: [] }) },
@@ -117,7 +118,7 @@ jest.mock("../../lib/prisma", () => ({
         pseudonymousId: null,
       })),
     },
-    membership: {
+    orgMembership: {
       findMany: jest.fn(async () => []),
       count: jest.fn(async () => 0),
     },

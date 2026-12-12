@@ -114,7 +114,10 @@ export function threadBannerText(args: {
 /** Why the whole workspace is read-only, with its dates. */
 export function readOnlyNotice(args: {
   reason:
-    "APPOINTMENT_TERMINAL" | "BOOKING_NOT_CONFIRMED" | "UPLOAD_WINDOW_CLOSED";
+    | "DOCUMENTS_CLOSED"
+    | "APPOINTMENT_TERMINAL"
+    | "BOOKING_NOT_CONFIRMED"
+    | "UPLOAD_WINDOW_CLOSED";
   terminalAt: string | null;
   closesAt: string | null;
   keptUntil: string | null;
@@ -124,6 +127,8 @@ export function readOnlyNotice(args: {
     ? ` Files are kept until ${args.day(args.keptUntil)}.`
     : "";
   switch (args.reason) {
+    case "DOCUMENTS_CLOSED":
+      return `This booking's files are read-only.${kept}`;
     case "APPOINTMENT_TERMINAL":
       return args.terminalAt
         ? `This booking was cancelled on ${args.day(args.terminalAt)}. Its files are read-only.${kept}`

@@ -35,7 +35,7 @@ export async function GET(
   await prisma.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId: access.member.id,
+      actorOrgMembershipId: access.member.id,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_EXPORTED,
       description: "Invoice register exported to CSV",

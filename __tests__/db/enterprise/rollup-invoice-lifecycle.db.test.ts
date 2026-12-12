@@ -10,6 +10,7 @@ import { PATCH as patchInvoice } from "../../../app/api/organizations/[orgId]/bi
 import { runGenerateSubscriptionInvoices } from "../../../jobs/billing/generate-subscription-invoices";
 import { issueDraftOrgInvoice } from "../../../lib/payments/billing/create-org-invoice";
 import { rollupOrgInvoiceAccruals } from "../../../lib/payments/billing/invoice-rollup";
+import { voidOrgInvoice } from "../../../lib/payments/billing/org-invoice-void";
 import {
   applyRefundCascade,
   mintInvoiceRefundCreditNote,
@@ -224,7 +225,7 @@ const issueDraft = (orgId: string, invoiceId: string) =>
       orgId,
       invoiceId,
       purchaseOrderId: null,
-      actorMembershipId: "__admin_stub_ops",
+      actorOrgMembershipId: "__admin_stub_ops",
     }),
   );
 
@@ -395,6 +396,69 @@ it("a late member overage on an issued invoice moves the note, the receivable an
     ]),
   );
   expect(journal.entries).toHaveLength(2);
+});
+
+describe("an issued invoice voided to bill again after a member paid an overage base late", () => {
+  async function seedLatePaid() {
+    const { userId } = await seedConsultee();
+    const orgId = await seedOrg("IN", { gstStateCode: "29", ...BENGALURU });
+    const booking = await seedBooking(orgId, userId, 1_800, [
+      { source: "INVOICE_ACCRUAL", amountPaise: 11_800 },
+    ]);
+    const { invoiceId } = await rollupOrgInvoiceAccruals({
+      organizationId: orgId,
+    });
+    const side = await seedLapsedOverage(booking, userId, orgId);
+    await handleOverageMemberSuccess(side.paymentIntent, 23_600);
+    return { orgId, booking, invoiceId: invoiceId! };
+  }
+  const voidToRebill = (organizationId: string, invoiceId: string) =>
+    prisma.$transaction((tx) =>
+      voidOrgInvoice(tx, {
+        organizationId,
+        invoiceId,
+        mode: "REBILL",
+        reason: "wrong details",
+        actorOrgMembershipId: "__admin_stub_ops",
+      }),
+    );
+
+  it("leaves the base out of every later invoice, and its tax in", async () => {
+    const { orgId, invoiceId } = await seedLatePaid();
+
+    await voidToRebill(orgId, invoiceId);
+    const second = await rollupOrgInvoiceAccruals({ organizationId: orgId });
+    expect(second).toMatchObject({
+      billedPaymentCount: 1,
+      totalPaise: 10_800,
+      subtotalPaise: 9_000,
+    });
+
+    // Voided and billed again, the base comes off once only.
+    await voidToRebill(orgId, second.invoiceId!);
+    expect(
+      await rollupOrgInvoiceAccruals({ organizationId: orgId }),
+    ).toMatchObject({ totalPaise: 10_800, subtotalPaise: 9_000 });
+  });
+
+  it("bills nothing for a booking refunded in full since", async () => {
+    const { orgId, booking, invoiceId } = await seedLatePaid();
+    const refund = await seedRefund(booking.id, 11_800);
+    await prisma.$transaction((tx) =>
+      applyRefundCascade(tx, {
+        paymentId: booking.id,
+        refundId: refund.id,
+        amountPaise: 11_800,
+        reason: "refund",
+      }),
+    );
+
+    await voidToRebill(orgId, invoiceId);
+
+    expect(
+      (await rollupOrgInvoiceAccruals({ organizationId: orgId })).invoiceId,
+    ).toBeNull();
+  });
 });
 
 describe("a licence renewal held as a draft", () => {

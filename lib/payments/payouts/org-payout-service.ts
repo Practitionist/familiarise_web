@@ -47,6 +47,7 @@ import {
   recoverClawbackOnPayout,
   recoverablePaise,
   releaseClawbackRecovery,
+  retakeClawbackRecovery,
   voidClawbacksRaisedOnPayout,
 } from "./clawback-recovery";
 import {
@@ -235,7 +236,7 @@ export interface CreateOrgPayoutBatchOptions {
   paymentGateway?: PaymentGateway;
   idempotencyKey?: string;
   notes?: string;
-  actorMembershipId?: string | null;
+  actorOrgMembershipId?: string | null;
   createdBy?: string;
 }
 
@@ -540,7 +541,7 @@ export async function createOrgPayoutBatch(
             await tx.orgAuditLog.create({
               data: {
                 organizationId: orgId,
-                actorMembershipId: opts.actorMembershipId ?? null,
+                actorOrgMembershipId: opts.actorOrgMembershipId ?? null,
                 category: "PAYOUT",
                 action: AUDIT_ACTIONS.PAYOUT.PAYOUT_INITIATED,
                 description: `Payout batch created: ${readyEarnings.length} ${readyEarnings.length === 1 ? "earning" : "earnings"}, ${formatNotificationMoney(amountAfterTds, SETTLEMENT_CURRENCY)} after ${formatNotificationMoney(tds.tdsAmountPaise, SETTLEMENT_CURRENCY)} TDS under ${tdsSectionLabel(tds.tdsSection)}`,
@@ -894,7 +895,7 @@ async function processOrgPayoutClaim(
           await tx.orgAuditLog.create({
             data: {
               organizationId: payout.organizationId,
-              actorMembershipId: null,
+              actorOrgMembershipId: null,
               category: "PAYOUT",
               action: AUDIT_ACTIONS.PAYOUT.PAYOUT_PROCESSED,
               description: `Payout of ${formatNotificationMoney(payout.amountPaise, SETTLEMENT_CURRENCY)} is processing`,
@@ -1798,7 +1799,11 @@ async function markPayoutFailedFromSubmission(
 
     await tx.organizationEarnings.updateMany({
       where: { orgPayoutId: payoutId, status: "BATCHED" },
-      data: { status: "READY", orgPayoutId: null },
+      data: {
+        status: "READY",
+        orgPayoutId: null,
+        releasedFromPayoutId: payoutId,
+      },
     });
     await releaseClawbackRecovery(tx, payoutId);
 
@@ -1810,7 +1815,7 @@ async function markPayoutFailedFromSubmission(
             select: { organizationId: true },
           })
         ).organizationId,
-        actorMembershipId: null,
+        actorOrgMembershipId: null,
         category: "PAYOUT",
         action: AUDIT_ACTIONS.PAYOUT.PAYOUT_FAILED,
         description: "Payout submission rejected by the payment provider",
@@ -2153,6 +2158,7 @@ async function detectOrgPayoutCompletionShortfall(
     organizationId: string;
     netPayoutPaise: number;
   },
+  confirmedAfterFailure: boolean,
 ): Promise<OrgPayoutCompletionShortfall | null> {
   if (typeof tx.organizationEarnings?.findMany !== "function") {
     return null;
@@ -2161,7 +2167,11 @@ async function detectOrgPayoutCompletionShortfall(
     where: { orgPayoutId: payout.id },
     select: { orgSharePaise: true, refundedAmountPaise: true },
   });
-  if (!Array.isArray(batchEarnings) || batchEarnings.length === 0) {
+  // With every released earning already paid elsewhere, all of a late-confirmed payout is owed back.
+  if (
+    !Array.isArray(batchEarnings) ||
+    (batchEarnings.length === 0 && !confirmedAfterFailure)
+  ) {
     return null;
   }
   const owedPaise = batchEarnings.reduce(
@@ -2360,10 +2370,10 @@ async function stageOrgPayoutEmailsInTx(
     reason?: string | null;
   },
 ): Promise<StagedRecipientEmail[]> {
-  if (!tx.membership || !tx.user || !tx.emailOutbox) {
+  if (!tx.orgMembership || !tx.user || !tx.emailOutbox) {
     return [];
   }
-  const members = await tx.membership.findMany({
+  const members = await tx.orgMembership.findMany({
     where: {
       organizationId: params.organizationId,
       status: "ACTIVE",
@@ -2389,6 +2399,63 @@ async function stageOrgPayoutEmailsInTx(
   });
 }
 
+/**
+ * The gateway paid a payout we had already failed and released: it completes,
+ * and the earnings still READY and the clawback it was sent net of return to it.
+ * False when the payout is not FAILED.
+ */
+async function claimLocallyFailedOrgPayoutTx(
+  tx: Tx,
+  payoutId: string,
+  settledAt: Date,
+): Promise<boolean> {
+  const claim = await tx.organizationPayout.updateMany({
+    where: { id: payoutId, status: "FAILED" },
+    data: { status: "COMPLETED", processedAt: settledAt },
+  });
+  if (claim.count === 0) return false;
+  await tx.organizationEarnings.updateMany({
+    where: {
+      releasedFromPayoutId: payoutId,
+      status: "READY",
+      orgPayoutId: null,
+    },
+    data: { orgPayoutId: payoutId, status: "BATCHED" },
+  });
+  await retakeClawbackRecovery(tx, payoutId);
+  return true;
+}
+
+/** One ERROR event for a payout the gateway confirmed after we had failed it, in the completion's transaction. */
+async function recordOrgPayoutConfirmedAfterFailureInTx(
+  tx: Tx,
+  payoutId: string,
+  organizationId: string,
+  shortfallPaise: number,
+): Promise<void> {
+  await recordSystemEventSafe({
+    db: tx,
+    organizationId,
+    category: "PAYOUT",
+    severity: "ERROR",
+    message: `PAYOUT_COMPLETED_AFTER_LOCAL_FAILED: gateway processed organisation payout ${payoutId} already marked FAILED; ${shortfallPaise}p of it is no longer covered by its earnings`,
+    context: { payoutId, organizationId, shortfallPaise },
+  });
+}
+
+/** The Sentry page for that event, after the commit. */
+function reportOrgPayoutConfirmedAfterFailure(
+  payoutId: string,
+  organizationId: string,
+  shortfallPaise: number,
+): void {
+  reportSentryMessage("PAYOUT_COMPLETED_AFTER_LOCAL_FAILED", {
+    subsystem: "payments",
+    level: "error",
+    extra: { payoutId, organizationId, shortfallPaise },
+  });
+}
+
 export async function markOrgPayoutCompleted(payoutId: string): Promise<{
   wasNoOp: boolean;
   status: PayoutStatus;
@@ -2405,7 +2472,10 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
             needsReconciliationAt: null,
           },
         });
-        if (claim.count === 0) {
+        const confirmedAfterFailure =
+          claim.count === 0 &&
+          (await claimLocallyFailedOrgPayoutTx(tx, payoutId, settledAt));
+        if (claim.count === 0 && !confirmedAfterFailure) {
           const status = await readOrgPayoutCurrentStatus(tx, payoutId);
           console.log(
             `[OrgPayoutService] markOrgPayoutCompleted no-op: payout ${payoutId} status=${status}`,
@@ -2418,6 +2488,7 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
             notify: null,
             missingTdsRate: null,
             shortfall: null,
+            confirmedAfterFailure: false,
           };
         }
 
@@ -2445,12 +2516,22 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
         const completionShortfall = await detectOrgPayoutCompletionShortfall(
           tx,
           payout,
+          confirmedAfterFailure,
         );
+        // Written with the completion, so the operator event cannot be lost after the commit.
+        if (confirmedAfterFailure) {
+          await recordOrgPayoutConfirmedAfterFailureInTx(
+            tx,
+            payoutId,
+            payout.organizationId,
+            completionShortfall?.shortfallPaise ?? 0,
+          );
+        }
 
         await tx.orgAuditLog.create({
           data: {
             organizationId: payout.organizationId,
-            actorMembershipId: null,
+            actorOrgMembershipId: null,
             category: "PAYOUT",
             action: AUDIT_ACTIONS.PAYOUT.PAYOUT_COMPLETED,
             description: `Payout of ${formatNotificationMoney(payout.amountPaise, SETTLEMENT_CURRENCY)} completed`,
@@ -2516,7 +2597,7 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
 
         const canStageBells =
           typeof tx.notificationOutbox?.upsert === "function" &&
-          typeof tx.membership?.findMany === "function";
+          typeof tx.orgMembership?.findMany === "function";
         const notifyStaged = canStageBells
           ? await notifyOrgPayoutCompleted(
               payout.organizationId,
@@ -2563,6 +2644,7 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
                 }
               : null,
           shortfall: completionShortfall,
+          confirmedAfterFailure,
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -2577,6 +2659,13 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
   });
 
   await reportOrgPayoutCompletionFollowups(payoutId, result);
+  if (result.confirmedAfterFailure && result.notify) {
+    reportOrgPayoutConfirmedAfterFailure(
+      payoutId,
+      result.notify.organizationId,
+      result.shortfall?.shortfallPaise ?? 0,
+    );
+  }
 
   return { wasNoOp: result.wasNoOp, status: result.status };
 }
@@ -2639,7 +2728,11 @@ async function settleUnpaidOrgPayoutTx(
 ) {
   await tx.organizationEarnings.updateMany({
     where: { orgPayoutId: payoutId, status: "BATCHED" },
-    data: { status: "READY", orgPayoutId: null },
+    data: {
+      status: "READY",
+      orgPayoutId: null,
+      releasedFromPayoutId: payoutId,
+    },
   });
 
   await tx.tDSRecord.deleteMany({
@@ -2728,7 +2821,7 @@ async function recordOrgPayoutFailureOutcome(
   await tx.orgAuditLog.create({
     data: {
       organizationId: p.organizationId,
-      actorMembershipId: null,
+      actorOrgMembershipId: null,
       category: "PAYOUT",
       action: reversed
         ? AUDIT_ACTIONS.PAYOUT.PAYOUT_REVERSED

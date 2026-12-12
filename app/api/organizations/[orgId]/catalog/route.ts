@@ -151,7 +151,7 @@ export async function POST(
   // The named deliverer must be an ACTIVE EXPERT of THIS org. Without this an
   // operator could point an org plan at any consultantProfileId on the
   // platform and commit a stranger to delivering it.
-  const expert = await prisma.membership.findFirst({
+  const expert = await prisma.orgMembership.findFirst({
     where: activeOrgExpertWhere(orgId, body.expertProfileId),
     // #1076 — the named deliverer's zone is what a class's caps bucket on.
     select: {
@@ -241,7 +241,7 @@ export async function POST(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "CATALOG",
           action: AUDIT_ACTIONS.CATALOG.CATALOG_PLAN_CREATED,
           description: `${body.kind === "WEBINAR" ? "Webinar" : "Class"} plan "${plan.title}" added to the catalog`,
@@ -342,7 +342,7 @@ export async function DELETE(
         await tx.orgAuditLog.create({
           data: {
             organizationId: orgId,
-            actorMembershipId: access.member.id,
+            actorOrgMembershipId: access.member.id,
             category: "CATALOG",
             action: restore
               ? AUDIT_ACTIONS.CATALOG.CATALOG_PLAN_RESTORED

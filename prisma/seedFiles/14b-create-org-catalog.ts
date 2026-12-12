@@ -32,7 +32,7 @@ export async function createOrgCatalog() {
     select: {
       id: true,
       name: true,
-      memberships: {
+      orgMemberships: {
         where: {
           persona: "EXPERT",
           status: "ACTIVE",
@@ -52,7 +52,7 @@ export async function createOrgCatalog() {
 
   let created = 0;
   for (const [orgIndex, org] of hostOrgs.entries()) {
-    const consultantProfileId = org.memberships[0]?.expertProfileId;
+    const consultantProfileId = org.orgMemberships[0]?.expertProfileId;
     if (!consultantProfileId) {
       console.warn(`Org ${org.name} has no expert to deliver — skipping.`);
       continue;

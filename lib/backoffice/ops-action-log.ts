@@ -93,7 +93,7 @@ export interface OpsDoorContext<B> {
   params: Record<string, string>;
   /** The audit row's id, known up front so a refund can key on `ops:<id>`. */
   opsActionId: string;
-  /** How the second-approver check priced a request that runs unheld; absent on an approved proposal. */
+  /** What the second-approver check cleared: the price of a request run unheld, or the amount a second admin approved; absent when unbounded. */
   priced?: PricedRequest;
 }
 
@@ -184,6 +184,8 @@ export interface ApprovedProposal {
   requestBody: Prisma.JsonValue;
   routeParams: Prisma.JsonValue;
   proposedById: string | null;
+  /** The amount the approver cleared, in paise; null when unbounded. */
+  amountPaise: number | null;
 }
 
 export interface ProposableOpsDoor {
@@ -197,7 +199,7 @@ export interface ProposableOpsDoor {
 type Body<S extends z.ZodRawShape> = z.infer<z.ZodObject<S>>;
 type Door<B> = TxDoor<B> | GatewayDoor<B>;
 
-const routeParamsSchema = z.record(z.string());
+const routeParamsSchema = z.record(z.string(), z.string());
 
 /**
  * The route shell every console door shares: the surface gate, a Zod body
@@ -402,6 +404,10 @@ export function withOpsAction<S extends z.ZodRawShape>(
       actor,
       params: params.data,
       opsActionId: newId(),
+      // A replay prices at 0 and is never held, so an approved amount is never a replay.
+      ...(proposal.amountPaise === null
+        ? {}
+        : { priced: { amountPaise: proposal.amountPaise, replay: false } }),
     };
     const action = actionFor(ctx.body);
     await options.precheck?.(ctx);

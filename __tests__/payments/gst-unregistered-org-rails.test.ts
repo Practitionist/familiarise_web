@@ -169,7 +169,11 @@ it("refuses a manual org invoice before numbering or creating it", async () => {
   });
 
   await expect(
-    createOrgInvoice(tx, { orgId: "org_1", actorMembershipId: "m_1", input }),
+    createOrgInvoice(tx, {
+      orgId: "org_1",
+      actorOrgMembershipId: "m_1",
+      input,
+    }),
   ).rejects.toMatchObject(refusal);
   expect(mockWrite).not.toHaveBeenCalled();
 });

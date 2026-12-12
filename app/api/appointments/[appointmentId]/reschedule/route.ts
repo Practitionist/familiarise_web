@@ -310,7 +310,7 @@ async function requestReschedule(
       orgScope?.trial?.mentorshipPlan?.organizationId ??
       null;
     const hostOrgMembership = hostOrgId
-      ? await prisma.membership.findUnique({
+      ? await prisma.orgMembership.findUnique({
           where: {
             userId_organizationId: {
               userId: session.user.id,

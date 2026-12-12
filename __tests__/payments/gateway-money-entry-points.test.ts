@@ -9,7 +9,7 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { z, type ZodTypeAny } from "zod";
+import { z } from "zod";
 import * as vendorSchemas from "../../schemas/webhooks/razorpay";
 
 const ROOT = join(__dirname, "../..");
@@ -41,6 +41,7 @@ const CHECKED_BY: Record<string, string> = {
   // Refunds and disputes handed to the webhook's handlers.
   "lib/payments/discovery/refund-discovery.ts": "handleRefundCreated",
   "lib/payments/webhooks/gateway-refund-import.ts": "handleRefundCreated",
+  "lib/payments/webhooks/gateway-refunded-capture.ts": "SETTLEMENT_CURRENCY",
   "lib/payments/core/razorpay-disputes.ts": "razorpayListedDisputePageSchema",
   "scripts/disputes/reconcile-disputes.ts": "toSettlementCurrency",
   // Settlement report lines and entities.
@@ -91,24 +92,23 @@ it("a vendor schema declared in a file that reads Razorpay pairs its amount with
 });
 
 /** Every object schema inside `schema`, however it is wrapped. */
-function objectsIn(schema: ZodTypeAny): z.AnyZodObject[] {
+function objectsIn(schema: unknown): z.ZodObject[] {
   if (schema instanceof z.ZodObject) {
-    const inner = Object.values(schema.shape) as ZodTypeAny[];
-    return [schema, ...inner.flatMap(objectsIn)];
+    return [schema, ...Object.values(schema.shape).flatMap(objectsIn)];
   }
   if (schema instanceof z.ZodArray) return objectsIn(schema.element);
   if (schema instanceof z.ZodOptional || schema instanceof z.ZodNullable) {
     return objectsIn(schema.unwrap());
   }
-  if (schema instanceof z.ZodCatch) return objectsIn(schema.removeCatch());
-  if (schema instanceof z.ZodEffects) return objectsIn(schema.innerType());
+  if (schema instanceof z.ZodCatch) return objectsIn(schema.unwrap());
+  if (schema instanceof z.ZodPipe) {
+    return [schema.in, schema.out].flatMap(objectsIn);
+  }
   return [];
 }
 
 it("every shared vendor schema with an amount reads its currency through the shared schema", () => {
-  const objects = Object.values<unknown>(vendorSchemas)
-    .filter((value): value is ZodTypeAny => value instanceof z.ZodType)
-    .flatMap(objectsIn);
+  const objects = Object.values<unknown>(vendorSchemas).flatMap(objectsIn);
   const withAmount = objects.filter((o) => "amount" in o.shape);
   expect(withAmount.length).toBeGreaterThan(0);
   for (const { shape } of withAmount) {

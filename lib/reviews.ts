@@ -984,7 +984,7 @@ async function orgHostedAppointmentIds(
 ): Promise<Set<string>> {
   const scoped = rows.filter((r) => r.organizationId !== null);
   if (scoped.length === 0) return new Set();
-  const hosted = await prisma.membership.findMany({
+  const hosted = await prisma.orgMembership.findMany({
     where: {
       persona: "EXPERT",
       status: "ACTIVE",

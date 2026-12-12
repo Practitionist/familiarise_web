@@ -127,7 +127,7 @@ function makeWorld(legPaise: number) {
     expertCustomerRelationship: {
       findUnique: jest.fn().mockResolvedValue(null),
     },
-    membership: { findFirst: jest.fn().mockResolvedValue(null) },
+    orgMembership: { findFirst: jest.fn().mockResolvedValue(null) },
     organization: {
       findUnique: jest
         .fn()

@@ -155,18 +155,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Stale order: the hold lapsed, so refuse before driving the pipeline.
-    if (payment.paymentStatus === "EXPIRED") {
-      return NextResponse.json(
-        {
-          verified: false,
-          error: "ORDER_EXPIRED",
-          paymentStatus: "EXPIRED",
-          orderId: razorpay_order_id,
-        },
-        { status: 409 },
-      );
-    }
+    // An EXPIRED or FAILED row takes the same pipeline: a capture on it is parked and refunded once, never booked.
 
     // The gateway is the authority on what was actually captured and on the
     // `notes` that select the handler. The signature only proves the pair
@@ -218,9 +207,13 @@ export async function POST(req: NextRequest) {
       // pipeline on that would confirm the booking, create earnings, and post a
       // clearing debit for money we have not received; Razorpay then voids the
       // authorization a few days later and the journal is simply wrong.
-      if (gatewayPayment.status !== "captured") {
+      // A capture refunded at the gateway before any door confirmed it is closed as refunded by the reconcile job.
+      if (
+        gatewayPayment.status !== "captured" ||
+        (gatewayPayment.amount_refunded ?? 0) > 0
+      ) {
         console.warn(
-          `verify-signature: ${razorpay_payment_id} is "${gatewayPayment.status}", not captured — deferring to the webhook`,
+          `verify-signature: ${razorpay_payment_id} is "${gatewayPayment.status}" with ${gatewayPayment.amount_refunded ?? 0} paise refunded — not confirming here`,
         );
         return NextResponse.json({
           verified: true,
@@ -303,6 +296,8 @@ export async function POST(req: NextRequest) {
           orderId: razorpay_order_id,
           notes,
           amountPaise: capturedAmountPaise,
+          // A refunded capture was answered above and never reaches here.
+          refundedAtGatewayPaise: 0,
           currency: capturedCurrency,
           gatewayPaymentId: razorpay_payment_id,
           method: capturedMethod,
@@ -344,7 +339,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { verified: false, error: "Invalid request", details: error.errors },
+        { verified: false, error: "Invalid request", details: error.issues },
         { status: 400 },
       );
     }

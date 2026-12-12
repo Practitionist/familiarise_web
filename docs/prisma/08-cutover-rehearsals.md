@@ -1,5 +1,7 @@
 # Cutover rehearsals 3 to 8: what was run, what it showed, what is still unproven
 
+> **Done, and kept as history (12 December 2026).** The cutover ran on 11 and 12 December 2026, and production went to a new project, `familiarise-prod`, rather than today's project wiped (`docs/deployment/db-split-plan.md`, "What actually happened"). The push scripts, the sidecar replay, the history generator and the rehearsal 1, 2, 5, 6 and 9 scripts (rehearsals 3, 4, 7 and 8 stay under `scripts/dev/cutover-rehearsals/`) this page names were deleted afterwards; git history holds them. The current workflow is `.claude/skills/schema/references/this-repo.md`.
+
 **Status: rehearsed once, on 11 December 2026, on the cutover baseline branch
 with a scratch history; to be repeated on the final migrations.** The final
 history is now in `prisma/migrations`, and rehearsals 1 and 2 are clean on it.
@@ -65,7 +67,7 @@ already holds its neighbours:
 | `0_baseline_04_booking_guards`       | `relation:` `AvailabilityWindowCustom`, `AvailabilityWindowWeekly`, `RescheduleProposedTime`, `WindowBackupInterest`, `CancellationPolicyTier`, `PlanFaq` | 13         |
 | `0_baseline_05_payment_guards`       | `relation:` `Referral`, `ReferralCode`                                                                                                                    | 4          |
 | `0_baseline_07_earnings_tax_guards`  | `relation:` `OrganizationInvoiceReceipt`, `PayoutAccount`; `function:` `assert_tds_rate_append_only`                                                      | 5          |
-| `0_baseline_08_organisation_guards`  | `relation:` `BillingSubscription`, `BookingUtilization`, `Membership`, `OrgAuditLog`; `function:` `assert_org_audit_log_append_only`                      | 15         |
+| `0_baseline_08_organisation_guards`  | `relation:` `BillingSubscription`, `BookingUtilization`, `OrgMembership`, `OrgAuditLog`; `function:` `assert_org_audit_log_append_only`                   | 15         |
 | `0_baseline_10_support_trust_guards` | `relation:` `PlatformFeedback`, `SupportCaseEvent`; `function:` `assert_support_case_event_append_only`, `assert_moderation_action_append_only`           | 6          |
 | `0_baseline_11_platform_guards`      | `relation:` `MaintenanceRemediation`, `announcements`, `ops_action_logs`; `function:` `assert_ops_action_log_append_only`                                 | 7          |
 

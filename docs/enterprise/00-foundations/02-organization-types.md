@@ -186,7 +186,7 @@ The [funding-and-programs](03-funding-and-programs.md) doc covers the funding
 sources that sit on the sponsor side. The
 [roles-and-permissions](04-roles-and-permissions.md) doc explains the role ladder,
 which is the same regardless of capability; whether a member is an expert or a
-learner is controlled through their `Membership` row rather than through the org's
+learner is controlled through their `OrgMembership` row rather than through the org's
 capability flags. The [dashboard-pages](../30-programs-and-lifecycle/04-dashboard-pages.md) reference describes which pages render for
 which capability, and
 [scenarios-and-examples](../60-scenarios-and-verdicts/01-scenarios-and-examples.md)

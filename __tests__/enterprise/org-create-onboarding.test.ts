@@ -46,7 +46,7 @@ const tx = {
     update: jest.fn(),
   },
   billingAccount: { create: jest.fn(async () => ({ id: "ba_1" })) },
-  membership: {
+  orgMembership: {
     create: jest.fn(async () => {
       calls.push("membership");
       return { id: "m_1" };
@@ -220,4 +220,31 @@ it("refuses a tenant creating an INVOICE-funded org and creates nothing", async 
   );
   expect(res.status).toBe(400);
   expect(mockTransaction).not.toHaveBeenCalled();
+});
+
+describe("the registered address sent at creation", () => {
+  const address = {
+    registeredAddressLine1: "Plot 4, Sarjapur Road",
+    registeredCity: "Bengaluru",
+    registeredPostalCode: "560035",
+    registeredCountryCode: "IN",
+  };
+  const base = { canSponsor: true, gstStateCode: "29", onboarding };
+
+  it("is saved with the organisation", async () => {
+    const res = await POST(createRequest({ ...base, ...address }));
+    expect(res.status).toBe(201);
+    expect(tx.organization.create.mock.calls[0][0].data).toMatchObject({
+      taxInfo: { create: { ...address, registeredAddressLine2: null } },
+    });
+  });
+
+  it.each([
+    ["without a city", { registeredCity: undefined }],
+    ["with a five-digit PIN", { registeredPostalCode: "56003" }],
+  ])("is refused %s, and nothing is created", async (_name, change) => {
+    const res = await POST(createRequest({ ...base, ...address, ...change }));
+    expect(res.status).toBe(400);
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
 });

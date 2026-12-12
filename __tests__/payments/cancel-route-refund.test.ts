@@ -142,7 +142,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: (...a: unknown[]) => mockConsultationFindUnique(...a),
     },
     // #1166 — what `isOrgAdminOfAppointment` reads.
-    membership: {
+    orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
     },
   },

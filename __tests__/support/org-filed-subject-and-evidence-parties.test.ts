@@ -4,7 +4,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCase: { findUnique: jest.fn() },
-    membership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
+    orgMembership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
     appointment: { findMany: jest.fn() },
     expertProfile: { findMany: jest.fn() },
     user: { findMany: jest.fn() },
@@ -18,7 +18,7 @@ import { evidenceRecipientsByAppointment } from "../../lib/support/case-actions"
 
 const db = prisma as unknown as {
   supportCase: { findUnique: jest.Mock };
-  membership: { findUnique: jest.Mock; findMany: jest.Mock };
+  orgMembership: { findUnique: jest.Mock; findMany: jest.Mock };
   appointment: { findMany: jest.Mock };
   expertProfile: { findMany: jest.Mock };
   user: { findMany: jest.Mock };
@@ -73,7 +73,7 @@ beforeEach(() => {
   db.supportCase.findUnique.mockResolvedValue(orgFiled);
   db.appointment.findMany.mockResolvedValue([]);
   db.expertProfile.findMany.mockResolvedValue([]);
-  db.membership.findUnique.mockImplementation(
+  db.orgMembership.findUnique.mockImplementation(
     async ({
       where,
     }: {

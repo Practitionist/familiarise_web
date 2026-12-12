@@ -34,6 +34,7 @@ import {
 } from "@/lib/fetch-helpers";
 import { humanizeOrgError } from "@/lib/labels/org-errors";
 import { STATE_NUMERIC_TO_NAME } from "@/lib/compliance/state-codes";
+import { registeredAddressBody } from "@/schemas/registered-address";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 
 interface InviteResult {
@@ -51,7 +52,7 @@ interface InviteResult {
  * a typed parse instead of silently `as`-casting through `unknown`.
  */
 const ZodFlattenedErrorSchema = z.object({
-  fieldErrors: z.record(z.array(z.string())).optional(),
+  fieldErrors: z.record(z.string(), z.array(z.string())).optional(),
   formErrors: z.array(z.string()).optional(),
 });
 
@@ -124,6 +125,10 @@ export function ReviewStep({
   const canHost = initialData.canHost ?? false;
   const capability = deriveCapabilityKind(canSponsor, canHost);
 
+  const addressBody =
+    initialData.registeredAddress &&
+    registeredAddressBody(initialData.registeredAddress);
+
   // Derive step indices from the same getSteps logic used in page.tsx
   const steps = getSteps({ canSponsor, canHost });
   const idx = (key: string) => steps.findIndex((s) => s.key === key);
@@ -169,6 +174,7 @@ export function ReviewStep({
                   fundingSource: initialData.fundingSource ?? "PERSONAL",
                   paymentTermsDays: initialData.paymentTermsDays ?? 60,
                   gstStateCode: initialData.gstStateCode,
+                  ...addressBody,
                 }
               : {}),
             ...(onboarding ? { onboarding } : {}),
@@ -371,6 +377,19 @@ export function ReviewStep({
               <strong>GST state:</strong>{" "}
               {STATE_NUMERIC_TO_NAME[initialData.gstStateCode] ??
                 initialData.gstStateCode}
+            </p>
+          )}
+          {addressBody && (
+            <p>
+              <strong>Registered address:</strong>{" "}
+              {[
+                addressBody.registeredAddressLine1,
+                addressBody.registeredAddressLine2,
+                addressBody.registeredCity,
+                addressBody.registeredPostalCode,
+              ]
+                .filter(Boolean)
+                .join(", ")}
             </p>
           )}
         </Section>

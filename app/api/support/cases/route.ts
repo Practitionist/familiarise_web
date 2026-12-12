@@ -225,7 +225,7 @@ async function resolveOrgMembershipAccess(
       };
     }
     const [submitterMembership, requesterMembership] = await Promise.all([
-      prisma.membership.findFirst({
+      prisma.orgMembership.findFirst({
         where: {
           userId,
           organizationId: targetOrgId,
@@ -233,7 +233,7 @@ async function resolveOrgMembershipAccess(
         },
         select: { role: true },
       }),
-      prisma.membership.findFirst({
+      prisma.orgMembership.findFirst({
         where: {
           userId: requesterUserId,
           organizationId: targetOrgId,
@@ -260,7 +260,7 @@ async function resolveOrgMembershipAccess(
   }
 
   if (targetOrgId) {
-    const submitterMembership = await prisma.membership.findFirst({
+    const submitterMembership = await prisma.orgMembership.findFirst({
       where: {
         userId,
         organizationId: targetOrgId,
@@ -380,7 +380,7 @@ async function validateCaseOwnershipAccess(
   );
   if (ownershipPermission) {
     const member = targetOrgId
-      ? await prisma.membership.findFirst({
+      ? await prisma.orgMembership.findFirst({
           where: {
             organizationId: targetOrgId,
             userId,

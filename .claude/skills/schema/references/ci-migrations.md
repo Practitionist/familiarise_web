@@ -6,18 +6,22 @@ the preview policy, the workflow shape, environments versus dispatch only) is
 and what is specific to Netlify, Supabase and this repository. The decisions are
 in `docs/decisions/2026-12-08-migration-cutover-tooling.md`.
 
-Everything below switches on when `prisma/migrations/migration_lock.toml` exists.
-It exists on the cutover branch and not yet on `dev`, so on `dev` each piece is
-still **inert**, as the last column says.
+Every piece below is live: `prisma/migrations/migration_lock.toml` exists on
+every branch since the cutover (11 and 12 December 2026). Each still prints
+"inert" and exits 0 in a checkout that has no history, which no longer happens
+on a real branch.
 
-| Piece                   | File                                                                      | On `dev`, until the cutover                            |
-| ----------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------ |
-| The history gate        | `scripts/ci/check-migrations.ts`, run by `ci.yaml`'s database job         | Prints "inert" and exits 0                             |
-| The lock-risk lint      | Squawk with `.squawk.toml`, run by `ci.yaml` on pull requests             | Finds no migration file and exits 0                    |
-| Reviewed DDL exceptions | `scripts/ci/migration-ddl-exceptions.json`                                | `[]`                                                   |
-| The build check         | `scripts/ci/migrate-gate.ts --build`, from `netlify.toml`'s build command | Never started: the shell guard is false                |
-| The migration workflow  | `.github/workflows/db-migrate.yml`                                        | Its preflight job refuses before anything is installed |
-| Tests                   | `__tests__/db/migration-gates.test.ts`, `__tests__/db/squawk.test.ts`     | Run in the unit suite                                  |
+| Piece                   | File                                                                                                                    |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| The history gate        | `scripts/ci/check-migrations.ts`, run by `ci.yaml`'s database job                                                       |
+| The object check        | `scripts/ci/check-db-sidecars.ts`, run by `ci.yaml` and `db-migrate.yml`                                                |
+| The lock-risk lint      | Squawk with `.squawk.toml`, run by `ci.yaml` on pull requests                                                           |
+| Reviewed DDL exceptions | `scripts/ci/migration-ddl-exceptions.json`                                                                              |
+| The CI build database   | `.github/actions/postgres-17/action.yml`, started by the `checks` and `build` jobs of `ci.yaml`                         |
+| The build check         | `scripts/ci/migrate-gate.ts --build`, from `netlify.toml`'s build command                                               |
+| The migration workflow  | `.github/workflows/db-migrate.yml`                                                                                      |
+| Local migrations        | `npm run db:migrate:dev` (`scripts/dev/migrate-dev.ts`), localhost only                                                 |
+| Tests                   | `__tests__/db/migration-gates.test.ts`, `__tests__/db/squawk.test.ts`, `__tests__/db/migration-history-objects.test.ts` |
 
 ## The history gate here
 
@@ -47,10 +51,6 @@ still **inert**, as the last column says.
   `NULLS NOT DISTINCT` unique indexes the history creates and keeps.
 - git is resolved from a fixed path (`scripts/ci/git-bin.ts`), and every ref
   reaches it after `--end-of-options`.
-
-Run today's `prisma/sql` through the gate, each file wrapped, and it reports
-exactly what the baseline pull request must fix: 19 trigger functions without a
-pinned `search_path`, and 3 drops of retired objects that a fresh history omits.
 
 ## The lock-risk lint (Squawk)
 
@@ -106,6 +106,29 @@ CREATE INDEX CONCURRENTLY "Payment_createdAt_idx" ON "Payment" ("createdAt");
 
 Do not add `IF NOT EXISTS`: after a failed run it would keep the invalid index.
 
+## The release build's database in CI
+
+The `build` job of `ci.yaml` runs for a release pull request into `prod` and for any dispatched run; a pull request into `dev` gets no such build. It runs `next build`, which prerenders pages that query the database, and it reads no hosted database. For those runs, a migration and the code that reads it are built together before either is merged.
+
+**Keep these steps of the `build` job, in this order, and change them only together:**
+
+1. `Start Postgres 17` and `Wait for Postgres`: both call the composite action `.github/actions/postgres-17` (phases `start` and `wait`), the same throwaway `postgres:17` container the `checks` job uses. Never replace it with a `services:` block, because one registry's anonymous pull quota fails the job.
+2. `Build the database from the migration history`: runs `prisma migrate deploy` from the pull request's own migrations, with `DATABASE_URL` and `DIRECT_URL` set in the step to the container (`localhost:5432/ci`), and sets the database time zone to UTC.
+3. `Load environment`: writes `.env` from `secrets.ENV_FILE` with every `DATABASE_URL`, `DIRECT_URL` and `SHADOW_DATABASE_URL` line removed (`grep -Ev`), then appends the container's two URLs. Dotenv keeps the last value, so the appended pair must stay after the filtered file.
+
+**Never put a hosted database URL in the `build` job.** Do not reference `secrets.DATABASE_URL` or `secrets.DIRECT_URL` there, do not paste a Supabase URL into a step, and do not move the `Load environment` step before `Build the database from the migration history`. Those secrets belong to `db-live-drift.yml`, `race-condition-tests.yml` and `db-migrate.yml`, and a `build` job that read them would prerender against the dev project and fail on every pull request that adds a column. A new step that needs a database in this job uses the container's URLs.
+
+**Verify the wiring** from the repository root after any edit to `ci.yaml`. Both commands must print nothing:
+
+```bash
+awk '/^  build:/,/^  test-and-build:/' .github/workflows/ci.yaml | grep -nE 'secrets\.(DATABASE_URL|DIRECT_URL)'
+awk '/^  build:/,/^  test-and-build:/' .github/workflows/ci.yaml | grep -nE 'postgres(ql)?://' | grep -v 'localhost:5432/ci'
+```
+
+The first finds a repository database secret in the job; the second finds a connection string that is not the container's. No test pins this wiring, so these two commands, and a green `Build` job in a dispatched run, are the check.
+
+The container holds only the history, so a prerendered page reads zero rows or its fallback (`readActiveFeeSchedule`, `ensurePlatformCancellationPolicy`). That proves the tables and columns that the prerendered queries reach. A page that works only when a table has rows (a `notFound()` on an empty list, say) is not exercised, and the decision record lists what stays untested. Netlify's own builds still prerender against dev or prod behind the build check below. The decision is `docs/decisions/2026-12-12-ci-build-on-a-throwaway-database.md`.
+
 ## The build check on Netlify
 
 `netlify.toml`:
@@ -131,7 +154,7 @@ production project, the others at the development project. Without it the build
 is refused.
 
 Only Netlify runs the check. The Docker image (`Dockerfile`) and any other host
-that serves traffic need the same step before the cutover.
+that serves traffic need the same step before they serve production.
 
 The strings it reads were pinned on Prisma 7.10.1: "Following migration have
 not yet been applied:" for one folder and "migrations" for several, "Following
@@ -147,9 +170,12 @@ Prisma bump.
 | `prod` | `database-production` | the production project's session pooler, port 5432  | the `prod` build hook    | the production project ref        |
 | `dev`  | `database-dev`        | the development project's session pooler, port 5432 | the `dev` build hook     | the development project ref       |
 
-- The owner creates both environments on cutover day, with the owner as
-  required reviewer and a deployment-branch rule for the one branch. Until then
-  the preflight job refuses, so GitHub never creates them unprotected.
+- Both environments exist, with the owner as required reviewer and a
+  deployment-branch rule for the one branch. `database-dev` names
+  `familiarise-dev` and `database-production` names `familiarise-prod`; when a
+  project is recreated, its environment's `DIRECT_URL` and
+  `DATABASE_PROJECT_REF` move with it (`docs/prisma/09-cutover-lessons.md`,
+  lesson 13).
 - The URL is the Supabase **session pooler**, because GitHub-hosted runners are
   IPv4-only and DDL needs session mode (`supabase.md`). Its user is
   `postgres.<project ref>`. `scripts/ci/database-target.ts` parses the URL and
@@ -164,10 +190,10 @@ Prisma bump.
 - The gate also reads the target database and refuses one that holds tables but
   no migration history (a `db push` database, or the wrong one), where
   `migrate deploy` would stop with `P3005`. An empty database passes.
-- The repository-level `DIRECT_URL` secret today points at the shared project,
-  which becomes production. The dev half of the split moves the repository-level
-  pair to `familiarise-dev` (`docs/deployment/db-split-plan.md`), and the check
-  above is what stops a production run from falling back to it.
+- The repository-level `DATABASE_URL` and `DIRECT_URL` secrets name
+  `familiarise-dev`, for CI and the daily drift check. An environment secret
+  falls back to a repository secret of the same name, so the project-ref check
+  above is what stops a production run from reaching the dev project.
 - After `migrate deploy`, `scripts/ci/check-db-sidecars.ts` asserts the
   declared objects and the UTC session, database and role zones.
 

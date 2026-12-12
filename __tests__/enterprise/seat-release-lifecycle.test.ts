@@ -151,7 +151,7 @@ describe("releaseSeatsForTerminatedAssignments", () => {
 
     const [args] = findMany.mock.calls[0];
     expect(args.where.status).toBe("CANCELLED");
-    expect(args.where.membershipId).toEqual({ in: ["mem-1", "mem-2"] });
+    expect(args.where.orgMembershipId).toEqual({ in: ["mem-1", "mem-2"] });
     // #1744 row 4 — the caller's own `periodEnd` stamp, exactly: `gte: new
     // Date()` taken a few ms later matched nothing and released no seat.
     expect(args.where.periodEnd).toBe(CLOSED_AT);

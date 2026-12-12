@@ -39,7 +39,7 @@ jest.mock("next/navigation", () => ({
 // needs the pure role predicate beside it.
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { membership: { findUnique: jest.fn() } },
+  default: { orgMembership: { findUnique: jest.fn() } },
 }));
 
 jest.mock("../../lib/auth-helpers", () => ({

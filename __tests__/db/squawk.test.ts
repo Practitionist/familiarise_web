@@ -131,6 +131,19 @@ describe("Squawk on a migration", () => {
     expect(squawk("20270101000000_drop_a_contract", sql).status).toBe(0);
   });
 
+  it("leaves a rename in a _contract folder to check-migrations.ts", () => {
+    const sql = wrap(
+      'ALTER TABLE "t" RENAME TO "n";',
+      'ALTER TABLE "n" RENAME COLUMN "a" TO "b";',
+      'ALTER TABLE "n" RENAME CONSTRAINT "t_pkey" TO "n_pkey";',
+      'ALTER INDEX "t_a_idx" RENAME TO "n_b_idx";',
+    );
+    expect(squawk("20270101000000_rename_t_contract", sql)).toEqual({
+      status: 0,
+      rules: [],
+    });
+  });
+
   it("exempts the baseline folders only", () => {
     expect(squawk("0_baseline", FULL_SCAN_CHECK).status).toBe(0);
     expect(squawk("0_baseline_04_guards", FULL_SCAN_CHECK).status).toBe(0);

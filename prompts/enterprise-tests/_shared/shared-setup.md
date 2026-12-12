@@ -30,7 +30,7 @@ For the case skeleton + fix-and-retest gate, see [`case-template.md`](./case-tem
 3. **Test happy + guard paths.** Every route has 4xx branches.
 4. **All money in paise** (1 INR = 100 paise). Never divide by 100 in
    assertions; assert the integer.
-5. **Double-quote mixed-case Postgres identifiers** (`"Membership"`,
+5. **Double-quote mixed-case Postgres identifiers** (`"OrgMembership"`,
    `"BillingAccount"`, `"OrganizationInvoice"`). BetterAuth-mapped
    tables are lowercase (`organizations`, `members`, `invitations`,
    `sessions`, `users`).
@@ -169,7 +169,7 @@ One `BillingAccount` per org when `canSponsor=true`. Host-only orgs have no Bill
 - `CREDIT_POOL` — 1:1 `CreditPoolConfig`. `creditValuePaise` + optional `premiumMultiplier` + `minimumCreditsPerPeriod`.
 - `PROJECT` / `RETAINER` — v2-reserved. POST returns 400 `PROGRAM_TYPE_NOT_AVAILABLE`.
 
-Per-member entitlement: `ProgramAssignment` (unique on `(programId, membershipId, periodStart)`).
+Per-member entitlement: `ProgramAssignment` (unique on `(programId, orgMembershipId, periodStart)`).
 Per-booking usage: `BookingUtilization`.
 
 ### OrgRole (disjoint from PlatformRole)
@@ -280,7 +280,7 @@ For the platform-wide diagrams: `docs/prisma/schema-map.md`.
 | `Member` | `members` | BetterAuth `@@map`; invitation-token shim |
 | `Invitation` | `invitations` | BetterAuth `@@map` |
 | `OrgWorkspaceProfile` | `org_workspace_profiles` | `@@map`; one per operator user |
-| `Membership` | `"Membership"` | Typed role + status source of truth |
+| `OrgMembership` | `"OrgMembership"` | Typed role + status source of truth |
 | `BillingAccount` | `"BillingAccount"` | `fundingSource` + `walletBalance` + `creditLimit` |
 | `Contract` | `"Contract"` | status: `DRAFT/ACTIVE/EXPIRED/TERMINATED` |
 | `BillingSubscription` | `"BillingSubscription"` | `PER_SEAT` or `FLAT_FEE` |

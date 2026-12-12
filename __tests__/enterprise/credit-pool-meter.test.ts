@@ -35,7 +35,7 @@ function makeCreditTx(opts: {
     programAssignment: {
       findUniqueOrThrow: jest.fn().mockResolvedValue({
         programId: "prog-cp",
-        membershipId: "mem-1",
+        orgMembershipId: "mem-1",
         engagementsUsed: 0,
         consumedPaise: opts.consumedPaise,
         program: {

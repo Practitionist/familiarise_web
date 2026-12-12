@@ -258,10 +258,11 @@ export async function GET(req: NextRequest) {
     // asked and the poller gets the "still processing" 400 it already treats
     // as keep-waiting (checkout-success/page.tsx), with `retryAfter` so it can
     // back off — a bare 429 would be rendered as VERIFICATION_FAILED.
+    // An EXPIRED or FAILED order can still be paid at the gateway; the pipeline refunds that capture.
     let syncRetryAfter: number | null = null;
     if (
       shouldSync &&
-      payment.paymentStatus === "PENDING" &&
+      payment.paymentStatus !== "SUCCEEDED" &&
       paymentIntent.startsWith("order_") &&
       razorpayClient
     ) {
@@ -279,7 +280,7 @@ export async function GET(req: NextRequest) {
       shouldSync &&
       syncRetryAfter === null &&
       orderWait !== null &&
-      payment.paymentStatus === "PENDING" &&
+      payment.paymentStatus !== "SUCCEEDED" &&
       paymentIntent.startsWith("order_") &&
       razorpayClient
     ) {
@@ -303,42 +304,46 @@ export async function GET(req: NextRequest) {
             (p) => p.status === "captured",
           );
 
-          const orderNotes = razorpayNotesSchema.parse(rzpOrder.notes);
-          const pipeline = routeCapturedPayment({
-            orderId: paymentIntent,
-            notes:
-              Object.keys(orderNotes).length > 0
-                ? orderNotes
-                : razorpayNotesSchema.parse(captured?.notes),
-            amountPaise:
-              captured?.amount !== undefined
-                ? Number(captured.amount)
-                : undefined,
-            currency: captured?.currency,
-            gatewayPaymentId: captured?.id,
-            method: captured?.method,
-            // The fetched payment carries only when it started, not when it was captured.
-            captureTime: {
-              kind: "payment_started",
-              at: gatewayPaymentTime(captured?.created_at),
-            },
-          });
+          // A capture refunded at the gateway before any door confirmed it is closed as refunded by the reconcile job.
+          if (captured && !(Number(captured.amount_refunded ?? 0) > 0)) {
+            const orderNotes = razorpayNotesSchema.parse(rzpOrder.notes);
+            const pipeline = routeCapturedPayment({
+              orderId: paymentIntent,
+              notes:
+                Object.keys(orderNotes).length > 0
+                  ? orderNotes
+                  : razorpayNotesSchema.parse(captured.notes),
+              amountPaise:
+                captured.amount !== undefined
+                  ? Number(captured.amount)
+                  : undefined,
+              refundedAtGatewayPaise: 0,
+              currency: captured.currency,
+              gatewayPaymentId: captured.id,
+              method: captured.method,
+              // The fetched payment carries only when it started, not when it was captured.
+              captureTime: {
+                kind: "payment_started",
+                at: gatewayPaymentTime(captured.created_at),
+              },
+            });
 
-          if (await settledBy(pipeline, deadline)) {
-            // Re-read the whole graph: bookingState below reads the request
-            // status and the occurrences the pipeline just flipped.
-            const updated = await loadVerifyPayment(paymentIntent);
-            if (updated) payment = updated;
-          } else {
-            // Past 18 s the poll answers PENDING and the same run finishes
-            // after it; a later poll or the webhook finds it done or deferred.
-            void scheduleAfter(
-              () =>
-                pipeline.catch((error: unknown) => {
-                  if (!isCaptureDeferred(error)) throw error;
-                }),
-              "checkout.verify-sync-pipeline",
-            );
+            if (await settledBy(pipeline, deadline)) {
+              // Re-read the whole graph: bookingState below reads the request
+              // status and the occurrences the pipeline just flipped.
+              const updated = await loadVerifyPayment(paymentIntent);
+              if (updated) payment = updated;
+            } else {
+              // Past 18 s the poll answers PENDING and the same run finishes
+              // after it; a later poll or the webhook finds it done or deferred.
+              void scheduleAfter(
+                () =>
+                  pipeline.catch((error: unknown) => {
+                    if (!isCaptureDeferred(error)) throw error;
+                  }),
+                "checkout.verify-sync-pipeline",
+              );
+            }
           }
         }
       } catch (syncError) {

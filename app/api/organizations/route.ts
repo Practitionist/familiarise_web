@@ -6,7 +6,7 @@
  * "your organizations" switcher in the UI. Each entry carries the light
  * fields the switcher needs (capability booleans, fundingSource, role).
  *
- * POST creates a new Organization + BillingAccount + OWNER Membership in
+ * POST creates a new Organization + BillingAccount + OWNER OrgMembership in
  * a single transaction (and, for a first-time owner, completes onboarding in it). The caller is the OWNER of the created org; a
  * matching BetterAuth `Member` row is also written (so the org-scope
  * session gets populated on the next login).
@@ -43,6 +43,13 @@ import {
 } from "@/utils/onboarding-completion";
 import { consentProvenance } from "@/lib/newsletter/consent-link";
 import { newId } from "@/lib/ids/new-id";
+import {
+  REGISTERED_ADDRESS_INCOMPLETE,
+  REGISTERED_ADDRESS_NOT_INDIAN_SHAPE,
+  REGISTERED_ADDRESS_PATCH_FIELDS,
+  registeredAddressFitsCountry,
+  registeredAddressIsWhole,
+} from "@/schemas/registered-address";
 
 // PROJECT is reserved in the Prisma enum for the v2 milestone workflow
 // (scoped project-billing engine), but not accepted at the API boundary
@@ -122,13 +129,16 @@ const CreateBodySchema = z
       .refine((v) => v === null || v === undefined || isValidPan(v), {
         message: "INVALID_PAN_FORMAT",
       }),
+    ...REGISTERED_ADDRESS_PATCH_FIELDS,
     requiresPO: z.boolean().default(false),
     /** First-time owner: onboarding completes in the org-create transaction. */
     onboarding: OrgOnboardingSchema.optional(),
   })
   .refine((v) => v.canSponsor || v.canHost, {
     message: "At least one of canSponsor or canHost must be true",
-  });
+  })
+  .refine(registeredAddressIsWhole, REGISTERED_ADDRESS_INCOMPLETE)
+  .refine(registeredAddressFitsCountry, REGISTERED_ADDRESS_NOT_INDIAN_SHAPE);
 
 const ORG_SAVE_FAILED_COPY =
   "We couldn't save your organisation. Nothing was created. Please try again.";
@@ -310,6 +320,13 @@ export async function POST(req: NextRequest) {
             create: {
               gstin: body.gstin ?? null,
               gstStateCode,
+              // The refines above let the address arrive only whole or not at all.
+              registeredAddressLine1: body.registeredAddressLine1 ?? null,
+              registeredAddressLine2: body.registeredAddressLine2 ?? null,
+              registeredCity: body.registeredCity ?? null,
+              registeredRegion: body.registeredRegion ?? null,
+              registeredPostalCode: body.registeredPostalCode ?? null,
+              registeredCountryCode: body.registeredCountryCode ?? null,
               // #768 — PAN stored encrypted (parity with ConsultantTaxInfo).
               ...(body.pan
                 ? (() => {
@@ -348,7 +365,7 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      const membership = await tx.membership.create({
+      const membership = await tx.orgMembership.create({
         data: {
           userId: auth.session.user.id,
           organizationId: org.id,
@@ -370,8 +387,8 @@ export async function POST(req: NextRequest) {
       await tx.orgAuditLog.create({
         data: {
           organizationId: org.id,
-          actorMembershipId: membership.id,
-          targetMembershipId: membership.id,
+          actorOrgMembershipId: membership.id,
+          targetOrgMembershipId: membership.id,
           category: "MEMBER",
           action: AUDIT_ACTIONS.MEMBER.MEMBER_ADDED,
           description: `Organization '${org.name}' created by OWNER`,

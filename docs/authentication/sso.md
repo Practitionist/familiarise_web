@@ -5,7 +5,7 @@
 | Status        | Live                                                                                                                                                                                  |
 | Audience      | Engineers, ADMINs, enterprise support                                                                                                                                                 |
 | Last reviewed | 2026-10-10                                                                                                                                                                            |
-| Versions      | `better-auth` 1.7.14, `@better-auth/sso` 1.7.14                                                                                                                                       |
+| Versions      | `better-auth` 1.7.30, `@better-auth/sso` 1.7.30                                                                                                                                       |
 | Source        | `lib/sso/*`, `lib/prisma-sso-secret-extension.ts`, `app/api/organizations/[orgId]/sso/**`, `app/api/admin/organizations/[orgId]/sso-providers/**`, `scripts/rotate-sso-secret-key.ts` |
 
 An organization can route its users' sign-in through its own identity provider
@@ -139,7 +139,7 @@ sequenceDiagram
    before `provisionUser` gets no cookie.
 
 5. **JIT** (`lib/sso/jit-membership.ts`). This runs after the claim checks.
-   It writes the typed `Membership`, after the org-status and seat-cap gates,
+   It writes the typed `OrgMembership`, after the org-status and seat-cap gates,
    in a Serializable transaction. A PENDING, unexpired `Invitation` for the
    email and org supplies the role, and is CAS-marked ACCEPTED in the same
    transaction. Otherwise the role is `defaultPersonaForAutoJoin` (LEARNER). Any

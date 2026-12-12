@@ -130,7 +130,7 @@ invoices, purchase orders, or earnings.
 ## `MemberStatus` state machine
 
 The `Organization` status above governs the org as a whole; each individual
-`Membership` carries its own `MemberStatus`, which governs whether that one member's
+`OrgMembership` carries its own `MemberStatus`, which governs whether that one member's
 role is live. The enum has five values — `PENDING`, `ACTIVE`, `SUSPENDED`,
 `REMOVED`, and `ERASED` — and `requireOrgAccess` admits a caller only when their
 membership is `ACTIVE`.
@@ -241,7 +241,7 @@ single Prisma transaction that:
 3. If `canSponsor=true`, creates the `BillingAccount` with the chosen
    `fundingSource`. `walletBalancePaise = 0` is set when the source is
    `WALLET`, and `null` otherwise.
-4. Creates an `OWNER` `Membership` row.
+4. Creates an `OWNER` `OrgMembership` row.
 5. Upserts an `OrgWorkspaceProfile` for the creator (one row per user who
    operates an org, shared across multiple orgs) and stamps
    `User.orgWorkspaceProfileId`. The response body includes
@@ -260,6 +260,10 @@ POST to the final Review step's "Launch" action**. Earlier steps
 accumulate state in local React state only — dropping out before
 Review leaves zero rows in the database. This avoids orphan
 `Organization` records from users who bail mid-setup.
+
+The Billing step also takes the registered address. It is optional here, but
+no invoice is issued until an owner adds it on Settings › Billing
+([the registered address](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md#the-registered-address)).
 
 ```mermaid
 sequenceDiagram

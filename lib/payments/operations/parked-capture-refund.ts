@@ -34,7 +34,7 @@ export const parkedCaptureRefundBody = {
 export const PARKED_REFUND_OPS_NOTE = "parked_capture_ops_action";
 export const PARKED_REFUND_ATTEMPT_NOTE = "parked_capture_attempt";
 
-const notesRecord = z.record(z.unknown());
+const notesRecord = z.record(z.string(), z.unknown());
 const opsActionNote = z.string().uuid();
 const attemptNote = z.coerce.number().int().positive();
 
