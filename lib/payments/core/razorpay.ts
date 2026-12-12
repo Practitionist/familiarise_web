@@ -28,6 +28,7 @@ import {
   razorpayListedRefundPageSchema,
   razorpayListedRefundSchema,
   razorpayOrderEntitySchema,
+  razorpayPaymentEntitySchema,
   type RazorpayListedRefund,
   type RazorpayOrderEntity,
 } from "@/schemas/webhooks/razorpay";
@@ -714,6 +715,37 @@ export async function readRazorpayOrderHolding(
     onlyFailed:
       payments.items.length > 0 &&
       payments.items.every((p) => p.status === "failed"),
+  };
+}
+
+/** A payment as the gateway records it: its status, its whole INR paise and the order it was made on. */
+export interface RazorpayPaymentCapture {
+  status: string;
+  amountPaise: number;
+  orderId: string | null;
+}
+
+/** Reads one payment by id; throws without a client, on a non-INR payment, or when the gateway cannot answer. */
+export async function readRazorpayPaymentCapture(
+  paymentId: string,
+  timeoutMs: number = SDK_CALL_TIMEOUT_MS,
+): Promise<RazorpayPaymentCapture> {
+  const razorpayClient = getRazorpayClient();
+  if (!razorpayClient) throw new Error("RAZORPAY_NOT_INITIALIZED");
+  const payment = razorpayPaymentEntitySchema.parse(
+    await withRazorpaySdkTimeout(
+      "payments.fetch",
+      () => razorpayClient.payments.fetch(paymentId),
+      timeoutMs,
+    ),
+  );
+  if (payment.currency !== SETTLEMENT_CURRENCY) {
+    throw new Error(`Payment ${paymentId} is in ${payment.currency}, not INR`);
+  }
+  return {
+    status: payment.status,
+    amountPaise: payment.amount,
+    orderId: payment.order_id ?? null,
   };
 }
 

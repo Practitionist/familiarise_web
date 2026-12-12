@@ -2809,7 +2809,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Orphaned top-up captures",
       description:
-        "Credit wallet top-ups whose capture never reached the wallet",
+        "Credit wallet top-ups whose capture never reached the wallet, only as Razorpay recorded it",
       category: "Billing",
       manualRun: "inline",
     },
@@ -2823,17 +2823,25 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "sweep-orphaned-topup-captures",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const { sweepOrphanedTopupCaptures } =
             await import("@/scripts/cleanup/sweep-orphaned-topup-captures");
-          return sweepOrphanedTopupCaptures({ limit: parseLimitParam(req) });
+          return sweepOrphanedTopupCaptures({
+            limit: parseLimitParam(req),
+            startedAt,
+          });
         },
         summarize: (r) => ({
           scanned: r.scanned,
           recredited: r.recredited,
           stillFailing: r.stillFailing,
+          mismatched: r.mismatched,
+          cursorFailures: r.cursorFailures,
         }),
-        status: (r) => (r.stillFailing > 0 ? 207 : 200),
+        status: (r) =>
+          r.stillFailing > 0 || r.mismatched > 0 || r.cursorFailures > 0
+            ? 207
+            : 200,
         failureMessage: "Failed to sweep captured top-ups",
       }),
   },
