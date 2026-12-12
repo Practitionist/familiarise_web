@@ -1188,6 +1188,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           reconciledCount: r.reconciledCount,
           retriedCount: r.retriedCount,
           failedCount: r.failedCount,
+          notice: r.notice,
         }),
         failureMessage: "Failed to handle stuck payouts",
       }),

@@ -32,12 +32,19 @@ jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
   assertPayoutBalance: jest.fn(async () => ({ ok: true })),
 }));
 const createPayout = jest.fn();
+/** Only these references get the gateway's "no payout"; any other row in the shared database reads as a lookup error. */
+const mockListable = new Set<string>();
 jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
   ...jest.requireActual("../../../lib/payments/payouts/razorpay-payouts"),
   isRazorpayPayoutsConfigured: () => true,
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
   getRazorpayPayoutsService: () => ({
-    listPayouts: async () => ({ entity: "collection", items: [] }),
+    listPayouts: async (q: { referenceId: string }) => {
+      if (!mockListable.has(q.referenceId)) {
+        throw new Error("not this suite's payout");
+      }
+      return { entity: "collection", items: [] };
+    },
     createPayout: (...a: unknown[]) => createPayout(...a),
     fetchPayout: async () => {
       throw new Error("not called in this suite");
@@ -97,6 +104,8 @@ import {
   setPayoutsStopped,
 } from "../../../lib/payments/payouts/payout-controls";
 import { runProcessPayouts } from "../../../lib/payments/payouts/scheduled-runs";
+import { handleStuckPayouts } from "../../../scripts/payouts/handle-stuck-payouts";
+import { formatNotificationMoney } from "../../../lib/novu/humanize";
 import {
   createOrgPayoutBatch,
   processOrgPayout,
@@ -853,6 +862,46 @@ describe("the daily caps", () => {
       staged,
     ]);
     expect(await sentTodayPaise(prisma, new Date(), a)).toBe(rupees(9_000));
+  });
+
+  it("the stuck-payout run reports once the staged payouts admitted on an earlier day that it sent today", async () => {
+    atTime(TEN_AM_IST);
+    await setControls({
+      autoApproveLimitPaise: rupees(1_00_000),
+      perPayoutCapPaise: null,
+      expertDailyCapPaise: rupees(10_000),
+    });
+    const yesterday = new Date(Date.now() - DAY_MS);
+    const twoDaysAgo = new Date(Date.now() - 2 * DAY_MS);
+    const staged: string[] = [];
+    for (const amount of [6_000, 4_000]) {
+      const cp = await trustedExpert();
+      const id = await approved(cp, amount);
+      await prisma.expertPayout.update({
+        where: { id },
+        data: {
+          status: "PROCESSING",
+          netAmountPaise: BigInt(rupees(amount)),
+          tdsAmountPaise: BigInt(0),
+          tdsDeductedAt: yesterday,
+          debitAccountHash: debitAccountFingerprint(),
+        },
+      });
+      await prisma.$executeRaw`UPDATE "ExpertPayout" p SET "sentFundAccountId" = acc."razorpayFundAccId", "updatedAt" = ${twoDaysAgo} FROM "PayoutAccount" acc WHERE acc.id = p."payoutAccountId" AND p.id = ${id}`;
+      await prisma.$executeRaw`UPDATE "PayoutAccount" SET "updatedAt" = ${twoDaysAgo} WHERE "expertProfileId" = ${cp}`;
+      mockListable.add(id);
+      staged.push(id);
+    }
+    createPayout.mockClear();
+
+    const run = await handleStuckPayouts({ limit: 500 });
+
+    expect(
+      createPayout.mock.calls.map(([body]) => body.referenceId).sort(),
+    ).toEqual([...staged].sort());
+    expect(run.notice).toBe(
+      `2 payout(s) admitted on an earlier day were sent today: ${formatNotificationMoney(rupees(10_000), "INR")}`,
+    );
   });
 });
 
