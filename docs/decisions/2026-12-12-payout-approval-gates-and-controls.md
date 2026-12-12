@@ -31,6 +31,13 @@ Before this decision a batch payout below ₹5,000 was approved at mint by amoun
 18. **An administrator approving an account's holder name is not an account change** (D13).
 19. **One report per run.** When a daily cap makes approved payouts wait, the `process-payouts` run reports once, with how many, their total and which cap; a per-payout-cap split is reported once from the batch run. Nothing reaches the expert.
 
+Answered after the build, the same day:
+
+20. **The cap split's edge.** When the oldest earnings that fit under the cap total less than ₹250 and more remain, the payout takes one more earning and is held with `ABOVE_PAYOUT_CAP`: ₹100 then ₹4,950 under a ₹5,000 cap make one ₹5,050 payout for a person, instead of an expert never paid.
+21. **The brakes are fast.** Stop and pause need no fresh sign-in and stay open in DEGRADED maintenance; resume, a settings change and the bypass need one.
+22. **One administrator may bypass, whatever the amount.** No second approver above ₹25,000 for now; that is a follow-up.
+23. **The payee's sentence** while payouts are stopped or paused is "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.", returned only before anything is minted or any earning moves.
+
 Also decided: `INSTANT_PAYOUT_AUTO_APPROVE_PAISE` is deleted, the stored limit replaces it, and the RazorpayX approval-workflow check joins the go-live checklist.
 
 **Worked example.** With the starting values, Hannah's first payout of ₹4,000 is minted PENDING with `FIRST_PAYOUT` and `ABOVE_AUTO_LIMIT`; an administrator approves it and the hourly run sends it, adding ₹4,000 to the day's platform total and to Hannah's. Later the owner raises the limit to ₹5,000. With ₹20,000 and ₹4,000 already sent today by other experts, Hannah's next payout, ₹3,000, is approved without a person (her second, under the limit and under three times ₹4,000) but would make ₹27,000, so it waits and the 00:05 IST run sends it, unless an administrator bypasses the caps for it, in which case it goes at the next run and the day's platform total reads ₹27,000.
