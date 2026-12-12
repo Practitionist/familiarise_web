@@ -825,7 +825,7 @@ describe("the daily caps", () => {
     ).toBeGreaterThanOrEqual(AFTER_IST_MIDNIGHT.getTime());
   });
 
-  it("a staged payout first sent on an earlier day is retried without today's caps and counts on its own day (the current rule)", async () => {
+  it("rule: a payout counts once, against the IST day it was admitted; its staged retry on a later day is sent without today's caps and not counted today", async () => {
     atTime(TEN_AM_IST);
     await setControls({
       autoApproveLimitPaise: rupees(1_00_000),
