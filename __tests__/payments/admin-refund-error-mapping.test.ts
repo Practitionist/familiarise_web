@@ -55,7 +55,6 @@ jest.mock("../../lib/backoffice/refund-doors", () => ({
     throw err;
   },
   refundablePaymentPaise: (paymentId: string) => mockRefundable(paymentId),
-  refundableEventPaise: async () => 0,
 }));
 jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...args: unknown[]) => refundPayment(...args),
@@ -64,6 +63,7 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
 const refundWholeEventPayments = jest.fn();
 jest.mock("../../lib/payments/operations/event-refunds", () => ({
   classSeriesLedgers: async () => new Map(),
+  quoteWholeEventRefunds: async () => ({ owedPaise: 0 }),
   refundWholeEventPayments: (...args: unknown[]) =>
     refundWholeEventPayments(...args),
 }));
