@@ -48,7 +48,7 @@ import {
   type SeatRefund,
 } from "./outcome-notice-copy";
 import { liveLearnerSeat } from "./participants";
-import { PLAN_MONEY_SELECT, planNoShowReopens } from "./plan-no-show-rules";
+import { planNoShowReopens } from "./plan-no-show-rules";
 import { occurrenceRefundKey } from "./class-sessions";
 import {
   SEAT_HELD_SESSION_SELECT,
@@ -75,7 +75,8 @@ const SEAT_PAYMENT = {
   ...REFUNDABLE_BALANCE_SELECT,
   refunds: { select: { amountPaise: true, status: true, dedupeKey: true } },
   legs: { select: { source: true, amountPaise: true } },
-  ...PLAN_MONEY_SELECT.select,
+  // With the refunds and disputes above, what `planNoShowReopens` reads.
+  refundOwedKey: true,
 } satisfies Prisma.PaymentSelect;
 
 /** Who is on each side of the booking, what it is, and what each learner seat's refund would return, and where. */

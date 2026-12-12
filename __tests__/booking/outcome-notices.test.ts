@@ -108,6 +108,7 @@ function cardPayment(
     createdAt,
     amountPaise: amount,
     currency: "INR" as const,
+    refundOwedKey: null,
     refunds: [] as {
       amountPaise: number;
       status: "SUCCEEDED" | "FAILED" | "PENDING";
