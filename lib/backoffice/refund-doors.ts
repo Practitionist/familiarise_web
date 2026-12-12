@@ -269,6 +269,16 @@ export function assertQuoteUnchanged(
   );
 }
 
+/** A whole-event run may send less than was cleared, as when a seat was refunded since, but never more: a larger plan is a moved quote. */
+export function assertNotAboveCleared(
+  clearedPaise: number,
+  plannedPaise: number,
+): void {
+  if (plannedPaise > clearedPaise) {
+    assertQuoteUnchanged(clearedPaise, plannedPaise);
+  }
+}
+
 /**
  * A moved quote whose key already holds a SUCCEEDED or PENDING refund (a double-click) answers that refund
  * as a replay would; with none, or a FAILED or CANCELLED one, the refusal stands. Read only: the writer releases keys.
@@ -302,24 +312,4 @@ export async function refundUnderKeyOr(
     status: row.status === "SUCCEEDED" ? "SUCCEEDED" : "PENDING",
     ...(recorded.success ? { settledOwed: recorded.data.settledOwed } : {}),
   };
-}
-
-/** An upper bound on a whole-event refund: every SUCCEEDED seat's refundable balance. */
-export async function refundableEventPaise(
-  kind: "class" | "webinar",
-  eventId: string,
-): Promise<number> {
-  const payments = await prisma.payment.findMany({
-    where: {
-      appointment:
-        kind === "webinar" ? { webinarId: eventId } : { classId: eventId },
-      paymentStatus: "SUCCEEDED",
-      deletedAt: null,
-    },
-    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
-  });
-  return payments.reduce(
-    (sum, p) => sum + refundableBalancePaise(Number(p.amountPaise), p),
-    0,
-  );
 }
