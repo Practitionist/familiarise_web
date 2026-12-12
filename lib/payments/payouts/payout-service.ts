@@ -1580,6 +1580,8 @@ type ClaimCandidate = {
   amountPaise: number;
   /** An administrator let it go over the day's caps. */
   dailyCapBypassed: boolean;
+  /** The first-submission instant: the caps check its IST day, and the payout is recorded on it. */
+  admittedAt: Date;
 };
 
 async function runConsultantPayoutClaimGate(
@@ -1626,7 +1628,7 @@ async function runConsultantPayoutClaimGate(
       expertProfileId: payout.expertProfileId,
       amountPaise: amount,
       controls,
-      now: new Date(),
+      now: payout.admittedAt,
     });
     if (caps.length > 0) return { kind: "cap_held", caps };
   }
@@ -1946,7 +1948,7 @@ async function processSinglePayout(
   const markSubmitted = () => {
     submittedToGateway = true;
   };
-  // The deduction date is this first submission, whenever the bank confirms it; the planning year is read from the same instant.
+  // The deduction date is this first submission, whenever the bank confirms it; the planning year and the daily caps' IST day are read from the same instant.
   const tdsDeductedAt = new Date();
   const financialYear = getIndianFinancialYear(tdsDeductedAt);
   try {
@@ -1963,6 +1965,7 @@ async function processSinglePayout(
         expertProfileId: payout.expertProfileId,
         amountPaise: payout.amountPaise,
         dailyCapBypassed: Boolean(payout.dailyCapBypassedAt),
+        admittedAt: tdsDeductedAt,
       },
       failures,
     );

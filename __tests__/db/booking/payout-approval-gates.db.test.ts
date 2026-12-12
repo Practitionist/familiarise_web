@@ -518,6 +518,8 @@ describe("the cap per payout", () => {
 describe("the daily caps", () => {
   const TEN_AM_IST = new Date("2031-01-15T04:30:00.000Z");
   const FIVE_PAST_MIDNIGHT_IST = new Date("2031-01-15T18:35:00.000Z");
+  const BEFORE_IST_MIDNIGHT = new Date("2031-01-16T18:29:59.000Z");
+  const AFTER_IST_MIDNIGHT = new Date("2031-01-16T18:30:01.000Z");
   // Only the clock is faked, so Prisma's and pg's timers keep running.
   const atTime = (now: Date) =>
     jest.useFakeTimers({
@@ -777,6 +779,38 @@ describe("the daily caps", () => {
     expect(await status(later)).toBe("APPROVED");
     expect(createPayout).toHaveBeenCalledTimes(1);
     expect(results.filter((r) => r.capWait)).toHaveLength(5);
+  });
+
+  it("one instant decides the day a payout is checked against and the day it is recorded on", async () => {
+    atTime(BEFORE_IST_MIDNIGHT);
+    await setControls({
+      autoApproveLimitPaise: rupees(1_00_000),
+      perPayoutCapPaise: null,
+      expertDailyCapPaise: rupees(10_000),
+    });
+    const a = await trustedExpert();
+    expect(await processPayoutById(await approved(a, 6_000))).toMatchObject({
+      success: true,
+    });
+    const second = await approved(a, 6_000);
+    // The clock passes IST midnight after the send picked its instant and before its cap check.
+    mockBeforeControlsRead = {
+      skip: 0,
+      run: async () => {
+        jest.setSystemTime(AFTER_IST_MIDNIGHT);
+      },
+    };
+
+    expect(await processPayoutById(second)).toMatchObject({
+      skipped: true,
+      capWait: { caps: ["EXPERT_DAILY_CAP"] },
+    });
+    expect(await status(second)).toBe("APPROVED");
+    // On the new day it is checked against the new day, and goes.
+    expect(await processPayoutById(second)).toMatchObject({ success: true });
+    expect(
+      (await payoutOf(second)).tdsDeductedAt!.getTime(),
+    ).toBeGreaterThanOrEqual(AFTER_IST_MIDNIGHT.getTime());
   });
 });
 
