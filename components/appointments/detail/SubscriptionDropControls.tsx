@@ -11,18 +11,19 @@ import {
   dropConfirmCopy,
   dropRecordsStrike,
 } from "@/lib/booking/session-drop-rules";
-import { dropRequest } from "@/lib/booking/plan-session-request";
+import {
+  dropRequest,
+  PlanSessionRequestError,
+  postPlanSession,
+  upcomingPlanSessions,
+  type PlanSessionRow,
+} from "@/lib/booking/plan-session-request";
 
 import {
   SessionConfirmDialog,
   type PendingConfirm,
 } from "./SessionConfirmDialog";
 import type { SessionRowAction } from "./SessionSchedule";
-import {
-  postPlanSession,
-  upcomingPlanSessions,
-  type PlanSessionRow,
-} from "./SubscriptionReturnControls";
 
 /**
  * The plan expert's "I can't make this session" on each upcoming session row.
@@ -51,6 +52,17 @@ export function useSubscriptionDropActions({
 } {
   const { toast } = useToast();
   const [pending, setPending] = useState<PendingConfirm | null>(null);
+  // Sessions the server said a drop now strikes, though this browser's clock says otherwise.
+  const [strikeNamed, setStrikeNamed] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const confirmDrop = (occurrenceId: string, strike: boolean) =>
+    setPending({
+      title: "Drop this session?",
+      body: dropConfirmCopy(strike),
+      confirmLabel: "Drop session",
+      onConfirm: () => drop.mutate({ occurrenceId, acceptsStrike: strike }),
+    });
   const drop = useMutation({
     mutationFn: (args: { occurrenceId: string; acceptsStrike: boolean }) =>
       postPlanSession(
@@ -64,12 +76,22 @@ export function useSubscriptionDropActions({
       });
       onChanged();
     },
-    onError: (error: Error) =>
+    onError: (error: Error, args) => {
+      // The confirm named no strike but the server's clock says it is due: ask again, never retry on our own.
+      if (
+        error instanceof PlanSessionRequestError &&
+        error.code === "SESSION_DROP_STRIKE_UNCONFIRMED"
+      ) {
+        setStrikeNamed((known) => new Set(known).add(args.occurrenceId));
+        confirmDrop(args.occurrenceId, true);
+        return;
+      }
       toast({
         title: "Not dropped",
         description: error.message,
         variant: "destructive",
-      }),
+      });
+    },
   });
   const dialog = (
     <SessionConfirmDialog pending={pending} onClose={() => setPending(null)} />
@@ -96,16 +118,11 @@ export function useSubscriptionDropActions({
         label: "I can't make this session",
         disabled: !!block || drop.isPending,
         blockedBecause: block ? DROP_BLOCK_COPY[block] : undefined,
-        onSelect: () => {
-          const strike = dropRecordsStrike(s.startsAt, new Date());
-          setPending({
-            title: "Drop this session?",
-            body: dropConfirmCopy(strike),
-            confirmLabel: "Drop session",
-            onConfirm: () =>
-              drop.mutate({ occurrenceId: s.id, acceptsStrike: strike }),
-          });
-        },
+        onSelect: () =>
+          confirmDrop(
+            s.id,
+            strikeNamed.has(s.id) || dropRecordsStrike(s.startsAt, new Date()),
+          ),
       },
     ];
   };

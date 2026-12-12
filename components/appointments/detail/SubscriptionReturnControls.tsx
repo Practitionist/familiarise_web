@@ -13,54 +13,18 @@ import {
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { lastInstantBefore } from "@/lib/booking/entitlement";
 import { formatForViewer } from "@/lib/time/viewer-zone";
-import { planSessionRequest } from "@/lib/booking/plan-session-request";
+import {
+  planSessionRequest,
+  postPlanSession,
+  upcomingPlanSessions,
+  type PlanSessionRow,
+} from "@/lib/booking/plan-session-request";
 
 import {
   SessionConfirmDialog,
   type PendingConfirm,
 } from "./SessionConfirmDialog";
 import type { SessionRowAction } from "./SessionSchedule";
-
-export interface PlanSessionRow {
-  id: string;
-  startsAt: Date | string;
-  completionStatus: string | null;
-  isTentative?: boolean | null;
-  deletedAt?: Date | string | null;
-}
-
-const toDate = (v: Date | string) => (v instanceof Date ? v : new Date(v));
-
-/** The plan's placed, confirmed sessions still ahead, by id: the ones a release door offers. */
-export function upcomingPlanSessions<T extends PlanSessionRow>(
-  sessions: readonly T[],
-  now: Date,
-): Map<string, T> {
-  return new Map(
-    sessions
-      .filter(
-        (s) =>
-          !s.deletedAt &&
-          !s.isTentative &&
-          (s.completionStatus ?? "SCHEDULED") === "SCHEDULED" &&
-          toDate(s.startsAt).getTime() > now.getTime(),
-      )
-      .map((s) => [s.id, s]),
-  );
-}
-
-export async function postPlanSession(request: {
-  url: string;
-  init: RequestInit;
-}) {
-  const res = await fetch(request.url, request.init);
-  const data = (await res.json().catch(() => ({}))) as {
-    error?: string;
-    planEndsAt?: string;
-  };
-  if (!res.ok) throw new Error(data.error ?? "Something went wrong");
-  return data;
-}
 
 /**
  * D8 — the consultee's "Return to plan" on each upcoming subscription session,
