@@ -317,6 +317,7 @@ export async function GET(req: NextRequest) {
                 captured.amount !== undefined
                   ? Number(captured.amount)
                   : undefined,
+              refundedAtGatewayPaise: 0,
               currency: captured.currency,
               gatewayPaymentId: captured.id,
               method: captured.method,

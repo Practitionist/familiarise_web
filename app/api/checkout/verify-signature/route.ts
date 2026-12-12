@@ -296,6 +296,8 @@ export async function POST(req: NextRequest) {
           orderId: razorpay_order_id,
           notes,
           amountPaise: capturedAmountPaise,
+          // A refunded capture was answered above and never reaches here.
+          refundedAtGatewayPaise: 0,
           currency: capturedCurrency,
           gatewayPaymentId: razorpay_payment_id,
           method: capturedMethod,

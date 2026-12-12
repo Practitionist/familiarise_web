@@ -41,6 +41,7 @@ const CHECKED_BY: Record<string, string> = {
   // Refunds and disputes handed to the webhook's handlers.
   "lib/payments/discovery/refund-discovery.ts": "handleRefundCreated",
   "lib/payments/webhooks/gateway-refund-import.ts": "handleRefundCreated",
+  "lib/payments/webhooks/gateway-refunded-capture.ts": "SETTLEMENT_CURRENCY",
   "lib/payments/core/razorpay-disputes.ts": "razorpayListedDisputePageSchema",
   "scripts/disputes/reconcile-disputes.ts": "toSettlementCurrency",
   // Settlement report lines and entities.
