@@ -106,18 +106,10 @@ export function istDayWindow(now: Date): { start: Date; end: Date } {
   return { start, end: new Date(start.getTime() + DAY_MS) };
 }
 
-/**
- * Money first sent on the expert rail in `now`'s IST day, by the first-submission date a retry never
- * moves, plus payouts claimed and not yet staged; a failed submission sent nothing and does not count.
- */
-export async function sentTodayPaise(
-  db: Pick<Tx, "expertPayout">,
-  now: Date,
-  expertProfileId?: string,
-): Promise<number> {
+/** The payouts whose amount counts toward `now`'s IST day; see `sentTodayPaise`. */
+function sentOnDayWhere(now: Date): Prisma.ExpertPayoutWhereInput {
   const { start, end } = istDayWindow(now);
-  const where: Prisma.ExpertPayoutWhereInput = {
-    ...(expertProfileId ? { expertProfileId } : {}),
+  return {
     OR: [
       {
         status: {
@@ -132,8 +124,22 @@ export async function sentTodayPaise(
       { status: PayoutStatus.PROCESSING, tdsDeductedAt: null },
     ],
   };
+}
+
+/**
+ * Money first sent on the expert rail in `now`'s IST day, by the first-submission date a retry never
+ * moves, plus payouts claimed and not yet staged; a failed submission sent nothing and does not count.
+ */
+export async function sentTodayPaise(
+  db: Pick<Tx, "expertPayout">,
+  now: Date,
+  expertProfileId?: string,
+): Promise<number> {
   const agg = await db.expertPayout.aggregate({
-    where,
+    where: {
+      ...(expertProfileId ? { expertProfileId } : {}),
+      ...sentOnDayWhere(now),
+    },
     _sum: { amountPaise: true },
   });
   return sumPaise(agg._sum.amountPaise);
@@ -168,6 +174,69 @@ export async function dailyCapsCrossed(
     crossed.push("EXPERT_DAILY_CAP");
   }
   return crossed;
+}
+
+/** A payout a run may send, in the order the run takes them. */
+export interface CapCandidate {
+  id: string;
+  expertProfileId: string;
+  amountPaise: number;
+  /** An administrator let it go over the day's caps. */
+  dailyCapBypassed: boolean;
+}
+
+/**
+ * The candidates the daily caps will hold, from one read of the day's totals, admitting the others in
+ * order as the claim gate would; a run passes them without a start or a balance share, and the claim gate still decides each send.
+ */
+export async function plannedDailyCapWaits(
+  db: Pick<Tx, "expertPayout">,
+  candidates: readonly CapCandidate[],
+  controls: PayoutControlValues,
+  now: Date,
+): Promise<Map<string, DailyPayoutCap[]>> {
+  const waits = new Map<string, DailyPayoutCap[]>();
+  const platformCap = controls.platformDailyCapPaise;
+  const expertCap = controls.expertDailyCapPaise;
+  if (candidates.length === 0 || (platformCap === null && expertCap === null)) {
+    return waits;
+  }
+  let platformSent = platformCap === null ? 0 : await sentTodayPaise(db, now);
+  const expertSent = new Map<string, number>();
+  if (expertCap !== null) {
+    const rows = await db.expertPayout.groupBy({
+      by: ["expertProfileId"],
+      where: {
+        expertProfileId: {
+          in: [...new Set(candidates.map((c) => c.expertProfileId))],
+        },
+        ...sentOnDayWhere(now),
+      },
+      _sum: { amountPaise: true },
+    });
+    for (const row of rows) {
+      expertSent.set(row.expertProfileId, sumPaise(row._sum.amountPaise));
+    }
+  }
+  for (const c of candidates) {
+    const sentToExpert = expertSent.get(c.expertProfileId) ?? 0;
+    const caps: DailyPayoutCap[] = [];
+    if (!c.dailyCapBypassed) {
+      if (platformCap !== null && platformSent + c.amountPaise > platformCap) {
+        caps.push("PLATFORM_DAILY_CAP");
+      }
+      if (expertCap !== null && sentToExpert + c.amountPaise > expertCap) {
+        caps.push("EXPERT_DAILY_CAP");
+      }
+    }
+    if (caps.length > 0) {
+      waits.set(c.id, caps);
+      continue;
+    }
+    platformSent += c.amountPaise;
+    expertSent.set(c.expertProfileId, sentToExpert + c.amountPaise);
+  }
+  return waits;
 }
 
 const refuse = (code: string, userMessage: string, httpStatus = 409) =>

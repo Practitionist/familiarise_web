@@ -39,6 +39,7 @@ import {
 } from "./payout-requirements";
 import {
   dailyCapsCrossed,
+  plannedDailyCapWaits,
   PAYOUTS_PAUSED_MESSAGE,
   PayoutCreationStoppedError,
   PayoutExpertPausedError,
@@ -1140,8 +1141,9 @@ export async function processApprovedPayouts(
     );
     return [];
   }
-  // Each claim reads the switch again; this read only spares a stopped run the balance call.
-  if ((await readPayoutControls(prisma)).payoutsStopped) {
+  // Each claim reads the controls again; this read spares a stopped run the balance call and plans the caps.
+  const controls = await readPayoutControls(prisma);
+  if (controls.payoutsStopped) {
     console.warn(
       "[Payouts] Payouts are stopped — holding approved consultant payouts.",
     );
@@ -1185,8 +1187,21 @@ export async function processApprovedPayouts(
       }
     }
 
-    // The balance must cover what this run can disburse: the oldest `limit` rows, or all of them.
+    // A payout a daily cap will hold takes no start and no share of the balance check.
+    const plannedCapWaits = await plannedDailyCapWaits(
+      prisma,
+      disbursable.map((p) => ({
+        id: p.id,
+        expertProfileId: p.expertProfileId,
+        amountPaise: p.amountPaise,
+        dailyCapBypassed: Boolean(p.dailyCapBypassedAt),
+      })),
+      controls,
+      new Date(),
+    );
+    // The balance must cover what this run can disburse: the oldest `limit` rows the caps let go, or all of them.
     const batchTotalPaise = disbursable
+      .filter((p) => !plannedCapWaits.has(p.id))
       .slice(0, opts.limit)
       .reduce((s, p) => s + p.amountPaise, 0);
     const preflight = await assertPayoutBalance(batchTotalPaise);
@@ -1209,6 +1224,18 @@ export async function processApprovedPayouts(
           `[Payouts] Run budget spent; ${approvedPayouts.length - results.length} approved payout(s) left for the next run`,
         );
         break;
+      }
+      const plannedCaps = plannedCapWaits.get(payout.id);
+      if (plannedCaps) {
+        results.push({
+          payoutId: payout.id,
+          success: false,
+          skipped: true,
+          capWait: { caps: plannedCaps, amountPaise: payout.amountPaise },
+        });
+        capWaits.push({ payoutId: payout.id, amountPaise: payout.amountPaise });
+        for (const cap of plannedCaps) capsBiting.add(cap);
+        continue;
       }
       if (
         opts.limit !== undefined &&

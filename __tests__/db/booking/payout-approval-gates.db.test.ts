@@ -81,6 +81,7 @@ import {
   createPayoutBatch,
   createPayoutBatchSlice,
   InstantPayoutError,
+  processApprovedPayouts,
   processPayoutById,
 } from "../../../lib/payments/payouts/payout-service";
 import {
@@ -551,6 +552,22 @@ describe("the daily caps", () => {
     return cp;
   }
   const status = async (id: string) => (await payoutOf(id)).status;
+  /** Every other APPROVED payout in the shared database leaves the run's cohort, so the run sees only these. */
+  async function onlyInTheRun(ids: string[]) {
+    await prisma.expertPayout.updateMany({
+      where: { status: "APPROVED", id: { notIn: ids } },
+      data: { retryCount: 3 },
+    });
+  }
+  /** Approval times one minute apart, in this order, since the faked clock stands still. */
+  async function approvedInOrder(ids: string[]) {
+    for (const [i, id] of ids.entries()) {
+      await prisma.expertPayout.update({
+        where: { id },
+        data: { approvedAt: new Date(Date.now() - (ids.length - i) * 60_000) },
+      });
+    }
+  }
 
   it("platform ₹25,000 and per expert ₹10,000: a payout waits if it would cross either, and goes after IST midnight", async () => {
     atTime(TEN_AM_IST);
@@ -700,6 +717,61 @@ describe("the daily caps", () => {
     expect(run.notice).toMatch(
       /approved payout\(s\) totalling \d+ paise wait for/,
     );
+  });
+
+  it("a payout a cap holds takes no start and no share of the balance check: limit 1, an oldest ₹500 held, a later ₹6,000 goes", async () => {
+    atTime(TEN_AM_IST);
+    await setControls({
+      autoApproveLimitPaise: rupees(1_00_000),
+      perPayoutCapPaise: null,
+      expertDailyCapPaise: rupees(10_000),
+    });
+    const x = await trustedExpert();
+    expect(await processPayoutById(await approved(x, 9_800))).toMatchObject({
+      success: true,
+    });
+    const held = await approved(x, 500);
+    const sendable = await approved(await trustedExpert(), 6_000);
+    await approvedInOrder([held, sendable]);
+    await onlyInTheRun([held, sendable]);
+    createPayout.mockClear();
+
+    await processApprovedPayouts({ limit: 1 });
+
+    expect(await status(held)).toBe("APPROVED");
+    expect(await status(sendable)).toBe("PROCESSING");
+    expect(createPayout.mock.calls.map(([body]) => body.referenceId)).toEqual([
+      sendable,
+    ]);
+  });
+
+  it("five payouts a cap holds ahead of one that can go do not stop it, and the run still starts only one", async () => {
+    atTime(TEN_AM_IST);
+    await setControls({
+      autoApproveLimitPaise: rupees(1_00_000),
+      perPayoutCapPaise: null,
+      expertDailyCapPaise: rupees(10_000),
+    });
+    const x = await trustedExpert();
+    expect(await processPayoutById(await approved(x, 9_800))).toMatchObject({
+      success: true,
+    });
+    const held: string[] = [];
+    for (let i = 0; i < 5; i += 1) held.push(await approved(x, 500));
+    const y = await trustedExpert();
+    const sendable = await approved(y, 6_000);
+    const later = await approved(y, 1_000);
+    await approvedInOrder([...held, sendable, later]);
+    await onlyInTheRun([...held, sendable, later]);
+    createPayout.mockClear();
+
+    const results = await processApprovedPayouts({ limit: 1 });
+
+    for (const id of held) expect(await status(id)).toBe("APPROVED");
+    expect(await status(sendable)).toBe("PROCESSING");
+    expect(await status(later)).toBe("APPROVED");
+    expect(createPayout).toHaveBeenCalledTimes(1);
+    expect(results.filter((r) => r.capWait)).toHaveLength(5);
   });
 });
 
