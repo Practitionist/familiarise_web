@@ -2,7 +2,9 @@
  * Session credits returned to a credit-funded class seat in stages, on real
  * Postgres: the return that gives back the last consumed credit counts as a
  * whole restoration, so the seat and its recording access end exactly as a
- * single return of every session ends them; an earlier stage keeps both.
+ * single return of every session ends them; an earlier stage keeps both. A
+ * plan's weekly tranches give back the returned credit's expert share from the
+ * unpaid weeks first, so a paid week is clawed back only once those run out.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -26,9 +28,15 @@ import { getEventAttendeeIds } from "../../../lib/stream/recording-utils";
 import { isFullyRefundedPurchase } from "../../../lib/payments/utils/refund-balance";
 import { postLedgerTxn, type Posting } from "../../../lib/payments/ledger/post";
 import { checkPayoutEligibility } from "../../../lib/payments/payouts/payout-service";
+import {
+  balancePaise,
+  clawback,
+  clawbacksAgainst,
+  seedCompletedPayout,
+} from "./harness-payouts";
 
-// The database tier stubs the refund doors; this suite drives the real one.
-const { restoreSessionCredits } = jest.requireActual(
+// The database tier stubs the refund doors; this suite drives the real ones.
+const { refundBookingPayment, restoreSessionCredits } = jest.requireActual(
   "../../../lib/payments/operations/booking-refund",
 ) as typeof import("../../../lib/payments/operations/booking-refund");
 
@@ -329,14 +337,23 @@ describe("₹1,000 of credit over three sessions, which 3 does not divide", () =
   });
 });
 
-it("a cancelled credit-funded plan of three sessions gets every paisa back over two returns", async () => {
+/**
+ * A credit-funded plan of `sessions` weekly sessions bought with `credit` paise
+ * of referral credit, already ended as `status`, its first `delivered` held.
+ */
+async function seedCreditPlan(shape: {
+  credit: number;
+  sessions: number;
+  delivered: number;
+  status: "CANCELLED" | "COMPLETED";
+}) {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Database tier plan",
-      pricePaise: BigInt(100_000),
-      totalSessions: 3,
+      pricePaise: BigInt(shape.credit),
+      totalSessions: shape.sessions,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       expertProfileId: host.expertProfileId,
@@ -347,11 +364,11 @@ it("a cancelled credit-funded plan of three sessions gets every paisa back over 
     data: {
       mentorshipPlanId: plan.id,
       requestedById: buyer.learnerProfileId,
-      status: "CANCELLED",
+      status: shape.status,
       bookingSource: "DIRECT_CHECKOUT",
-      sessionsTotal: 3,
-      schedulingPeriodStartsAt: new Date(Date.now() - 25 * DAY_MS),
-      schedulingPeriodEndsAt: new Date(Date.now() - 18 * DAY_MS),
+      sessionsTotal: shape.sessions,
+      schedulingPeriodStartsAt: new Date(Date.now() - 35 * DAY_MS),
+      schedulingPeriodEndsAt: new Date(Date.now() - 7 * DAY_MS),
       schedulingTimezone: "UTC",
     },
     select: { id: true },
@@ -360,11 +377,36 @@ it("a cancelled credit-funded plan of three sessions gets every paisa back over 
     data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
     select: { id: true },
   });
+  for (let week = 0; week < shape.delivered; week++) {
+    const startsAt = new Date(Date.now() - (30 - 7 * week) * DAY_MS);
+    await prisma.appointmentOccurrence.create({
+      data: {
+        appointmentId: appointment.id,
+        ordinal: week + 1,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + HOUR_MS),
+        isTentative: false,
+        expertProfileId: host.expertProfileId,
+        completionStatus: "COMPLETED",
+        completedAt: startsAt,
+      },
+    });
+  }
   const { paymentId } = await creditPayment(
     buyer.userId,
     appointment.id,
-    100_000,
+    shape.credit,
   );
+  return { paymentId, expertProfileId: host.expertProfileId };
+}
+
+it("a cancelled credit-funded plan of three sessions gets every paisa back over two returns", async () => {
+  const { paymentId } = await seedCreditPlan({
+    credit: 100_000,
+    sessions: 3,
+    delivered: 0,
+    status: "CANCELLED",
+  });
 
   await restoreSessionCredits({
     paymentId,
@@ -668,5 +710,145 @@ describe("the expert's ₹800 payable on a ₹1,000 class returned in stages", (
     );
     const { stages } = await journalOf(s.paymentId);
     expect(stages.map((j) => j.EXPERT_PAYABLE)).toEqual([53_332]);
+  });
+});
+
+/** The ₹6,000 plan's four weekly tranches: a ₹1,200 share each at a 20% fee. */
+const WEEK = { gross: 150_000, fee: 30_000, share: 120_000 };
+
+/**
+ * A ₹6,000 credit-funded plan of four weekly sessions that ended with two
+ * delivered, its booking journal, and weeks one and two paid out together;
+ * weeks three and four wait unpaid and undated for the operator's return.
+ */
+async function seedHalfPaidCreditPlan() {
+  const plan = await seedCreditPlan({
+    credit: 600_000,
+    sessions: 4,
+    delivered: 2,
+    status: "COMPLETED",
+  });
+  await postLedgerTxn(prisma, {
+    idempotencyKey: `booking:${plan.paymentId}`,
+    kind: "BOOKING",
+    paymentId: plan.paymentId,
+    postings: [
+      {
+        account: { kind: "PLATFORM_PROMO" },
+        direction: "DEBIT",
+        amountPaise: 600_000,
+      },
+      {
+        account: {
+          kind: "EXPERT_PAYABLE",
+          expertProfileId: plan.expertProfileId,
+        },
+        direction: "CREDIT",
+        amountPaise: 4 * WEEK.share,
+      },
+      {
+        account: { kind: "PLATFORM_FEE" },
+        direction: "CREDIT",
+        amountPaise: 4 * WEEK.fee,
+      },
+    ],
+  });
+  const payoutId = await seedCompletedPayout(
+    plan.expertProfileId,
+    2 * WEEK.share,
+  );
+  for (let cycleOrdinal = 0; cycleOrdinal < 4; cycleOrdinal++) {
+    const paid = cycleOrdinal < 2;
+    await prisma.expertEarnings.create({
+      data: {
+        expertProfileId: plan.expertProfileId,
+        paymentId: plan.paymentId,
+        payoutId: paid ? payoutId : null,
+        grossAmountPaise: BigInt(WEEK.gross),
+        platformFeePaise: BigInt(WEEK.fee),
+        expertSharePaise: BigInt(WEEK.share),
+        cycleOrdinal,
+        status: paid ? "PAID" : "PENDING",
+        paidAt: paid ? new Date() : null,
+        holdUntilAt: null,
+      },
+    });
+  }
+  return { ...plan, payoutId };
+}
+
+/** What the return left on each tranche in plan order, the payout, the expert's ledger and the credit still spent. */
+async function trancheBooks(
+  plan: Awaited<ReturnType<typeof seedHalfPaidCreditPlan>>,
+) {
+  const earnings = await prisma.expertEarnings.findMany({
+    where: { paymentId: plan.paymentId },
+    orderBy: { cycleOrdinal: "asc" },
+    select: { status: true, refundedSharePaise: true },
+  });
+  return {
+    earnings: earnings.map((e) => ({
+      status: e.status,
+      reversedPaise: Number(e.refundedSharePaise),
+    })),
+    clawbacks: await clawbacksAgainst(plan.payoutId),
+    owedByExpertPaise: await balancePaise(
+      "EXPERT_RECEIVABLE",
+      plan.expertProfileId,
+    ),
+    payableToExpertPaise: await balancePaise(
+      "EXPERT_PAYABLE",
+      plan.expertProfileId,
+    ),
+    creditConsumedPaise: (await creditOf(plan.paymentId)).consumed,
+  };
+}
+
+describe("a ₹6,000 credit-funded plan with two of four weekly tranches paid out", () => {
+  it("₹3,000 of credit returned for the two undelivered sessions comes from the two unpaid weeks, and nothing is clawed back", async () => {
+    const plan = await seedHalfPaidCreditPlan();
+
+    const back = await restoreSessionCredits({
+      paymentId: plan.paymentId,
+      sessions: 2,
+      reason: "plan ended",
+      initiatedByUserId: null,
+      dedupeKey: `ops:${randomUUID()}`,
+    });
+
+    expect(back.restoredPaise).toBe(300_000);
+    expect(await trancheBooks(plan)).toEqual({
+      earnings: [
+        { status: "PAID", reversedPaise: 0 },
+        { status: "PAID", reversedPaise: 0 },
+        { status: "REFUNDED", reversedPaise: WEEK.share },
+        { status: "REFUNDED", reversedPaise: WEEK.share },
+      ],
+      clawbacks: [],
+      owedByExpertPaise: 0,
+      payableToExpertPaise: 0,
+      creditConsumedPaise: 300_000,
+    });
+  });
+
+  it("all ₹6,000 restored reverses every week and claws ₹2,400 back from the two paid ones", async () => {
+    const plan = await seedHalfPaidCreditPlan();
+
+    await refundBookingPayment({
+      paymentId: plan.paymentId,
+      reason: "goodwill",
+      initiatedByUserId: null,
+    });
+
+    expect(await trancheBooks(plan)).toEqual({
+      earnings: [0, 1, 2, 3].map(() => ({
+        status: "REFUNDED",
+        reversedPaise: WEEK.share,
+      })),
+      clawbacks: [clawback(2 * WEEK.share)],
+      owedByExpertPaise: 2 * WEEK.share,
+      payableToExpertPaise: 0,
+      creditConsumedPaise: 0,
+    });
   });
 });

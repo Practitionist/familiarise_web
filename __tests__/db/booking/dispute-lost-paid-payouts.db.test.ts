@@ -2,12 +2,13 @@
  * A lost dispute on shares already paid out, on real Postgres: one ₹7,500 plan
  * payment whose three earnings (₹3,000, ₹2,000 and ₹1,000) left in two payouts,
  * the first two together. The loss books one receivable per payout, ₹5,000 and
- * ₹1,000, and the same verdict delivered again posts nothing more. Neither
- * payout withheld tax, so the cash each one paid is the share itself.
+ * ₹1,000, and the same verdict delivered again posts nothing more. A ₹6,000
+ * plan of four weekly tranches with the first two paid out loses its unpaid
+ * weeks first, newest first, as a refund does: ₹3,000 lost claws nothing back.
+ * No payout withheld tax, so the cash each one paid is the share itself.
  */
 import "./harness-discovery";
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
@@ -21,59 +22,43 @@ import {
   handleDisputeUpdated,
 } from "../../../app/api/webhooks/utils";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
+import {
+  balancePaise,
+  clawback,
+  clawbacksAgainst,
+  journals,
+  seedCompletedPayout,
+} from "./harness-payouts";
 
-const PLAN_PRICE_PAISE = 750_000;
+/** One plan earning; `payout` indexes the completed payout that paid it, null while unpaid and undated. */
+type Tranche = {
+  grossPaise: number;
+  feePaise: number;
+  sharePaise: number;
+  payout: number | null;
+};
 
-/** The plan's three earnings: the platform keeps a fifth of each. */
-const EARNINGS = [
-  { grossPaise: 375_000, feePaise: 75_000, sharePaise: 300_000 },
-  { grossPaise: 250_000, feePaise: 50_000, sharePaise: 200_000 },
-  { grossPaise: 125_000, feePaise: 25_000, sharePaise: 100_000 },
+/** The ₹7,500 plan's three earnings, all paid: the platform keeps a fifth of each. */
+const PAID_IN_TWO_PAYOUTS: Tranche[] = [
+  { grossPaise: 375_000, feePaise: 75_000, sharePaise: 300_000, payout: 0 },
+  { grossPaise: 250_000, feePaise: 50_000, sharePaise: 200_000, payout: 0 },
+  { grossPaise: 125_000, feePaise: 25_000, sharePaise: 100_000, payout: 1 },
 ];
 
-/** A payout of `amountPaise` the bank completed with no tax withheld, and its ledger journal. */
-async function seedCompletedPayout(
-  consultantProfileId: string,
-  amountPaise: number,
-) {
-  const payout = await prisma.expertPayout.create({
-    data: {
-      expertProfileId: consultantProfileId,
-      provider: "RAZORPAY",
-      providerPayoutId: `pout_dbtier_${randomUUID()}`,
-      amountPaise: BigInt(amountPaise),
-      netAmountPaise: BigInt(amountPaise),
-      status: "COMPLETED",
-      method: "BANK_TRANSFER",
-      idempotencyKey: `payout_dbtier_${randomUUID()}`,
-      processedAt: new Date(),
-    },
-    select: { id: true },
-  });
-  await postLedgerTxn(prisma, {
-    idempotencyKey: `payout:${payout.id}`,
-    kind: "PAYOUT",
-    payoutId: payout.id,
-    postings: [
-      {
-        account: {
-          kind: "EXPERT_PAYABLE",
-          expertProfileId: consultantProfileId,
-        },
-        direction: "DEBIT",
-        amountPaise,
-      },
-      { account: { kind: "CASH" }, direction: "CREDIT", amountPaise },
-    ],
-  });
-  return payout.id;
-}
+/** A ₹6,000 plan of four weekly ₹1,500 tranches at a 20% fee: weeks one and two delivered and paid, three and four not yet. */
+const WEEK = { grossPaise: 150_000, feePaise: 30_000, sharePaise: 120_000 };
+const HALF_PAID_WEEKS: Tranche[] = [
+  { ...WEEK, payout: 0 },
+  { ...WEEK, payout: 0 },
+  { ...WEEK, payout: null },
+  { ...WEEK, payout: null },
+];
 
-/**
- * A captured ₹7,500 plan with its booking journal, and its three earnings paid:
- * ₹3,000 and ₹2,000 in the first payout, ₹1,000 in the second.
- */
-async function seedPlanPaidInTwoPayouts() {
+const sum = (tranches: Tranche[], key: "feePaise" | "sharePaise") =>
+  tranches.reduce((total, t) => total + t[key], 0);
+
+/** A captured plan of `pricePaise` with its booking journal, its tranches, and each payout paying the tranches it indexes. */
+async function seedPlan(pricePaise: number, tranches: Tranche[]) {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const startsAt = futureAt(5, 9);
@@ -85,11 +70,7 @@ async function seedPlanPaidInTwoPayouts() {
     {
       status: "APPROVED",
       isTentative: false,
-      payment: {
-        status: "SUCCEEDED",
-        expiresAt: null,
-        amount: PLAN_PRICE_PAISE,
-      },
+      payment: { status: "SUCCEEDED", expiresAt: null, amount: pricePaise },
     },
   );
   const gatewayPaymentId = `pay_dbtier_${randomUUID()}`;
@@ -107,12 +88,12 @@ async function seedPlanPaidInTwoPayouts() {
       {
         account: { kind: "GATEWAY_CLEARING" },
         direction: "DEBIT",
-        amountPaise: 750_000,
+        amountPaise: pricePaise,
       },
       {
         account: { kind: "PLATFORM_FEE" },
         direction: "CREDIT",
-        amountPaise: 150_000,
+        amountPaise: sum(tranches, "feePaise"),
       },
       {
         account: {
@@ -120,27 +101,36 @@ async function seedPlanPaidInTwoPayouts() {
           expertProfileId: consultantProfileId,
         },
         direction: "CREDIT",
-        amountPaise: 600_000,
+        amountPaise: sum(tranches, "sharePaise"),
       },
     ],
   });
-  const firstPayoutId = await seedCompletedPayout(consultantProfileId, 500_000);
-  const secondPayoutId = await seedCompletedPayout(
-    consultantProfileId,
-    100_000,
-  );
-  for (const [cycleOrdinal, earning] of EARNINGS.entries()) {
+  const payoutIds: string[] = [];
+  for (const t of tranches) {
+    if (t.payout === null || payoutIds[t.payout]) continue;
+    const paidPaise = sum(
+      tranches.filter((other) => other.payout === t.payout),
+      "sharePaise",
+    );
+    payoutIds[t.payout] = await seedCompletedPayout(
+      consultantProfileId,
+      paidPaise,
+    );
+  }
+  for (const [cycleOrdinal, t] of tranches.entries()) {
+    const paid = t.payout !== null;
     await prisma.expertEarnings.create({
       data: {
         expertProfileId: consultantProfileId,
         paymentId: payment.id,
-        payoutId: cycleOrdinal < 2 ? firstPayoutId : secondPayoutId,
-        grossAmountPaise: BigInt(earning.grossPaise),
-        platformFeePaise: BigInt(earning.feePaise),
-        expertSharePaise: BigInt(earning.sharePaise),
+        payoutId: paid ? payoutIds[t.payout!] : null,
+        grossAmountPaise: BigInt(t.grossPaise),
+        platformFeePaise: BigInt(t.feePaise),
+        expertSharePaise: BigInt(t.sharePaise),
         cycleOrdinal,
-        status: "PAID",
-        paidAt: new Date(),
+        status: paid ? "PAID" : "PENDING",
+        paidAt: paid ? new Date() : null,
+        holdUntilAt: null,
       },
     });
   }
@@ -148,18 +138,21 @@ async function seedPlanPaidInTwoPayouts() {
     expertProfileId: consultantProfileId,
     paymentId: payment.id,
     gatewayPaymentId,
-    firstPayoutId,
-    secondPayoutId,
+    payoutIds,
   };
 }
-type PaidPlan = Awaited<ReturnType<typeof seedPlanPaidInTwoPayouts>>;
+type SeededPlan = Awaited<ReturnType<typeof seedPlan>>;
 
-/** The `payment.dispute.created` delivery for the whole payment. */
-const deliverOpened = (disputeId: string, gatewayPaymentId: string) =>
+/** The `payment.dispute.created` delivery for `amountPaise` of the payment. */
+const deliverOpened = (
+  disputeId: string,
+  gatewayPaymentId: string,
+  amountPaise: number,
+) =>
   handleDisputeCreated(
     disputeId,
     gatewayPaymentId,
-    PLAN_PRICE_PAISE,
+    amountPaise,
     "INR",
     "goods_not_received",
     "open",
@@ -168,83 +161,45 @@ const deliverOpened = (disputeId: string, gatewayPaymentId: string) =>
     { phase: "chargeback", webhookEventId: `evt_dbtier_${randomUUID()}` },
   );
 
-/** The `payment.dispute.lost` delivery: the bank took the whole payment back. */
-const deliverLost = (disputeId: string, webhookEventId: string) =>
+/** The `payment.dispute.lost` delivery: the bank took `amountPaise` back. */
+const deliverLost = (
+  disputeId: string,
+  webhookEventId: string,
+  amountPaise: number,
+) =>
   handleDisputeUpdated(
     disputeId,
     "lost",
     null,
     null,
-    PLAN_PRICE_PAISE,
+    amountPaise,
     "chargeback",
     webhookEventId,
   );
 
-/** Each journal matching `where`, as its sorted "<side> <account> <paise>" lines. */
-async function journals(where: Prisma.LedgerTransactionWhereInput) {
-  const rows = await prisma.ledgerTransaction.findMany({
-    where,
-    select: {
-      entries: {
-        select: {
-          direction: true,
-          amountPaise: true,
-          account: { select: { kind: true } },
-        },
-      },
-    },
+/** What the loss left on the ledger, each payout and each tranche, in plan order. */
+async function books(plan: SeededPlan, disputeId: string) {
+  const payouts = await prisma.expertPayout.findMany({
+    where: { id: { in: plan.payoutIds } },
+    select: { id: true, status: true, clawbackAmountPaise: true },
   });
-  return rows.map((row) =>
-    row.entries
-      .map((e) => `${e.direction} ${e.account.kind} ${Number(e.amountPaise)}`)
-      .sort(),
-  );
-}
-
-const clawbacksAgainst = (payoutId: string) =>
-  journals({ payoutId, idempotencyKey: { startsWith: "clawback:" } });
-
-/** Debits less credits on the expert's own ledger account of `kind`, in paise. */
-async function balancePaise(
-  kind: "EXPERT_PAYABLE" | "EXPERT_RECEIVABLE",
-  consultantProfileId: string,
-) {
-  const entries = await prisma.ledgerEntry.findMany({
-    where: { account: { kind, expertProfileId: consultantProfileId } },
-    select: { direction: true, amountPaise: true },
-  });
-  return entries.reduce(
-    (sum, e) =>
-      sum + (e.direction === "DEBIT" ? 1 : -1) * Number(e.amountPaise),
-    0,
-  );
-}
-
-/** What the loss left on the ledger, the two payouts and the three earnings. */
-async function books(plan: PaidPlan, disputeId: string) {
-  const payouts = await Promise.all(
-    [plan.firstPayoutId, plan.secondPayoutId].map((id) =>
-      prisma.expertPayout.findUniqueOrThrow({
-        where: { id },
-        select: { status: true, clawbackAmountPaise: true },
-      }),
-    ),
-  );
   const earnings = await prisma.expertEarnings.findMany({
     where: { paymentId: plan.paymentId },
     orderBy: { cycleOrdinal: "asc" },
     select: { status: true, refundedSharePaise: true },
   });
   return {
-    clawbacksOnFirstPayout: await clawbacksAgainst(plan.firstPayoutId),
-    clawbacksOnSecondPayout: await clawbacksAgainst(plan.secondPayoutId),
+    clawbacks: await Promise.all(plan.payoutIds.map(clawbacksAgainst)),
     saleReversals: await journals({
       idempotencyKey: `chargeback:${disputeId}`,
     }),
-    payouts: payouts.map((p) => ({
-      status: p.status,
-      clawbackPaise: Number(p.clawbackAmountPaise),
-    })),
+    payouts: plan.payoutIds.map((id) => {
+      const p = payouts.find((row) => row.id === id)!;
+      return {
+        status: p.status,
+        clawbackPaise: Number(p.clawbackAmountPaise),
+      };
+    }),
     earnings: earnings.map((e) => ({
       status: e.status,
       reversedPaise: Number(e.refundedSharePaise),
@@ -261,12 +216,7 @@ async function books(plan: PaidPlan, disputeId: string) {
 }
 
 const AFTER_THE_LOSS = {
-  clawbacksOnFirstPayout: [
-    ["CREDIT EXPERT_PAYABLE 500000", "DEBIT EXPERT_RECEIVABLE 500000"],
-  ],
-  clawbacksOnSecondPayout: [
-    ["CREDIT EXPERT_PAYABLE 100000", "DEBIT EXPERT_RECEIVABLE 100000"],
-  ],
+  clawbacks: [[clawback(500_000)], [clawback(100_000)]],
   saleReversals: [
     [
       "CREDIT GATEWAY_CLEARING 750000",
@@ -288,15 +238,17 @@ const AFTER_THE_LOSS = {
 };
 
 it("a lost dispute books ₹5,000 owed against the payout that paid two earnings and ₹1,000 against the other, and the same verdict delivered again posts nothing more", async () => {
-  const plan = await seedPlanPaidInTwoPayouts();
+  const plan = await seedPlan(750_000, PAID_IN_TWO_PAYOUTS);
   const disputeId = `disp_dbtier_${randomUUID()}`;
-  await deliverOpened(disputeId, plan.gatewayPaymentId);
+  await deliverOpened(disputeId, plan.gatewayPaymentId, 750_000);
   // An open dispute takes nothing back from money already paid out.
-  expect(await clawbacksAgainst(plan.firstPayoutId)).toEqual([]);
-  expect(await clawbacksAgainst(plan.secondPayoutId)).toEqual([]);
+  expect(await Promise.all(plan.payoutIds.map(clawbacksAgainst))).toEqual([
+    [],
+    [],
+  ]);
 
   const lostEventId = `evt_dbtier_${randomUUID()}`;
-  await deliverLost(disputeId, lostEventId);
+  await deliverLost(disputeId, lostEventId, 750_000);
 
   expect(
     await prisma.dispute.findMany({
@@ -306,7 +258,62 @@ it("a lost dispute books ₹5,000 owed against the payout that paid two earnings
   ).toEqual([{ disputeId, status: "LOST" }]);
   expect(await books(plan, disputeId)).toEqual(AFTER_THE_LOSS);
 
-  await deliverLost(disputeId, lostEventId);
+  await deliverLost(disputeId, lostEventId, 750_000);
 
   expect(await books(plan, disputeId)).toEqual(AFTER_THE_LOSS);
 });
+
+/** The chargeback journal reversing `lostPaise` of the ₹6,000 sale: a fifth from the fee, the rest from the expert. */
+const halfPaidSaleReversal = (lostPaise: number) => [
+  [
+    `CREDIT GATEWAY_CLEARING ${lostPaise}`,
+    `DEBIT EXPERT_PAYABLE ${(lostPaise * 4) / 5}`,
+    `DEBIT PLATFORM_FEE ${lostPaise / 5}`,
+  ],
+];
+
+it.each([
+  [
+    "₹6,000 takes the two unpaid weeks and claws ₹2,400 back from the two paid ones",
+    600_000,
+    {
+      clawbacks: [[clawback(240_000)]],
+      saleReversals: halfPaidSaleReversal(600_000),
+      payouts: [{ status: "COMPLETED", clawbackPaise: 240_000 }],
+      earnings: HALF_PAID_WEEKS.map(() => ({
+        status: "REFUNDED",
+        reversedPaise: 120_000,
+      })),
+      owedByExpertPaise: 240_000,
+      payableToExpertPaise: 0,
+    },
+  ],
+  [
+    "₹3,000 takes its ₹2,400 expert share from the two unpaid weeks and claws nothing back",
+    300_000,
+    {
+      clawbacks: [[]],
+      saleReversals: halfPaidSaleReversal(300_000),
+      payouts: [{ status: "COMPLETED", clawbackPaise: 0 }],
+      earnings: [
+        { status: "PAID", reversedPaise: 0 },
+        { status: "PAID", reversedPaise: 0 },
+        { status: "REFUNDED", reversedPaise: 120_000 },
+        { status: "REFUNDED", reversedPaise: 120_000 },
+      ],
+      owedByExpertPaise: 0,
+      payableToExpertPaise: 0,
+    },
+  ],
+])(
+  "a lost dispute on a ₹6,000 plan with two of four weekly tranches paid out: %s",
+  async (_case, lostPaise, expected) => {
+    const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+    const disputeId = `disp_dbtier_${randomUUID()}`;
+    await deliverOpened(disputeId, plan.gatewayPaymentId, lostPaise);
+
+    await deliverLost(disputeId, `evt_dbtier_${randomUUID()}`, lostPaise);
+
+    expect(await books(plan, disputeId)).toEqual(expected);
+  },
+);

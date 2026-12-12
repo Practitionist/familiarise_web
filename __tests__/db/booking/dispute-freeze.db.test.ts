@@ -640,6 +640,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
     });
     const earnings = await prisma.expertEarnings.findMany({
       where: { paymentId: payment.id },
+      orderBy: { cycleOrdinal: "asc" },
       select: {
         status: true,
         expertSharePaise: true,
@@ -707,8 +708,12 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
       expect(settled.journals).toEqual([TAKEN]);
       expect(settled.creditNotes.every((c) => c === TAKEN)).toBe(true);
       expect(settled.creditNotes.length).toBeLessThanOrEqual(1);
-      expect(settled.earnings.map((e) => e.reversed)).toEqual(
-        settled.earnings.map((e) => Math.floor((e.share * TAKEN) / PRICE)),
+      // The tranches bear the per-row proportion in total; which rows bear it is the refund order.
+      const total = (
+        pick: (e: { share: number; reversed: number }) => number,
+      ) => settled.earnings.reduce((sum, e) => sum + pick(e), 0);
+      expect(total((e) => e.reversed)).toBe(
+        total((e) => Math.floor((e.share * TAKEN) / PRICE)),
       );
       expect(settled.refundable).toBe(PRICE - TAKEN);
       expect(settled.frozen).toBe(false);
