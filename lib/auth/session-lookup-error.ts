@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 import { markExpected } from "@/lib/observability/expected";
 import { Refusal } from "@/lib/errors/refusal";
 
