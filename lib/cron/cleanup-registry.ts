@@ -2836,6 +2836,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           recredited: r.recredited,
           stillFailing: r.stillFailing,
           mismatched: r.mismatched,
+          closed: r.closed,
           cursorFailures: r.cursorFailures,
         }),
         status: (r) =>
