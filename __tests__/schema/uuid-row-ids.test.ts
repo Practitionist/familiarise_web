@@ -38,6 +38,7 @@ const TEXT_KEYS = new Set([
   "ReferralProgramConfig.id",
   "PlatformPricingConfig.id",
   "PlatformVideoConfig.id",
+  "PlatformPayoutConfig.id",
   "EmailSuppression.email",
 ]);
 
