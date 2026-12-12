@@ -53,7 +53,12 @@ import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
-import { seatLedger } from "@/lib/booking/class-series";
+import {
+  seatLedger,
+  seatSessionsByAppointment,
+  seatSoldOrdinals,
+  type LedgerOccurrence,
+} from "@/lib/booking/class-series";
 import {
   seatJoinedAt,
   seatSessionClaim,
@@ -379,11 +384,17 @@ async function settleOne(
       createdAt: true,
     },
   });
+  // A class seat is owed the session only when it was sold it.
+  const series = session.appointment.class
+    ? (await seatSessionsByAppointment(prisma, [session.appointmentId])).get(
+        session.appointmentId,
+      )
+    : undefined;
   let pending = 0;
   for (const payment of payments) {
     // Unstamped, the session stays due for the run that took the lease over.
     if (signal.aborted) return false;
-    const outcome = await settleSeat(session, payment);
+    const outcome = await settleSeat(session, payment, series);
     if (outcome === null) pending += 1;
     else if (outcome) result.refunded += 1;
   }
@@ -403,6 +414,7 @@ type SeatPayment = {
 async function settleSeat(
   session: CancelledSession,
   payment: SeatPayment & { createdAt: Date },
+  series?: { N: number; occurrences: LedgerOccurrence[] },
 ): Promise<boolean | null> {
   const seat = await prisma.appointmentParticipant.findFirst({
     where: {
@@ -422,9 +434,18 @@ async function settleSeat(
     },
   });
   if (!seat) return false;
-  const claim = seatSessionClaim(session, seat, payment);
-  if (claim === "none") return false;
   const joinedAt = seatJoinedAt(seat, payment);
+  const sold = series
+    ? seatSoldOrdinals({
+        ...series,
+        joinedAt,
+        sessionsPurchased: seat.sessionsPurchased,
+      })
+    : null;
+  const claim = sold
+    ? soldSessionClaim(sold.has(session.ordinal), seat.status)
+    : seatSessionClaim(session, seat, payment);
+  if (claim === "none") return false;
   if (claim === "human") {
     // #1834 owner decision — a paid seat still HELD is a human's call, never
     // skipped silently nor auto-refunded; the session settles for the rest.
@@ -444,6 +465,15 @@ async function settleSeat(
     joinedAt,
     seat.sessionsPurchased,
   );
+}
+
+/** A seat sold the session is owed it; a paid seat still HELD is a human's call. */
+function soldSessionClaim(
+  sold: boolean,
+  status: string,
+): ReturnType<typeof seatSessionClaim> {
+  if (!sold) return "none";
+  return status === "HELD" ? "human" : "refund";
 }
 
 /** A keyed refund that already moved (or is moving) money for this seat. */

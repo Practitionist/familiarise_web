@@ -9,12 +9,17 @@
 import "./harness-seat-leave-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedHost } from "./harness";
+import { futureAt, HOUR_MS, seedHost } from "./harness";
 import { seedBuyer } from "./harness-host";
 import { classCheckoutInput, seedClassUnderWay } from "./harness-class-series";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 import { shownSeatTerms } from "./harness-seat-leave";
-import { atClock, DAY_MS, leaveSeat } from "./harness-seat-leave-route";
+import {
+  atClock,
+  DAY_MS,
+  leaveSeat,
+  seatPaidWith,
+} from "./harness-seat-leave-route";
 
 jest.mock("../../../lib/payments/index", () =>
   jest.requireActual("./harness-edges").orderGatewayMock(),
@@ -39,6 +44,7 @@ import { settleCancelledSessionForOne } from "../../../scripts/appointments/sett
 import {
   cancelClassSession,
   readHostedClass,
+  scheduleClassMakeUp,
 } from "../../../lib/booking/class-sessions";
 import { seatLedger } from "../../../lib/booking/class-series";
 
@@ -48,7 +54,7 @@ afterEach(() => jest.useRealTimers());
 const UNIT = 100_000;
 
 /** The ₹8,000 class with sessions 1–2 held and session 5 cancelled by the host; `lapsed` runs its make-up window out into refunds. */
-async function classWithSession5Cancelled(opts: { lapsed: boolean }) {
+async function verifiedClass(delivered: number) {
   const host = await seedHost();
   await prisma.expertProfile.update({
     where: { id: host.expertProfileId },
@@ -57,7 +63,7 @@ async function classWithSession5Cancelled(opts: { lapsed: boolean }) {
   const cls = await seedClassUnderWay(host, {
     price: 8 * UNIT,
     sessions: 8,
-    delivered: 2,
+    delivered,
   });
   const { classPlanId } = await prisma.class.findUniqueOrThrow({
     where: { id: cls.classId },
@@ -69,6 +75,12 @@ async function classWithSession5Cancelled(opts: { lapsed: boolean }) {
   });
   const hosted = await readHostedClass(cls.appointmentId);
   if (!hosted.found) throw new Error("class not found");
+  return { ...cls, classPlanId, host, hosted };
+}
+
+/** The ₹8,000 class with sessions 1–2 held and session 5 cancelled by the host; `lapsed` runs its make-up window out into refunds. */
+async function classWithSession5Cancelled(opts: { lapsed: boolean }) {
+  const { host, hosted, ...cls } = await verifiedClass(2);
   const session5 = cls.occurrenceIds[4];
   await cancelClassSession(hosted, session5, host.userId);
   if (opts.lapsed) {
@@ -79,13 +91,15 @@ async function classWithSession5Cancelled(opts: { lapsed: boolean }) {
     });
     expect((await settleCancelledSessionForOne(session5)).stamped).toBe(1);
   }
-  return { ...cls, classPlanId, session5 };
+  return { ...cls, session5 };
 }
 
 type Cls = Awaited<ReturnType<typeof classWithSession5Cancelled>>;
 
 /** The quote, then the checkout and the capture, for one buyer: what the quote priced and the seat it sold. */
-async function buySeat(cls: Cls) {
+async function buySeat(
+  cls: Pick<Cls, "classId" | "classPlanId" | "appointmentId">,
+) {
   const buyer = await seedBuyer();
   const input = classCheckoutInput(cls, `cancelled-5-${randomUUID()}`);
   const quoted = await calculateAmountAndValidate(input, buyer.userId);
@@ -127,13 +141,18 @@ async function lapseSession5(cls: Cls) {
   return settleCancelledSessionForOne(cls.session5);
 }
 
-const leaveWithNotice = async (cls: Cls, userId: string) => {
+/** Leaves 30 hours before `next` (session 3 by default), with every session left 24 hours or more away. */
+const leaveWithNotice = async (
+  cls: Pick<Cls, "classId" | "occurrenceIds">,
+  userId: string,
+  next?: Date,
+) => {
   const seat = { kind: "class" as const, eventId: cls.classId, userId };
   const third = await prisma.appointmentOccurrence.findUniqueOrThrow({
     where: { id: cls.occurrenceIds[2] },
     select: { startsAt: true },
   });
-  atClock(third.startsAt.getTime() - 30 * HOUR_MS);
+  atClock((next ?? third.startsAt).getTime() - 30 * HOUR_MS);
   const shown = await shownSeatTerms(seat);
   return (await leaveSeat(seat, shown)).status;
 };
@@ -242,4 +261,110 @@ it("a class whose host never placed every session is refused by the quote and th
       where: { userId: buyer.userId, appointmentId: cls.appointmentId },
     }),
   ).toBe(0);
+});
+
+describe("a session cancelled before the buyer joined, still owed its make-up", () => {
+  /**
+   * The class with `delivered` sessions run and session 2 cancelled by the host
+   * before it began, its make-up owed; `settled` lets the sweep refund it first.
+   */
+  async function classWithSession2Owed(delivered: number, settled = false) {
+    const cls = await verifiedClass(delivered);
+    const session2 = cls.occurrenceIds[1];
+    // Hand-set: the sessions were placed before the class began.
+    await prisma.appointmentOccurrence.updateMany({
+      where: { appointmentId: cls.appointmentId },
+      data: { createdAt: new Date(Date.now() - 20 * DAY_MS) },
+    });
+    // Hand-set: the host cancelled session 2 a day before it was due, nine days ago.
+    await prisma.appointmentOccurrence.update({
+      where: { id: session2 },
+      data: {
+        completionStatus: "CANCELLED",
+        hostCancelledAt: new Date(Date.now() - (settled ? 15 : 9.5) * DAY_MS),
+      },
+    });
+    if (settled) {
+      expect((await settleCancelledSessionForOne(session2)).stamped).toBe(1);
+    }
+    return { ...cls, session2 };
+  }
+
+  const makeUpAhead = async (
+    cls: Awaited<ReturnType<typeof verifiedClass>>,
+    session2: string,
+  ) => {
+    const startsAt = futureAt(2, 9);
+    await scheduleClassMakeUp(cls.hosted, session2, startsAt);
+    return startsAt;
+  };
+
+  it("is sold with its make-up right: ₹7,000 for sessions 2 to 8, and a leave before anything is held refunds ₹7,000", async () => {
+    const cls = await classWithSession2Owed(2);
+
+    const { buyer, quoted, order, seat } = await buySeat(cls);
+
+    expect(quoted).toMatchObject({ amount: 7 * UNIT, classSessionsQuoted: 7 });
+    expect(Number(order.amountPaise)).toBe(7 * UNIT);
+    expect(seat).toMatchObject({ status: "CONFIRMED", sessionsPurchased: 7 });
+    const makeUp = await makeUpAhead(cls, cls.session2);
+    const ledger = await seatLedger(
+      prisma,
+      {
+        appointmentId: cls.appointmentId,
+        createdAt: seat.holdStartedAt ?? seat.createdAt,
+        sessionsPurchased: seat.sessionsPurchased,
+      },
+      order.amountPaise,
+    );
+    expect(ledger.remaining.map((r) => r.startsAt)).toContainEqual(makeUp);
+    expect(ledger).toMatchObject({ heldCount: 7, neverScheduled: 0 });
+
+    expect(await leaveWithNotice(cls, buyer.userId, makeUp)).toBe(200);
+    expect(await refundedPaise(order.id)).toBe(7 * UNIT);
+  });
+
+  it("when its window lapses the sweep refunds the seat one ₹1,000 unit, once", async () => {
+    const cls = await classWithSession2Owed(2);
+    const { order } = await buySeat(cls);
+    await prisma.appointmentOccurrence.update({
+      where: { id: cls.session2 },
+      data: { hostCancelledAt: new Date(Date.now() - 15 * DAY_MS) },
+    });
+
+    expect((await settleCancelledSessionForOne(cls.session2)).stamped).toBe(1);
+    expect((await settleCancelledSessionForOne(cls.session2)).scanned).toBe(0);
+
+    expect(await refundedPaise(order.id)).toBe(UNIT);
+  });
+
+  it("is not sold once the sweep settled it: ₹6,000 for sessions 3 to 8, and nothing is owed for session 2", async () => {
+    const cls = await classWithSession2Owed(2, true);
+
+    const { quoted, order, seat } = await buySeat(cls);
+
+    expect(quoted).toMatchObject({ amount: 6 * UNIT, classSessionsQuoted: 6 });
+    expect(seat).toMatchObject({ sessionsPurchased: 6 });
+    expect((await settleCancelledSessionForOne(cls.session2)).scanned).toBe(0);
+    expect(await refundedPaise(order.id)).toBe(0);
+  });
+
+  it("a seat sold sessions 3 to 8 before this rule never counts session 2's make-up: ₹3,000 after sessions 3 to 5", async () => {
+    const cls = await classWithSession2Owed(5);
+    // Hand-set: the seat checkout sold before this rule, sessions 3 to 8, joined after session 2's time.
+    const paid = await seatPaidWith(cls.appointmentId, {
+      amount: 6 * UNIT,
+      originalAmount: 6 * UNIT,
+      paymentIntent: `order_dbtier_old_seat_${cls.appointmentId}`,
+      sessionsPurchased: 6,
+    });
+    await prisma.appointmentParticipant.update({
+      where: { id: paid.participantId },
+      data: { holdStartedAt: new Date(Date.now() - 8.5 * DAY_MS) },
+    });
+    const makeUp = await makeUpAhead(cls, cls.session2);
+
+    expect(await leaveWithNotice(cls, paid.userId, makeUp)).toBe(200);
+    expect(await refundedPaise(paid.paymentId)).toBe(3 * UNIT);
+  });
 });

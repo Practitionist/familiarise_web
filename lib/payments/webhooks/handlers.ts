@@ -2188,6 +2188,8 @@ async function heldSeatRefusal(
       hostCancelledAt: true,
       voidedAt: true,
       seatsSettledAt: true,
+      outcome: true,
+      outcomeConfirmedAt: true,
     },
   });
   if (kind === "webinar") {

@@ -50,6 +50,8 @@ function occurrence(
     hostCancelledAt: null,
     voidedAt: null,
     seatsSettledAt: null,
+    outcome: null,
+    outcomeConfirmedAt: null,
   };
 }
 

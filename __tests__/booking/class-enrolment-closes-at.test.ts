@@ -18,6 +18,8 @@ const session = (
   hostCancelledAt: completionStatus === "CANCELLED" ? new Date(t0) : null,
   voidedAt: null,
   seatsSettledAt: null,
+  outcome: null,
+  outcomeConfirmedAt: null,
 });
 
 describe("classEnrolmentClosesAt", () => {
@@ -86,6 +88,33 @@ describe("what a seat bought after a host-cancelled session is sold", () => {
     expect("remaining" in enrolment ? enrolment.remaining : undefined).toBe(
       remaining,
     );
+  });
+
+  const voided = (confirmed: boolean): EnrolmentSession => ({
+    ...session(1, 0, "VOIDED"),
+    voidedAt: new Date(t0 + HOUR),
+    outcome: "HOST_ABSENT",
+    outcomeConfirmedAt: confirmed ? new Date(t0 + HOUR) : null,
+  });
+
+  it.each([
+    ["held before the join", session(1, 0, "COMPLETED"), 3],
+    ["cancelled and still owed its make-up", session(1, 0, "CANCELLED"), 4],
+    [
+      "cancelled and already refunded",
+      { ...session(1, 0, "CANCELLED"), seatsSettledAt: now },
+      3,
+    ],
+    ["voided, the verdict confirmed", voided(true), 4],
+    ["voided, the verdict not yet confirmed", voided(false), 3],
+  ])("session 1, before the join point, %s", (_case, first, remaining) => {
+    const enrolment = enrol([
+      first,
+      session(2, 24),
+      session(3, 48),
+      session(4, 72),
+    ]);
+    expect(enrolment).toMatchObject({ state: "open", remaining });
   });
 
   it("sells nothing when every session left is a miss awaiting its make-up", () => {

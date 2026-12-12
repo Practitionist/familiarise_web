@@ -113,6 +113,8 @@ export async function handleClassCheckout(
       hostCancelledAt: true,
       voidedAt: true,
       seatsSettledAt: true,
+      outcome: true,
+      outcomeConfirmedAt: true,
     },
   });
   const heldAt = new Date();

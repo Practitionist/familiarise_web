@@ -4,7 +4,12 @@
  * the invoice line agree.
  */
 
-import type { OccurrenceCompletionStatus } from "@prisma/client";
+import type {
+  OccurrenceCompletionStatus,
+  OccurrenceOutcome,
+} from "@prisma/client";
+
+import { NEGATIVE_MONEY_OUTCOMES } from "./misses";
 
 export interface EnrolmentSession {
   ordinal?: number | null;
@@ -16,6 +21,11 @@ export interface EnrolmentSession {
   voidedAt: Date | string | null;
   /** Stamped once a miss was made up or its seats were refunded. */
   seatsSettledAt: Date | string | null;
+  /** A negative void is owed only from its verdict's confirmation. */
+  outcome: OccurrenceOutcome | string | null;
+  outcomeConfirmedAt: Date | string | null;
+  /** When the row was written; absent, it is taken to exist at any instant asked about. */
+  createdAt?: Date | string;
 }
 
 export interface EnrolmentQuote {
@@ -38,9 +48,11 @@ export type ClassEnrolment =
   | OpenClassEnrolment
   | ({ state: "closed" } & EnrolmentQuote);
 
-// A released row (RESCHEDULED) is a session awaiting its new time, not one that ran.
-const NOT_STARTED_STATUSES = new Set<string>(["CANCELLED", "RESCHEDULED"]);
 const MISSED_STATUSES = new Set<string>(["CANCELLED", "VOIDED"]);
+const NEGATIVE_OUTCOMES = new Set<string>(NEGATIVE_MONEY_OUTCOMES);
+
+const ms = (d: Date | string | null | undefined): number | null =>
+  d ? new Date(d).getTime() : null;
 
 const sessionKey = (s: EnrolmentSession) =>
   s.ordinal ?? new Date(s.startsAt).getTime();
@@ -48,64 +60,103 @@ const sessionKey = (s: EnrolmentSession) =>
 /** A row that will run its session: not cancelled or voided. */
 const runs = (s: EnrolmentSession) => !MISSED_STATUSES.has(s.completionStatus);
 
-/** A host-cancelled or voided row whose make-up or refund is still owed. */
-const owedMiss = (s: EnrolmentSession) =>
-  !s.seatsSettledAt &&
-  ((s.completionStatus === "CANCELLED" && !!s.hostCancelledAt) ||
-    (s.completionStatus === "VOIDED" && !!s.voidedAt));
+/** A host-cancelled or voided row: a miss, made up, refunded or still owed. */
+const isMissRow = (s: EnrolmentSession) =>
+  (s.completionStatus === "CANCELLED" && !!s.hostCancelledAt) ||
+  (s.completionStatus === "VOIDED" && !!s.voidedAt);
+
+/** When a miss became owed (`makeUpWindowStart`'s rule): its cancel, or its void, a negative one once confirmed. */
+const owedSince = (s: EnrolmentSession): number | null =>
+  s.completionStatus === "CANCELLED"
+    ? ms(s.hostCancelledAt)
+    : NEGATIVE_OUTCOMES.has(s.outcome ?? "")
+      ? ms(s.outcomeConfirmedAt)
+      : ms(s.voidedAt);
+
+/** A miss still owed its make-up or its refund. */
+const owedMiss = (s: EnrolmentSession) => isMissRow(s) && !s.seatsSettledAt;
+
+/**
+ * A row as it stood at `at`, or null when it was written later: a miss not yet
+ * owed then is the session it was (still to run, or held), and a settlement
+ * stamped later is not yet made.
+ */
+function rowAt(s: EnrolmentSession, at: number): EnrolmentSession | null {
+  if (s.deletedAt || (ms(s.createdAt) ?? at) > at) return null;
+  if (!isMissRow(s)) return s;
+  const since = owedSince(s);
+  if (since === null || since > at) {
+    const held = new Date(s.startsAt).getTime() <= at;
+    return {
+      ...s,
+      completionStatus: held ? "COMPLETED" : "SCHEDULED",
+      hostCancelledAt: null,
+      voidedAt: null,
+      seatsSettledAt: null,
+    };
+  }
+  return (ms(s.seatsSettledAt) ?? at) > at ? { ...s, seatsSettledAt: null } : s;
+}
 
 /**
  * What a seat bought at `now` is sold, one row per session number: every
- * number not begun whose row will run (a make-up included), or whose miss is
- * still owed a make-up. `placed` counts the numbers a row runs or answers for.
+ * number not begun whose row will run (a make-up included), and every miss
+ * still owed its make-up whenever its original time was. A session held
+ * before `now`, or a miss already settled, is not sold. `placed` counts the
+ * numbers a row runs or answers for.
  */
 export function classSessionsSold<T extends EnrolmentSession>(
   sessions: readonly T[],
   now: Date,
 ): { sold: T[]; started: number; placed: number } {
-  const live = sessions.filter((s) => !s.deletedAt);
-  const isPast = (s: EnrolmentSession) =>
-    new Date(s.startsAt).getTime() <= now.getTime();
-  // A cancelled past session is gone for a new seat unless its make-up is ahead.
+  const at = now.getTime();
+  const live = sessions.flatMap((row) => {
+    const view = rowAt(row, at);
+    return view ? [{ row, view, key: sessionKey(row) }] : [];
+  });
+  const isPast = (s: EnrolmentSession) => new Date(s.startsAt).getTime() <= at;
+  const ranOrRuns = (s: EnrolmentSession) =>
+    runs(s) && s.completionStatus !== "RESCHEDULED";
+  // A settled miss is gone for a new seat unless its make-up is ahead.
   const madeUpAhead = new Set(
     live
-      .filter(
-        (s) => !isPast(s) && !NOT_STARTED_STATUSES.has(s.completionStatus),
-      )
-      .map(sessionKey),
+      .filter(({ view }) => !isPast(view) && ranOrRuns(view))
+      .map((l) => l.key),
   );
   const started = new Set(
     live
       .filter(
-        (s) =>
-          isPast(s) &&
-          (!NOT_STARTED_STATUSES.has(s.completionStatus) ||
-            (s.completionStatus === "CANCELLED" &&
-              !madeUpAhead.has(sessionKey(s)))),
+        ({ view, key }) =>
+          isPast(view) &&
+          (runs(view)
+            ? ranOrRuns(view)
+            : !owedMiss(view) && !madeUpAhead.has(key)),
       )
-      .map(sessionKey),
+      .map((l) => l.key),
   );
   const placed = new Set(
-    live
-      .filter((s) => runs(s) || owedMiss(s) || !!s.seatsSettledAt)
-      .map(sessionKey),
+    live.filter(({ view }) => runs(view) || isMissRow(view)).map((l) => l.key),
   );
   // Per number: a live row over a released one over an owed miss.
   const rank = (s: EnrolmentSession) =>
     !runs(s) ? 0 : s.completionStatus === "RESCHEDULED" ? 1 : 2;
-  const byKey = new Map<number, T>();
-  for (const s of live) {
-    const key = sessionKey(s);
-    if (started.has(key) || (!runs(s) && !owedMiss(s))) continue;
+  const byKey = new Map<number, { row: T; view: EnrolmentSession }>();
+  for (const { row, view, key } of live) {
+    if (started.has(key) || (!runs(view) && !owedMiss(view))) continue;
     const kept = byKey.get(key);
-    if (!kept || rank(s) > rank(kept)) byKey.set(key, s);
+    if (!kept || rank(view) > rank(kept.view)) byKey.set(key, { row, view });
   }
   return {
-    sold: [...byKey.entries()].sort(([a], [b]) => a - b).map(([, s]) => s),
+    sold: [...byKey.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([, { row }]) => row),
     started: started.size,
     placed: placed.size,
   };
 }
+
+/** Whether a row a seat was sold is a miss still owed, not a session that runs. */
+export const soldAsOwedMiss = (s: EnrolmentSession) => !runs(s);
 
 /** The batch's enrolment state and price at `now`. */
 export function classEnrolmentFrom(args: {

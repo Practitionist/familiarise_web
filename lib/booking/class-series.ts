@@ -32,7 +32,7 @@ import {
   handRefundPaidSchema,
   topUpDoorKey,
 } from "@/lib/payments/operations/top-up-record";
-import { classSessionsSold } from "./class-enrolment";
+import { classSessionsSold, soldAsOwedMiss } from "./class-enrolment";
 import { HOST_ATTRIBUTED_OUTCOMES } from "./session-outcome";
 import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
 import { isNegativeMoneyOutcome, missedAt } from "./misses";
@@ -52,6 +52,10 @@ export interface LedgerOccurrence {
   outcome?: OccurrenceOutcome | null;
   /** A negative verdict's confirmation; a void whose verdict is unconfirmed is not yet a series miss. */
   outcomeConfirmedAt?: Date | null;
+  /** When a miss was made up or its seats refunded: what a seat bought before it was sold. */
+  seatsSettledAt?: Date | null;
+  /** A make-up written after a seat was bought was not part of what it was sold. */
+  createdAt?: Date;
 }
 
 /** #1569 — host-cancelled or voided: owed a make-up or a refund, never delivered. */
@@ -105,6 +109,60 @@ const isLiveAhead = (o: LedgerOccurrence, now: Date) =>
 const isInProgress = (o: LedgerOccurrence, now: Date) =>
   o.completionStatus === "SCHEDULED" && o.startsAt <= now && o.endsAt > now;
 
+/** A released row awaits its new time and a cancelled one runs nothing: neither has begun. */
+const BEGUN_EXCEPT = new Set<OccurrenceCompletionStatus>([
+  "CANCELLED",
+  "RESCHEDULED",
+]);
+
+/** A ledger row as the shared enrolment rule reads it. */
+const enrolmentRow = (o: LedgerOccurrence) => ({
+  ...o,
+  hostCancelledAt: o.hostCancelledAt ?? null,
+  voidedAt: o.voidedAt ?? null,
+  seatsSettledAt: o.seatsSettledAt ?? null,
+  outcome: o.outcome ?? null,
+  outcomeConfirmedAt: o.outcomeConfirmedAt ?? null,
+});
+
+/**
+ * The session numbers a seat with a stored count was sold, from what checkout
+ * sold at its join time (`classSessionsSold`). A seat bought before a miss
+ * owed then was sold counts it without that miss and with any lapsed session
+ * ahead; whichever reading its stored count matches is the seat's, the older
+ * on a tie. Null for a legacy seat, or a count neither reading gives.
+ */
+export function seatSoldOrdinals(args: {
+  N: number;
+  joinedAt: Date;
+  occurrences: LedgerOccurrence[];
+  sessionsPurchased?: number | null;
+}): ReadonlySet<number> | null {
+  const bought = args.sessionsPurchased;
+  if (!bought) return null;
+  const at = args.joinedAt;
+  const { sold } = classSessionsSold(args.occurrences.map(enrolmentRow), at);
+  const now = new Set(sold.map((o) => o.ordinal));
+  const owedBefore = new Set(
+    sold
+      .filter((o) => soldAsOwedMiss(o) && o.startsAt <= at)
+      .map((o) => o.ordinal),
+  );
+  const lapsedAhead = args.occurrences
+    .filter(
+      (o) =>
+        o.startsAt > at && (o.createdAt ?? at) <= at && !now.has(o.ordinal),
+    )
+    .map((o) => o.ordinal);
+  const before = new Set([
+    ...[...now].filter((n) => !owedBefore.has(n)),
+    ...lapsedAhead,
+  ]);
+  if (bought === now.size && now.size !== before.size) return now;
+  if (bought === before.size) return before;
+  return null;
+}
+
 /** The ledger for one seat, from its sessions. Pure. */
 export function seatLedgerFrom(args: {
   N: number;
@@ -116,7 +174,10 @@ export function seatLedgerFrom(args: {
   sessionsPurchased?: number | null;
 }): SeatLedger {
   const { N, joinedAt, now } = args;
-  const held = args.occurrences.filter((o) => o.startsAt > joinedAt);
+  const sold = seatSoldOrdinals(args);
+  const held = args.occurrences.filter((o) =>
+    sold ? sold.has(o.ordinal) : o.startsAt > joinedAt,
+  );
   const delivered = held.filter((o) => isDelivered(o, now));
   const inProgress = held.filter((o) => isInProgress(o, now));
   const remaining = held
@@ -163,18 +224,27 @@ function sessionsSoldAt(args: {
   sessionsPurchased?: number | null;
 }): number {
   if (args.sessionsPurchased) return args.sessionsPurchased;
-  // The plan's sessions less those begun by then, placed or not, as checkout sold before it stored the count.
-  const { started } = classSessionsSold(
-    args.occurrences.map((o) => ({
-      ...o,
-      hostCancelledAt: o.hostCancelledAt ?? null,
-      voidedAt: o.voidedAt ?? null,
-      seatsSettledAt: null,
-    })),
-    args.joinedAt,
+  // Checkout's count before it stored one: the plan less the sessions begun, a
+  // cancelled one counting as begun unless its make-up was ahead.
+  const at = args.joinedAt;
+  const madeUpAhead = new Set(
+    args.occurrences
+      .filter((o) => o.startsAt > at && !BEGUN_EXCEPT.has(o.completionStatus))
+      .map((o) => o.ordinal),
+  );
+  const begun = new Set(
+    args.occurrences
+      .filter(
+        (o) =>
+          o.startsAt <= at &&
+          (!BEGUN_EXCEPT.has(o.completionStatus) ||
+            (o.completionStatus === "CANCELLED" &&
+              !madeUpAhead.has(o.ordinal))),
+      )
+      .map((o) => o.ordinal),
   );
   const sold =
-    args.occurrences.length === 0 ? 0 : Math.max(0, args.N - started);
+    args.occurrences.length === 0 ? 0 : Math.max(0, args.N - begun.size);
   return sold || args.N || 1;
 }
 
@@ -266,6 +336,8 @@ const LEDGER_OCCURRENCE_SELECT = {
   voidedAt: true,
   outcome: true,
   outcomeConfirmedAt: true,
+  seatsSettledAt: true,
+  createdAt: true,
 } as const;
 
 /** A seat's ledger counts confirmed, untombstoned rows only. */

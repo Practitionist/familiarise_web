@@ -13,6 +13,7 @@ import {
   type CollaboratorStatus,
   type ExpertVerificationStatus,
   type OccurrenceCompletionStatus,
+  type OccurrenceOutcome,
   type OrgPlanVisibility,
 } from "@prisma/client";
 
@@ -108,6 +109,8 @@ function rosterSelect(now: Date) {
         hostCancelledAt: true,
         voidedAt: true,
         seatsSettledAt: true,
+        outcome: true,
+        outcomeConfirmedAt: true,
       },
     },
     participants: {
@@ -129,6 +132,8 @@ interface Roster {
     hostCancelledAt: Date | null;
     voidedAt: Date | null;
     seatsSettledAt: Date | null;
+    outcome: OccurrenceOutcome | null;
+    outcomeConfirmedAt: Date | null;
   }[];
   participants: { userId: string }[];
 }

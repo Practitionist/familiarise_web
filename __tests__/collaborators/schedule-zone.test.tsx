@@ -75,6 +75,8 @@ const classPlan: ClassPlanSchedule = {
             hostCancelledAt: null,
             voidedAt: null,
             seatsSettledAt: null,
+            outcome: null,
+            outcomeConfirmedAt: null,
           },
         ],
         _count: { participants: 3 },
