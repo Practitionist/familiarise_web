@@ -21,7 +21,7 @@ Before this decision a batch payout below ₹5,000 was approved at mint by amoun
 8. **Two daily caps** (D4): a platform-wide total on the expert rail and a per-expert total, each its own stored number. A payout waits if it would cross either. Starting values: ₹25,000 and ₹10,000.
 9. **Bypass.** An administrator can let one APPROVED payout go out over both daily caps, with a reason and a fresh sign-in, recorded on the payout (who and when) and in the ops log. It does not lift the stop switch, an expert pause or `ENABLE_LIVE_PAYOUTS`, and the bypassed amount still counts toward the day's totals. There is no bypass of the gates beyond a person's approval.
 10. **Organisation payouts** (D5): only the stop switch applies.
-11. **The one stop switch stops creation and sending** (D6), on both rails: nothing is minted (batch, "Get paid now", an administrator's batch, organisation batches) and APPROVED payouts on both rails wait at the claim. Nothing is rejected, and PENDING payouts may still be approved while stopped.
+11. **The one stop switch stops creation and sending** (D6), on both rails: nothing is minted (batch, "Get paid now", an administrator's batch, organisation batches) and APPROVED payouts on both rails wait at the claim. Nothing is rejected, and PENDING payouts may still be approved while stopped. A stop longer than six days parks for an operator the payouts already staged before it began (see Consequences).
 12. **The expert is never told which gate held a payout** (D7). The neutral "being reviewed" notice belongs to the expert-view work.
 13. **Hand-approve-everything is a limit of ₹0** (D8), not a separate switch.
 14. **Starting values** (D9): not stopped, limit ₹0, ₹5,000 per payout, ₹25,000 platform per day, ₹10,000 per expert per day. Each cap can be switched off (NULL); the limit cannot (₹0 means everything by hand). A cap, when set, is never below ₹250.
@@ -62,5 +62,5 @@ Also decided: `INSTANT_PAYOUT_AUTO_APPROVE_PAISE` is deleted, the stored limit r
 
 - Until the owner raises the limit, every expert payout waits for a person, including every "Get paid now" request, whose answer then says it awaits approval.
 - An approved payout larger than a daily cap waits every day until an administrator bypasses the caps for it; the run reports it each hour it waits.
-- A long stop can leave a staged retry past RazorpayX's key window, in which case it is parked for an operator, as any staged payout is.
+- A stop longer than six days parks for an operator every payout already staged before it began whose first answer was lost: RazorpayX keeps an idempotency key for seven days, so no retry in place is sent after six, and resuming does not return a parked payout to automatic retry. The window is RazorpayX's and cannot be extended. The operator settles each through the parked-payout door against the RazorpayX statement: bound to its RazorpayX payout id when it was paid, or failed with its earnings returned to a later payout when it was not.
 - The send throughput stays at five payouts per rail per hourly run, so a daily cap and a large weekly batch can make payouts wait into the next day.
