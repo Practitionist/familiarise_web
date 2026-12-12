@@ -77,7 +77,7 @@ import type { ConsulteeMoneySummary } from "@/lib/data/consultee-payments";
 import { fetchReviewableSessions } from "@/components/reviews/reviewable-sessions";
 import type { LibraryDocument, LibraryPage } from "@/lib/library/library-query";
 import { MyAlerts } from "@/components/appointments/consultee/MyAlerts";
-import { fetchPendingPayments } from "./PendingPaymentsWidget";
+import { pendingPaymentsQuery } from "./PendingPaymentsWidget";
 import {
   type ProcessedEvent,
   processAllEvents,
@@ -607,11 +607,7 @@ export default function HomeTab({
   const nextUp = selectNextUp(upcomingEvents, NEXT_UP_LIMIT);
 
   // Same key (and cache entry) as the Billing page's Needs-you band.
-  const { data: money } = useQuery({
-    queryKey: ["pending-payments", consulteeId],
-    staleTime: 2 * 60_000,
-    queryFn: () => fetchPendingPayments(consulteeId),
-  });
+  const { data: money } = useQuery(pendingPaymentsQuery(consulteeId));
   const { data: reviewable } = useQuery({
     queryKey: ["reviewable-sessions"],
     staleTime: 5 * 60_000,

@@ -6,7 +6,7 @@ import { CheckCircle2 } from "lucide-react";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import {
-  fetchPendingPayments,
+  pendingPaymentsQuery,
   PendingPaymentsWidget,
 } from "../home/PendingPaymentsWidget";
 
@@ -21,11 +21,10 @@ import {
 export function NeedsYouBand({
   consulteeId,
 }: Readonly<{ consulteeId: string }>) {
+  // The widget below polls this same query; a second timer here would double it.
   const { data } = useQuery({
-    queryKey: ["pending-payments", consulteeId],
-    queryFn: () => fetchPendingPayments(consulteeId),
-    refetchOnWindowFocus: true,
-    staleTime: 30 * 1000,
+    ...pendingPaymentsQuery(consulteeId),
+    refetchInterval: false,
   });
   const pending = data?.pendingPayments.length ?? 0;
   const lapsed = data?.lapsedPayLinks.length ?? 0;

@@ -14,13 +14,47 @@ import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { publicProfileFacts } from "@/lib/profiles/public-profile";
 import { planBuyBlockedFor } from "@/lib/booking/plan-demand";
 import { leadMsFor } from "@/lib/booking/lead-time";
+import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import {
+  resolvePlanStart,
+  resolvePriorPlanEnd,
+} from "@/lib/payments/checkout/renewal";
 import { applyRateLimit, checkoutContextLimiter } from "@/lib/rate-limit";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { MAX_SUBSCRIPTION_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 
 const QuerySchema = z.object({
   startsAt: z.string().datetime().optional(),
+  renewsSubscriptionId: z.string().uuid().optional(),
 });
+
+/** The start checkout will store for this renewal, by checkout's own rules; null when the viewer cannot renew it. */
+async function renewalStartFor(
+  userId: string,
+  planId: string,
+  query: z.infer<typeof QuerySchema>,
+  now: Date,
+): Promise<string | null> {
+  if (!query.renewsSubscriptionId) return null;
+  const learner = await prisma.learnerProfile.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+  if (!learner) return null;
+  const priorPlanEnd = await resolvePriorPlanEnd(
+    prisma,
+    query.renewsSubscriptionId,
+    learner.id,
+    planId,
+  );
+  if (!priorPlanEnd) return null;
+  try {
+    return resolvePlanStart(query.startsAt, priorPlanEnd, now).toISOString();
+  } catch (error) {
+    if (error instanceof BookingRuleError) return null;
+    throw error;
+  }
+}
 
 /**
  * GET /api/plans/subscriptions/[subscriptionPlanId]/feasibility
@@ -30,7 +64,8 @@ const QuerySchema = z.object({
  * sessions: a notice when some week can't hold the cadence, and whether
  * checkout will refuse because the first week holds nothing (409
  * `NOT_PLACEABLE` at the checkout itself). Counts only, never times or other
- * buyers' bookings.
+ * buyers' bookings. With `renewsSubscriptionId` it also returns the start
+ * checkout will store; a subscription the viewer cannot renew answers exactly like no renewal.
  */
 export async function GET(
   request: NextRequest,
@@ -48,7 +83,7 @@ export async function GET(
   );
   if (!query.success) {
     return NextResponse.json(
-      { error: "startsAt must be an ISO date-time" },
+      { error: "Invalid feasibility query" },
       { status: 400 },
     );
   }
@@ -99,6 +134,13 @@ export async function GET(
       planDemand: { excludeSubscriptionIds: [] },
     });
 
+    const renewalStartsAt = await renewalStartFor(
+      session.user.id,
+      subscriptionPlanId,
+      query.data,
+      new Date(now),
+    );
+
     return NextResponse.json(
       {
         verdict: report.verdict,
@@ -113,6 +155,7 @@ export async function GET(
         ),
         // The zone checkout cuts the first cycle in, so the buyer sees the same dates.
         zone,
+        renewalStartsAt,
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );

@@ -58,7 +58,7 @@ export const RENEWABLE_SUBSCRIPTION_STATUSES: ReadonlySet<AppointmentStatus> =
 
 /** The renewable prior plan's end, or null when there is none to anchor to. */
 export async function resolvePriorPlanEnd(
-  tx: Tx,
+  tx: Pick<Tx, "mentorship">,
   renewsSubscriptionId: string | undefined,
   learnerProfileId: string,
   planId: string,

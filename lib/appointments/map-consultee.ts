@@ -37,6 +37,7 @@ import {
   trialHoldFacts,
 } from "./list-status-facts";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
+import { schedulableSessionsOf } from "@/lib/booking/entitlement";
 import { trialMeta } from "./trial-labels";
 import {
   toDate,
@@ -156,6 +157,13 @@ function mapConsultation(
   };
 }
 
+/** A subscription the expert approved: its sold sessions are the row's total. */
+const SOLD_SUBSCRIPTION_STATUSES = new Set([
+  "APPROVED",
+  "APPROVED_PENDING_PAYMENT",
+  "COMPLETED",
+]);
+
 function mapSubscription(
   s: TSubscriptionWithPlan,
   now: Date,
@@ -191,7 +199,14 @@ function mapSubscription(
     ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
-    group: groupProgress(occurrences, now),
+    // A sold plan counts its entitlement, as on the detail page and the host's count.
+    group: {
+      ...groupProgress(occurrences, now),
+      total:
+        (SOLD_SUBSCRIPTION_STATUSES.has(status)
+          ? schedulableSessionsOf(s)
+          : null) ?? liveOccurrences(occurrences).length,
+    },
     meta: null,
     organizationId: target?.organizationId ?? null,
     pendingPaymentUrl: s.pendingPaymentUrl ?? null,
