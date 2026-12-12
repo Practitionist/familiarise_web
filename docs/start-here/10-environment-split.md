@@ -9,7 +9,7 @@ last-reviewed: 2026-12-13
 
 This page explains which vendor keys, flags and data each environment uses today, why some of them are deliberately shared, and what that means for the accounts you sign in with. Read it before you test anything on a deploy preview or on `dev.familiarisenow.com`, and before you change an environment variable in Netlify.
 
-The short version is this. There are four places the app runs and, since 12 December 2026, **two databases**. Production reads and writes `familiarise-prod`; local checkouts, deploy previews, the `dev` branch deploy and CI read and write `familiarise-dev`, which holds only seed and test data. A preview is therefore a sandbox for the database, and is becoming one for Redis and R2, but not yet for Stream or the other vendor keys, which are still shared (section 2). Section 7 says what the split changed and why it had to happen before the live Razorpay keys.
+The short version is this. There are four places the app runs and, since 12 December 2026, **two databases**. Production reads and writes `familiarise-prod`; local checkouts, deploy previews, the `dev` branch deploy and CI read and write `familiarise-dev`, which holds only seed and test data. A preview is therefore a sandbox for the database, and, since 13 December 2026, for Redis and R2 (the R2 token scoping is the owner step left), but not yet for Stream or the other vendor keys, which are still shared (section 2). Section 7 says what the split changed and why it had to happen before the live Razorpay keys.
 
 ## 1. The four environments
 
