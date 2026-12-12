@@ -64,7 +64,7 @@ async function main(): Promise<number> {
     process.argv[2],
     branch,
   );
-  if (plan.refusal) {
+  if (plan.refusal !== null) {
     console.error(`db:schema-pr-local: ${plan.refusal}`);
     return 1;
   }
