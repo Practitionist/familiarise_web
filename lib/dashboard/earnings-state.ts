@@ -267,6 +267,21 @@ export function payoutNoticeReason(
     : "the amount is back in your balance";
 }
 
+/** The words for a payout that exists but has not reached the bank; PENDING waits for a person. */
+export const UNSENT_PAYOUT_WORDS = {
+  PENDING: {
+    label: "Being reviewed",
+    tone: "neutral",
+    line: "Our team is checking this payout before it's sent.",
+  },
+  APPROVED: {
+    label: "Approved",
+    tone: "neutral",
+    line: "Approved and waiting to be sent.",
+  },
+  PROCESSING: { label: "On its way", tone: "info", line: "Sent to your bank" },
+} as const satisfies Record<string, PayoutPresentation>;
+
 /** What a payout row says to the consultant it pays. */
 export function derivePayoutPresentation(
   p: PayoutRowInput,
@@ -274,13 +289,8 @@ export function derivePayoutPresentation(
   switch (p.status) {
     case "PENDING":
     case "APPROVED":
-      return {
-        label: "Queued",
-        tone: "neutral",
-        line: "Queued for the next payout run",
-      };
     case "PROCESSING":
-      return { label: "On its way", tone: "info", line: "Sent to your bank" };
+      return UNSENT_PAYOUT_WORDS[p.status];
     case "COMPLETED": {
       const at = toDateOrNull(p.processedAt) ?? toDate(p.createdAt);
       const utr = p.gatewayUtr ? ` · UTR ${p.gatewayUtr}` : "";

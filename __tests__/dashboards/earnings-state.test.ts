@@ -116,8 +116,13 @@ describe("deriveEarningPresentation — every EarningStatus lands in one bucket"
 
 describe("derivePayoutPresentation — every PayoutStatus has one label and one line", () => {
   it.each<[PayoutStatus, string, string, RegExp]>([
-    ["PENDING", "Queued", "neutral", /next payout run/],
-    ["APPROVED", "Queued", "neutral", /next payout run/],
+    [
+      "PENDING",
+      "Being reviewed",
+      "neutral",
+      /^Our team is checking this payout before it's sent\.$/,
+    ],
+    ["APPROVED", "Approved", "neutral", /^Approved and waiting to be sent\.$/],
     ["PROCESSING", "On its way", "info", /Sent to your bank/],
     ["COMPLETED", "Paid", "success", /^Paid 15 Sep · UTR UTR123$/], // 20:05 UTC is the 15th in IST
     [
