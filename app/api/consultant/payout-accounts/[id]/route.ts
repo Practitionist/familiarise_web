@@ -31,7 +31,10 @@ type PayoutAccountRecord = NonNullable<
   Awaited<ReturnType<typeof prisma.payoutAccount.findUnique>>
 >;
 
-/** Retries the bank validation of an account whose first answer was async or failed. */
+/**
+ * Asks the bank about an account again. An automatic name check goes back to no answer first;
+ * one an administrator decided is never re-scored here.
+ */
 async function handleReverify(account: PayoutAccountRecord) {
   if (account.provider !== "RAZORPAY" || !account.razorpayFundAccId) {
     return NextResponse.json(
@@ -52,6 +55,40 @@ async function handleReverify(account: PayoutAccountRecord) {
       { status: 503 },
     );
   }
+  if (account.nameDecidedById) {
+    return NextResponse.json(
+      {
+        error:
+          "Our team has already decided the name check on this account, so it can't be checked again. Contact support if your bank has changed the name on it.",
+        code: "NAME_CHECK_DECIDED",
+      },
+      { status: 409 },
+    );
+  }
+  // Back to no answer yet, so a completion the bank sends later by webhook is scored like a first one.
+  const reopened = await prisma.payoutAccount.updateMany({
+    where: {
+      id: account.id,
+      nameCheck: account.nameCheck,
+      nameDecidedById: null,
+    },
+    data: {
+      isVerified: false,
+      nameCheck: null,
+      nameMatchScore: null,
+      bankRegisteredName: null,
+    },
+  });
+  if (reopened.count === 0) {
+    return NextResponse.json(
+      {
+        error:
+          "This account changed while we were checking it. Reload the page and try again.",
+        code: "PAYOUT_ACCOUNT_CHANGED",
+      },
+      { status: 409 },
+    );
+  }
   try {
     const validation = await getRazorpayPayoutsService().validateBankAccount(
       account.razorpayFundAccId,
@@ -61,7 +98,7 @@ async function handleReverify(account: PayoutAccountRecord) {
     if (validation.accountStatus !== "unknown") {
       await recordAccountValidation(
         account.expertProfileId,
-        { id: account.id },
+        { id: account.id, nameCheck: null },
         {
           valid: validation.accountStatus === "valid",
           registeredName: validation.registeredName,
