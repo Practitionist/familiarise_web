@@ -10,7 +10,10 @@
  */
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { walletTopUp: { findMany: jest.fn() } },
+  default: {
+    walletTopUp: { findMany: jest.fn() },
+    $executeRaw: jest.fn(async () => 1),
+  },
 }));
 jest.mock("../../lib/api/organizations/wallet", () => ({
   confirmTopUp: jest.fn(),
@@ -226,5 +229,28 @@ describe("a capture is credited only as Razorpay recorded it", () => {
 
     expect(mockConfirm).not.toHaveBeenCalled();
     expect(r).toMatchObject({ stillFailing: 1, mismatched: 0 });
+  });
+
+  it("reads the least recently read rows first and stamps each one it starts, so mismatches rotate", async () => {
+    mockFindMany.mockResolvedValue([
+      orphan({ id: "row_1" }),
+      orphan({ id: "row_2", clientIdempotencyKey: "we_2" }),
+    ]);
+    mockReadCapture.mockResolvedValue({
+      status: "captured",
+      amountPaise: 5000,
+      orderId: "order_1",
+    });
+
+    await sweepOrphanedTopupCaptures();
+
+    expect(mockFindMany.mock.calls[0][0].orderBy).toEqual([
+      { lastReconciledAt: { sort: "asc", nulls: "first" } },
+      { id: "asc" },
+    ]);
+    const stamped = (
+      prisma as unknown as { $executeRaw: jest.Mock }
+    ).$executeRaw.mock.calls.map((call) => call.slice(1));
+    expect(stamped).toEqual([["row_1"], ["row_2"]]);
   });
 });

@@ -23,6 +23,7 @@ import {
   type RazorpayPaymentCapture,
 } from "@/lib/payments/core/razorpay";
 import { reportSentryMessage } from "@/lib/observability/report";
+import { LEAST_RECENTLY_RECONCILED } from "@/lib/payments/payouts/reconcile-cursor";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 export interface TopupCaptureSweepResult {
@@ -129,12 +130,14 @@ async function sweepOrphanedTopupCapturesUnlocked(
   const orphans = await prisma.walletTopUp.findMany({
     where: orphanedTopupCaptureWhere(captureBefore, tooOld),
     select: {
+      id: true,
       clientIdempotencyKey: true,
       gatewayOrderId: true,
       gatewayPaymentId: true,
       amountPaise: true,
     },
-    orderBy: { capturedAt: "asc" },
+    // Rows that were read least recently come first, so mismatches never crowd out a newer capture.
+    orderBy: [LEAST_RECENTLY_RECONCILED, { id: "asc" }],
     take: limit,
   });
 
@@ -187,6 +190,8 @@ async function sweepOrphanedTopupCapturesUnlocked(
       stillFailing++;
       const msg = e instanceof Error ? e.message : String(e);
       errors.push(`${t.clientIdempotencyKey}: ${msg}`);
+    } finally {
+      await stampRead(t.id, errors);
     }
   }
 
@@ -199,6 +204,17 @@ async function sweepOrphanedTopupCapturesUnlocked(
     mismatched: mismatches.length,
     errors: [...errors, ...mismatches],
   };
+}
+
+/** Moves the polling cursor without touching `updatedAt`, which records business changes. */
+async function stampRead(id: string, errors: string[]): Promise<void> {
+  try {
+    await prisma.$executeRaw`UPDATE "WalletTopUp" SET "lastReconciledAt" = now() WHERE id = ${id}`;
+  } catch (error) {
+    errors.push(
+      `Polling cursor WalletTopUp ${id}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 /** One alert per run naming every top-up whose capture cannot be credited; ops refunds them by hand. */
