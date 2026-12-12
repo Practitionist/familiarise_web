@@ -91,6 +91,8 @@ export const razorpayFetchedPaymentSchema = z
     order_id: z.string(),
     status: z.string(),
     amount: z.number().int().positive(),
+    /** Paise already refunded at the gateway, for example from the Razorpay dashboard. */
+    amount_refunded: z.number().int().nonnegative().optional(),
     currency: gatewayCurrencySchema,
     notes: razorpayNotesSchema,
     method: z.string().optional().catch(undefined),
