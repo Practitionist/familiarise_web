@@ -1,6 +1,6 @@
 import { lookupSession } from "@/lib/auth-session-lookup";
-import { headers } from "next/headers";
-import { NextResponse } from "next/server";
+import { headers } from "next/headers.js";
+import { NextResponse } from "next/server.js";
 import { sessionLookupFailedResponse } from "@/lib/auth/session-lookup-error";
 import { EXPECTED_USER_HEADER } from "@/lib/auth/identity-header";
 import { needsOperatorTwoFactor } from "@/lib/auth/qa-accounts";

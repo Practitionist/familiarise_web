@@ -1,5 +1,4 @@
 import { seatJoinedAt, type SeatTimes } from "@/lib/booking/seat-session";
-import "server-only";
 
 import {
   RecordingStatus,

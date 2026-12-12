@@ -54,6 +54,7 @@ const mockDb = {
   },
   notificationOutbox: mockEmpty(),
   parkedCapture: mockEmpty(),
+  walletTopUp: mockEmpty(),
 };
 // The refunded-live-bookings selection, empty here.
 const mockQueryRaw = jest.fn(async () => []);
@@ -84,7 +85,7 @@ it("shows each queue's total, its newest items beside the oldest, and disputes a
     (n, m) => n + m.findMany.mock.calls.length + m.count.mock.calls.length,
     mockQueryRaw.mock.calls.length,
   );
-  expect(statements).toBe(14);
+  expect(statements).toBe(15);
 
   render(
     <NeedsAttentionInbox
@@ -99,5 +100,5 @@ it("shows each queue's total, its newest items beside the oldest, and disputes a
   ).toBeTruthy();
   expect(screen.getByText("overdue by 42 d 0 h")).toBeTruthy();
   expect(screen.getByText("due in 5 h 0 min")).toBeTruthy();
-  expect(screen.getAllByText(/^Listed when at any age\./)).toHaveLength(4);
+  expect(screen.getAllByText(/^Listed when at any age\./)).toHaveLength(5);
 });

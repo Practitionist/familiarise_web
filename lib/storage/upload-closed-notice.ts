@@ -1,5 +1,3 @@
-import "server-only";
-
 import type { Tx } from "@/lib/prisma";
 import { stageDocumentAndRecordingEmail } from "@/lib/email/senders/booking";
 import {
