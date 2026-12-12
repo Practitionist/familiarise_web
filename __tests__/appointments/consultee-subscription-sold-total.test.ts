@@ -120,7 +120,7 @@ it("a sold plan parked at PENDING by an open whole-booking move keeps its sold s
       status: "PENDING",
       reason: null,
       round: 1,
-      expiresAt: new Date(NOW.getTime() + 24 * HOUR),
+      expiresAt: new Date("2099-01-01T00:00:00Z"),
       originStatus: "APPROVED",
       initiatorRole: "CONSULTEE",
       initiatedById: "u-l",

@@ -38,6 +38,7 @@ import {
 } from "./list-status-facts";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
 import { schedulableSessionsOf } from "@/lib/booking/entitlement";
+import { openProposalTarget } from "./consultee-affordances";
 import { trialMeta } from "./trial-labels";
 import {
   toDate,
@@ -212,7 +213,7 @@ function mapSubscription(
     group: {
       ...groupProgress(occurrences, now),
       total:
-        (wasSold(status, target?.rescheduleRequests?.[0]?.originStatus)
+        (wasSold(status, openProposalTarget([target])?.proposal.originStatus)
           ? schedulableSessionsOf(s)
           : null) ?? liveOccurrences(occurrences).length,
     },
