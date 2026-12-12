@@ -32,6 +32,10 @@ jest.mock("../../utils/appointmentlock", () => ({
 }));
 jest.mock("../../lib/booking/class-series", () => ({
   seatLedger: async () => ({ unitPaise: BigInt(10_000) }),
+  // No stored count on these seats: the claim falls back to the join time.
+  seatSessionsByAppointment: async () => new Map(),
+  seatSoldOrdinals: jest.requireActual("../../lib/booking/class-series")
+    .seatSoldOrdinals,
 }));
 
 const CLASS_SESSION = {
