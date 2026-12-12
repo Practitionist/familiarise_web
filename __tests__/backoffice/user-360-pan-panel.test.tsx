@@ -33,6 +33,21 @@ import { verifyPanShape } from "@/schemas/payouts";
 
 const USER_ID = "01a26b24-394c-728c-ba28-7c9d32e27bd6";
 
+beforeAll(() => {
+  // The dialog reads a media query and its checkbox measures itself; jsdom has neither.
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+});
+
 function user360(panHolderName: string | null): User360 {
   const none = { rows: [], failed: false };
   return {
