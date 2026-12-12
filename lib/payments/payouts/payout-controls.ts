@@ -69,7 +69,8 @@ export function payoutControlsProblem(v: PayoutControlValues): string | null {
 }
 
 /** The one sentence a payee reads while the stop switch or a pause holds their payout; it never says which. */
-export const PAYOUTS_PAUSED_MESSAGE = "Payouts are paused for a short while.";
+export const PAYOUTS_PAUSED_MESSAGE =
+  "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.";
 
 /** The stop switch is on: no payout is minted on either rail. */
 export class PayoutCreationStoppedError extends Refusal {

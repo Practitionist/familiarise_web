@@ -63,6 +63,7 @@ it("answers 409 with the paused sentence while payouts are stopped", async () =>
   const res = await post({ paymentGateway: "RAZORPAY" });
   expect(res.status).toBe(409);
   expect(await res.json()).toEqual({
-    error: "Payouts are paused for a short while.",
+    error:
+      "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.",
   });
 });

@@ -774,7 +774,8 @@ describe("the stop switch", () => {
     );
     await expect(createInstantPayout(waiting)).rejects.toMatchObject({
       code: "PAYOUTS_STOPPED",
-      userMessage: "Payouts are paused for a short while.",
+      userMessage:
+        "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.",
     });
     await expect(
       createOrgPayoutBatch(
@@ -851,7 +852,8 @@ describe("a paused expert", () => {
     ).toBe(0);
     await expect(createInstantPayout(cp)).rejects.toMatchObject({
       code: "PAYOUTS_PAUSED",
-      userMessage: "Payouts are paused for a short while.",
+      userMessage:
+        "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.",
     });
     await expect(createInstantPayout(cp)).rejects.toBeInstanceOf(
       InstantPayoutError,
