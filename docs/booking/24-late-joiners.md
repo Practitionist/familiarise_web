@@ -69,6 +69,14 @@ What if Arjun had started checkout at 19:02 IST instead? Three sessions had then
 
 What if Arjun's card had been charged at 19:20 IST, after the hold lapsed? A class judges that at the capture time: enrolment was still open (the next session is number 4) and a place free, so the seat could still be honoured, but with the stored six sessions he paid for. If the abandoned-payments sweep had already released the seat, the capture lands on an expired payment and is refunded in full ([the hold sequence](./13-cron-jobs-and-background-tasks.md#the-tentative-hold-and-its-expiry-sweep)).
 
+### A class with a host-cancelled session
+
+A buyer is sold what will run, and a missed session still owed its make-up is sold with its make-up right. One function, `classSessionsSold` in `lib/booking/class-enrolment.ts`, decides it per session number for `classEnrolmentFrom`, so the price the batch card and the quote show and the seat checkout sells cannot differ. A session number counts toward the seat when it has not started at the buyer's join point and either a live row will run it (the make-up, once placed at the same number, is that row) or its row was cancelled by the host or voided and is still owed (`seatsSettledAt` is unset). A miss the settle sweep already refunded (`seatsSettledAt` set, no live row) is not sold. A class with a session number no row ever placed is refused by the quote and the checkout alike with the typed 409 `CLASS_NOT_SCHEDULED`.
+
+Worked example: an ₹8,000 class of 8 sessions (₹1,000 each), sessions 1 and 2 held, the host cancels session 5. A buyer before session 3, inside session 5's 14-day make-up window, pays ₹6,000 for sessions 3 to 8 (`sessionsPurchased` 6, unit ₹1,000). If the make-up runs, they attend it; if the window lapses, the sweep refunds them ₹1,000 under `occ:<session 5>:pay:<payment>`, exactly as it refunds every seat already enrolled. If they leave first, the leave refunds session 5 with the rest and the sweep skips the released seat, so the session is refunded once. A buyer after the window lapsed pays ₹5,000 for the five sessions that will run and is owed nothing for session 5. Either seat's earning is held from the class's last live session, like every other seat's.
+
+A missed session that started before the buyer's join point is not sold unless its make-up is already placed ahead, and a batch whose every remaining session is an unplaced miss is refused with `CLASS_NOT_SCHEDULED`; both wait for an owner decision.
+
 ## 4. Worked example: a webinar
 
 Hannah runs a one-session webinar on Sat 12 Dec 2026, 11:00 to 12:30 IST, for ₹1,500.00 (150,000 paise).
@@ -118,4 +126,5 @@ Issue 3005 (late class purchases can vest against an earlier session).
 - **Dating a seat by its row's creation time.** A seat's join time is its paid hold's start (`holdStartedAt`), read only through `seatJoinedAt` and `seatHeldSession`. The creation times are a fallback for rows older than the stamp; do not read `createdAt` for a seat-time rule.
 - **Selling a webinar until its session ends.** Sales close when the session starts.
 - **Reading a payment record's creation time as its capture time.** It is when the payment was started. Only a signed capture event carries the capture time.
+- **Refusing every new class seat while one session is cancelled.** Checkout once counted only live sessions against the plan's total and refused a class with a host-cancelled session until its make-up was placed, while the quote still priced it. Both now read `classSessionsSold`.
 - **Judging a lapsed class hold's enrolment at each door's own time.** A fetch door could refund a class seat paid inside its hold before the signed event arrived; a class seat now waits for it like a webinar seat.

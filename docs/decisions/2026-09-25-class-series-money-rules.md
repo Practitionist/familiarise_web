@@ -45,6 +45,11 @@ host who tightens or loosens the window later only changes the terms for
 seats sold after the edit — a buyer's terms are fixed at the moment they
 paid.
 
+Superseded for classes by rule 9 of the
+[plans and classes record](2026-11-25-plans-and-classes-when-life-changes.md):
+a class leave is priced on the platform ladder and the window applies to
+webinars only.
+
 ### 3. Pro-rata exits: the unit is the seat's own paid amount, not the plan price
 
 When a seat leaves mid-series, the refundable unit is

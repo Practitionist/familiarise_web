@@ -1,6 +1,6 @@
 # ADR: What happens to a plan or a class when life changes part-way through
 
-- **Status**: Accepted (owner decisions, 2026-11-25). The owner approved every rule in the section "Decided rules" as recommended. Rules 1, 3, 4, 5 and 11 and the erasure check in rule 12 are **(built)**; every other rule is **(planned)** and names the work that builds it. The column "Today" describes `dev` as it was read on 2026-11-25; a built rule's column reads "Before".
+- **Status**: Accepted (owner decisions, 2026-11-25). The owner approved every rule in the section "Decided rules" as recommended. Rules 1, 3, 4, 5, 9 and 11 and the erasure check in rule 12 are **(built)**; every other rule is **(planned)** and names the work that builds it. The column "Today" describes `dev` as it was read on 2026-11-25; a built rule's column reads "Before".
 - **Date**: 2026-11-25
 - **Author**: Platform engineering
 - **Related**: [Class series money rules](2026-09-25-class-series-money-rules.md), [Session outcome report window](2026-11-23-session-outcome-report-window.md), [Product lifecycles](2026-11-13-product-lifecycles.md), [Subscription demand bounds](2026-11-13-subscription-demand-bounds.md), [Cancellation flow](../booking/08-cancellation-flow.md), [Recurring events journey](../booking/16-recurring-events-journey.md), [Earnings lifecycle](../finance/40-payouts/02-earnings-lifecycle.md); issue #3053 (paying an expert per delivered class session)
@@ -87,11 +87,13 @@ Each rule lists what happens today, the rule, a worked example, and the abuse th
 - **Rule**: an expert may move each session at most twice, the learner's rule. A single-session consultation is unchanged.
 - **Example**: on the plan, an expert who moved two sessions in the first three weeks is no longer left with nothing but cancelling or not showing for the other nine weeks.
 
-### 9. Leaving a class follows one ladder before and after the first session **(planned)**
+### 9. Leaving a class follows one ladder before and after the first session **(built)**
 
-- **Today**: before any session has been held, a learner inside the host's refund window (24 hours by default) is refused and gets nothing. After the first session, the same learner can leave and is refunded each remaining session on the notice ladder (`lib/booking/seat-leave.ts`).
+- **Before**: before any session has been held, a learner inside the host's refund window (24 hours by default) is refused and gets nothing. After the first session, the same learner can leave and is refunded each remaining session on the notice ladder (`lib/booking/seat-leave.ts`).
 - **Rule**: one ladder throughout. Each remaining session refunds at its own notice tier: in full at 24 hours or more, half between 2 and 24 hours, nothing under 2 hours.
 - **Example**: five hours before session 1 the refund is ₹7,500 (half of session 1, all of sessions 2 to 8). Under the old behaviour it was ₹0 five hours before and ₹7,000 one hour after.
+- **Decided 2026-12-12**: a class seat is priced on the platform ladder, never the expert's or an organisation's own cancellation policy, and the host's refund-window setting no longer applies to a class; it stays for webinars. A host-cancelled or voided session still owed its make-up is sold to a late buyer with its make-up right, and one whose make-up window lapsed into refunds is not sold.
+- **As built**: `planSelfLeave` in `lib/booking/seat-leave.ts` prices every class leave with `classSeatQuote` on `PLATFORM_DEFAULT_TERMS`; the organiser's removal, the free leave after a re-time, the exit right and the quote-bound commit are unchanged. Checkout no longer stamps `refundWindowHours` on a class seat and the class plan route no longer accepts it; the columns stay until a contract migration. What a seat is sold is decided by `classSessionsSold` in `lib/booking/class-enrolment.ts`, read by the quote and the checkout alike. Pinned on the database tier through the real participant `DELETE` (`__tests__/db/booking/class-leave-ladder.db.test.ts`) and the real quote, checkout, capture, sweep and leave (`__tests__/db/booking/class-enrolment-cancelled-session.db.test.ts`).
 
 ### 10. A class pays the expert once, after its last session (existing behaviour, now stated)
 
@@ -154,6 +156,6 @@ The walk found these existing rules to be sound but nowhere stated to the people
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | 3, 4, 5 and the erasure check in 12 | One pull request: bans, lapsed removal cases, class cancel under a seat dispute, admin erasure                       |
 | 1                                   | Its own pull request, after the refunds and disputes work in flight merges, because both change the dispute handlers |
-| 6, 7, 8, 9 and the notices in 12    | One pull request, after the session outcome reports work merges, because rule 6 builds on confirmed voids            |
+| 6, 7, 8 and the notices in 12       | One pull request, after the session outcome reports work merges, because rule 6 builds on confirmed voids            |
 | 10 (wording)                        | With the checkout and notices work                                                                                   |
 | 11                                  | In the session outcome reports pull request                                                                          |
