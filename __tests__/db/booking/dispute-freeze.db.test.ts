@@ -640,6 +640,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
     });
     const earnings = await prisma.expertEarnings.findMany({
       where: { paymentId: payment.id },
+      orderBy: { cycleOrdinal: "asc" },
       select: {
         status: true,
         expertSharePaise: true,
