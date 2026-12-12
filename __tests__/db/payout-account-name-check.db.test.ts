@@ -3,8 +3,9 @@
  * name, on real Postgres through the real routes with RazorpayX faked: a match is paid; a close
  * name waits for an administrator and a stranger's name is refused, neither paid; an account
  * added before the PAN is confirmed waits and is scored when it is; the ₹1 reverse penny drop
- * no longer verifies a stranger's account; an approval below the review line needs the expert's
- * own document; and the database refuses a verified row in any other state.
+ * no longer verifies a stranger's account; reverify asks about a UPI id as a UPI id; an approval
+ * below the review line needs the expert's own document; and the database refuses a verified
+ * row in any other state.
  */
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -43,8 +44,11 @@ jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
   assertPayoutBalance: async () => ({ ok: true }),
 }));
 
-/** The name RazorpayX reports the bank holds for the next account validated. */
-const mockBank = { registeredName: "" };
+/** The name RazorpayX reports the bank holds for the next account validated, and how it was last asked. */
+const mockBank = {
+  registeredName: "",
+  askedAs: undefined as string | undefined,
+};
 const mockValidations = new Map<string, unknown>();
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
@@ -52,16 +56,23 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   getRazorpayPayoutsService: () => ({
     createContact: async () => ({ id: `cont_${randomUUID()}` }),
     createFundAccount: async () => ({ id: `fa_${randomUUID()}` }),
-    validateBankAccount: async () => ({
-      status: "completed",
-      accountStatus: "valid",
-      registeredName: mockBank.registeredName,
-    }),
+    validateBankAccount: async (
+      _fundAccountId: string,
+      options?: { accountType?: string },
+    ) => {
+      mockBank.askedAs = options?.accountType;
+      return {
+        status: "completed",
+        accountStatus: "valid",
+        registeredName: mockBank.registeredName,
+      };
+    },
     fetchFundAccountValidation: async (id: string) => mockValidations.get(id),
   }),
 }));
 
 import { POST as addAccount } from "../../app/api/consultant/payout-accounts/route";
+import { PATCH as changeAccount } from "../../app/api/consultant/payout-accounts/[id]/route";
 import { POST as verifyPan } from "../../app/api/admin/users/[userId]/tax-info/verify-pan/route";
 import {
   GET as listNameChecks,
@@ -316,4 +327,36 @@ it("the database refuses a verified account in any state but matched or approved
       data: { isVerified: true, nameCheck: "NEEDS_REVIEW" },
     }),
   ).rejects.toThrow(/payout_account_verified_name_passed/);
+});
+
+it("reverify checks a UPI id as a UPI id, and scores the bank's answer", async () => {
+  await confirmPan();
+  actAs("expert");
+  mockBank.registeredName = "SUNITA DEVI";
+  const added = await addAccount(
+    post({
+      accountType: "UPI",
+      accountHolderName: PAN_NAME,
+      upiId: "rajesh@okbank",
+    }),
+  );
+  const { account } = (await added.json()) as { account: { id: string } };
+  expect(await accountRow(account.id)).toMatchObject({ nameCheck: "REFUSED" });
+
+  mockBank.askedAs = undefined;
+  mockBank.registeredName = "RAJESH KUMAR";
+  const res = await changeAccount(
+    new NextRequest("http://localhost/api", {
+      method: "PATCH",
+      body: JSON.stringify({ action: "reverify" }),
+    }),
+    { params: Promise.resolve({ id: account.id }) },
+  );
+
+  expect(res.status).toBe(200);
+  expect(mockBank.askedAs).toBe("vpa");
+  expect(await accountRow(account.id)).toMatchObject({
+    nameCheck: "MATCHED",
+    isVerified: true,
+  });
 });
