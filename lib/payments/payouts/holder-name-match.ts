@@ -4,6 +4,11 @@
  * against whatever name we sent it, so it never decides anything here.
  */
 
+/** The name an expert states on their PAN, as it is stored and compared: trimmed, with single spaces. */
+export function normalisePanHolderName(name: string): string {
+  return name.trim().replace(/\s+/g, " ");
+}
+
 /** At or above this score an account is verified without anyone looking at it. */
 export const NAME_MATCH_AUTO_VERIFY_MIN = 85;
 /** At or above this score (and below the automatic line) an administrator decides; below it a document is needed too. */

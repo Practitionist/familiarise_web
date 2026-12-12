@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma, { type Tx } from "@/lib/prisma";
 import { lockExpertPayoutDefault } from "@/lib/payments/payouts/payout-account-change";
 import { returnAccountsToAwaitingPan } from "@/lib/payments/payouts/payout-account-name-check";
+import { normalisePanHolderName } from "@/lib/payments/payouts/holder-name-match";
 import { getSession } from "@/lib/auth-server";
 import { requireOwnConsultantProfile } from "@/lib/api/consultant-profile";
 import { z } from "zod";
@@ -47,10 +48,12 @@ async function saveTaxInfo(
     where: { expertProfileId: consultantProfileId },
     select: { panHolderName: true },
   });
-  const resetsPan =
-    validated.panNumber !== undefined ||
-    (validated.panHolderName !== undefined &&
-      validated.panHolderName !== before?.panHolderName);
+  // The schema normalises the stated name and the stored one is read the same way, so spacing alone changes nothing.
+  const nameChanged =
+    validated.panHolderName !== undefined &&
+    validated.panHolderName !==
+      normalisePanHolderName(before?.panHolderName ?? "");
+  const resetsPan = validated.panNumber !== undefined || nameChanged;
   const isIndianResident = (validated.country || "IN") === "IN";
   const panFields = buildPanFields(validated.panNumber);
   const taxInfo = await tx.expertTaxInfo.upsert({
@@ -72,9 +75,7 @@ async function saveTaxInfo(
         panEncrypted: panFields.panEncrypted,
         panLast4: panFields.panLast4,
       }),
-      ...(validated.panHolderName !== undefined && {
-        panHolderName: validated.panHolderName,
-      }),
+      ...(nameChanged && { panHolderName: validated.panHolderName }),
       ...(resetsPan && { isPanVerified: false }),
       ...(validated.gstin !== undefined && {
         gstin: validated.gstin,

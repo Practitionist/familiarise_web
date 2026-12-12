@@ -1,6 +1,7 @@
 // schemas/payouts.ts
 import { z } from "zod";
 import { PayoutStatus } from "@prisma/client";
+import { normalisePanHolderName } from "@/lib/payments/payouts/holder-name-match";
 
 /** POST /api/admin/payouts — batch creation moves real money, so the id
  *  list is closed-shape: a non-empty array of id strings, capped so one
@@ -59,7 +60,13 @@ export type PayoutAccountPatchInput = z.infer<typeof payoutAccountPatchSchema>;
 export const consultantTaxInfoSchema = z.object({
   panNumber: z.string().length(10).optional(),
   // Required with a PAN: once the PAN is verified this is the name every payout account must match.
-  panHolderName: z.string().trim().min(2).max(100).optional(),
+  panHolderName: z
+    .string()
+    .trim()
+    .min(2)
+    .max(100)
+    .transform(normalisePanHolderName)
+    .optional(),
   gstin: z.string().length(15).optional(),
   country: z.string().length(2).optional(),
   // Nullable and read fail-closed: no declared entity type means no ₹5L 194-O exemption.

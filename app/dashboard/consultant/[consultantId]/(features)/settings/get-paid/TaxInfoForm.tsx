@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
 
+import { normalisePanHolderName } from "@/lib/payments/payouts/holder-name-match";
+
 import {
   saveTaxInfo,
   type PayoutSetup,
@@ -97,7 +99,7 @@ export function TaxInfoForm({
       setFieldError("A PAN is ten characters, like ABCDE1234F.");
       return;
     }
-    const panNameValue = panName.trim().replace(/\s+/g, " ");
+    const panNameValue = normalisePanHolderName(panName);
     if ((panValue || !current.panHolderName) && panNameValue.length < 2) {
       setFieldError("Enter your name exactly as it is on your PAN.");
       return;
@@ -113,7 +115,8 @@ export function TaxInfoForm({
     }
     mutation.mutate({
       ...(panValue ? { panNumber: panValue } : {}),
-      ...(panValue || panNameValue !== (current.panHolderName ?? "")
+      ...(panValue ||
+      panNameValue !== normalisePanHolderName(current.panHolderName ?? "")
         ? { panHolderName: panNameValue }
         : {}),
       taxEntityType: entity,

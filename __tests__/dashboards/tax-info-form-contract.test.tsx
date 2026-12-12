@@ -107,6 +107,12 @@ it.each([
     { panHolderName: "Asha R Rao" },
   ],
   ["an unchanged name is not sent", ON_FILE, [], { panHolderName: undefined }],
+  [
+    "a stored name that differs only in spacing is not sent",
+    { ...ON_FILE, panHolderName: "Asha  Rao " },
+    [],
+    { panHolderName: undefined },
+  ],
 ] as const)("%s", async (_label, current, edits, expected) => {
   const body = await submit(current, edits);
   const parsed = consultantTaxInfoSchema.parse(body);

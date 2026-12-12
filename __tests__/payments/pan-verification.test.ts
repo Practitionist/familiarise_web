@@ -155,6 +155,11 @@ describe("PUT /api/consultant/tax-info", () => {
     ["a new PAN", { panNumber: "ABCDE1234F", panHolderName: "Asha Rao" }, true],
     ["a different name", { panHolderName: "Asha R Rao" }, true],
     ["the same name", { panHolderName: "Asha Rao" }, false],
+    [
+      "the same name spaced differently",
+      { panHolderName: " Asha \t Rao " },
+      false,
+    ],
   ])("%s resets the PAN check: %s", async (_label, body, resets) => {
     await putTaxInfo(body);
     const [{ update }] = tx.expertTaxInfo.upsert.mock.calls[0] as unknown as [
@@ -162,5 +167,22 @@ describe("PUT /api/consultant/tax-info", () => {
     ];
     expect(update.isPanVerified === false).toBe(resets);
     expect(tx.payoutAccount.updateMany).toHaveBeenCalledTimes(resets ? 1 : 0);
+  });
+
+  it("reads a stored name through the same spacing, and stores a new one with single spaces", async () => {
+    tx.expertTaxInfo.findUnique.mockResolvedValueOnce({
+      panHolderName: "Asha  Rao",
+    });
+    await putTaxInfo({ panHolderName: "Asha Rao" });
+    await putTaxInfo({ panHolderName: "Asha  R   Rao" });
+    const [unchanged, changed] = tx.expertTaxInfo.upsert.mock.calls.map(
+      (call) =>
+        (call as unknown as [{ update: Record<string, unknown> }])[0].update,
+    );
+    expect(unchanged).not.toHaveProperty("isPanVerified");
+    expect(changed).toMatchObject({
+      panHolderName: "Asha R Rao",
+      isPanVerified: false,
+    });
   });
 });
