@@ -23,6 +23,7 @@ import { SendChequeButton } from "@/app/dashboard/consultant/[consultantId]/(fea
 import { GetPaidView } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/GetPaidClient";
 import type { PayoutSetup } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/get-paid-api";
 import { payoutRequirements } from "@/lib/payments/payouts/payout-requirements";
+import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -138,7 +139,7 @@ function refusedSetup(id: string, last4: string): PayoutSetup {
     }),
     eligibilityReason: "NAME_MISMATCH",
     readyAmount: 0,
-    minimumAmount: 0,
+    minimumAmount: PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
     livePayoutsEnabled: true,
     razorpayConfigured: true,
     taxInfo,
