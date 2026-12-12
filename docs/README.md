@@ -408,6 +408,8 @@ Live hosting operations on Netlify Pro, multi-platform Mumbai compute evaluation
 - [netlify-vs-vercel-product-map.md](./deployment/netlify-vs-vercel-product-map.md) - Netlify, Vercel and Cloudflare products by layer, how they map onto each other, and the measured 2026-10-31 facts
 - [db-split-plan.md](./deployment/db-split-plan.md) - The database split plan: today's project becomes production and `familiarise-e2e` becomes dev, dev first, with the point of no return, the environment table and the verification
 - [2026-12-11-production-is-todays-project.md](./decisions/2026-12-11-production-is-todays-project.md) - Production is today's wiped and rebuilt project, `familiarise-e2e` becomes dev, and the rejected alternatives (a new production project, wiping today's project to be dev, Supabase branching)
+- [vendor-environment-separation.md](./deployment/vendor-environment-separation.md) - The rule of one variable name with one value per Netlify context, the context table in key names only, and the R2, Upstash and Netlify hygiene separations with their verify commands
+- [2026-12-12-dev-and-production-use-separate-vendor-accounts.md](./decisions/2026-12-12-dev-and-production-use-separate-vendor-accounts.md) - Dev and production use separate vendor accounts with the same variable names; what is done now, what is mandatory or optional at go-live, and the reversal of the Stream plan
 - [google-cloud.md](./deployment/google-cloud.md) - GCP project `familiarise` (`384845845365`), Google OAuth setup, and `gcloud` CLI guide
 
 ## Guides & Developer Resources
