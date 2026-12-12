@@ -458,16 +458,11 @@ it("a full refund of a ₹30,000 seat priced at ₹20,000 while ₹10,000 is pen
   );
   const succeeded = await prisma.refund.findMany({
     where: { paymentId: payment.id, status: "SUCCEEDED" },
-    select: { amountPaise: true, metadata: true },
+    select: { amountPaise: true, endsSeat: true },
   });
   expect(
     succeeded.map((r) => ({ ...r, amountPaise: Number(r.amountPaise) })),
-  ).toEqual([
-    expect.objectContaining({
-      amountPaise: 2_000_000,
-      metadata: expect.objectContaining({ endsSeat: false }),
-    }),
-  ]);
+  ).toEqual([{ amountPaise: 2_000_000, endsSeat: false }]);
   expect(await seatOf(webinar.appointmentId, buyer.userId)).toEqual({
     status: "CONFIRMED",
   });
