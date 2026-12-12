@@ -13,11 +13,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClientProvider, focusManager } from "@tanstack/react-query";
 
 import { makeQueryClient } from "@/providers/ReactQueryProvider";
+import { advance, returnToTab } from "../fixtures/query-refresh-clock";
 import {
-  AWAITING_PAYMENT_POLL_MS,
   awaitsPayment,
   useAppointmentDetailQuery,
 } from "@/components/appointments/detail/use-appointment-detail-query";
+import { AWAITING_PAYMENT_POLL_MS } from "@/lib/dashboard/pay-prompt-refresh";
 import type { TScopedAppointmentDetail } from "@/lib/data/appointment-detail";
 
 const NOW = Date.now();
@@ -101,29 +102,6 @@ async function mountWith(seed: TScopedAppointmentDetail) {
       </QueryClientProvider>,
     );
   });
-}
-
-/** Settle the fetch and the library's setTimeout(0) notify batch. */
-async function flush() {
-  await act(async () => {
-    for (let i = 0; i < 5; i++) await jest.advanceTimersByTimeAsync(0);
-  });
-}
-
-/** The buyer leaves the tab and comes back. */
-async function returnToTab() {
-  await act(async () => {
-    focusManager.setFocused(false);
-    focusManager.setFocused(true);
-  });
-  await flush();
-}
-
-async function advance(ms: number) {
-  await act(async () => {
-    await jest.advanceTimersByTimeAsync(ms);
-  });
-  await flush();
 }
 
 beforeEach(() => {
