@@ -137,6 +137,7 @@ export async function applyPlanNoShowTx(
   const expertUserId = plan.expertProfile?.userId;
   return stagePlanSessionNotices(tx, {
     appointmentId: occ.appointmentId,
+    organizationId: occ.appointment.organizationId,
     key: `plan-no-show:${occ.id}`,
     emailType: "PLAN_SESSION_MISSED",
     parties: [

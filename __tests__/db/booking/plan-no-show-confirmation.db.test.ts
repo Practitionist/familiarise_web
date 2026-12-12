@@ -50,8 +50,12 @@ const hoursAgo = (hours: number) =>
   new Date(Math.floor((Date.now() - hours * HOUR_MS) / HOUR_MS) * HOUR_MS);
 
 /** Sessions 1 to 3 held; the expert missed session 4, recorded 49 hours ago with its report window closed. */
-async function seedMissedFourth() {
-  const plan = await seedLivePlan([24 * 21, 24 * 14, 24 * 7, 52].map(hoursAgo));
+async function seedMissedFourth(organizationId: string | null = null) {
+  const plan = await seedLivePlan(
+    [24 * 21, 24 * 14, 24 * 7, 52].map(hoursAgo),
+    600_000,
+    organizationId,
+  );
   const missed = plan.occurrenceIds[3];
   await prisma.appointmentOccurrence.updateMany({
     where: { id: { in: plan.occurrenceIds.slice(0, 3) } },
@@ -212,6 +216,27 @@ it.each([
     });
   },
 );
+
+it("an organisation's plan: both bells carry the organisation's scope", async () => {
+  const org = await prisma.organization.create({
+    data: { name: "Database tier org", slug: `db-tier-${randomUUID()}` },
+  });
+  const { plan, missed } = await seedMissedFourth(org.id);
+
+  await confirmAt(missed, new Date());
+
+  const bells = await prisma.notificationOutbox.findMany({
+    where: {
+      entityRef: `appointment:${plan.appointmentId}`,
+      workflowId: "general-announcement",
+    },
+    select: { payload: true },
+  });
+  expect(bells.map((b) => b.payload)).toEqual([
+    expect.objectContaining({ organizationId: org.id, scope: "org" }),
+    expect.objectContaining({ organizationId: org.id, scope: "org" }),
+  ]);
+});
 
 describe("the plan-end settlement around a late confirmation", () => {
   beforeEach(() => {

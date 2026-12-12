@@ -18,7 +18,7 @@ import {
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
+import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import type { RequiredNoticeKind } from "@/lib/notifications/required-notices";
 import { getAppUrl } from "@/lib/url";
 import type { NoticeCopy, NoticeSide } from "./outcome-notice-copy";
@@ -41,6 +41,8 @@ export async function stagePlanSessionNotices(
   tx: Tx,
   args: {
     appointmentId: string;
+    /** The booking's organisation, which scopes every bell as the outcome bells are. */
+    organizationId: string | null;
     /** Dedupe prefix: one notice per party per key. */
     key: string;
     emailType: PlanSessionNoticeEmailArgs["emailType"];
@@ -71,6 +73,7 @@ export async function stagePlanSessionNotices(
         workflowId: NOVU_WORKFLOWS.GENERAL_ANNOUNCEMENT,
         recipients: [party.userId],
         payload: {
+          ...notificationScope(args.organizationId),
           title: copy.subject,
           content: copy.lines.join(" "),
           linkUrl: href,

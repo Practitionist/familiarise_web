@@ -151,6 +151,7 @@ export async function dropSessionToPlan(args: {
           const expert = plan.expertProfile?.user;
           const notices = await stagePlanSessionNotices(tx, {
             appointmentId: args.appointmentId,
+            organizationId: occ.appointment.organizationId,
             key: `session-drop:${occ.id}`,
             emailType: "PLAN_SESSION_DROPPED",
             parties: [

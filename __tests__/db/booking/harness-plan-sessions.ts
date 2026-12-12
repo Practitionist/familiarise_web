@@ -14,6 +14,7 @@ const DAY_MS = 24 * HOUR_MS;
 export async function seedLivePlan(
   starts: readonly Date[],
   pricePaise = 600_000,
+  organizationId: string | null = null,
 ) {
   const host = await seedHost();
   const learner = await seedConsultee();
@@ -46,7 +47,11 @@ export async function seedLivePlan(
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", mentorshipId: mentorship.id },
+    data: {
+      appointmentType: "MENTORSHIP",
+      mentorshipId: mentorship.id,
+      organizationId,
+    },
   });
   await prisma.appointmentParticipant.createMany({
     data: [
