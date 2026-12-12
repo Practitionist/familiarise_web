@@ -80,3 +80,11 @@ export const consultantTaxInfoSchema = z.object({
 });
 
 export type ConsultantTaxInfoInput = z.infer<typeof consultantTaxInfoSchema>;
+
+/** POST /api/admin/users/[userId]/tax-info/verify-pan — the decision, and the PAN ending and stated name the administrator reviewed. */
+export const verifyPanShape = {
+  decision: z.enum(["VERIFY", "REJECT"]),
+  reviewedPanLast4: z.string().length(4),
+  // Null when no name is stated beside the PAN; such a PAN can be rejected but not verified.
+  reviewedPanHolderName: z.string().nullable(),
+};

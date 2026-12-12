@@ -72,11 +72,21 @@ import { NextRequest } from "next/server";
 import { POST } from "../../app/api/admin/users/[userId]/tax-info/verify-pan/route";
 import { PUT } from "../../app/api/consultant/tax-info/route";
 
+/** What the administrator's page showed: the PAN on file and the name stated on it. */
+const REVIEWED = {
+  reviewedPanLast4: "234F",
+  reviewedPanHolderName: "Asha Rao",
+};
+
 const verifyPan = (body: Record<string, unknown>) =>
   POST(
     new NextRequest("https://x.test/api", {
       method: "POST",
-      body: JSON.stringify({ reason: "checked on the IT portal", ...body }),
+      body: JSON.stringify({
+        reason: "checked on the IT portal",
+        ...REVIEWED,
+        ...body,
+      }),
     }),
     { params: Promise.resolve({ userId: "u_1" }) },
   );
@@ -117,10 +127,59 @@ describe("POST /api/admin/users/[userId]/tax-info/verify-pan", () => {
       where: {
         id: "ti_1",
         panEncrypted: { equals: PAN },
+        panLast4: "234F",
         panHolderName: "Asha Rao",
       },
       data: { isPanVerified: true },
     });
+  });
+
+  it("refuses a decision that does not name the PAN and the name it reviewed", async () => {
+    const res = await verifyPan({
+      reviewedPanLast4: undefined,
+      reviewedPanHolderName: undefined,
+      decision: "VERIFY",
+    });
+    expect(res.status).toBe(400);
+    expect(tx.expertTaxInfo.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the stated name", { reviewedPanHolderName: "Asha R Rao" }],
+    ["the PAN", { reviewedPanLast4: "999Z" }],
+  ])(
+    "answers 409 PAN_CHANGED when %s changed after the page loaded, and verifies nothing",
+    async (_what, reviewed) => {
+      const res = await verifyPan({ decision: "VERIFY", ...reviewed });
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe("PAN_CHANGED");
+      expect(tx.expertTaxInfo.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reads the reviewed name through the same spacing as the stored one", async () => {
+    const res = await verifyPan({
+      decision: "VERIFY",
+      reviewedPanHolderName: " Asha  Rao",
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("refuses to verify a PAN with no stated name", async () => {
+    tx.expertTaxInfo.findUnique.mockResolvedValue({
+      id: "ti_1",
+      panEncrypted: PAN,
+      panLast4: "234F",
+      panHolderName: null,
+      isPanVerified: false,
+    });
+    const res = await verifyPan({
+      decision: "VERIFY",
+      reviewedPanHolderName: null,
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("PAN_NAME_MISSING");
+    expect(tx.expertTaxInfo.updateMany).not.toHaveBeenCalled();
   });
 
   it("answers 409 PAN_CHANGED when the PAN or its name changed under the read", async () => {

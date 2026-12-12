@@ -78,6 +78,7 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
 import { POST as addAccount } from "../../app/api/consultant/payout-accounts/route";
 import { PATCH as changeAccount } from "../../app/api/consultant/payout-accounts/[id]/route";
 import { POST as verifyPan } from "../../app/api/admin/users/[userId]/tax-info/verify-pan/route";
+import { PUT as saveTaxInfo } from "../../app/api/consultant/tax-info/route";
 import {
   GET as listNameChecks,
   POST as decideName,
@@ -119,9 +120,9 @@ async function addBankAccount(registeredName: string) {
   return ((await res.json()) as { account: { id: string } }).account.id;
 }
 
-/** The expert states the PAN name, and an administrator verifies the PAN through the door. */
-async function confirmPan() {
-  await prisma.expertTaxInfo.create({
+/** The expert's PAN on file, with the name they stated beside it. */
+function statePan() {
+  return prisma.expertTaxInfo.create({
     data: {
       expertProfileId: expert.expertProfileId,
       panEncrypted: new Uint8Array([1, 2, 3]),
@@ -129,12 +130,26 @@ async function confirmPan() {
       panHolderName: PAN_NAME,
     },
   });
+}
+
+/** An administrator verifies the PAN through the door, naming the PAN ending and name they reviewed. */
+function verifyReviewed(reviewedPanHolderName: string) {
   actAs("admin");
-  const res = await verifyPan(
-    post({ decision: "VERIFY", reason: "Checked on the IT portal" }),
+  return verifyPan(
+    post({
+      decision: "VERIFY",
+      reason: "Checked on the IT portal",
+      reviewedPanLast4: "234F",
+      reviewedPanHolderName,
+    }),
     { params: Promise.resolve({ userId: expert.userId }) },
   );
-  expect(res.status).toBe(200);
+}
+
+/** The expert states the PAN name, and an administrator verifies what the page showed. */
+async function confirmPan() {
+  await statePan();
+  expect((await verifyReviewed(PAN_NAME)).status).toBe(200);
 }
 
 const accountRow = (id: string) =>
@@ -443,5 +458,48 @@ it("a reverify of an account an administrator decided is refused, and the decisi
   expect(await accountRow(id)).toMatchObject({
     nameCheck: "APPROVED",
     isVerified: true,
+  });
+});
+
+it("a name the expert changed after the administrator's page loaded is not verified", async () => {
+  await statePan();
+  const id = await addBankAccount("RAJESH KUMAR");
+
+  actAs("expert");
+  const changed = await saveTaxInfo(
+    new NextRequest("http://localhost/api", {
+      method: "PUT",
+      body: JSON.stringify({ panHolderName: "Sunita Devi" }),
+    }),
+  );
+  expect(changed.status).toBe(200);
+  const res = await verifyReviewed(PAN_NAME);
+
+  expect(res.status).toBe(409);
+  expect((await res.json()).code).toBe("PAN_CHANGED");
+  expect(
+    await prisma.expertTaxInfo.findUniqueOrThrow({
+      where: { expertProfileId: expert.expertProfileId },
+      select: { isPanVerified: true },
+    }),
+  ).toEqual({ isPanVerified: false });
+  expect(await accountRow(id)).toMatchObject({
+    nameCheck: "AWAITING_PAN_NAME",
+    isVerified: false,
+  });
+});
+
+it("the name the administrator reviewed is verified, and the waiting account is scored against it", async () => {
+  await statePan();
+  const id = await addBankAccount("R KUMAR");
+
+  const res = await verifyReviewed(PAN_NAME);
+
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ panHolderName: PAN_NAME });
+  expect(await accountRow(id)).toEqual({
+    nameCheck: "NEEDS_REVIEW",
+    isVerified: false,
+    nameMatchScore: 75,
   });
 });
