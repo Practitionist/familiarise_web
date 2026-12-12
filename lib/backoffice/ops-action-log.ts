@@ -11,7 +11,7 @@
  */
 
 import { Prisma } from "@prisma/client";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server.js";
 import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
