@@ -25,6 +25,7 @@
 const mockConsultationFindMany = jest.fn();
 const mockSubscriptionFindMany = jest.fn();
 const mockOrganizationFindMany = jest.fn();
+const mockUserFindMany = jest.fn();
 const mockAppointmentFindMany = jest.fn();
 const mockLatestOccurrence = jest.fn();
 const mockConsultationUpdateMany = jest.fn();
@@ -58,6 +59,7 @@ jest.mock("../../lib/prisma", () => ({
     organization: {
       findMany: (...a: unknown[]) => mockOrganizationFindMany(...a),
     },
+    user: { findMany: (...a: unknown[]) => mockUserFindMany(...a) },
     appointment: {
       findMany: (...a: unknown[]) => mockAppointmentFindMany(...a),
     },
@@ -153,6 +155,7 @@ beforeEach(() => {
   mockConsultationFindMany.mockResolvedValue([]);
   mockSubscriptionFindMany.mockResolvedValue([]);
   mockOrganizationFindMany.mockResolvedValue([]);
+  mockUserFindMany.mockResolvedValue([]);
   mockAppointmentFindMany.mockResolvedValue([]);
   mockLatestOccurrence.mockResolvedValue(null);
   mockConsultationUpdateMany.mockResolvedValue({ count: 1 });
@@ -595,6 +598,34 @@ it("re-freezes instead of clearing the ledger when wind-down commits during unfr
     false,
     true,
   ]);
+  expect(
+    mockConsultationUpdateMany.mock.calls.every(
+      ([arg]) => arg.data.chatFrozenAt !== null,
+    ),
+  ).toBe(true);
+});
+
+it("re-freezes instead of clearing the ledger when an erasure commits during unfreeze", async () => {
+  mockConsultationFindMany.mockResolvedValue([
+    consultation("c", 3, daysAgo(100)),
+  ]);
+  mockUserFindMany.mockResolvedValue([{ id: LEARNER }]);
+
+  const result = await expireEventChannels();
+
+  expect(result).toMatchObject({ success: true, dmUnfrozen: 0, dmFrozen: 1 });
+  expect(mockUpdatePartial.mock.calls.map(([arg]) => arg.set.frozen)).toEqual([
+    false,
+    true,
+  ]);
+  expect(mockUserFindMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        id: { in: expect.arrayContaining([CONSULTANT, LEARNER]) },
+        erasedAt: { not: null },
+      },
+    }),
+  );
   expect(
     mockConsultationUpdateMany.mock.calls.every(
       ([arg]) => arg.data.chatFrozenAt !== null,

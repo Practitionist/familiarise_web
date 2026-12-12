@@ -102,6 +102,7 @@ export async function readConsulteePaymentDetail(args: {
       parentPaymentId: null,
       deletedAt: null,
     },
+    relationLoadStrategy: "join",
     select: {
       ...paymentRowSelect(userId),
       creditUsages: { select: { amountPaise: true } },

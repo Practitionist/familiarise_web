@@ -8,6 +8,7 @@ import {
   documentBookingSelect,
   documentPartyWhere,
   type DocumentBookingRow,
+  documentWithdrawalRefusal,
   documentWriteRefusal,
   type DocumentPartyProfile,
   partyRoleOf,
@@ -567,6 +568,7 @@ export async function readDocumentLibrary(args: {
       : buildThreadViews(row.documents, {
           viewerRole: role,
           writable: documentWriteRefusal(booking) === null,
+          withdrawable: documentWithdrawalRefusal(booking) === null,
         });
 
     if (everyone) {

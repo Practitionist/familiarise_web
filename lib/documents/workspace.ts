@@ -2,6 +2,7 @@ import "server-only";
 
 import prisma from "@/lib/prisma";
 import {
+  documentWithdrawalRefusal,
   documentWriteRefusal,
   resolveDocumentParty,
   type DocumentBookingKind,
@@ -59,6 +60,7 @@ export async function readDocumentWorkspace(
     : buildThreadViews(rows, {
         viewerRole: party.role,
         writable: readOnlyReason === null,
+        withdrawable: documentWithdrawalRefusal(booking) === null,
       });
 
   return {
