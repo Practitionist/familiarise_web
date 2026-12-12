@@ -1131,4 +1131,104 @@ describe("Event Channel Actions", () => {
       expect(mockChannel.addMembers).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe("syncUserEventChannels on a one-connection pool", () => {
+    const ORIGINAL_POOL = process.env.PG_POOL_MAX;
+    let inFlight = 0;
+    let peak = 0;
+    /** Every mocked read takes a tick and records how many overlap. */
+    const slow =
+      <T>(value: T) =>
+      async () => {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight -= 1;
+        return value;
+      };
+
+    beforeEach(() => {
+      inFlight = 0;
+      peak = 0;
+      process.env.PG_POOL_MAX = "1";
+      mockPrisma.user.findUnique.mockImplementation(
+        slow({
+          expertProfile: { id: "cp-1" },
+          learnerProfile: { id: "ce-1" },
+        }),
+      );
+      for (const findMany of [
+        mockPrisma.webinar.findMany,
+        mockPrisma.class.findMany,
+        mockPrisma.consultation.findMany,
+        mockPrisma.mentorship.findMany,
+        mockPrisma.webinarPlan.findMany,
+        mockPrisma.classPlan.findMany,
+        mockPrisma.collaborator.findMany,
+      ]) {
+        findMany.mockImplementation(slow([]));
+      }
+    });
+
+    afterEach(() => {
+      if (ORIGINAL_POOL === undefined) delete process.env.PG_POOL_MAX;
+      else process.env.PG_POOL_MAX = ORIGINAL_POOL;
+      mockPrisma.user.findUnique.mockReset();
+      mockPrisma.webinar.findMany.mockReset();
+      mockPrisma.class.findMany.mockReset();
+      mockPrisma.consultation.findMany.mockReset();
+      mockPrisma.mentorship.findMany.mockReset();
+      mockPrisma.webinarPlan.findMany.mockImplementation(async () => []);
+      mockPrisma.classPlan.findMany.mockImplementation(async () => []);
+      mockPrisma.collaborator.findMany.mockImplementation(async () => []);
+    });
+
+    it("keeps one read in flight across the webinar, class, DM and hosted-plan loaders", async () => {
+      const { syncUserEventChannels } =
+        await import("../../actions/stream/chat/event-channel.action");
+
+      await expect(syncUserEventChannels("dual-user")).resolves.toMatchObject({
+        success: true,
+      });
+
+      expect(peak).toBe(1);
+      expect(mockPrisma.webinar.findMany).toHaveBeenCalledTimes(3);
+      expect(mockPrisma.class.findMany).toHaveBeenCalledTimes(3);
+      expect(mockPrisma.consultation.findMany).toHaveBeenCalledTimes(2);
+      expect(mockPrisma.mentorship.findMany).toHaveBeenCalledTimes(2);
+      expect(mockPrisma.webinarPlan.findMany).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.classPlan.findMany).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.collaborator.findMany).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads events with join loading so the latest-occurrence take is a LIMIT", async () => {
+      const { syncUserEventChannels } =
+        await import("../../actions/stream/chat/event-channel.action");
+
+      await syncUserEventChannels("dual-user");
+
+      const join = expect.objectContaining({ relationLoadStrategy: "join" });
+      for (const n of [1, 2, 3]) {
+        expect(mockPrisma.webinar.findMany).toHaveBeenNthCalledWith(n, join);
+        expect(mockPrisma.class.findMany).toHaveBeenNthCalledWith(n, join);
+      }
+      expect(mockPrisma.collaborator.findMany).toHaveBeenCalledWith(join);
+    });
+
+    it("reads the learner's DM bookings with join loading", async () => {
+      const { syncUserEventChannels } =
+        await import("../../actions/stream/chat/event-channel.action");
+
+      await syncUserEventChannels("dual-user");
+
+      const learnerRead = expect.objectContaining({
+        where: expect.objectContaining({ requestedById: "ce-1" }),
+        relationLoadStrategy: "join",
+      });
+      expect(mockPrisma.consultation.findMany).toHaveBeenCalledWith(
+        learnerRead,
+      );
+      expect(mockPrisma.mentorship.findMany).toHaveBeenCalledWith(learnerRead);
+    });
+  });
 });
