@@ -461,7 +461,10 @@ it("a full refund of a ₹30,000 seat priced at ₹20,000 while ₹10,000 is pen
     select: { amountPaise: true, endsSeat: true },
   });
   expect(
-    succeeded.map((r) => ({ ...r, amountPaise: Number(r.amountPaise) })),
+    succeeded.map((r) => ({
+      amountPaise: Number(r.amountPaise),
+      endsSeat: r.endsSeat,
+    })),
   ).toEqual([{ amountPaise: 2_000_000, endsSeat: false }]);
   expect(await seatOf(webinar.appointmentId, buyer.userId)).toEqual({
     status: "CONFIRMED",
