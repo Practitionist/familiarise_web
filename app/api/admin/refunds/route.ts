@@ -29,6 +29,7 @@ import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import {
   assertQuoteUnchanged,
   clearedRefundPaise,
+  fullRefundAmount,
   refundableEventPaise,
   refundablePaymentPaise,
   refundInFlightOr,
@@ -207,8 +208,7 @@ async function refundOnePayment(
     } catch (err) {
       return answered(await refundUnderKeyOr(err, dedupeKey, { paymentId }));
     }
-    // A credit-funded booking prices at ₹0, and its rail takes no amount.
-    amountPaise = cleared || undefined;
+    amountPaise = await fullRefundAmount(paymentId, cleared);
   }
   const result = await refundBookingPayment({
     paymentId,

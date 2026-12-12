@@ -10,6 +10,7 @@ import {
   assertQuoteUnchanged,
   assertSessionRefundable,
   clearedRefundPaise,
+  fullRefundAmount,
   ladderOverrideAmount,
   refundablePaymentPaise,
   refundInFlightOr,
@@ -72,8 +73,7 @@ async function clearedIssueAmount(
     return cleared;
   }
   assertQuoteUnchanged(cleared, await refundablePaymentPaise(body.paymentId));
-  // A credit-funded booking prices at ₹0, and its rail takes no amount.
-  return cleared || undefined;
+  return fullRefundAmount(body.paymentId, cleared);
 }
 
 /**

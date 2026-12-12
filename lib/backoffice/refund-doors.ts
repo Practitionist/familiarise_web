@@ -233,6 +233,28 @@ export function clearedRefundPaise(priced: PricedRequest | undefined): number {
   return priced.amountPaise;
 }
 
+/**
+ * What a full refund sends: its cleared figure. Only a credit-funded payment prices at ₹0 and its rail takes
+ * no amount; any other ₹0 is refused, so a balance freed after pricing is never sent unapproved.
+ */
+export async function fullRefundAmount(
+  paymentId: string,
+  clearedPaise: number,
+): Promise<number | undefined> {
+  if (clearedPaise > 0) return clearedPaise;
+  const payment = await prisma.payment.findUnique({
+    where: { id: paymentId },
+    select: { paymentIntent: true },
+  });
+  if (fundingRailForIntent(payment?.paymentIntent) === "CREDITS") {
+    return undefined;
+  }
+  throw new OpsRefusal(
+    "NOTHING_TO_REFUND",
+    "Nothing on this payment can be refunded now. Open the refund again to see its balance.",
+  );
+}
+
 /** Refuses a refund whose figure moved since it was priced or approved; nothing is sent. */
 export function assertQuoteUnchanged(
   clearedPaise: number,

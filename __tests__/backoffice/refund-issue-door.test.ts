@@ -46,9 +46,14 @@ const mockRefundRow = jest.fn(
     },
   }),
 );
+/** The payment a ₹0 full refund is checked against: credit-funded unless a case says otherwise. */
+const mockPaymentRow = jest.fn(async (_a: unknown) => ({
+  paymentIntent: "free_credit_1" as string | null,
+}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    payment: { findUnique: (a: unknown) => mockPaymentRow(a) },
     opsActionLog: { create: (a: unknown) => create(a) },
     opsActionProposal: { updateMany: async () => ({ count: 1 }) },
     refund: { findUnique: (a: unknown) => mockRefundRow(a) },
@@ -428,6 +433,67 @@ describe("a second click whose quote the first click's refund moved answers that
       expect(res.status).toBe(409);
       expect((await res.json()).code).toBe("REFUND_QUOTE_CHANGED");
       expect(refundBookingPayment).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("a full refund priced at ₹0", () => {
+  const send = {
+    issue: () =>
+      POST(
+        new NextRequest("https://x.test/api/admin/refunds/issue", {
+          method: "POST",
+          body: JSON.stringify({
+            paymentId: "pay_1",
+            idempotencyKey: "51111111-2222-4333-8444-555555555555",
+            reason: "learner asked for a refund",
+          }),
+        }),
+        { params: Promise.resolve({}) },
+      ),
+    legacy: () =>
+      legacy(
+        new NextRequest("https://x.test/api/admin/refunds", {
+          method: "POST",
+          headers: { "idempotency-key": "admin-refund-key-0009" },
+          body: JSON.stringify({
+            paymentId: "pay_1",
+            reason: "learner asked for a refund",
+          }),
+        }),
+        { params: Promise.resolve({}) },
+      ),
+  };
+
+  beforeEach(() => {
+    refundBookingPayment.mockReset();
+    refundBookingPayment.mockResolvedValue({
+      refundId: "r",
+      status: "SUCCEEDED",
+    });
+    mockRefundable.mockReset();
+    mockRefundable.mockResolvedValue(0);
+  });
+
+  it.each(["issue", "legacy"] as const)(
+    "on a gateway payment the %s door refuses it, so a balance freed after pricing is never sent unapproved",
+    async (door) => {
+      mockPaymentRow.mockResolvedValueOnce({ paymentIntent: "order_1" });
+      const res = await send[door]();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: "NOTHING_TO_REFUND" });
+      expect(refundBookingPayment).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["issue", "legacy"] as const)(
+    "on a credit-funded payment the %s door sends no amount",
+    async (door) => {
+      mockPaymentRow.mockResolvedValueOnce({ paymentIntent: "free_credit_1" });
+      expect((await send[door]()).status).toBe(200);
+      expect(refundBookingPayment).toHaveBeenLastCalledWith(
+        expect.objectContaining({ amountPaise: undefined }),
+      );
     },
   );
 });
