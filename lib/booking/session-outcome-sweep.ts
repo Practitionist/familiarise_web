@@ -93,6 +93,11 @@ import {
   toOutageWindows,
 } from "./outage-windows";
 import { confirmConsultantNoShow } from "./consultant-no-show";
+import { applyPlanNoShowTx, PlanNoShowDuringOutageError } from "./plan-no-show";
+import {
+  flushPlanSessionNotices,
+  type StagedPlanSessionNotices,
+} from "./plan-session-notices";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
@@ -998,7 +1003,12 @@ const CONFIRM_SELECT = {
     select: OUTCOME_REPORT_FIELDS,
   },
   appointment: {
-    select: { ...REPORT_PARTIES_SELECT, consultationId: true, classId: true },
+    select: {
+      ...REPORT_PARTIES_SELECT,
+      consultationId: true,
+      classId: true,
+      mentorshipId: true,
+    },
   },
 } satisfies Prisma.AppointmentOccurrenceSelect;
 
@@ -1223,6 +1233,37 @@ async function confirmClassVoid(
   return true;
 }
 
+/** A plan session the expert missed: confirming it extends the plan, records the strike and tells both sides. */
+const isPlanNoShow = (row: ConfirmRow) =>
+  row.completionStatus === "VOIDED" &&
+  row.outcome === "HOST_ABSENT" &&
+  !!row.appointment.mentorshipId;
+
+/** Stamps a plan no-show and applies its effects in the same transaction; the notices go after the commit. */
+async function confirmPlanNoShow(
+  where: Prisma.AppointmentOccurrenceWhereInput,
+  row: JudgedVerdict,
+  now: Date,
+): Promise<"confirmed" | "skipped" | "outage"> {
+  let staged: { notices: StagedPlanSessionNotices | null } | null;
+  try {
+    staged = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.appointmentOccurrence.updateMany({
+        where: confirmGuard(where, row),
+        data: { outcomeConfirmedAt: now },
+      });
+      if (count === 0) return null;
+      return { notices: await applyPlanNoShowTx(tx, { occurrenceId: row.id }) };
+    });
+  } catch (error) {
+    if (error instanceof PlanNoShowDuringOutageError) return "outage";
+    throw error;
+  }
+  if (!staged) return "skipped";
+  await flushPlanSessionNotices(staged.notices, "plan-no-show");
+  return "confirmed";
+}
+
 /** A page judged to its end, or cut by the deadline: `resumeAfter` is the last row before the first one not tried (null when that is the page's first row). */
 type PageResult = "judged" | { resumeAfter: Keyset | null };
 
@@ -1231,6 +1272,13 @@ function keysetBefore(rows: ConfirmRow[], id: string): Keyset | null {
   const prior = rows[rows.findIndex((r) => r.id === id) - 1];
   return prior?.outcomeAt ? { outcomeAt: prior.outcomeAt, id: prior.id } : null;
 }
+
+const confirmVerb = (row: { classVoid: boolean; planNoShow: boolean }) => {
+  if (row.classVoid) return "confirm the class void";
+  return row.planNoShow
+    ? "confirm the plan no-show"
+    : "claim the consultant no-show";
+};
 
 /** Judges one page and confirms its strong verdicts that are closed or agreed and not disputed. */
 async function confirmPage(
@@ -1248,7 +1296,11 @@ async function confirmPage(
   // Every window overlapping a row's booked time, however many the history holds.
   const outages = await readOverlappingOutages(prisma, rows);
   const closedBefore = now.getTime() - OUTCOME_REPORT_WINDOW_HOURS * 3_600_000;
-  const strong: (JudgedVerdict & { claim: boolean; classVoid: boolean })[] = [];
+  const strong: (JudgedVerdict & {
+    claim: boolean;
+    classVoid: boolean;
+    planNoShow: boolean;
+  })[] = [];
   for (const row of rows) {
     if (!isNegativeMoneyOutcome(row.outcome) || !row.outcomeAt) continue;
     const parties = reportParties(row.appointment, row);
@@ -1272,13 +1324,16 @@ async function confirmPage(
         early,
         claim: isNoShowProposal(row),
         classVoid: isClassVoid(row),
+        planNoShow: isPlanNoShow(row),
       });
     } else {
       run.weak++;
     }
   }
   // One CAS per row, so each is held only by a dispute in its own window; a relabel or confirm since the read skips it too.
-  const stamped = strong.filter((row) => !row.claim && !row.classVoid);
+  const stamped = strong.filter(
+    (row) => !row.claim && !row.classVoid && !row.planNoShow,
+  );
   const stamps = await Promise.allSettled(
     stamped.map((row) =>
       prisma.appointmentOccurrence.updateMany({
@@ -1298,13 +1353,22 @@ async function confirmPage(
       `Failed to confirm the verdict on ${stamped[i].id}: ${stamp.reason instanceof Error ? stamp.reason.message : String(stamp.reason)}`,
     );
   });
-  // A class void (its own transaction, with notices) and a no-show claim (it drives a refund) run one
-  // at a time inside the pass's share, in page order, so a cut names how far the page got.
-  for (const row of strong.filter((r) => r.classVoid || r.claim)) {
+  // A class void or a plan no-show (each its own transaction, with notices) and a no-show claim (it drives
+  // a refund) run one at a time inside the pass's share, in page order, so a cut names how far the page got.
+  for (const row of strong.filter(
+    (r) => r.classVoid || r.claim || r.planNoShow,
+  )) {
     if (ctx.pastDeadline()) return { resumeAfter: keysetBefore(rows, row.id) };
     try {
       if (row.classVoid) {
         if (await confirmClassVoid(where, row, now)) run.confirmed++;
+        continue;
+      }
+      if (row.planNoShow) {
+        const result = await confirmPlanNoShow(where, row, now);
+        if (result === "confirmed") run.confirmed++;
+        // An outage declared since this page's read; the next pass reads it and leaves the row weak.
+        else if (result === "outage") run.weak++;
         continue;
       }
       const result = await confirmConsultantNoShow(row.id, {
@@ -1330,7 +1394,7 @@ async function confirmPage(
     } catch (error) {
       ctx.failed.push(row.id);
       run.errors.push(
-        `Failed to ${row.classVoid ? "confirm the class void" : "claim the consultant no-show"} on ${row.id}: ${error instanceof Error ? error.message : String(error)}`,
+        `Failed to ${confirmVerb(row)} on ${row.id}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }

@@ -137,6 +137,10 @@ function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
   }
 }
 
+/** An expert's absence from a plan session: confirming it extends the plan and records a strike. */
+const isPlanNoShow = (input: ProposedNoticeInput) =>
+  input.outcome === "HOST_ABSENT" && input.booking === "subscription";
+
 function learnerSilence(input: ProposedNoticeInput): string {
   const close = input.windowClosesWhen;
   if (input.outcome === "LEARNER_ABSENT") {
@@ -146,6 +150,9 @@ function learnerSilence(input: ProposedNoticeInput): string {
     return input.refund
       ? `We'll ${refundClause(input.refund, `automatically after ${close}`)}, or sooner if you confirm the expert didn't join.`
       : `We'll cancel the session automatically after ${close}, or sooner if you confirm the expert didn't join.`;
+  }
+  if (isPlanNoShow(input)) {
+    return `After ${close}, or sooner if you confirm it, the session goes back to your plan and your plan runs 7 days longer.`;
   }
   return `After ${close}, or sooner if you confirm it, ${voidRemedy(input, "learner")}.`;
 }
@@ -157,6 +164,9 @@ function hostSilence(input: ProposedNoticeInput): string {
   }
   if (input.outcome === "HOST_ABSENT" && input.booking === "consultation") {
     return `${lead} the booking is refunded in full and the miss is added to your reliability record, which only you and our team see.`;
+  }
+  if (isPlanNoShow(input)) {
+    return `${lead} the session goes back to the learner's plan, the plan runs 7 days longer, and the miss is added to your reliability record, which only you and our team see.`;
   }
   return `${lead} ${voidRemedy(input, "host")}.`;
 }

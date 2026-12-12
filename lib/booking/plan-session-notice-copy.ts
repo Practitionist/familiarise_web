@@ -43,3 +43,27 @@ export function droppedNoticeCopy(
     actionLabel: ACTION,
   };
 }
+
+/** An expert no-show on a plan session, once its verdict is confirmed. */
+export function missedNoticeCopy(
+  input: PlanSessionNoticeInput & { extended: boolean },
+): NoticeCopy {
+  const learner = input.side === "learner";
+  const back = learner
+    ? "The session went back to your plan"
+    : "The session went back to the learner's plan";
+  const extended = learner
+    ? `${back}, and your plan runs 7 days longer so it can still be held.`
+    : `${back}, and the plan runs 7 days longer.`;
+  return {
+    subject: learner
+      ? "Your missed session is back on your plan"
+      : "Your missed session is confirmed",
+    lines: [
+      `It is confirmed that ${learner ? "the expert" : "you"} didn't join your ${input.sessionWhen} session of ${input.planTitle}.`,
+      input.extended ? extended : `${back}.`,
+      ...(learner ? [] : [`The miss is added to ${RECORD}.`]),
+    ],
+    actionLabel: ACTION,
+  };
+}
