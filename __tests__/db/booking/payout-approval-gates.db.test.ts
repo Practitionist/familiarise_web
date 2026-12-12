@@ -701,6 +701,7 @@ describe("the daily caps", () => {
     expect(await processPayoutById(first)).toMatchObject({ success: true });
     const second = await approved(cp, 5_000);
     const third = await approved(cp, 6_000);
+    await onlyInTheRun([second, third]);
 
     const run = await runProcessPayouts({ limit: 200 });
 
@@ -710,12 +711,16 @@ describe("the daily caps", () => {
       ([, opts]) => opts?.op === "payout.held-by-daily-cap",
     );
     expect(reports).toHaveLength(1);
-    const extra = reports[0][1].extra.sample[0];
-    expect(extra.waiting).toBeGreaterThanOrEqual(2);
-    expect(extra.totalPaise).toBeGreaterThanOrEqual(rupees(11_000));
-    expect(extra.caps).toContain("EXPERT_DAILY_CAP");
-    expect(run.notice).toMatch(
-      /approved payout\(s\) totalling \d+ paise wait for/,
+    expect(reports[0][1].extra.count).toBe(1);
+    const [held] = reports[0][1].extra.sample;
+    expect(held).toMatchObject({
+      waiting: 2,
+      totalPaise: rupees(11_000),
+      caps: ["EXPERT_DAILY_CAP"],
+    });
+    expect([...held.payoutIds].sort()).toEqual([second, third].sort());
+    expect(run.notice).toBe(
+      `2 approved payout(s) totalling ${rupees(11_000)} paise wait for EXPERT_DAILY_CAP`,
     );
   });
 
