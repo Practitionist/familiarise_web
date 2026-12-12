@@ -46,10 +46,10 @@ migration in the same pull request (rules in `prisma/AGENTS.md`). In Claude Code
 only, the `.claude/hooks/supabase-sql-gate.ts` hook enforces this for
 `execute_sql` by the call's `project_id`, and `permissions.ask` rules in `.claude/settings.json` cover the
 migration, branch, project and edge-function tools; other agents follow the
-prose. The seed is for the dev project only. Before you seed, check the project
-ref in `DATABASE_URL` yourself: `prisma/seed.ts` confirms only the host, and
-every project in a region shares the pooler host, until #3409 (the seed confirms
-the Supabase project it writes to) merges.
+prose. The seed is for the dev project only: `seedTargetRefusal()`
+(`prisma/seedFiles/seed-target.ts`) refuses the production project, and on a
+Supabase URL it demands that `SEED_TARGET_CONFIRM` equals the project ref, because
+every project in a region shares the pooler host.
 
 The third is that **a migration is written against a local database**.
 `npm run db:migrate:dev` runs `prisma migrate dev` through

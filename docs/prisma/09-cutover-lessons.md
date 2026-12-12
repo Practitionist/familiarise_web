@@ -40,13 +40,13 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 
 ## 4. The seed confirmed a host, and Supabase pooler hosts are shared
 
-**What happened.** `prisma/seed.ts` refuses to run unless `SEED_TARGET_CONFIRM` equals the host in `DATABASE_URL`. That worked while one project served everything. After the split, the development and production URLs name the same pooler host, so a confirmation equal to the host could not tell them apart.
+**What happened.** `prisma/seed.ts` used to refuse to run unless `SEED_TARGET_CONFIRM` equaled the host in `DATABASE_URL`. That worked while one project served everything. After the split, the development and production URLs name the same pooler host, so a confirmation equal to the host could not tell them apart.
 
 **Why.** Supabase gives every project in a region the same pooler host, for example `aws-0-<region>.pooler.supabase.com`. The project is named only in the user, as `postgres.<project ref>`. A host is therefore not an identity. `databaseTarget()` in `scripts/ci/database-target.ts` reads the project from that user for exactly this reason.
 
-**What to do instead.** Confirm the project ref, never the host, and refuse the production project outright. **(After the fix for the seed lands.)** The open pull request `fix(seed): the seed confirms the Supabase project it writes to, and never writes to production` (#3409) adds a `seed-target.ts` module beside the seed phases in `prisma/seedFiles`, whose `seedTargetRefusal()` does both. Until it merges, `prisma/seed.ts` still compares the host, so check the project ref in the URL yourself before you seed.
+**What to do instead.** Confirm the project ref, never the host, and refuse the production project outright. `seedTargetRefusal()` in `prisma/seedFiles/seed-target.ts` does both and `prisma/seed.ts` calls it: on a Supabase URL it demands that `SEED_TARGET_CONFIRM` equals the project ref, on any other it demands the host, and it refuses the production project whatever the confirmation says.
 
-**Where the guard lives.** `seedTargetRefusal()` and its test (planned until #3409 merges). The ref itself is a project identifier and is kept out of this page.
+**Where the guard lives.** `seedTargetRefusal()` and its test. The ref itself is a project identifier and is kept out of this page.
 
 ## 5. Rehearsal 9 leaves tables without migration history
 
@@ -115,7 +115,7 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 ## 11. Supabase facts met on the way
 
 - **The Free plan allows two active free projects.** Supabase counts them for every organisation you own or administer, so a project in another organisation can use the quota. A paused project does not count (Supabase billing FAQ, "How many free projects can I have?").
-- **A paused project can be restored for 90 days.** Supabase's Project Pausing guide gives a 90-day window to resume a paused Free plan project from the dashboard; after it, only the backup file can be downloaded and restored elsewhere. Read it before depending on the window.
+- **A paused project can be restored from the dashboard for up to one year.** Supabase's Project Pausing guide (updated 22 September 2026, read 12 December 2026) says "You can restore a paused project for up to 1 year after it was paused", and that a Free project is paused after low activity over a 7-day period. An earlier version of this page said 90 days; no current page says that. Read the guide again before depending on the window.
 - **A new project can be handed a server started earlier.** The owner observed that a project's creation time can predate the request that created it. Do not read a creation time as proof that the project is empty; check its catalog.
 - **After the rename maps went, `users` is `"User"`.** The baseline creates `"User"` and `"Account"`, not `users` and `accounts` (`prisma/migrations/0_baseline/migration.sql`; the decision is `docs/decisions/2026-12-11-baseline-drops-maps.md`). Raw SQL, saved queries and Supabase MCP reads written against the old names fail on the migrated database.
 
@@ -146,9 +146,10 @@ Then read each one back: the ref in every Netlify context's pooler user, `/api/h
 - `docs/prisma/08-cutover-rehearsals.md` and `.claude/skills/schema/references/runbook-cutover.md` for the runs and the steps.
 - `docs/deployment/db-split-plan.md` for the split of the two projects.
 - `.claude/skills/schema/references/ci-migrations.md` for the workflow, environments and hooks.
+- `docs/start-here/12-how-the-database-is-built-and-changed.md` for the whole path in one read, and `docs/deployment/database-environment-facts.md` for the vendor facts behind lessons 4 to 8 and 11.
 
 ## Deprecated & Superseded Approaches
 
 - **"Production keeps its project".** The plan of 11 December relied on it for every production setting staying put; the project was recreated instead (lesson 13).
-- **Confirming a seed target by host.** It worked while one project served everything. After the split it cannot tell two projects apart, so it is replaced by the project ref (lesson 4, after the seed fix merges).
+- **Confirming a seed target by host.** It worked while one project served everything. After the split it cannot tell two projects apart, so it is replaced by the project ref (lesson 4).
 - **Describing environment required reviewers as available "on paid plans".** `.claude/skills/schema/references/migration-tooling-framework.md` said so. GitHub restricts them to public repositories on Free, Pro and Team. The line is corrected in the same pull request as this page.
