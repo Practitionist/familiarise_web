@@ -1,10 +1,12 @@
 /**
  * Claude Code PreToolUse hook for the Supabase MCP `execute_sql` tool.
  *
- * One Supabase project serves dev and prod, so every query is a production
- * query. A batch whose every statement is provably read-only runs without a
- * prompt; anything else (or anything this lexer cannot parse) needs the
- * owner's approval. Runs under Node's type stripping: no runtime TS syntax.
+ * A batch whose every statement is provably read-only runs without a prompt on
+ * any project. On familiarise-dev (identified by the call's `project_id`) a
+ * batch of INSERT, UPDATE, DELETE and MERGE statements runs too; DDL and
+ * anything this lexer cannot classify asks. On every other project, and when
+ * `project_id` is missing, every non-read batch asks, and bypass-permissions
+ * mode denies it instead. Runs under Node's type stripping: no runtime TS syntax.
  */
 import { readFileSync } from "node:fs";
 import { z } from "zod";
@@ -20,7 +22,11 @@ export type HookDecision = {
   };
 };
 
+/** The familiarise-dev Supabase project; every other project is treated as production. */
+export const FAMILIARISE_DEV_PROJECT_REF = "nppkaswdajqtzcsmldsu";
+
 const READ_STARTERS = new Set(["select", "with", "show"]);
+const DATA_STARTERS = new Set(["insert", "update", "delete", "merge"]);
 
 // Inside a SELECT/WITH these are the only keywords that write: data-modifying
 // CTEs and SELECT … INTO. Every other write statement fails READ_STARTERS.
@@ -151,8 +157,54 @@ export function stripSql(sql: string): string | null {
   return out;
 }
 
-function classifyStatement(statement: string): string | null {
-  const full = statement.toLowerCase().replace(/\s+/g, " ").trim();
+/**
+ * True when `text` has an INTO that does not follow a real INSERT/MERGE command
+ * head: SELECT … INTO creates a table, and `insert` or `merge` can be a column
+ * label (`SELECT 1 AS merge INTO t`). A head is the statement's first word, the
+ * first word inside a CTE body (`AS (` or `AS [NOT] MATERIALIZED (`), or the
+ * word after the closing `)` of a WITH list's last CTE. Anything else asks.
+ */
+function hasStrayInto(text: string): boolean {
+  const tokens = text.match(/[a-z_][a-z0-9_$]*|\S/g) ?? [];
+  const isCteBody: boolean[] = [];
+  const heads = new Set<number>();
+  let closedCteList = false;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    const prev = tokens[i - 1];
+    const afterCteList = closedCteList;
+    closedCteList = false;
+    if (token === "(") {
+      isCteBody.push(prev === "as" || prev === "materialized");
+    } else if (token === ")") {
+      closedCteList = isCteBody.pop() === true && isCteBody.length === 0;
+    } else if (token === "insert" || token === "merge") {
+      const opensBody =
+        prev === "(" && isCteBody[isCteBody.length - 1] === true;
+      const afterWith = tokens[0] === "with" && afterCteList;
+      if (i === 0 || opensBody || afterWith) heads.add(i);
+    } else if (token === "into" && !heads.has(i - 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Why `statement` is not a read, or null when it is one. With `dataWrites`,
+ * INSERT, UPDATE, DELETE and MERGE count as allowed; DDL, SELECT … INTO, row
+ * locks and mutating calls still do not.
+ */
+function classifyStatement(
+  statement: string,
+  dataWrites: boolean,
+): string | null {
+  let full = statement.toLowerCase().replace(/\s+/g, " ").trim();
+  // An INSERT target such as `public.t (a)` is a table, not a schema-qualified call.
+  full = full.replace(
+    new RegExp(`\\binsert into ${NAME}(?:\\s*\\.\\s*${NAME})?`, "g"),
+    "insert into x",
+  );
   // Keyword checks must not see quoted names such as a column called "update".
   let text = full.replace(/"[^"]*"/g, " quoted_ident ");
   // EXPLAIN ANALYZE executes its statement, so classify what it wraps.
@@ -160,14 +212,19 @@ function classifyStatement(statement: string): string | null {
     /^explain\s*(\([^)]*\)\s*)?((analyze|analyse|verbose)\s+)*/.exec(text);
   if (explain) text = text.slice(explain[0].length);
   const first = /^\(*\s*([a-z_]+)/.exec(text)?.[1] ?? "";
-  if (!READ_STARTERS.has(first)) {
+  const dataStatement = dataWrites && DATA_STARTERS.has(first);
+  if (!READ_STARTERS.has(first) && !dataStatement) {
     const kind = first ? first.toUpperCase() : "unparsed statement";
     return explain ? `EXPLAIN ${kind}` : kind;
   }
   if (/\bfor (no key |key )?(update|share)\b/.test(text))
     return "row lock (FOR UPDATE/SHARE)";
   const words = text.match(/[a-z_][a-z0-9_$]*/g) ?? [];
-  const write = words.find((w) => WRITE_WORDS.has(w));
+  const write = dataWrites
+    ? hasStrayInto(text)
+      ? "into"
+      : undefined
+    : words.find((w) => WRITE_WORDS.has(w));
   if (write === "into") return "SELECT … INTO";
   if (write) {
     return first === "with"
@@ -187,8 +244,14 @@ function classifyStatement(statement: string): string | null {
   return null;
 }
 
-/** Read-only only when every statement in the batch is provably a read. */
-export function classifySql(sql: unknown): SqlClassification {
+/**
+ * Read-only only when every statement in the batch is provably a read. With
+ * `dataWrites`, a batch of reads and plain data writes also passes.
+ */
+export function classifySql(
+  sql: unknown,
+  dataWrites = false,
+): SqlClassification {
   if (typeof sql !== "string" || sql.trim() === "") {
     return { readOnly: false, reason: "empty or missing query" };
   }
@@ -203,7 +266,7 @@ export function classifySql(sql: unknown): SqlClassification {
   if (statements.length === 0)
     return { readOnly: false, reason: "no SQL statement" };
   const writes = statements
-    .map(classifyStatement)
+    .map((statement) => classifyStatement(statement, dataWrites))
     .filter((w): w is string => w !== null);
   if (writes.length > 0)
     return { readOnly: false, reason: [...new Set(writes)].join(", ") };
@@ -212,7 +275,10 @@ export function classifySql(sql: unknown): SqlClassification {
 
 const HookInput = z.object({
   permission_mode: z.string().optional(),
-  tool_input: z.object({ query: z.unknown().optional() }),
+  tool_input: z.object({
+    query: z.unknown().optional(),
+    project_id: z.unknown().optional(),
+  }),
 });
 
 /**
@@ -221,9 +287,10 @@ const HookInput = z.object({
  */
 export function decide(input: unknown): HookDecision {
   const payload = HookInput.safeParse(input);
-  const verdict: SqlClassification = payload.success
-    ? classifySql(payload.data.tool_input.query)
-    : { readOnly: false, reason: "unreadable hook input" };
+  const query = payload.success ? payload.data.tool_input.query : undefined;
+  const onDev =
+    payload.success &&
+    payload.data.tool_input.project_id === FAMILIARISE_DEV_PROJECT_REF;
   const answer = (
     permissionDecision: "allow" | "ask" | "deny",
     permissionDecisionReason: string,
@@ -234,13 +301,28 @@ export function decide(input: unknown): HookDecision {
       permissionDecisionReason,
     },
   });
-  if (verdict.readOnly) {
+  const reads: SqlClassification = payload.success
+    ? classifySql(query)
+    : { readOnly: false, reason: "unreadable hook input" };
+  if (reads.readOnly) {
     return answer(
       "allow",
-      `Read-only batch of ${verdict.statements} statement(s).`,
+      `Read-only batch of ${reads.statements} statement(s).`,
     );
   }
-  const what = `Supabase execute_sql: ${verdict.reason}. This runs against the shared dev+prod database.`;
+  if (onDev) {
+    const data = classifySql(query, true);
+    if (data.readOnly) {
+      return answer(
+        "allow",
+        `Data-only batch of ${data.statements} statement(s) on familiarise-dev.`,
+      );
+    }
+  }
+  const where = onDev
+    ? "familiarise-dev, where only data writes run without a prompt"
+    : "a project other than familiarise-dev (production, unknown, or no project_id), where only reads run without a prompt";
+  const what = `Supabase execute_sql: ${reads.reason}. This runs against ${where}.`;
   if (payload.success && payload.data.permission_mode === "bypassPermissions") {
     return answer(
       "deny",
