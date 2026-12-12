@@ -44,7 +44,7 @@ export function localDatabasePlan(
   return again ? { refusal: again } : { refusal: null, name, url };
 }
 
-function run(bin: string, args: string[], env: NodeJS.ProcessEnv): number {
+function run(bin: string, args: string[], env: Record<string, string>): number {
   const root = path.join(__dirname, "..", "..");
   const result = spawnSync(path.join(root, "node_modules", ".bin", bin), args, {
     cwd: root,
