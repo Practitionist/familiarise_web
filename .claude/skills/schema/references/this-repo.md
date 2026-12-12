@@ -37,12 +37,14 @@ so the code already running ignores it. A contract migration (a folder ending
 `_contract`) removes or narrows, and ships only after every running copy of the
 code has stopped using what it removes (`references/ci-migrations.md`).
 
-The second is that **a write to either project waits for the owner**. Supabase
-MCP reads run freely; every MCP write or DDL needs the owner's approval in the
+The second is that **a write to production, and any DDL, waits for the owner**.
+Supabase MCP reads run freely on both projects, and data writes (`INSERT`,
+`UPDATE`, `DELETE`, `MERGE`) run freely on familiarise-dev. Every write on
+familiarise-prod and every DDL statement needs the owner's approval in the
 session, and MCP DDL is only for an owner-approved emergency, written as a
 migration in the same pull request (rules in `prisma/AGENTS.md`). In Claude Code
 only, the `.claude/hooks/supabase-sql-gate.ts` hook enforces this for
-`execute_sql`, and `permissions.ask` rules in `.claude/settings.json` cover the
+`execute_sql` by the call's `project_id`, and `permissions.ask` rules in `.claude/settings.json` cover the
 migration, branch, project and edge-function tools; other agents follow the
 prose. The seed is for the dev project only. Before you seed, check the project
 ref in `DATABASE_URL` yourself: `prisma/seed.ts` confirms only the host, and
