@@ -32,7 +32,7 @@ import {
   handRefundPaidSchema,
   topUpDoorKey,
 } from "@/lib/payments/operations/top-up-record";
-import { classEnrolmentFrom } from "./class-enrolment";
+import { classSessionsSold } from "./class-enrolment";
 import { HOST_ATTRIBUTED_OUTCOMES } from "./session-outcome";
 import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
 import { isNegativeMoneyOutcome, missedAt } from "./misses";
@@ -163,20 +163,18 @@ function sessionsSoldAt(args: {
   sessionsPurchased?: number | null;
 }): number {
   if (args.sessionsPurchased) return args.sessionsPurchased;
-  const enrolment = classEnrolmentFrom({
-    pricePaise: 0,
-    N: args.N,
-    lateJoinUntilSession: null,
-    // The ledger does not read when a miss settled, so each counts as still owed.
-    sessions: args.occurrences.map((o) => ({
+  // The plan's sessions less those begun by then, placed or not, as checkout sold before it stored the count.
+  const { started } = classSessionsSold(
+    args.occurrences.map((o) => ({
       ...o,
       hostCancelledAt: o.hostCancelledAt ?? null,
       voidedAt: o.voidedAt ?? null,
       seatsSettledAt: null,
     })),
-    now: args.joinedAt,
-  });
-  const sold = enrolment.state === "unscheduled" ? 0 : enrolment.remaining;
+    args.joinedAt,
+  );
+  const sold =
+    args.occurrences.length === 0 ? 0 : Math.max(0, args.N - started);
   return sold || args.N || 1;
 }
 

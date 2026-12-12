@@ -2,6 +2,7 @@ import {
   classEnrolmentClosesAt,
   classEnrolmentFrom,
   sessionsBoughtLabel,
+  type EnrolmentSession,
 } from "@/lib/booking/class-enrolment";
 
 const HOUR = 3_600_000;
@@ -10,7 +11,7 @@ const session = (
   ordinal: number,
   hours: number,
   completionStatus = "SCHEDULED",
-) => ({
+): EnrolmentSession => ({
   ordinal,
   startsAt: new Date(t0 + hours * HOUR),
   completionStatus,
@@ -54,7 +55,7 @@ describe("classEnrolmentClosesAt", () => {
 describe("what a seat bought after a host-cancelled session is sold", () => {
   // Four sessions a day apart; session 1 held, the buyer joins before session 2.
   const now = new Date(t0 + HOUR * 2);
-  const enrol = (sessions: ReturnType<typeof session>[]) =>
+  const enrol = (sessions: EnrolmentSession[]) =>
     classEnrolmentFrom({
       pricePaise: 400_000,
       N: 4,
