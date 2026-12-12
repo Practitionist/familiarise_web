@@ -1,8 +1,6 @@
 /**
- * The administrator-set payout controls: the stop switch, the automatic-approval
- * limit and the three caps. One fixed row, read through the caller's
- * transaction; a missing row reads as the starting values, and a read error
- * propagates, so a payout never moves on a control it could not read.
+ * The administrator-set payout controls, one row read through the caller's transaction: a missing row
+ * reads as the starting values, and a read error propagates, so no payout moves on an unread control.
  */
 import { PayoutStatus, type Prisma } from "@prisma/client";
 
@@ -108,9 +106,8 @@ export function istDayWindow(now: Date): { start: Date; end: Date } {
 }
 
 /**
- * Money first sent on the expert rail in `now`'s IST day, by the first-submission
- * date a retry never moves, plus payouts claimed and not yet staged. A failed
- * submission sent nothing, so it does not count.
+ * Money first sent on the expert rail in `now`'s IST day, by the first-submission date a retry never
+ * moves, plus payouts claimed and not yet staged; a failed submission sent nothing and does not count.
  */
 export async function sentTodayPaise(
   db: Pick<Tx, "expertPayout">,
@@ -295,9 +292,8 @@ export async function resumeExpertPayouts(
 }
 
 /**
- * Lets one approved, unsent expert payout go out over both daily caps, recording
- * who and when. The stop switch, a pause and the live-payouts flag still hold it,
- * and its amount still counts toward the day's totals.
+ * Lets one approved, unsent expert payout go over both daily caps, recording who and when; the stop
+ * switch, a pause and the live flag still hold it, and its amount still counts toward the day.
  */
 export async function bypassDailyPayoutCaps(
   tx: Pick<Tx, "expertPayout">,

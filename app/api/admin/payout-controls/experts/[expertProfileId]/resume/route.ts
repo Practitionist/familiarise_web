@@ -1,7 +1,6 @@
 /**
- * POST /api/admin/payout-controls/experts/[expertProfileId]/resume — an admin lifts an
- * expert's pause: approved payouts go on the next run and what accrued is paid by the next
- * batch or "Get paid now". Fresh sign-in, a reason and one ops log row.
+ * POST …/experts/[expertProfileId]/resume — an admin lifts an expert's pause; the next run and batch pay
+ * what waited. Fresh sign-in, a reason and one ops log row.
  */
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";

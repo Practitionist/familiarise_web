@@ -560,10 +560,8 @@ function resolveMintedPayoutCreator(
 }
 
 /**
- * Mints one payout from the expert's READY earnings under the stored controls:
- * whole earnings, oldest first, up to the cap per payout; approved without a
- * person only when no risk gate holds it. Throws while payouts are stopped or
- * the expert is paused.
+ * Mints one payout from the expert's oldest READY earnings up to the cap per payout, approved without a
+ * person only when no risk gate holds it; throws while payouts are stopped or the expert is paused.
  */
 async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
   id: string;

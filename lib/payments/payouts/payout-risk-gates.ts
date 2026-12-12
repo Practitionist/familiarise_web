@@ -1,8 +1,6 @@
 /**
- * The risk gates a minted expert payout passes before it is approved without a
- * person. Each gate that holds is recorded on the payout, in this order; a payout
- * any gate holds is minted PENDING. The facts are read through the mint's own
- * transaction.
+ * The risk gates a minted expert payout passes to be approved without a person; each one that holds is
+ * recorded on the payout in this order, and a payout any gate holds is minted PENDING.
  */
 import { PayoutHoldGate, PayoutStatus } from "@prisma/client";
 
@@ -69,10 +67,8 @@ export async function readCompletedPayoutFacts(
 }
 
 /**
- * The earnings one payout takes under the cap per payout, oldest first: the
- * longest prefix that fits. When that prefix is below the payout minimum, the
- * next earning is taken too and the payout is above the cap, so a person
- * decides it; the rest wait for a later payout.
+ * The earnings one payout takes under the cap per payout: the longest oldest-first prefix that fits, or,
+ * when that is below the payout minimum, one earning more, so the payout is over the cap and a person decides.
  */
 export function earningsWithinPayoutCap<E extends { netPaise: number }>(
   oldestFirst: readonly E[],

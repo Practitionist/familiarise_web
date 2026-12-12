@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-// #1771 row 6 — the free instant payout: flag gate, the approval limit, once per
+// The free instant payout: flag gate, the approval limit, once per
 // IST day, and a READY row claimed by exactly one of instant and Monday batch.
 
 type Earning = {

@@ -1,7 +1,6 @@
 /**
- * POST /api/admin/payout-controls/resume — an admin lifts the stop: the next batch mints
- * and the next run sends the approved payouts that waited. Fresh sign-in, a reason and
- * one ops log row.
+ * POST /api/admin/payout-controls/resume — an admin lifts the stop switch; the next batch and run go on.
+ * Fresh sign-in, a reason and one ops log row.
  */
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import {

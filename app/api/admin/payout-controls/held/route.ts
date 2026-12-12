@@ -1,6 +1,6 @@
 /**
- * GET /api/admin/payout-controls/held — PENDING expert payouts a risk gate held for a
- * person, newest first, with the gates that held each. Staff and admins read it.
+ * GET /api/admin/payout-controls/held — PENDING expert payouts a risk gate held, newest first, with
+ * their gates; staff and admins read it.
  */
 import { NextRequest, NextResponse } from "next/server";
 

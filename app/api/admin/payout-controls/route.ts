@@ -1,8 +1,6 @@
 /**
- * GET   /api/admin/payout-controls — the stored payout controls, today's money sent on
- *       the expert rail and the paused experts; staff and admins read it.
- * PATCH /api/admin/payout-controls — an admin changes the automatic-approval limit or a
- *       cap (null switches a cap off): fresh sign-in, a reason, one ops log row.
+ * GET reads the payout controls, today's money sent and the paused experts (staff and admins);
+ * PATCH changes the limit or a cap (null is no cap): admins, fresh sign-in, a reason, one ops log row.
  */
 import { NextResponse } from "next/server";
 

@@ -1,8 +1,6 @@
 /**
- * POST /api/admin/payout-controls/experts/[expertProfileId]/pause — an admin pauses one
- * expert's payouts: none is minted, approved or sent; open ones stay where they are and
- * earnings keep accruing. No fresh sign-in, so the brake is never slowed; a reason and
- * one ops log row.
+ * POST …/experts/[expertProfileId]/pause — an admin pauses one expert's payouts: none is minted, approved or sent,
+ * and nothing is rejected. No fresh sign-in, so the brake is never slowed; a reason and one ops log row.
  */
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";

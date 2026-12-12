@@ -1,7 +1,6 @@
 /**
- * POST /api/admin/payout-controls/stop — an admin stops payouts on both rails: nothing is
- * minted and no approved payout is sent until resumed; nothing is rejected. No fresh
- * sign-in, so the brake is never slowed; a reason and one ops log row.
+ * POST /api/admin/payout-controls/stop — an admin stops minting and sending on both rails; nothing is
+ * rejected. No fresh sign-in, so the brake is never slowed; a reason and one ops log row.
  */
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import {

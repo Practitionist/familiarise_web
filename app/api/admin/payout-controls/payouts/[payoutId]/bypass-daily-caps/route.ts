@@ -1,8 +1,6 @@
 /**
- * POST /api/admin/payout-controls/payouts/[payoutId]/bypass-daily-caps — an admin lets one
- * approved expert payout go out over both daily caps on the next run. The stop switch, a
- * pause and the live-payouts flag still hold it. Fresh sign-in, a reason, one ops log row,
- * and who and when on the payout.
+ * POST …/payouts/[payoutId]/bypass-daily-caps — an admin lets one approved payout go over both daily caps;
+ * the stop switch, a pause and the live flag still hold it. Fresh sign-in, a reason, one ops log row.
  */
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
