@@ -12,6 +12,7 @@ it("lists a capture from 40 days ago and none from the last five minutes", () =>
     status: { in: ["PENDING", "FAILED"] },
     gatewayPaymentId: { not: null },
     capturedAt: { lt: new Date("2026-12-12T09:55:00Z") },
+    captureRefundedAt: null,
   });
   expect(where.capturedAt).not.toHaveProperty("gte");
 });

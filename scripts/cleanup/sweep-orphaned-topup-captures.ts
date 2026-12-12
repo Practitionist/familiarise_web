@@ -33,6 +33,8 @@ export interface TopupCaptureSweepResult {
   stillFailing: number;
   /** Captures whose amount or order differs from the top-up's: never credited, listed in one alert per run. */
   mismatched: number;
+  /** Mismatches Razorpay now reports refunded in full, closed in this run and never read again. */
+  closed: number;
   /** Rows whose polling cursor could not be moved; the run still needs attention. */
   cursorFailures: number;
   errors: string[];
@@ -61,6 +63,7 @@ function orphanedTopupCaptureWhere(
     status: { in: ["PENDING", "FAILED"] },
     gatewayPaymentId: { not: null },
     capturedAt: { lt: captureBefore, gte: tooOld },
+    captureRefundedAt: null,
   };
 }
 
@@ -145,6 +148,7 @@ async function sweepOrphanedTopupCapturesUnlocked(
 
   const errors: string[] = [];
   const mismatches: string[] = [];
+  const closed: string[] = [];
   let scanned = 0;
   let recredited = 0;
   let stillFailing = 0;
@@ -169,9 +173,9 @@ async function sweepOrphanedTopupCapturesUnlocked(
       }
       const mismatch = captureMismatch(t, capture);
       if (mismatch) {
-        mismatches.push(
-          `${t.clientIdempotencyKey} (payment ${t.gatewayPaymentId}): ${mismatch}`,
-        );
+        const line = `${t.clientIdempotencyKey} (payment ${t.gatewayPaymentId}): ${mismatch}`;
+        if (capture.status !== "refunded") mismatches.push(line);
+        else if (await closeRefundedMismatch(t)) closed.push(line);
         continue;
       }
       const result = await confirmTopUp(prisma, {
@@ -198,13 +202,14 @@ async function sweepOrphanedTopupCapturesUnlocked(
     }
   }
 
-  reportMismatches(mismatches);
+  reportMismatches(mismatches, closed);
   return {
     success: true,
     scanned,
     recredited,
     stillFailing,
     mismatched: mismatches.length,
+    closed: closed.length,
     cursorFailures,
     errors: [...errors, ...mismatches],
   };
@@ -223,18 +228,35 @@ async function stampRead(id: string, errors: string[]): Promise<boolean> {
   }
 }
 
-/** One alert per run naming every top-up whose capture cannot be credited; ops refunds them by hand. */
-function reportMismatches(mismatches: string[]): void {
-  if (mismatches.length === 0) return;
+/** Closes a mismatch whose capture went back to the card in full; false when another run closed or confirmed it first. */
+async function closeRefundedMismatch(t: {
+  id: string;
+  gatewayPaymentId: string | null;
+}): Promise<boolean> {
+  const { count } = await prisma.walletTopUp.updateMany({
+    where: {
+      id: t.id,
+      status: { in: ["PENDING", "FAILED"] },
+      gatewayPaymentId: t.gatewayPaymentId,
+      captureRefundedAt: null,
+    },
+    data: { captureRefundedAt: new Date() },
+  });
+  return count === 1;
+}
+
+/** One alert per run naming every top-up whose capture cannot be credited, and every one closed as refunded. */
+function reportMismatches(mismatches: string[], closed: string[]): void {
+  if (mismatches.length === 0 && closed.length === 0) return;
   reportSentryMessage(
-    `sweep-orphaned-topup-captures: ${mismatches.length} captured top-up(s) do not match their order or amount and were not credited`,
+    `sweep-orphaned-topup-captures: ${mismatches.length} captured top-up(s) do not match their order or amount and were not credited; ${closed.length} closed as refunded in full`,
     {
       subsystem: "jobs",
       op: "sweep-orphaned-topup-captures",
       level: "error",
       expected: false,
       fingerprint: ["sweep-orphaned-topup-captures", "capture-mismatch"],
-      extra: { mismatches },
+      extra: { mismatches, closed },
     },
   );
 }

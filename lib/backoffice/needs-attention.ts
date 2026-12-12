@@ -430,7 +430,7 @@ const SOURCES: readonly AttentionSource[] = [
     key: "uncreditedTopUps",
     label: "Top-ups captured but never credited",
     money: true,
-    note: "The sweep credits a top-up only when Razorpay's payment matches its order and amount, retrying for 30 days. A mismatch is never credited: refund the capture at Razorpay by hand (docs/finance/70-operations/05-money-runbooks.md).",
+    note: "The sweep credits a top-up only when Razorpay's payment matches its order and amount, retrying for 30 days. A mismatch is never credited: refund the capture at Razorpay by hand (docs/finance/70-operations/05-money-runbooks.md); a sweep run within those 30 days that reads it refunded in full closes it, and it leaves this list.",
     read: async (now) => {
       const where = uncreditedTopUpWhere(now);
       const { rows, total } = await windowOf(

@@ -11,7 +11,10 @@
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    walletTopUp: { findMany: jest.fn() },
+    walletTopUp: {
+      findMany: jest.fn(),
+      updateMany: jest.fn(async () => ({ count: 1 })),
+    },
     $executeRaw: jest.fn(async () => 1),
   },
 }));
@@ -264,5 +267,44 @@ describe("a capture is credited only as Razorpay recorded it", () => {
     const r = await sweepOrphanedTopupCaptures();
 
     expect(r).toMatchObject({ recredited: 1, cursorFailures: 1 });
+  });
+});
+
+describe("a mismatch Razorpay reports refunded in full", () => {
+  const mockUpdateMany = (
+    prisma as unknown as { walletTopUp: { updateMany: jest.Mock } }
+  ).walletTopUp.updateMany;
+
+  it("is closed once, never credited, and noted in the run's one alert", async () => {
+    mockFindMany.mockResolvedValue([orphan({ id: "row_1" })]);
+    mockReadCapture.mockResolvedValue({
+      status: "refunded",
+      amountPaise: 5000,
+      orderId: "order_1",
+    });
+
+    const r = await sweepOrphanedTopupCaptures();
+
+    expect(mockConfirm).not.toHaveBeenCalled();
+    expect(mockUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: "row_1",
+        status: { in: ["PENDING", "FAILED"] },
+        gatewayPaymentId: "pay_1",
+        captureRefundedAt: null,
+      },
+      data: { captureRefundedAt: expect.any(Date) },
+    });
+    expect(r).toMatchObject({ closed: 1, mismatched: 0, recredited: 0 });
+    expect(mockReport).toHaveBeenCalledTimes(1);
+    expect(mockReport.mock.calls[0][1].extra.closed).toEqual([
+      expect.stringContaining("we_1"),
+    ]);
+  });
+
+  it("is never read again", async () => {
+    mockFindMany.mockResolvedValue([]);
+    await sweepOrphanedTopupCaptures();
+    expect(mockFindMany.mock.calls[0][0].where.captureRefundedAt).toBeNull();
   });
 });
