@@ -1972,6 +1972,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           lateCaptures: r.lateCaptures,
           capturedOutsideWindow: r.capturedOutsideWindow,
           heldForRefund: r.heldForRefund,
+          handRefunded: r.handRefunded,
           newFailures: r.newFailures,
           repeatFailures: r.repeatFailures,
           heldFailures: r.heldFailures,
@@ -1983,7 +1984,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           r.retiredCount > 0 ||
           r.lateCaptures.length > 0 ||
           r.capturedOutsideWindow.length > 0 ||
-          r.heldForRefund.length > 0,
+          r.heldForRefund.length > 0 ||
+          r.handRefunded.length > 0,
         failureMessage: "Failed to reconcile payment status",
       }),
   },
