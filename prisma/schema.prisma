@@ -1724,6 +1724,9 @@ model WalletTopUp {
   // ledger-post rollback; the cleanup cron skips capturedAt-set rows and the
   // sweep-orphaned-topup-captures reconciler re-credits them.
   capturedAt  DateTime? @db.Timestamptz(3)
+  /// When Razorpay reported a capture this top-up never credited as refunded in full; the
+  /// orphaned-captures sweep and Stuck work stop at it.
+  captureRefundedAt DateTime? @db.Timestamptz(3)
 
   // Polling progress is separate from business modification and aging.
   lastReconciledAt DateTime? @db.Timestamptz(3)
