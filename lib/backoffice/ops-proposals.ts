@@ -83,11 +83,14 @@ export const PROPOSAL_SELECT = {
   proposedById: true,
   status: true,
   expiresAt: true,
+  amountPaise: true,
 } as const;
 
-export type ClaimedProposal = Prisma.OpsActionProposalGetPayload<{
-  select: typeof PROPOSAL_SELECT;
-}>;
+/** The money extension reads `amountPaise` as a number; null when the amount was unbounded. */
+export type ClaimedProposal = Omit<
+  Prisma.OpsActionProposalGetPayload<{ select: typeof PROPOSAL_SELECT }>,
+  "amountPaise"
+> & { amountPaise: number | null };
 
 /**
  * CASes a live PROPOSED row to APPROVED or REJECTED. Only a different ADMIN may
