@@ -63,12 +63,12 @@ describe("refusal titles", () => {
     expect(
       codedRefusalToast(
         "EXPERT_RESCHEDULE_CAP",
-        "You've already rescheduled this booking 2 times.",
+        "You've already moved this session 2 times.",
         "Couldn't request a reschedule",
       ),
     ).toEqual({
-      title: "No reschedules left on this booking",
-      description: "You've already rescheduled this booking 2 times.",
+      title: "No moves left for this session",
+      description: "You've already moved this session 2 times.",
     });
   });
 
@@ -87,7 +87,10 @@ describe("refusal titles", () => {
 
   it("EXPERT_RESCHEDULE_CAP says the recommended cancel is recorded on the reliability record", () => {
     expect(expertRescheduleCapMessage("booking")).toBe(
-      "You've already rescheduled this booking 2 times. If the time no longer works, cancel it: the client is refunded for every session not yet held. Cancelling a confirmed booking, free or paid, is recorded on your reliability record. Only you and our team see it.",
+      "You've already moved this session 2 times. If the time no longer works, cancel it: the client is refunded for every session not yet held. Cancelling a confirmed booking, free or paid, is recorded on your reliability record. Only you and our team see it.",
+    );
+    expect(expertRescheduleCapMessage("plan")).toBe(
+      `You've already moved this session 2 times. If its time no longer works, use "I can't make this session" on it: the session goes back to the learner's plan.`,
     );
     expect(expertRescheduleCapMessage("trial")).toMatch(
       /^You've already moved this trial once\. .*the learner gets a full refund\. .*reliability record/,
