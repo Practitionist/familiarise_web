@@ -10,19 +10,14 @@ ALTER TABLE "ExpertPayout" ADD COLUMN "holdGates" "PayoutHoldGate"[] DEFAULT ARR
 ADD COLUMN "dailyCapBypassedAt" TIMESTAMPTZ(3),
 ADD COLUMN "dailyCapBypassedBy" TEXT;
 
--- The column adds above already hold this table's lock, so the checks and the index scan it under that lock.
--- A payout a gate held is approved only by a person.
--- squawk-ignore constraint-missing-not-valid
+-- A payout a gate held is approved only by a person; automatic approval needs a recorded, empty gate list.
+-- Added NOT VALID here and validated in the next folder.
 ALTER TABLE "ExpertPayout" ADD CONSTRAINT "expert_payout_held_never_auto_approved"
-  CHECK (cardinality("holdGates") = 0 OR "approvedBy" IS DISTINCT FROM 'SYSTEM_AUTO_APPROVE');
+  CHECK ("approvedBy" IS DISTINCT FROM 'SYSTEM_AUTO_APPROVE' OR ("holdGates" IS NOT NULL AND cardinality("holdGates") = 0)) NOT VALID;
 
 -- A bypass of the daily caps names who made it.
--- squawk-ignore constraint-missing-not-valid
 ALTER TABLE "ExpertPayout" ADD CONSTRAINT "expert_payout_daily_cap_bypass_recorded"
-  CHECK (("dailyCapBypassedAt" IS NULL) = ("dailyCapBypassedBy" IS NULL));
-
--- squawk-ignore require-concurrent-index-creation
-CREATE INDEX "ExpertPayout_tdsDeductedAt_idx" ON "ExpertPayout"("tdsDeductedAt");
+  CHECK (("dailyCapBypassedAt" IS NULL) = ("dailyCapBypassedBy" IS NULL)) NOT VALID;
 
 ALTER TABLE "ExpertProfile" ADD COLUMN "payoutsPausedAt" TIMESTAMPTZ(3);
 

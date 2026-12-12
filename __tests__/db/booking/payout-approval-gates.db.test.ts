@@ -377,6 +377,60 @@ describe("the risk gates at mint", () => {
   });
 });
 
+describe("the database's own rules, NULL included", () => {
+  it("automatic approval needs a recorded, empty gate list: a NULL list is refused, an empty one is not", async () => {
+    const cp = await seedExpert();
+    await earning(cp, 1_800);
+    const held = await mint(cp);
+    await expect(
+      prisma.$executeRaw`UPDATE "ExpertPayout" SET "holdGates" = NULL, status = 'APPROVED', "approvedBy" = 'SYSTEM_AUTO_APPROVE' WHERE id = ${held.id}`,
+    ).rejects.toThrow(/expert_payout_held_never_auto_approved/);
+    await expect(
+      prisma.$executeRaw`UPDATE "ExpertPayout" SET "holdGates" = '{}', status = 'APPROVED', "approvedBy" = 'SYSTEM_AUTO_APPROVE' WHERE id = ${held.id}`,
+    ).resolves.toBe(1);
+  });
+
+  it("a daily-cap bypass without who made it is refused", async () => {
+    const cp = await seedExpert();
+    await earning(cp, 1_800);
+    const payout = await mint(cp);
+    await expect(
+      prisma.$executeRaw`UPDATE "ExpertPayout" SET "dailyCapBypassedAt" = now() WHERE id = ${payout.id}`,
+    ).rejects.toThrow(/expert_payout_daily_cap_bypass_recorded/);
+    await expect(
+      prisma.$executeRaw`UPDATE "ExpertPayout" SET "dailyCapBypassedBy" = 'admin_dbtier' WHERE id = ${payout.id}`,
+    ).rejects.toThrow(/expert_payout_daily_cap_bypass_recorded/);
+  });
+
+  it("the controls' bounds: every cap NULL is allowed, and each bound refuses its breach", async () => {
+    const write = (over: Partial<typeof SETTINGS>) => setControls(over);
+    await expect(
+      write({
+        autoApproveLimitPaise: rupees(1_00_000),
+        perPayoutCapPaise: null,
+        platformDailyCapPaise: null,
+        expertDailyCapPaise: null,
+      }),
+    ).resolves.toBeUndefined();
+    for (const breach of [
+      { perPayoutCapPaise: 24_999, autoApproveLimitPaise: 0 },
+      { platformDailyCapPaise: 24_999 },
+      { expertDailyCapPaise: 24_999 },
+      { autoApproveLimitPaise: rupees(5_001) },
+      { expertDailyCapPaise: rupees(4_999) },
+      { platformDailyCapPaise: rupees(4_999) },
+      { autoApproveLimitPaise: -1 },
+    ]) {
+      await expect(write(breach)).rejects.toThrow(
+        /platform_payout_config_amounts/,
+      );
+    }
+    await expect(
+      prisma.$executeRaw`INSERT INTO "PlatformPayoutConfig" ("id", "payoutsStopped", "autoApproveLimitPaise", "updatedAt") VALUES ('another', false, 0, now())`,
+    ).rejects.toThrow(/platform_payout_config_singleton/);
+  });
+});
+
 describe("the cap per payout", () => {
   it("cap ₹5,000 mints ₹4,500 from earnings of ₹3,000, ₹1,500 and ₹1,000, leaving ₹1,000 READY for the next window, reported once", async () => {
     const cp = await seedExpert();
