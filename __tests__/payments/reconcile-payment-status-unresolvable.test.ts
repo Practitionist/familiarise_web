@@ -37,6 +37,11 @@ jest.mock("../../lib/prisma", () => ({
     $queryRaw: jest.fn().mockResolvedValue([]),
     payment: {
       findMany: jest.fn(),
+      // A row another door moved first: already confirmed.
+      findUnique: jest.fn().mockResolvedValue({
+        paymentStatus: "SUCCEEDED",
+        capturedAt: new Date(),
+      }),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     // #1822 Q-4 — the unresolvable-row report is now deduped via a
@@ -495,6 +500,7 @@ describe("reconcile-payment-status — SUCCEEDED routes through routeCapturedPay
       gatewayPaymentId: "pay_1905",
       notes: { appointmentId: "appt-1905", expertProfileId: "cp-1" },
       amountPaise: 50000,
+      refundedAtGatewayPaise: 0,
       captureTime: { kind: "payment_started", decidesLate: true },
     });
     expect(prisma.payment.updateMany).not.toHaveBeenCalled();
@@ -654,6 +660,7 @@ describe("reconcile-payment-status — rows decide, and a bare 400 is not an unk
       gatewayPaymentId: "pay_side_1",
       notes: { type: "overage_member" },
       amountPaise: 12950,
+      refundedAtGatewayPaise: 0,
       captureTime: {
         kind: "payment_started",
         at: new Date(1_764_000_000 * 1000),

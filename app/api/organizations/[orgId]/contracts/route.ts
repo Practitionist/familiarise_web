@@ -246,7 +246,7 @@ export async function POST(
     await tx.orgAuditLog.create({
       data: {
         organizationId: orgId,
-        actorMembershipId: access.member.id,
+        actorOrgMembershipId: access.member.id,
         category: "CONTRACT",
         action: AUDIT_ACTIONS.CONTRACT.CONTRACT_CREATED,
         description: `Contract created, effective from ${formatAuditDate(body.effectiveFrom)}`,

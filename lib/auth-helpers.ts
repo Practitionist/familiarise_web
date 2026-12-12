@@ -1,6 +1,6 @@
 import { lookupSession } from "@/lib/auth-session-lookup";
-import { headers } from "next/headers";
-import { NextResponse } from "next/server";
+import { headers } from "next/headers.js";
+import { NextResponse } from "next/server.js";
 import { sessionLookupFailedResponse } from "@/lib/auth/session-lookup-error";
 import { EXPECTED_USER_HEADER } from "@/lib/auth/identity-header";
 import { needsOperatorTwoFactor } from "@/lib/auth/qa-accounts";
@@ -18,7 +18,7 @@ import { Prisma } from "@prisma/client";
 import type {
   FundingSource,
   Organization,
-  Membership,
+  OrgMembership,
   PlatformRole,
 } from "@prisma/client";
 import {
@@ -202,7 +202,7 @@ async function hasOrgEventAccess(
   organizationId: string | null | undefined,
 ): Promise<boolean> {
   if (!organizationId) return false;
-  const member = await prisma.membership.findUnique({
+  const member = await prisma.orgMembership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
     select: {
       status: true,
@@ -355,7 +355,7 @@ export async function authorizeEventAccess(
 
 export type OrgAccessGrant = {
   session: Session;
-  member: Membership;
+  member: OrgMembership;
   org: Organization;
 };
 
@@ -387,7 +387,7 @@ const findOrganizationWithBilling = renderMemo((organizationId: string) =>
 );
 
 const findMembership = renderMemo((userId: string, organizationId: string) =>
-  prisma.membership.findUnique({
+  prisma.orgMembership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
   }),
 );
@@ -476,7 +476,7 @@ function checkOrgCapabilityGates(
 }
 
 function checkMemberPermissionGate(
-  member: Membership | null,
+  member: OrgMembership | null,
   opts: OrgCapabilityGate,
 ): NextResponse | null {
   if (!member) {
@@ -513,7 +513,7 @@ function checkMemberPermissionGate(
 }
 
 /**
- * Require that the session user is an active Membership of the specified
+ * Require that the session user is an active OrgMembership of the specified
  * organization, holding `opts.permission` when set, and enforce capability
  * and funding-source gates. A platform ADMIN gets a read-only OWNER stub on
  * `readOnly` gates and a 403 on every other gate; admin writes go through
@@ -550,7 +550,7 @@ export async function requireOrgAccess(
       };
     }
     setSentryOrgContext({ orgId: org.id, orgRole: "ADMIN" });
-    const stub: Membership = {
+    const stub: OrgMembership = {
       id: `__admin_stub_${userId}`,
       userId,
       organizationId: org.id,
@@ -577,7 +577,7 @@ export async function requireOrgAccess(
   setSentryOrgContext({
     orgId: org.id,
     orgRole: member!.role,
-    membershipId: member!.id,
+    orgMembershipId: member!.id,
   });
 
   return { session: auth.session, member: member!, org };
@@ -659,16 +659,16 @@ export async function resolveHostOrgMembership(
   userId: string,
   eventType: EventType,
   eventId: string,
-): Promise<{ organizationId: string; membershipId: string } | null> {
+): Promise<{ organizationId: string; orgMembershipId: string } | null> {
   const plan = await findEventPlanOwner(eventType, eventId);
   if (!plan?.organizationId) return null;
-  const member = await prisma.membership.findUnique({
+  const member = await prisma.orgMembership.findUnique({
     where: {
       userId_organizationId: { userId, organizationId: plan.organizationId },
     },
     select: { id: true },
   });
   return member
-    ? { organizationId: plan.organizationId, membershipId: member.id }
+    ? { organizationId: plan.organizationId, orgMembershipId: member.id }
     : null;
 }

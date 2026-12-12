@@ -3,8 +3,7 @@
 Versioned migrations are an ordered list, and two pull requests that each add a
 migration can both be correct alone and wrong together. This reference gives the
 rules that keep the list linear when several branches and worktrees work at once.
-It applies after the cutover in `runbook-cutover.md`; before it there are no
-migration files.
+It applies after the cutover in `runbook-cutover.md`.
 
 ## Rules
 
@@ -38,8 +37,12 @@ migration files.
      `shadowDatabaseUrl` in `prisma.config.ts` to a scratch database in CI
      ([shadow database](https://www.prisma.io/docs/orm/v7/prisma-migrate/understanding-prisma-migrate/shadow-database)).
 
-   The check is planned and does not exist yet; it belongs in `scripts/ci/` next
-   to `check-db-sidecars.ts`.
+   The check is `scripts/ci/check-migrations.ts`, run by the "Migration history
+   gate" step of the `checks` job in `.github/workflows/ci.yaml` against
+   `origin/<base>` on every pull request that changes `prisma/`. It does not make
+   pull requests wait for each other: one schema pull request merges at a time,
+   and the others merge `dev` in and rename their folder when this check fails
+   (`docs/decisions/2026-12-12-schema-pr-is-one-unit-checked-on-its-own-database.md`).
 
 ## Resolving a conflict
 

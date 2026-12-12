@@ -180,7 +180,7 @@ export async function GET() {
               createdAt: true,
             },
           },
-          memberships: {
+          orgMemberships: {
             select: {
               id: true,
               role: true,
@@ -403,7 +403,7 @@ export async function GET() {
           "DPDP Act 2023, section 8(5); DPDP Rules 2025, Rule 6(1)(a)",
         sharedForThisAccount: true,
       },
-      ...user.memberships.map((m) => ({
+      ...user.orgMemberships.map((m) => ({
         entityName: `Organisation: ${m.organization.name}`,
         role: "Organisation you belong to",
         legalRole: "Data Fiduciary",
@@ -454,7 +454,7 @@ export async function GET() {
           certifications: user.certifications,
         },
         files: filesExport.files,
-        organizationMemberships: user.memberships,
+        organizationMemberships: user.orgMemberships,
         preferences: {
           cookies: user.cookiePreferences,
           notifications: user.notificationPreferences,

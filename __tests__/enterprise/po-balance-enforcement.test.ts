@@ -157,7 +157,7 @@ function createInvoice(body: unknown) {
     (tx: Parameters<typeof createOrgInvoice>[0]) =>
       createOrgInvoice(tx, {
         orgId: "org-1",
-        actorMembershipId: "m-owner",
+        actorOrgMembershipId: "m-owner",
         input: CreateOrgInvoiceSchema.parse(body),
       }),
   );

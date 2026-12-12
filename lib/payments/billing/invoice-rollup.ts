@@ -422,8 +422,8 @@ export async function rollupOrgInvoiceAccruals(params: {
         if (issueImmediately) {
           const origin = getAppUrl();
           const dashboardUrl = `${origin}/dashboard/organization/${organizationId}/billing`;
-          const ownerRows = tx.membership?.findMany
-            ? await tx.membership.findMany({
+          const ownerRows = tx.orgMembership?.findMany
+            ? await tx.orgMembership.findMany({
                 where: {
                   organizationId,
                   status: "ACTIVE",

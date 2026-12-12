@@ -20,7 +20,7 @@ jest.mock("../../lib/prisma", () => ({
     mentorship: { findUnique: jest.fn() },
     webinar: { findUnique: jest.fn() },
     class: { findUnique: jest.fn() },
-    membership: { count: jest.fn() },
+    orgMembership: { count: jest.fn() },
   },
 }));
 
@@ -130,7 +130,7 @@ describe("canReadEventSlots", () => {
         organizationId: "org-1",
       },
     });
-    const membershipCount = prisma.membership.count as jest.Mock;
+    const membershipCount = prisma.orgMembership.count as jest.Mock;
     const read = () =>
       canReadEventSlots({
         userId: "u1",
@@ -173,6 +173,6 @@ describe("canReadEventSlots", () => {
         eventIds: { ...noEvent, webinarId: "web-1" },
       }),
     ).resolves.toBe(true);
-    expect(prisma.membership.count).not.toHaveBeenCalled();
+    expect(prisma.orgMembership.count).not.toHaveBeenCalled();
   });
 });

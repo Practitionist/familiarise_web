@@ -131,7 +131,7 @@ import { reportSentryMessage } from "@/lib/observability/report";
 const mockedTx = (
   prisma as unknown as {
     __mockTx: {
-      membership: { findFirst: jest.Mock };
+      orgMembership: { findFirst: jest.Mock };
       expertEarnings: { findFirst: jest.Mock; create: jest.Mock };
       ledgerTransaction: { findUnique: jest.Mock; create: jest.Mock };
       paymentLeg: { findMany: jest.Mock };
@@ -176,7 +176,7 @@ function setMembershipMap(
     { orgId: string; payoutRecipient?: "SELF" | "ORGANIZATION" } | null
   >,
 ) {
-  mockedTx.membership.findFirst.mockImplementation(
+  mockedTx.orgMembership.findFirst.mockImplementation(
     async (args: { where: { expertProfileId: string } }) => {
       const cfg = map[args.where.expertProfileId];
       if (!cfg) return null;

@@ -269,7 +269,7 @@ describe("an organisation's payout account", () => {
       },
     });
     orgId = org.id;
-    const member = await prisma.membership.create({
+    const member = await prisma.orgMembership.create({
       data: {
         organizationId: orgId,
         userId: ownerId,

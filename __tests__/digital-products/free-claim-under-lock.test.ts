@@ -107,7 +107,7 @@ const mockTx = {
       return { count: mockState.orgSwapCount };
     }),
   },
-  membership: {
+  orgMembership: {
     findFirst: jest.fn(async () =>
       mockState.memberStatus === "ACTIVE" ? { id: "mem_1" } : null,
     ),
@@ -137,7 +137,7 @@ jest.mock("../../lib/prisma", () => ({
         organization: mockState.product.organizationId ? mockState.org : null,
       }),
     },
-    membership: {
+    orgMembership: {
       findUnique: async () => null,
       findFirst: async () => ({ id: "mem_1" }),
     },
@@ -262,7 +262,7 @@ describe("a free claim re-checked under the product lock", () => {
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe("ORG_MEMBERSHIP_REQUIRED");
     expect(mockState.purchases).toHaveLength(0);
-    expect(mockTx.membership.updateMany).toHaveBeenCalledWith({
+    expect(mockTx.orgMembership.updateMany).toHaveBeenCalledWith({
       where: { userId: "buyer_1", organizationId: "org_a", status: "ACTIVE" },
       data: { status: "ACTIVE" },
     });
@@ -314,7 +314,8 @@ describe("an organisation-only free claim racing the claimer's removal", () => {
     expect(res.status).toBe(201);
     const lockAt = mockTx.$executeRaw.mock.invocationCallOrder[0];
     const orgAt = mockTx.organization.updateMany.mock.invocationCallOrder[0];
-    const memberAt = mockTx.membership.updateMany.mock.invocationCallOrder[0];
+    const memberAt =
+      mockTx.orgMembership.updateMany.mock.invocationCallOrder[0];
     const insertAt =
       mockTx.digitalProductPurchase.create.mock.invocationCallOrder[0];
     expect(lockAt).toBeLessThan(orgAt);
@@ -328,6 +329,6 @@ describe("an organisation-only free claim racing the claimer's removal", () => {
     const res = await claim(req(), params);
 
     expect(res.status).toBe(201);
-    expect(mockTx.membership.updateMany).not.toHaveBeenCalled();
+    expect(mockTx.orgMembership.updateMany).not.toHaveBeenCalled();
   });
 });

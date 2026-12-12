@@ -11,7 +11,7 @@
  */
 
 import { Prisma } from "@prisma/client";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server.js";
 import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
@@ -93,7 +93,7 @@ export interface OpsDoorContext<B> {
   params: Record<string, string>;
   /** The audit row's id, known up front so a refund can key on `ops:<id>`. */
   opsActionId: string;
-  /** How the second-approver check priced a request that runs unheld; absent on an approved proposal. */
+  /** What the second-approver check cleared: the price of a request run unheld, or the amount a second admin approved; absent when unbounded. */
   priced?: PricedRequest;
 }
 
@@ -184,6 +184,8 @@ export interface ApprovedProposal {
   requestBody: Prisma.JsonValue;
   routeParams: Prisma.JsonValue;
   proposedById: string | null;
+  /** The amount the approver cleared, in paise; null when unbounded. */
+  amountPaise: number | null;
 }
 
 export interface ProposableOpsDoor {
@@ -402,6 +404,10 @@ export function withOpsAction<S extends z.ZodRawShape>(
       actor,
       params: params.data,
       opsActionId: newId(),
+      // A replay prices at 0 and is never held, so an approved amount is never a replay.
+      ...(proposal.amountPaise === null
+        ? {}
+        : { priced: { amountPaise: proposal.amountPaise, replay: false } }),
     };
     const action = actionFor(ctx.body);
     await options.precheck?.(ctx);

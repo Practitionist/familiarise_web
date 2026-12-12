@@ -24,11 +24,8 @@ import {
   publicProfileFacts,
 } from "@/lib/profiles/public-profile";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
-import type {
-  AppointmentFeedbackRole,
-  BookingHistoryEntity,
-  RefundStatus,
-} from "@prisma/client";
+import type { AppointmentFeedbackRole, RefundStatus } from "@prisma/client";
+import { LIFECYCLE_HISTORY_ENTITIES } from "@/lib/appointments/booking-status";
 import { toPlain } from "@/lib/data/serialize";
 import {
   markParked,
@@ -150,14 +147,6 @@ const collaboratorsInclude = {
     expertProfile: consultantProfileSelect,
   },
 } as const;
-
-const LIFECYCLE_HISTORY_ENTITIES: BookingHistoryEntity[] = [
-  "CONSULTATION",
-  "MENTORSHIP",
-  "TRIAL",
-  "WEBINAR",
-  "CLASS",
-];
 
 /** Which side wrote a history edge; a staff or system actor's id never leaves the server. */
 export type HistoryActorSide = "CONSULTANT" | "REQUESTER" | "OTHER" | null;

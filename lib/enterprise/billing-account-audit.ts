@@ -21,17 +21,17 @@ export async function recordBillingAccountUpdate(
   tx: Pick<Tx, "orgAuditLog">,
   args: {
     organizationId: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
     before: AuditedFields;
     after: AuditedFields;
   },
 ): Promise<void> {
-  const { organizationId, actorMembershipId, before, after } = args;
+  const { organizationId, actorOrgMembershipId, before, after } = args;
   if (after.fundingSource !== before.fundingSource) {
     await tx.orgAuditLog.create({
       data: {
         organizationId,
-        actorMembershipId,
+        actorOrgMembershipId,
         category: "INVOICE",
         action: AUDIT_ACTIONS.INVOICE.FUNDING_SOURCE_CHANGED,
         description: `Funding source: ${FUNDING_SOURCE_LABEL[before.fundingSource]} → ${FUNDING_SOURCE_LABEL[after.fundingSource]}`,
@@ -42,7 +42,7 @@ export async function recordBillingAccountUpdate(
   await tx.orgAuditLog.create({
     data: {
       organizationId,
-      actorMembershipId,
+      actorOrgMembershipId,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.BILLING_ACCOUNT_UPDATED,
       description: "BillingAccount updated",

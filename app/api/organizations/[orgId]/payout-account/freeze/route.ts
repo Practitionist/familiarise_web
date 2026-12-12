@@ -35,7 +35,7 @@ export async function POST(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "PAYOUT",
           action: AUDIT_ACTIONS.PAYOUT.PAYOUT_ACCOUNT_UPDATED,
           description: "Payouts frozen from the payout-account change email",

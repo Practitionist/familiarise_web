@@ -83,7 +83,7 @@ the API does a fresh ownership + status check on read and resolves
 to `null` when the pinned org is no longer accessible to the operator.
 
 **Server-side validation** (`PATCH /api/org-workspace/[id]/settings`):
-the new value must resolve to an ACTIVE OWNER `Membership` for the
+the new value must resolve to an ACTIVE OWNER `OrgMembership` for the
 calling user. Otherwise the API returns 400 `DEFAULT_LANDING_ORG_INVALID`.
 
 ### `locale`

@@ -78,7 +78,7 @@ async function timeoutMemberOverages(opts: {
       marginalPaise: true,
       programAssignment: {
         select: {
-          membership: { select: { userId: true } },
+          orgMembership: { select: { userId: true } },
           program: {
             select: {
               name: true,
@@ -157,7 +157,7 @@ async function timeoutMemberOverages(opts: {
     const payUrl = `${getAppUrl()}/dashboard/overage?charge=${ev.id}`;
     // Fire-and-forget — committed state, no DB writes in the notify path.
     await Promise.all([
-      notifyMemberOverageTimedOut(ev.programAssignment.membership.userId, {
+      notifyMemberOverageTimedOut(ev.programAssignment.orgMembership.userId, {
         organizationId: ev.programAssignment.program.contract.organization.id,
         orgName: ev.programAssignment.program.contract.organization.name,
         programName: ev.programAssignment.program.name,
@@ -166,7 +166,7 @@ async function timeoutMemberOverages(opts: {
         payUrl,
       }),
       sendOrgOperationalEmail({
-        recipientUserIds: [ev.programAssignment.membership.userId],
+        recipientUserIds: [ev.programAssignment.orgMembership.userId],
         organizationId:
           ev.programAssignment.program.contract.organization.id ?? "",
         orgName: ev.programAssignment.program.contract.organization.name,

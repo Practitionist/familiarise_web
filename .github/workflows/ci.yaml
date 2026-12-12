@@ -101,30 +101,16 @@ jobs:
             fi
           fi
           db=true
-          if [ "$full" = false ] && ! grep -zEq '^(prisma/|scripts/ci/(check-db|check-migrations|database-target|migration-ddl-exceptions)|scripts/db/|lib/db/|lib/prisma(-extensions|-sso-secret-extension)?\.ts$|jest\.db\.config|__tests__/db/|\.github/workflows/ci\.yaml$)' /tmp/all.z; then db=false; fi
+          if [ "$full" = false ] && ! grep -zEq '^(prisma/|scripts/ci/(check-db|check-migrations|database-target|migration-ddl-exceptions)|scripts/db/|lib/db/|lib/prisma(-extensions|-sso-secret-extension)?\.ts$|jest\.db\.config|__tests__/db/|\.github/(workflows/ci\.yaml|actions/postgres-17/action\.yml)$)' /tmp/all.z; then db=false; fi
           echo "full=$full" >> "$GITHUB_OUTPUT"
           echo "db=$db" >> "$GITHUB_OUTPUT"
 
       - name: Start Postgres 17
-        # Supabase runs 17; the history needs 15+ (NULLS NOT DISTINCT) and btree_gist.
-        # Not a `services:` container: those pull from one registry, and ECR Public's
-        # anonymous per-IP quota fails the job ("toomanyrequests"). Same official image,
-        # tried from ECR, then Google's Docker Hub mirror, then Docker Hub. Started
-        # before the install so it initialises meanwhile.
+        # Started before the install so it initialises meanwhile.
         if: steps.changed.outputs.db == 'true'
-        run: |
-          for img in public.ecr.aws/docker/library/postgres:17 \
-                     mirror.gcr.io/library/postgres:17 \
-                     docker.io/library/postgres:17; do
-            if docker pull -q "$img"; then IMG="$img"; break; fi
-            echo "::warning::postgres pull failed from $img, trying next mirror"
-          done
-          if [ -z "${IMG:-}" ]; then
-            echo "::error::postgres:17 unavailable from every mirror"
-            exit 1
-          fi
-          docker run -d --name pg -p 5432:5432 \
-            -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=ci "$IMG"
+        uses: ./.github/actions/postgres-17
+        with:
+          phase: start
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -145,16 +131,10 @@ jobs:
         run: npm run db:generate
 
       - name: Wait for Postgres
-        # Over TCP on purpose: during first-boot init the entrypoint runs a
-        # socket-only temporary server, so a socket check can pass too early.
         if: steps.changed.outputs.db == 'true'
-        run: |
-          for _ in $(seq 1 30); do
-            docker exec pg pg_isready -h 127.0.0.1 -U postgres -d ci && exit 0
-            sleep 2
-          done
-          docker logs pg
-          exit 1
+        uses: ./.github/actions/postgres-17
+        with:
+          phase: wait
 
       - name: Build the database from the migration history
         # Only ever the throwaway container above, and before `.env` exists, so these
@@ -402,6 +382,9 @@ jobs:
         run: npx jest --shard=${{ matrix.shard }} --coverage=false
 
   # Release runs only; non-release PRs are built by the Netlify deploy preview.
+  # The build prerenders pages that query the database, so it gets a throwaway Postgres
+  # built from this PR's own migrations: a migration and the code that reads it are
+  # checked together before either is merged, and no hosted database credential is needed.
   build:
     name: Build
     if: >-
@@ -414,6 +397,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Start Postgres 17
+        uses: ./.github/actions/postgres-17
+        with:
+          phase: start
+
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
@@ -423,15 +411,35 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      - name: Load environment
-        # Same-repo only: see the note on the `checks` job. The build prerenders, so it reads
-        # the development database: dotenv keeps the last value, which overrides ENV_FILE's.
+      - name: Restore Prisma engines
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/prisma
+          key: prisma-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Wait for Postgres
+        uses: ./.github/actions/postgres-17
+        with:
+          phase: wait
+
+      - name: Build the database from the migration history
+        # Only ever the throwaway container above, and before `.env` exists, so these
+        # are the only URLs prisma.config.ts sees.
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
+          DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
         run: |
-          echo "${{ secrets.ENV_FILE }}" | base64 -d > .env
-          printf '\nDATABASE_URL="%s"\nDIRECT_URL="%s"\n' "$DATABASE_URL" "$DIRECT_URL" >> .env
+          node_modules/.bin/prisma migrate deploy
+          docker exec pg psql -U postgres -d ci -v ON_ERROR_STOP=1 -c "ALTER DATABASE ci SET timezone TO 'UTC'"
+
+      - name: Load environment
+        # Same-repo only: see the note on the `checks` job. The build prerenders against
+        # the throwaway database, so every database line in ENV_FILE is dropped and the
+        # container's URLs are appended; no repository database secret reaches this job.
+        run: |
+          echo "${{ secrets.ENV_FILE }}" | base64 -d | grep -Ev '^[[:space:]]*(export[[:space:]]+)?(DATABASE_URL|DIRECT_URL|SHADOW_DATABASE_URL)[[:space:]]*=' > .env
+          printf '\nDATABASE_URL="%s"\nDIRECT_URL="%s"\n' \
+            postgresql://postgres:postgres@localhost:5432/ci postgresql://postgres:postgres@localhost:5432/ci >> .env
 
       - name: Runner resources
         run: nproc && free -m

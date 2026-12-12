@@ -174,12 +174,12 @@ export async function getOrgAnalytics(
     sixMonthUtilizations,
     programsWithUsage,
   ] = await Promise.all([
-    prisma.membership.groupBy({
+    prisma.orgMembership.groupBy({
       by: ["status"],
       where: { organizationId: orgId },
       _count: { _all: true },
     }),
-    prisma.membership.groupBy({
+    prisma.orgMembership.groupBy({
       by: ["role"],
       where: { organizationId: orgId, status: "ACTIVE" },
       _count: { _all: true },
@@ -313,7 +313,7 @@ export async function getOrgAnalytics(
         },
         programAssignment: {
           select: {
-            membershipId: true,
+            orgMembershipId: true,
             programId: true,
           },
         },
@@ -401,8 +401,8 @@ export async function getOrgAnalytics(
 
     bucket.overagePaise += liveOveragePaise(u, pricePaise);
 
-    if (u.programAssignment?.membershipId) {
-      bucket.learners.add(u.programAssignment.membershipId);
+    if (u.programAssignment?.orgMembershipId) {
+      bucket.learners.add(u.programAssignment.orgMembershipId);
     }
   }
 

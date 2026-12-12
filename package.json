@@ -9,6 +9,7 @@
     "db:pull": "prisma db pull",
     "db:check": "npx tsx scripts/ci/check-db-sidecars.ts",
     "db:migrate:dev": "npx tsx scripts/dev/migrate-dev.ts",
+    "db:schema-pr-local": "npx tsx scripts/dev/schema-pr-local-db.ts",
     "db:recompute-ratings": "npx tsx -r dotenv/config scripts/db/recompute-consultant-ratings.ts",
     "novu:sync": "npx tsx -r dotenv/config scripts/novu/sync-workflows.ts",
     "novu:check": "npx tsx -r dotenv/config scripts/novu/sync-workflows.ts --check",

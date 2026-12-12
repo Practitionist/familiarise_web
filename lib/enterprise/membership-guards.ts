@@ -45,7 +45,7 @@ export class MembershipGuardError extends Error {
 /** Who is acting. A dashboard member acts under their own role. */
 export type MembershipActor = {
   kind: "member";
-  membershipId: string;
+  orgMembershipId: string;
   role: OrgRole;
 };
 
@@ -65,7 +65,7 @@ const activeExpertMembership = (consultantProfileId: string) =>
     expertProfileId: consultantProfileId,
     status: "ACTIVE",
     persona: "EXPERT",
-  }) satisfies Prisma.MembershipWhereInput;
+  }) satisfies Prisma.OrgMembershipWhereInput;
 
 /**
  * A consultant delivers, or edits, an organisation's plan only while an ACTIVE
@@ -74,7 +74,7 @@ const activeExpertMembership = (consultantProfileId: string) =>
 export function activeOrgExpertWhere(
   organizationId: string,
   consultantProfileId: string,
-): Prisma.MembershipWhereInput {
+): Prisma.OrgMembershipWhereInput {
   return { organizationId, ...activeExpertMembership(consultantProfileId) };
 }
 
@@ -89,7 +89,7 @@ export function managedAsNamedExpertWhere(consultantProfileId: string) {
       { organizationId: null },
       {
         organization: {
-          memberships: { some: activeExpertMembership(consultantProfileId) },
+          orgMemberships: { some: activeExpertMembership(consultantProfileId) },
         },
       },
     ],
@@ -147,7 +147,7 @@ export async function isActiveOrgExpert(
   organizationId: string,
   consultantProfileId: string,
 ): Promise<boolean> {
-  const count = await db.membership.count({
+  const count = await db.orgMembership.count({
     where: activeOrgExpertWhere(organizationId, consultantProfileId),
   });
   return count > 0;
@@ -170,8 +170,8 @@ function actorHolds(
   return hasOrgPermission({ role: actor.role, persona: null }, key);
 }
 
-function isSelf(actor: MembershipActor, membershipId: string): boolean {
-  return actor.membershipId === membershipId;
+function isSelf(actor: MembershipActor, orgMembershipId: string): boolean {
+  return actor.orgMembershipId === orgMembershipId;
 }
 
 /**
@@ -197,20 +197,20 @@ export function assertActorMayManage(
 }
 
 /**
- * Refuses when `membershipId` is the org's only ACTIVE OWNER. Call it before
+ * Refuses when `orgMembershipId` is the org's only ACTIVE OWNER. Call it before
  * any move that takes an OWNER out of ACTIVE+OWNER (demote, suspend, remove).
  */
 export async function assertNotLastOwner(
-  tx: Pick<Tx, "membership">,
+  tx: Pick<Tx, "orgMembership">,
   organizationId: string,
-  membershipId: string,
+  orgMembershipId: string,
 ): Promise<void> {
-  const others = await tx.membership.count({
+  const others = await tx.orgMembership.count({
     where: {
       organizationId,
       role: "OWNER",
       status: "ACTIVE",
-      id: { not: membershipId },
+      id: { not: orgMembershipId },
     },
   });
   if (others === 0) {
@@ -244,7 +244,7 @@ export async function countMemberHistory(
       where: { userId: m.userId, organizationId: orgId },
     }),
     tx.payment.count({ where: { userId: m.userId, organizationId: orgId } }),
-    tx.programAssignment.count({ where: { membershipId: m.id } }),
+    tx.programAssignment.count({ where: { orgMembershipId: m.id } }),
     m.expertProfileId
       ? tx.appointmentOccurrence.count({
           where: {
@@ -292,7 +292,7 @@ export function assertNotTombstone(m: Pick<GuardedMembership, "status">): void {
  */
 export async function assertRoleChangeAllowed(
   tx: Parameters<typeof countMemberHistory>[0] &
-    Pick<Tx, "membership" | "expertProfile">,
+    Pick<Tx, "orgMembership" | "expertProfile">,
   input: RoleChangeInput,
 ): Promise<void> {
   const { membership: m, to, actor, org } = input;
@@ -382,7 +382,7 @@ export interface StatusChangeInput {
  * invitation, and a REMOVED row only comes back through a new invitation.
  */
 export async function assertStatusChangeAllowed(
-  tx: Pick<Tx, "membership">,
+  tx: Pick<Tx, "orgMembership">,
   input: StatusChangeInput,
 ): Promise<void> {
   const { membership: m, to, actor } = input;
@@ -480,7 +480,7 @@ export async function countRemovalObligations(
       : 0,
     tx.programAssignment.count({
       where: {
-        membershipId: m.id,
+        orgMembershipId: m.id,
         status: { in: ["ACTIVE", "PAUSED"] },
         periodEnd: { gte: now },
       },
@@ -546,7 +546,7 @@ export interface RemovalInput {
  * the obligation counts so the audit row can record a forced removal.
  */
 export async function assertRemovable(
-  tx: Parameters<typeof countRemovalObligations>[0] & Pick<Tx, "membership">,
+  tx: Parameters<typeof countRemovalObligations>[0] & Pick<Tx, "orgMembership">,
   input: RemovalInput,
 ): Promise<{ obligations: RemovalObligations; forced: boolean }> {
   const { membership: m, actor, force, now } = input;

@@ -44,7 +44,7 @@ export async function dispatchProgramBell(
       const ctx = await prisma.programAssignment.findUnique({
         where: { id: programAssignmentId },
         select: {
-          membership: {
+          orgMembership: {
             select: {
               userId: true,
               user: { select: { name: true, email: true } },
@@ -68,11 +68,11 @@ export async function dispatchProgramBell(
       const orgName = ctx.program.contract.organization.name;
       const programName = ctx.program.name;
       const assigneeName =
-        ctx.membership.user.name ?? ctx.membership.user.email;
+        ctx.orgMembership.user.name ?? ctx.orgMembership.user.email;
       const dashboardUrl = `/dashboard/organization/${orgId}/programs`;
       const actionUrl = `${getAppUrl()}${dashboardUrl}`;
-      const operatorRows = prisma.membership?.findMany
-        ? await prisma.membership.findMany({
+      const operatorRows = prisma.orgMembership?.findMany
+        ? await prisma.orgMembership.findMany({
             where: {
               organizationId: orgId,
               status: "ACTIVE",
@@ -82,7 +82,10 @@ export async function dispatchProgramBell(
           })
         : [];
       const recipientUserIds = Array.from(
-        new Set([ctx.membership.userId, ...operatorRows.map((r) => r.userId)]),
+        new Set([
+          ctx.orgMembership.userId,
+          ...operatorRows.map((r) => r.userId),
+        ]),
       );
       const common = {
         orgName,
@@ -93,7 +96,11 @@ export async function dispatchProgramBell(
       const settled =
         bell.kind === "EXHAUSTED"
           ? await Promise.allSettled([
-              notifyOrgProgramExhausted(orgId, ctx.membership.userId, common),
+              notifyOrgProgramExhausted(
+                orgId,
+                ctx.orgMembership.userId,
+                common,
+              ),
               sendOrgOperationalEmail({
                 recipientUserIds,
                 organizationId: orgId,
@@ -105,7 +112,7 @@ export async function dispatchProgramBell(
               }),
             ])
           : await Promise.allSettled([
-              notifyOrgProgramCapNear(orgId, ctx.membership.userId, {
+              notifyOrgProgramCapNear(orgId, ctx.orgMembership.userId, {
                 ...common,
                 engagementsUsed: bell.engagementsUsed,
                 cap: bell.cap,

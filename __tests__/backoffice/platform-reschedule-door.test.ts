@@ -89,7 +89,7 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: jest.fn(),
     appointment: { findUnique: jest.fn() },
     dispute: { findFirst: jest.fn().mockResolvedValue(null) },
-    membership: { findUnique: jest.fn().mockResolvedValue(null) },
+    orgMembership: { findUnique: jest.fn().mockResolvedValue(null) },
     opsActionLog: {
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         mockOpsRows.push(data);

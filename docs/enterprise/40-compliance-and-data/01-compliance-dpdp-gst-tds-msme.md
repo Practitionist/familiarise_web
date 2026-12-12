@@ -214,7 +214,7 @@ erDiagram
     }
     OrgDataExportJob {
         string organizationId FK
-        string requestedByMembershipId
+        string requestedByOrgMembershipId
         enum status
         string fileUrl
         datetime expiresAt

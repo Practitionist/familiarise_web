@@ -77,7 +77,7 @@ const managers = [
   { id: "mem_3", userId: "maintainer_3", role: "MAINTAINER" },
 ];
 const mockDb = {
-  membership: {
+  orgMembership: {
     findMany: jest.fn(
       async ({
         where,

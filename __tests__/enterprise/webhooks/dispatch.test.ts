@@ -79,7 +79,7 @@ describe("dispatchWebhookEvent", () => {
       prisma: prisma as unknown as PrismaLike,
       organizationId: "org-1",
       eventType: "member.added",
-      payload: { membershipId: "m-1" },
+      payload: { orgMembershipId: "m-1" },
     });
     expect(result.enqueuedCount).toBe(0);
     // Critical: we must NOT call createMany with empty data — Prisma

@@ -48,7 +48,7 @@ export const POST = withOpsAction(
         orgId: params.orgId,
         invoiceId: params.invoiceId,
         purchaseOrderId: body.purchaseOrderId,
-        actorMembershipId: `__admin_stub_${actor.userId}`,
+        actorOrgMembershipId: `__admin_stub_${actor.userId}`,
       });
       return {
         target: { kind: "OrganizationInvoice", id: issued.invoiceId },

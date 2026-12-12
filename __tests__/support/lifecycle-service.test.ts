@@ -44,7 +44,7 @@ const mockDb = {
     findUnique: jest.fn(),
   },
   supportCaseEvent: { create: jest.fn() },
-  membership: { findFirst: jest.fn() },
+  orgMembership: { findFirst: jest.fn() },
   $transaction: jest.fn(),
 };
 jest.mock("../../lib/prisma", () => ({
@@ -115,7 +115,7 @@ beforeEach(() => {
   mockDb.supportCase.update.mockResolvedValue({ messageSeq: 3 });
   mockDb.supportCaseMessage.findUnique.mockResolvedValue(null);
   mockDb.supportCaseMessage.findMany.mockResolvedValue([]);
-  mockDb.membership.findFirst.mockResolvedValue(null);
+  mockDb.orgMembership.findFirst.mockResolvedValue(null);
   mockCreateCase.mockResolvedValue({
     supportCase: { ...baseCase, id: "new-case" },
     reused: false,
@@ -317,9 +317,9 @@ describe("org billing disputes", () => {
     });
 
   it("move to the billing queue when the filer manages billing", async () => {
-    mockDb.membership.findFirst.mockResolvedValue({ role: "BILLING_ADMIN" });
+    mockDb.orgMembership.findFirst.mockResolvedValue({ role: "BILLING_ADMIN" });
     await dispute();
-    expect(mockDb.membership.findFirst).toHaveBeenCalledWith(
+    expect(mockDb.orgMembership.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           userId: "requester",
@@ -340,7 +340,7 @@ describe("org billing disputes", () => {
   });
 
   it("stay with operations as a billing question otherwise", async () => {
-    mockDb.membership.findFirst.mockResolvedValue({ role: "MANAGER" });
+    mockDb.orgMembership.findFirst.mockResolvedValue({ role: "MANAGER" });
     await dispute();
     expect(mockDb.supportCase.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -354,9 +354,9 @@ describe("org billing disputes", () => {
 
   it("never re-scope a personal conversation", async () => {
     threadIs({ ownershipScope: "PERSONAL", organizationId: "org-1" });
-    mockDb.membership.findFirst.mockResolvedValue({ role: "OWNER" });
+    mockDb.orgMembership.findFirst.mockResolvedValue({ role: "OWNER" });
     await dispute();
-    expect(mockDb.membership.findFirst).not.toHaveBeenCalled();
+    expect(mockDb.orgMembership.findFirst).not.toHaveBeenCalled();
     expect(mockDb.supportCase.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ ownershipScope: "PERSONAL" }),
@@ -365,7 +365,7 @@ describe("org billing disputes", () => {
   });
 
   it("answer a re-scope collision with the open billing case", async () => {
-    mockDb.membership.findFirst.mockResolvedValue({ role: "OWNER" });
+    mockDb.orgMembership.findFirst.mockResolvedValue({ role: "OWNER" });
     mockDb.$transaction.mockImplementationOnce(async (fn) => {
       await fn(mockDb);
       throw uniqueViolation();

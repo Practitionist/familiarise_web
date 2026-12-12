@@ -38,8 +38,8 @@ type AuditExportRow = {
   action: string;
   description: string;
   details: Prisma.JsonValue | null;
-  actorMembershipId: string | null;
-  targetMembershipId: string | null;
+  actorOrgMembershipId: string | null;
+  targetOrgMembershipId: string | null;
   createdAt: Date;
 };
 
@@ -71,7 +71,7 @@ const QuerySchema = z.object({
             .filter(Boolean)
         : [],
     ),
-  actorMembershipId: z.string().optional(),
+  actorOrgMembershipId: z.string().optional(),
   q: z.string().max(200).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
@@ -118,7 +118,9 @@ export async function GET(
     AND: [rowScope],
     ...(q.categories.length > 0 ? { category: { in: q.categories } } : {}),
     ...(q.actions.length > 0 ? { action: { in: q.actions } } : {}),
-    ...(q.actorMembershipId ? { actorMembershipId: q.actorMembershipId } : {}),
+    ...(q.actorOrgMembershipId
+      ? { actorOrgMembershipId: q.actorOrgMembershipId }
+      : {}),
     ...(q.from || q.to
       ? {
           createdAt: {
@@ -138,7 +140,7 @@ export async function GET(
   await prisma.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId: access.member.id,
+      actorOrgMembershipId: access.member.id,
       category: "SETTINGS",
       action: AUDIT_ACTIONS.SETTINGS.AUDIT_LOG_EXPORTED,
       description: `Audit log exported (${totalCount} rows)`,
@@ -146,7 +148,7 @@ export async function GET(
         filters: {
           categories: q.categories,
           actions: q.actions,
-          actorMembershipId: q.actorMembershipId ?? null,
+          actorOrgMembershipId: q.actorOrgMembershipId ?? null,
           q: q.q ?? null,
           from: q.from?.toISOString() ?? null,
           to: q.to?.toISOString() ?? null,
@@ -201,8 +203,8 @@ export async function GET(
               action: true,
               description: true,
               details: true,
-              actorMembershipId: true,
-              targetMembershipId: true,
+              actorOrgMembershipId: true,
+              targetOrgMembershipId: true,
               createdAt: true,
             },
           });
@@ -212,16 +214,16 @@ export async function GET(
           const mids: string[] = Array.from(
             new Set([
               ...rows
-                .map((r: AuditExportRow) => r.actorMembershipId)
+                .map((r: AuditExportRow) => r.actorOrgMembershipId)
                 // A platform admin's stub id is a label, not a membership.
                 .filter((v: string | null): v is string => !!v && isId(v)),
               ...rows
-                .map((r: AuditExportRow) => r.targetMembershipId)
+                .map((r: AuditExportRow) => r.targetOrgMembershipId)
                 .filter((v: string | null): v is string => !!v),
             ]),
           );
           const members = mids.length
-            ? await prisma.membership.findMany({
+            ? await prisma.orgMembership.findMany({
                 where: { id: { in: mids }, organizationId: orgId },
                 select: {
                   id: true,
@@ -235,11 +237,11 @@ export async function GET(
           );
 
           for (const row of rows) {
-            const actor = row.actorMembershipId
-              ? mmap.get(row.actorMembershipId)
+            const actor = row.actorOrgMembershipId
+              ? mmap.get(row.actorOrgMembershipId)
               : null;
-            const target = row.targetMembershipId
-              ? mmap.get(row.targetMembershipId)
+            const target = row.targetOrgMembershipId
+              ? mmap.get(row.targetOrgMembershipId)
               : null;
             const line = [
               row.createdAt.toISOString(),

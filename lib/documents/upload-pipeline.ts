@@ -1,5 +1,3 @@
-import "server-only";
-
 import * as Sentry from "@sentry/nextjs";
 import type { AppointmentDocument } from "@prisma/client";
 import { z } from "zod";
@@ -15,9 +13,11 @@ import {
 } from "@/lib/storage/upload-staging";
 import { FileRouteError } from "./api-error";
 import {
+  documentWithdrawalRefusal,
   documentWriteRefusal,
   resolveDocumentParty,
   type DocumentParty,
+  type DocumentWriteRefusal,
 } from "./document-party";
 import {
   ThreadSlotError,
@@ -158,14 +158,38 @@ export async function lockDocumentParties(
 }
 
 /** Resolves the caller on `tx` and refuses when the booking no longer accepts writes. */
-export async function requireWritableParty(
+export function requireWritableParty(
   tx: Pick<PrismaLike, "appointment">,
   appointmentId: string,
   userId: string,
 ): Promise<DocumentParty> {
+  return requireParty(tx, appointmentId, userId, (party) =>
+    documentWriteRefusal(party.booking),
+  );
+}
+
+/** As `requireWritableParty`, except that a learner's withdrawal outlives the expert's erasure. */
+export function requireRemovingParty(
+  tx: Pick<PrismaLike, "appointment">,
+  appointmentId: string,
+  userId: string,
+): Promise<DocumentParty> {
+  return requireParty(tx, appointmentId, userId, (party) =>
+    party.role === "learner"
+      ? documentWithdrawalRefusal(party.booking)
+      : documentWriteRefusal(party.booking),
+  );
+}
+
+async function requireParty(
+  tx: Pick<PrismaLike, "appointment">,
+  appointmentId: string,
+  userId: string,
+  refusalOf: (party: DocumentParty) => DocumentWriteRefusal | null,
+): Promise<DocumentParty> {
   const party = await resolveDocumentParty(tx, appointmentId, userId);
   if (!party) throw new FileRouteError("NOT_FOUND");
-  const refusal = documentWriteRefusal(party.booking);
+  const refusal = refusalOf(party);
   if (refusal) {
     throw new FileRouteError(
       refusal,

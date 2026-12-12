@@ -112,7 +112,7 @@ function makeTx(statuses: string[]) {
         findMany: jest.fn().mockResolvedValue([]),
       },
       notificationOutbox: { upsert },
-      membership: { findMany: jest.fn().mockResolvedValue([]) },
+      orgMembership: { findMany: jest.fn().mockResolvedValue([]) },
       user: { findUnique: jest.fn().mockResolvedValue(null) },
     },
     rows,

@@ -150,7 +150,7 @@ export async function POST(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "SETTINGS",
           action: AUDIT_ACTIONS.SETTINGS.DOMAIN_CLAIMED,
           description: `Domain '${body.domain}' claimed (pending DNS verification)`,

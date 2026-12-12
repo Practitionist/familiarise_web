@@ -45,7 +45,7 @@ export default async function OrgWorkspaceLayout({
   }
 
   // #1527 §7.4 — the portfolio pages only earn their place past one org.
-  const ownedOrgCount = await prisma.membership.count({
+  const ownedOrgCount = await prisma.orgMembership.count({
     where: { userId: session.user.id, role: "OWNER", status: "ACTIVE" },
   });
 

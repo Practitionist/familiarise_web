@@ -218,7 +218,7 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
       () => getOrganisationsPage({ ...orgFilters, sort: "expertsDesc" }),
       () =>
         (rows["organization.findMany"] = [
-          { id: "o1", name: "A", _count: { memberships: 1 } },
+          { id: "o1", name: "A", _count: { orgMemberships: 1 } },
         ]),
     ],
   ];
@@ -295,7 +295,7 @@ it("orders each list a consumer reads first or truncates", async () => {
     "mentorshipPlans",
     "webinarPlans",
     "classPlans",
-    "memberships",
+    "orgMemberships",
   ]) {
     expect(org.select[list].orderBy).toEqual([{ createdAt: "asc" }, tieBreak]);
   }

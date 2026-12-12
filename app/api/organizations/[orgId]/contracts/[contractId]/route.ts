@@ -313,7 +313,7 @@ export async function PATCH(
           data: scalarData,
           audit: {
             organizationId: orgId,
-            actorMembershipId: access.member.id,
+            actorOrgMembershipId: access.member.id,
             category: "CONTRACT",
             action,
             description: `Contract status: ${CONTRACT_STATUS_LABEL[current.status]} → ${CONTRACT_STATUS_LABEL[body.status]}`,
@@ -326,8 +326,8 @@ export async function PATCH(
         });
 
         const dashboardUrl = `${getAppUrl()}/dashboard/organization/${orgId}/billing`;
-        const operatorRows = tx.membership?.findMany
-          ? await tx.membership.findMany({
+        const operatorRows = tx.orgMembership?.findMany
+          ? await tx.orgMembership.findMany({
               where: {
                 organizationId: orgId,
                 status: "ACTIVE",
@@ -419,7 +419,7 @@ export async function PATCH(
           await closeContractSeats(tx, {
             contractId,
             organizationId: orgId,
-            actorMembershipId: access.member.id,
+            actorOrgMembershipId: access.member.id,
             contractStatus: body.status,
             now: closedAt,
           });
@@ -556,7 +556,7 @@ export async function DELETE(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "CONTRACT",
           action: AUDIT_ACTIONS.CONTRACT.CONTRACT_TERMINATED,
           description: "Draft contract deleted",

@@ -5,6 +5,7 @@
 
 import { StreamChat, type UserResponse } from "stream-chat";
 import prisma from "../../lib/prisma";
+import { UNSETTLED_ERASURE_WHERE } from "@/lib/compliance/erasure/request-completion";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { SUPPORT_STREAM_USER_ID } from "@/lib/stream/support-user";
 import { staleContactFields } from "@/lib/stream/user-payload";
@@ -256,9 +257,23 @@ async function performStreamUserSyncUnlocked(
       const dbUsers = await prisma.user.findMany({
         // Stream's own users and the support user have no uuid, and no row.
         where: { id: { in: streamUserIds.filter(isId) } },
-        select: { id: true, erasedAt: true },
+        select: {
+          id: true,
+          erasedAt: true,
+          erasureRequests: {
+            where: UNSETTLED_ERASURE_WHERE,
+            select: { id: true },
+            take: 1,
+          },
+        },
       });
 
+      // An unsettled erasure freezes the person's chats through their Stream user, then deletes it itself.
+      const keptUserIdSet = new Set(
+        dbUsers
+          .filter((u) => !u.erasedAt || u.erasureRequests.length > 0)
+          .map((u) => u.id),
+      );
       const activeUserIdSet = new Set(
         dbUsers.filter((u) => !u.erasedAt).map((u) => u.id),
       );
@@ -275,7 +290,7 @@ async function performStreamUserSyncUnlocked(
 
       for (const streamUser of currentPageUsers) {
         const userId = streamUser.id;
-        if (activeUserIdSet.has(userId)) continue;
+        if (keptUserIdSet.has(userId)) continue;
         if (shouldExcludeUser(userId, excludedSet, excludeUserIds)) continue;
 
         const isAlreadyDeactivatedOrSoftDeleted = Boolean(

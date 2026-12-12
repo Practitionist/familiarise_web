@@ -54,7 +54,7 @@ jest.mock("../../lib/prisma", () => ({
       count: jest.fn().mockResolvedValue(0),
     },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    membership: { count: jest.fn().mockResolvedValue(0) },
+    orgMembership: { count: jest.fn().mockResolvedValue(0) },
     organization: { findMany: jest.fn() },
   },
 }));
@@ -410,7 +410,7 @@ describe("erasing a user clears the surfaces that showed them", () => {
       expertProfile: {
         findFirst: jest.fn().mockResolvedValue({ id: "cp-1" }),
       },
-      membership: {
+      orgMembership: {
         findMany: jest
           .fn()
           .mockResolvedValue([{ organization: { slug: "acme" } }]),
@@ -448,7 +448,7 @@ describe("erasing a user clears the surfaces that showed them", () => {
   it("purges nothing when a booking stops the scrub and it rolls back", async () => {
     const db = {
       user: { findUnique: jest.fn().mockResolvedValue(erasable) },
-      membership: { findMany: jest.fn().mockResolvedValue([]) },
+      orgMembership: { findMany: jest.fn().mockResolvedValue([]) },
       payoutAccount: { findMany: jest.fn().mockResolvedValue([]) },
       $transaction: jest.fn().mockRejectedValue(
         new ErasureBlockedByBookingsError({

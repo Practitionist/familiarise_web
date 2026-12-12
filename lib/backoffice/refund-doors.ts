@@ -17,11 +17,14 @@ import {
 } from "@/lib/payments/operations/refund";
 import { refundMetadataSchema } from "@/schemas/refund-metadata";
 import { OpsRefusal } from "./ops-refusal-error";
+import type { PricedRequest } from "./ops-action-log";
 import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
+  RETURNED_REFUND_STATUSES,
 } from "@/lib/payments/refundable-balance";
+import type { BookingRefundResult } from "@/lib/payments/operations/booking-refund";
 
 /**
  * The cancellation quote with every rung replaced by `tierOverridePct`: the
@@ -219,22 +222,94 @@ export async function refundablePaymentPaise(
     : 0;
 }
 
-/** An upper bound on a whole-event refund: every SUCCEEDED seat's refundable balance. */
-export async function refundableEventPaise(
-  kind: "class" | "webinar",
-  eventId: string,
-): Promise<number> {
-  const payments = await prisma.payment.findMany({
-    where: {
-      appointment:
-        kind === "webinar" ? { webinarId: eventId } : { classId: eventId },
-      paymentStatus: "SUCCEEDED",
-      deletedAt: null,
-    },
-    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
+/** The most a non-replay refund run may send: what its second-approver check priced, or a second admin approved. */
+export function clearedRefundPaise(priced: PricedRequest | undefined): number {
+  if (!priced) {
+    throw new OpsRefusal(
+      "PROPOSAL_INVALID",
+      "This refund has no approved amount. Open it again.",
+    );
+  }
+  return priced.amountPaise;
+}
+
+/**
+ * What a full refund sends: its cleared figure. Only a credit-funded payment prices at ₹0 and its rail takes
+ * no amount; any other ₹0 is refused, so a balance freed after pricing is never sent unapproved.
+ */
+export async function fullRefundAmount(
+  paymentId: string,
+  clearedPaise: number,
+): Promise<number | undefined> {
+  if (clearedPaise > 0) return clearedPaise;
+  const payment = await prisma.payment.findUnique({
+    where: { id: paymentId },
+    select: { paymentIntent: true },
   });
-  return payments.reduce(
-    (sum, p) => sum + refundableBalancePaise(Number(p.amountPaise), p),
-    0,
+  if (fundingRailForIntent(payment?.paymentIntent) === "CREDITS") {
+    return undefined;
+  }
+  throw new OpsRefusal(
+    "NOTHING_TO_REFUND",
+    "Nothing on this payment can be refunded now. Open the refund again to see its balance.",
   );
+}
+
+/** Refuses a refund whose figure moved since it was priced or approved; nothing is sent. */
+export function assertQuoteUnchanged(
+  clearedPaise: number,
+  quotePaise: number,
+): void {
+  if (clearedPaise === quotePaise) return;
+  throw new OpsRefusal(
+    "REFUND_QUOTE_CHANGED",
+    "The refundable amount changed since this refund was priced or approved. Open the refund again to see the new figure.",
+    409,
+    { clearedPaise, quotePaise },
+  );
+}
+
+/** A whole-event run may send less than was cleared, as when a seat was refunded since, but never more: a larger plan is a moved quote. */
+export function assertNotAboveCleared(
+  clearedPaise: number,
+  plannedPaise: number,
+): void {
+  if (plannedPaise > clearedPaise) {
+    assertQuoteUnchanged(clearedPaise, plannedPaise);
+  }
+}
+
+/**
+ * A moved quote whose key already holds a SUCCEEDED or PENDING refund (a double-click) answers that refund
+ * as a replay would; with none, or a FAILED or CANCELLED one, the refusal stands. Read only: the writer releases keys.
+ */
+export async function refundUnderKeyOr(
+  err: unknown,
+  dedupeKey: string,
+  request: RefundReplayRequest,
+): Promise<BookingRefundResult> {
+  if (!(err instanceof OpsRefusal) || err.code !== "REFUND_QUOTE_CHANGED") {
+    throw err;
+  }
+  const row = await prisma.refund.findUnique({
+    where: { dedupeKey },
+    select: {
+      id: true,
+      paymentId: true,
+      amountPaise: true,
+      status: true,
+      metadata: true,
+      payment: { select: { paymentIntent: true } },
+    },
+  });
+  if (!row || !RETURNED_REFUND_STATUSES.has(row.status)) throw err;
+  assertRefundReplayMatches(row, request);
+  const recorded = SETTLED_OWED_METADATA.safeParse(row.metadata);
+  return {
+    refundId: row.id,
+    amountRefundedPaise: Number(row.amountPaise),
+    rail: fundingRailForIntent(row.payment.paymentIntent),
+    status: row.status === "SUCCEEDED" ? "SUCCEEDED" : "PENDING",
+    ...(recorded.success ? { settledOwed: recorded.data.settledOwed } : {}),
+  };
 }

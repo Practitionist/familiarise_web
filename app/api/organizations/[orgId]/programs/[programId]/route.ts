@@ -123,7 +123,7 @@ export async function GET(
       id: programId,
       contract: { organizationId: orgId },
       ...(!hasOrgPermission(access.member, "programs.read") && {
-        assignments: { some: { membershipId: access.member.id } },
+        assignments: { some: { orgMembershipId: access.member.id } },
       }),
     },
     include: {
@@ -163,11 +163,11 @@ async function applyProgramPatch(
   ctx: {
     orgId: string;
     programId: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
     body: z.infer<typeof PatchBodySchema>;
   },
 ) {
-  const { orgId, programId, actorMembershipId, body } = ctx;
+  const { orgId, programId, actorOrgMembershipId, body } = ctx;
   // `name`/`status` stay editable on a program in use.
   const touchesMoney = MONEY_FIELDS.some((f) => body[f] !== undefined);
   const current = await tx.program.findFirst({
@@ -307,7 +307,7 @@ async function applyProgramPatch(
     await tx.orgAuditLog.create({
       data: {
         organizationId: orgId,
-        actorMembershipId,
+        actorOrgMembershipId,
         category: "PROGRAM",
         action:
           body.status === "PAUSED"
@@ -402,7 +402,7 @@ async function applyProgramPatch(
     await tx.orgAuditLog.create({
       data: {
         organizationId: orgId,
-        actorMembershipId,
+        actorOrgMembershipId,
         category: "PROGRAM",
         action: AUDIT_ACTIONS.PROGRAM.PROGRAM_ARCHIVED,
         description: `Program "${current.name}" ${body.archived ? "archived" : "unarchived"}`,
@@ -450,7 +450,7 @@ export async function PATCH(
           applyProgramPatch(tx, {
             orgId,
             programId,
-            actorMembershipId: access.member.id,
+            actorOrgMembershipId: access.member.id,
             body,
           }),
         { isolationLevel: "Serializable" },
@@ -544,7 +544,7 @@ export async function DELETE(
           await tx.orgAuditLog.create({
             data: {
               organizationId: orgId,
-              actorMembershipId: access.member.id,
+              actorOrgMembershipId: access.member.id,
               category: "PROGRAM",
               action: AUDIT_ACTIONS.PROGRAM.PROGRAM_DELETED,
               description: `Program "${current.name}" deleted (no assignments)`,

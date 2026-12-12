@@ -88,7 +88,7 @@ function fakeTx() {
   const tx = {
     user: { findMany: userFindMany },
     notificationOutbox: { upsert },
-    membership: {},
+    orgMembership: {},
   } as unknown as Tx;
   return { tx, userFindMany, upsert };
 }

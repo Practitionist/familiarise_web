@@ -25,7 +25,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     learnerProfile: { findUnique: jest.fn() },
-    membership: { findMany: jest.fn() },
+    orgMembership: { findMany: jest.fn() },
   },
 }));
 jest.mock("../../lib/data/consultee-payments", () => ({

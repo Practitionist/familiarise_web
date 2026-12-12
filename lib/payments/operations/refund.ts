@@ -1489,7 +1489,7 @@ export async function applyRefundCascade(
         await tx.orgAuditLog.create({
           data: {
             organizationId: payment.organizationId ?? credit.ownerOrgId,
-            actorMembershipId: null,
+            actorOrgMembershipId: null,
             category: "WALLET",
             action: AUDIT_ACTIONS.WALLET.WALLET_REFUND,
             description: `Refund of ${formatCurrencyAmount(reverse, "INR")} credited back to the organisation wallet`,
@@ -1890,7 +1890,7 @@ export async function applyRefundCascade(
     await tx.orgAuditLog.create({
       data: {
         organizationId: payment.organizationId,
-        actorMembershipId: null,
+        actorOrgMembershipId: null,
         category: "INVOICE",
         action: AUDIT_ACTIONS.INVOICE.INVOICE_REFUNDED,
         description: `Refund of ${formatCurrencyAmount(input.amountPaise, "INR")} processed`,

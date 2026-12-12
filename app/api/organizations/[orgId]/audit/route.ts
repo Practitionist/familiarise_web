@@ -56,7 +56,7 @@ const QuerySchema = z.object({
             .filter(Boolean)
         : [],
     ),
-  actorMembershipId: z.string().optional(),
+  actorOrgMembershipId: z.string().optional(),
   q: z.string().max(200).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
@@ -118,7 +118,9 @@ export async function GET(
     AND: [rowScope],
     ...(q.categories.length > 0 ? { category: { in: q.categories } } : {}),
     ...(q.actions.length > 0 ? { action: { in: q.actions } } : {}),
-    ...(q.actorMembershipId ? { actorMembershipId: q.actorMembershipId } : {}),
+    ...(q.actorOrgMembershipId
+      ? { actorOrgMembershipId: q.actorOrgMembershipId }
+      : {}),
     ...(q.from || q.to
       ? {
           createdAt: {
@@ -154,8 +156,8 @@ export async function GET(
       action: true,
       description: true,
       details: true,
-      actorMembershipId: true,
-      targetMembershipId: true,
+      actorOrgMembershipId: true,
+      targetOrgMembershipId: true,
       createdAt: true,
     },
   });
@@ -173,21 +175,21 @@ export async function GET(
 
   // Resolve actor + target membership labels in a single query so the
   // viewer can render human-readable names without N+1.
-  const membershipIds = Array.from(
+  const orgMembershipIds = Array.from(
     new Set([
       ...pageRows
-        .map((r) => r.actorMembershipId)
+        .map((r) => r.actorOrgMembershipId)
         // A platform admin's stub id is a label, not a membership.
         .filter((v): v is string => !!v && isId(v)),
       ...pageRows
-        .map((r) => r.targetMembershipId)
+        .map((r) => r.targetOrgMembershipId)
         .filter((v): v is string => !!v),
     ]),
   );
 
-  const members = membershipIds.length
-    ? await prisma.membership.findMany({
-        where: { id: { in: membershipIds }, organizationId: orgId },
+  const members = orgMembershipIds.length
+    ? await prisma.orgMembership.findMany({
+        where: { id: { in: orgMembershipIds }, organizationId: orgId },
         select: {
           id: true,
           role: true,
@@ -214,14 +216,14 @@ export async function GET(
       description: descriptions[i] ?? r.description,
       details: sanitizeAuditDetails(r.details),
       createdAt: r.createdAt.toISOString(),
-      actor: r.actorMembershipId
-        ? (memberMap.get(r.actorMembershipId) ?? null)
+      actor: r.actorOrgMembershipId
+        ? (memberMap.get(r.actorOrgMembershipId) ?? null)
         : null,
       // #1762-2 — platform admins act through a stub membership with no row,
       // so `actor` is null for them too; say who it was instead of "System".
-      actorKind: auditActorKind(r.actorMembershipId, memberMap),
-      target: r.targetMembershipId
-        ? (memberMap.get(r.targetMembershipId) ?? null)
+      actorKind: auditActorKind(r.actorOrgMembershipId, memberMap),
+      target: r.targetOrgMembershipId
+        ? (memberMap.get(r.targetOrgMembershipId) ?? null)
         : null,
     })),
     nextCursor,
@@ -229,10 +231,10 @@ export async function GET(
 }
 
 function auditActorKind(
-  actorMembershipId: string | null,
+  actorOrgMembershipId: string | null,
   memberMap: Map<string, unknown>,
 ): "member" | "platform_admin" | "former_member" | "system" {
-  if (!actorMembershipId) return "system";
-  if (actorMembershipId.startsWith("__admin_stub_")) return "platform_admin";
-  return memberMap.has(actorMembershipId) ? "member" : "former_member";
+  if (!actorOrgMembershipId) return "system";
+  if (actorOrgMembershipId.startsWith("__admin_stub_")) return "platform_admin";
+  return memberMap.has(actorOrgMembershipId) ? "member" : "former_member";
 }

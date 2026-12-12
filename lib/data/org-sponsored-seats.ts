@@ -41,7 +41,7 @@ export function sponsoredSeatsWhere(
     payment: orgFundedPaymentWhere(orgId),
     // Its own members only, including one it has since suspended.
     user: {
-      memberships: {
+      orgMemberships: {
         some: {
           organizationId: orgId,
           status: { in: ["ACTIVE", "SUSPENDED"] },

@@ -14,7 +14,7 @@ export const SESSION_PROFILES_AND_MEMBERSHIPS_SELECT = {
   staffProfile: PROFILE_ID,
   adminProfile: PROFILE_ID,
   orgWorkspaceProfile: PROFILE_ID,
-  memberships: {
+  orgMemberships: {
     where: { status: "ACTIVE" },
     orderBy: { createdAt: "asc" },
     select: {
@@ -64,7 +64,7 @@ export function sessionProfilesAndMemberships(
   };
   // Labels are resolved at render time (lib/labels/org-labels.ts), so the hot
   // session payload stays flat and small.
-  const organizationMemberships = (row?.memberships ?? [])
+  const organizationMemberships = (row?.orgMemberships ?? [])
     .filter((m) => m.organization.status === "ACTIVE")
     .map((m) => ({
       organizationId: m.organization.id,

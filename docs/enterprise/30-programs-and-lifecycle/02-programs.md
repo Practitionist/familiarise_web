@@ -23,7 +23,7 @@ erDiagram
   Program ||--o| LicensedSeatConfig : "if LICENSED_SEAT"
   Program ||--o| CreditPoolConfig : "if CREDIT_POOL"
   Program ||--o{ ProgramAssignment : "entitles"
-  Membership ||--o{ ProgramAssignment : "holds"
+  OrgMembership ||--o{ ProgramAssignment : "holds"
   ProgramAssignment ||--o{ BookingUtilization : "records"
   ProgramAssignment ||--o{ OverageEvent : "over-cap"
   ProgramAssignment ||--o| ProgramAssignment : "rolledTo (successor)"
@@ -286,8 +286,8 @@ model ProgramAssignment {
   id           String     @id @default(uuid())
   programId    String
   program      Program    @relation(fields: [programId], references: [id], onDelete: Cascade)
-  membershipId String
-  membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  orgMembershipId String
+  membership   OrgMembership @relation(fields: [orgMembershipId], references: [id], onDelete: Cascade)
 
   periodStart DateTime
   periodEnd   DateTime
@@ -315,13 +315,13 @@ model ProgramAssignment {
 
   utilizations BookingUtilization[]
 
-  @@unique([programId, membershipId, periodStart])
-  @@index([membershipId, periodEnd])
+  @@unique([programId, orgMembershipId, periodStart])
+  @@index([orgMembershipId, periodEnd])
   @@index([status, periodEnd])
 }
 ```
 
-One row per (Program, Membership, cycle). `claimProgramAssignment()`
+One row per (Program, OrgMembership, cycle). `claimProgramAssignment()`
 in `lib/api/organizations/program-helpers.ts` inserts via
 `createMany({ skipDuplicates })` (INSERT … ON CONFLICT DO NOTHING) on the
 composite unique, which makes the claim idempotent under concurrent bookings

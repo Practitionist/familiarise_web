@@ -44,9 +44,9 @@ Two consequences for migrations:
   CLI does not pass through that code, so a CLI migration runs with whatever the
   server and role provide.
 
-## Branching: not recommended here
+## Branching: preview branches at Pro only
 
-Supabase branching is available on the Pro plan only and costs about $0.01344 per
+Supabase branching is available on the Pro plan only and costs $0.01344 per
 branch-hour; branch compute is not covered by the spend cap
 ([pricing](https://supabase.com/pricing),
 [branching usage](https://supabase.com/docs/guides/platform/manage-your-usage/branching)).
@@ -55,9 +55,12 @@ documentation does not say how that works for a project whose history lives in
 `prisma/migrations` (UNVERIFIED;
 [branching guide](https://supabase.com/docs/guides/deployment/branching)).
 
-Recommendation: do not adopt branching. Use two Supabase projects, as planned in
-`docs/deployment/db-split-plan.md`: today's project becomes production and
-`familiarise-e2e` becomes dev.
+Recommendation: no persistent branches and no branch of production. Use two
+Supabase projects, as planned in `docs/deployment/db-split-plan.md`: today's
+project becomes production and `familiarise-e2e` becomes dev. At the Pro upgrade,
+preview branches of the dev project serve schema pull requests only, in the
+design `docs/prisma/11-preview-branches-design.md`; until then the owner checks
+a schema pull request on a local database (`docs/prisma/10-check-a-schema-pr-locally.md`).
 
 ## Free plan limits
 

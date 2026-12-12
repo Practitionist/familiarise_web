@@ -194,7 +194,7 @@ export async function PATCH(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "WEBHOOK",
           action:
             parsed.data.status === "PAUSED"
@@ -267,7 +267,7 @@ export async function DELETE(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "WEBHOOK",
           action: AUDIT_ACTIONS.WEBHOOK.WEBHOOK_ENDPOINT_DELETED,
           description: `Deleted webhook endpoint ${current.url}`,

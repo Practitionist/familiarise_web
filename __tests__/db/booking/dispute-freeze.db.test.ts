@@ -881,6 +881,7 @@ describe("a verdict against the platform with no deducted figure: a 4,000-rupee 
         requestBody: proposal.requestBody,
         routeParams: proposal.routeParams,
         proposedById: null,
+        amountPaise: proposal.amountPaise,
       },
       actor: { userId: plan.hostUserId, role: "ADMIN" },
     });

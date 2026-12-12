@@ -71,7 +71,7 @@ const TEXT_ID_COLUMNS: Record<string, string> = {
   "OrganizationPayout.gatewayPayoutId": VENDOR,
   "OrganizationInvoice.providerPaymentId": VENDOR,
   "OrganizationInvoice.providerPaymentOrderId": VENDOR,
-  "OrgAuditLog.actorMembershipId": LABEL,
+  "OrgAuditLog.actorOrgMembershipId": LABEL,
   "GatewaySettlementLine.entityId": VENDOR,
   "GatewaySettlementLine.settlementId": VENDOR,
   "GatewaySettlementLine.orderId": VENDOR,

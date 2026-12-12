@@ -31,7 +31,7 @@ session cookie. The hook first runs the IdP claim checks
 (`lib/sso/idp-claims.ts`: `email_verified`, Google `hd`, Entra `xms_edov`);
 a refusal deletes the account link this login made and fails the callback.
 It then calls `provisionSsoMembership` (`lib/sso/jit-membership.ts`), which
-writes the typed `Membership` directly, and stamps `SsoProvider.provenAt` on
+writes the typed `OrgMembership` directly, and stamps `SsoProvider.provenAt` on
 the first SSO login by an active OWNER (`lib/sso/provider-proof.ts`). There is no BetterAuth
 organization plugin and no `Member` table. Users created by SSO are
 `emailVerified=true`.
@@ -60,10 +60,10 @@ sequenceDiagram
   BA->>DB: create User + Account + Session
   BA->>JIT: provisionUser({ user, token, provider })
   JIT->>JIT: assertIdpClaims (email_verified, hd, xms_edov)
-  JIT->>DB: Membership exists for (userId, provider.organizationId)?
+  JIT->>DB: OrgMembership exists for (userId, provider.organizationId)?
   Note over JIT,DB: yes → no-op (REMOVED / SUSPENDED rows are left alone)
   JIT->>DB: org status gate (SUSPENDED / DEACTIVATED refused)
-  JIT->>DB: Serializable tx — seat cap (PENDING_VERIFICATION) +<br/>applyMembershipPersonaEffects + Membership.create
+  JIT->>DB: Serializable tx — seat cap (PENDING_VERIFICATION) +<br/>applyMembershipPersonaEffects + OrgMembership.create
   Note over JIT,DB: P2002 = a concurrent login already joined;<br/>any other error fails the callback
   BA-->>S: session cookie + redirect ✅
 ```

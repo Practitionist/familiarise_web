@@ -39,7 +39,7 @@ export const POST = withOpsAction(
         amountPaise: body.amountPaise,
         receivedOn: body.receivedOn,
         recordedById: actor.userId,
-        actorMembershipId: `__admin_stub_${actor.userId}`,
+        actorOrgMembershipId: `__admin_stub_${actor.userId}`,
       });
       const { settled } = recorded;
       return {

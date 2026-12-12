@@ -19,7 +19,7 @@ const BY_NAME = (dir: Prisma.SortOrder) => ({ user: { name: dir } });
 // A unique tiebreaker keeps pages stable when names or dates repeat.
 const ORDER: Record<
   MembersListQuery["sort"],
-  (dir: Prisma.SortOrder) => Prisma.MembershipOrderByWithRelationInput[]
+  (dir: Prisma.SortOrder) => Prisma.OrgMembershipOrderByWithRelationInput[]
 > = {
   name: (dir) => [BY_NAME(dir), { id: "asc" }],
   role: (dir) => [{ role: dir }, BY_NAME("asc"), { id: "asc" }],
@@ -28,12 +28,12 @@ const ORDER: Record<
 
 export function buildOrgMembersQuery(orgId: string, query: MembersListQuery) {
   // ERASED is server-enforced out: an absent status means every listed one.
-  const scope: Prisma.MembershipWhereInput = {
+  const scope: Prisma.OrgMembershipWhereInput = {
     organizationId: orgId,
     status: { in: query.status ?? [...MEMBER_LIST_STATUSES] },
     ...(query.departmentLabel && { departmentLabel: query.departmentLabel }),
   };
-  const where: Prisma.MembershipWhereInput = {
+  const where: Prisma.OrgMembershipWhereInput = {
     ...scope,
     ...(query.role && { role: { in: query.role } }),
     ...(query.persona && { persona: { in: query.persona } }),

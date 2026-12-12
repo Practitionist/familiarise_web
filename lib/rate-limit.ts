@@ -4,7 +4,7 @@
 
 import { Ratelimit } from "@upstash/ratelimit";
 import redis from "@/lib/redis-edge";
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { stampedClientIp } from "@/lib/request-ip";
 

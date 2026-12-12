@@ -416,6 +416,13 @@ describe("a capture parked by the code before the ParkedCapture table, which lef
     const event = seat.event(new Date());
     const entity = event.payload.payment.entity;
     const inrPaymentId = `pay_${seat.paymentId.slice(4, 10)}inr${Date.now().toString(36)}`;
+    // Razorpay holds the INR capture too, so the capture door's read of it answers.
+    const usdCapture = gatewayOrders.get(seat.order.paymentIntent)!;
+    gatewayOrders.set(seat.order.paymentIntent, {
+      ...usdCapture,
+      id: inrPaymentId,
+      currency: "INR",
+    });
 
     await deliverSigned({
       ...event,

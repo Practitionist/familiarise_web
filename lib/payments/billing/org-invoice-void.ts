@@ -44,7 +44,7 @@ export async function voidOrgInvoice(
     invoiceId: string;
     mode: InvoiceVoidMode;
     reason: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
   },
 ): Promise<VoidedOrgInvoice> {
   const { organizationId, invoiceId, mode } = args;
@@ -115,7 +115,7 @@ export async function voidOrgInvoice(
     },
     audit: {
       organizationId,
-      actorMembershipId: args.actorMembershipId,
+      actorOrgMembershipId: args.actorOrgMembershipId,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_VOIDED,
       description: `Invoice ${invoice.invoiceNumber} for ${formatCurrencyAmount(Number(invoice.totalPaise), "INR")} voided ${INVOICE_VOID_MODE_LABEL[mode]}`,
