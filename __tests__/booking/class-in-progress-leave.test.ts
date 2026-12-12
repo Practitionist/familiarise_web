@@ -44,7 +44,6 @@ function fakeTx(
   return {
     class: {
       findUnique: jest.fn(async () => ({
-        classPlan: { refundWindowHours: 24 },
         retimeDeadlineAt,
         appointment: { id: "appt-class" },
       })),
@@ -123,8 +122,8 @@ describe("leaving a class while a session is under way", () => {
   });
 });
 
-describe("a next session the host moved inside the window", () => {
-  /** Session 1 starts in 12 h (inside the 24 h window), moved after the purchase. */
+describe("a next session the host moved, 12 hours ahead", () => {
+  /** Session 1 starts in 12 h (the ladder's half tier), moved after the purchase. */
   const movedSoon = () =>
     weekly(12 * HOUR).map((o, i) =>
       i === 0 ? { ...o, movedAt: new Date(NOW.getTime() - DAY) } : o,
@@ -140,13 +139,19 @@ describe("a next session the host moved inside the window", () => {
       NOW,
     );
 
-  it("waives the window for a class never re-timed", async () => {
-    await expect(leave(null)).resolves.toEqual({ mode: "full", sessions: 8 });
+  it("refunds in full for a class never re-timed", async () => {
+    await expect(leave(null)).resolves.toEqual({
+      amountPaise: 800_000,
+      sessions: 8,
+      deliveredHeld: 0,
+    });
   });
 
-  it("keeps the window once a re-time's free leave has ended", async () => {
-    await expect(leave(new Date(NOW.getTime() - HOUR))).rejects.toMatchObject({
-      code: "REFUND_WINDOW_CLOSED",
+  it("prices it on the ladder once a re-time's free leave has ended", async () => {
+    await expect(leave(new Date(NOW.getTime() - HOUR))).resolves.toEqual({
+      amountPaise: 750_000,
+      sessions: 8,
+      deliveredHeld: 0,
     });
   });
 });

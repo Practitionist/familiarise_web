@@ -38,6 +38,7 @@ import {
 } from "@/lib/appointments/cancel-requote";
 import { shownSeatQuote } from "@/lib/appointments/seat-leave-requote";
 import { SUPPORT_DECIDES_SENTENCE } from "@/lib/events/removal-result";
+import { CLASS_LEAVE_RULE } from "@/lib/payments/operations/cancellation-policy";
 import { useSeatLeavePreview } from "./useSeatLeavePreview";
 
 interface CancelConfirmationDialogProps {
@@ -138,8 +139,8 @@ export function CancelConfirmationDialog({
     retry: false,
   });
 
-  // #1780 D-6 — leaving a seat quotes the seat under the same rule the
-  // DELETE runs: refused inside the window, else what comes back.
+  // Leaving a seat quotes it under the rule the DELETE runs: a webinar is
+  // refused inside its window, a class is priced on the ladder.
   const seatPreviewEnabled = isOpen && !!appointmentId && isLeave;
   const {
     data: seatPreview,
@@ -563,12 +564,18 @@ export function SeatRefundLine({
   }
   const sessions = preview.remainingSessions;
   return (
-    <p className="text-muted-foreground text-sm">
-      Leaving now refunds{" "}
-      <strong className="text-foreground">
-        {formatCurrencyAmount(preview.estimatedRefundPaise, preview.currency)}
-      </strong>
-      {sessions ? ` for the ${sessions} remaining sessions.` : "."}
-    </p>
+    <>
+      <p className="text-muted-foreground text-sm">
+        Leaving now refunds{" "}
+        <strong className="text-foreground">
+          {formatCurrencyAmount(preview.estimatedRefundPaise, preview.currency)}
+        </strong>
+        {sessions ? ` for the ${sessions} remaining sessions.` : "."}
+      </p>
+      {/* A class seat's quote is the ladder; a webinar's has no remaining-session count. */}
+      {preview.remainingSessions !== null && (
+        <p className="text-muted-foreground text-sm">{CLASS_LEAVE_RULE}</p>
+      )}
+    </>
   );
 }

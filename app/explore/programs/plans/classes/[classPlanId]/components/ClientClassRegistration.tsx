@@ -18,7 +18,7 @@ import { ClassPlanProgram } from "@/lib/explore/programs";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { eventCapacityFromCount } from "@/lib/events/capacity";
-import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
+import { CLASS_LEAVE_RULE } from "@/lib/payments/operations/cancellation-policy";
 import type { BatchCard } from "@/lib/booking/batch-cards";
 import { GroupSessionDisclosure } from "@/components/booking/GroupSessionDisclosure";
 import { NotifyMeButton } from "@/components/booking/NotifyMeButton";
@@ -263,11 +263,7 @@ export function ClientClassRegistration({
             ? `Class starts on ${formatInViewerZone(new Date(startDate), userTimeZone, "MMMM d, yyyy 'at' h:mm a zzz")}`
             : "Start date to be announced"}
         </p>
-        <FreeCancellationLine
-          startsAt={startDate}
-          windowHours={plan.refundWindowHours}
-          kind="class"
-        />
+        <p className="text-sm text-muted-foreground">{CLASS_LEAVE_RULE}</p>
         <GroupSessionDisclosure className="mt-2" />
       </CardContent>
       <CardFooter className="flex flex-col gap-2">

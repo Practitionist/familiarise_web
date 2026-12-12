@@ -1,6 +1,6 @@
 /**
- * #1780 — leaving (or being removed from) a webinar or class seat: the rule,
- * the release and the refund, shared by both participant DELETE routes.
+ * Leaving (or being removed from) a webinar or class seat: the rule, the
+ * release and the refund, shared by both participant DELETE routes.
  *
  * The rule runs inside the Serializable transaction and BEFORE the seat is
  * released, on the transaction client, so a refusal rolls back and the seat
@@ -8,11 +8,11 @@
  *   - an organiser removal refunds the balance of a webinar, or of a class
  *     nothing has been delivered of; from a class under way it refunds the
  *     undelivered share (every session not ended, in full);
- *   - a webinar, or a class nobody has been delivered a session of yet, is
- *     refused inside the host's window (REFUND_WINDOW_CLOSED) and refunded in
- *     full outside it; a next session the host moved after the purchase
- *     waives the window (decision 6);
- *   - a class already under way refunds the class quote (D-4).
+ *   - a webinar is refused inside the host's window (REFUND_WINDOW_CLOSED) and
+ *     refunded in full outside it; a next session the host moved after the
+ *     purchase waives the window;
+ *   - a class, before or after its first session, refunds each remaining
+ *     session at its own notice on the platform ladder.
  * The refund runs after the commit through the seat front door, keyed
  * `seat-leave:<participantId>` so a repeat never refunds twice.
  */
@@ -25,6 +25,7 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { findLiveEventSlot } from "@/lib/appointments/live-event-slot";
 import {
   eventRefundWindowHours,
+  PLATFORM_DEFAULT_TERMS,
   quoteClassSeatRefund,
 } from "@/lib/payments/operations/cancellation-policy";
 import {
@@ -86,8 +87,9 @@ type Seat = {
   appointmentId: string;
   createdAt: Date;
   holdStartedAt: Date | null;
+  /** The webinar window this seat was sold under; a class seat has none. */
   refundWindowHours: number | null;
-  /** #1819 — the sessions this seat paid for; null on a legacy seat. */
+  /** The sessions this seat paid for; null on a legacy seat. */
   sessionsPurchased: number | null;
 };
 
@@ -126,23 +128,15 @@ function assertOutsideWindow(
   }
 }
 
-async function planWindowHours(
+async function webinarWindowHours(
   tx: Tx,
-  kind: EventKind,
-  eventId: string,
+  webinarId: string,
 ): Promise<number | null> {
-  if (kind === "webinar") {
-    const w = await tx.webinar.findUnique({
-      where: { id: eventId },
-      select: { webinarPlan: { select: { refundWindowHours: true } } },
-    });
-    return w?.webinarPlan?.refundWindowHours ?? null;
-  }
-  const c = await tx.class.findUnique({
-    where: { id: eventId },
-    select: { classPlan: { select: { refundWindowHours: true } } },
+  const w = await tx.webinar.findUnique({
+    where: { id: webinarId },
+    select: { webinarPlan: { select: { refundWindowHours: true } } },
   });
-  return c?.classPlan?.refundWindowHours ?? null;
+  return w?.webinarPlan?.refundWindowHours ?? null;
 }
 
 /**
@@ -188,9 +182,9 @@ async function lockSeatThenPaymentTx(
 }
 
 /**
- * The class quote for a seat under way (D-4), from its ledger. A next session
- * moved on the buyer is priced as outside the window unless the class was
- * re-timed, whose free leave is bounded by its retimeDeadlineAt instead.
+ * A class leave from its ledger on the platform ladder, never the booking's own
+ * policy. A next session moved on the buyer refunds in full unless the class
+ * was re-timed, whose free leave is bounded by its retimeDeadlineAt instead.
  */
 export function classSeatQuote(
   ledger: SeatLedger,
@@ -201,7 +195,7 @@ export function classSeatQuote(
 ): number {
   const next = ledger.remaining[0];
   const quote = quoteClassSeatRefund({
-    policy: termsFromPolicyRow(payment.appointment?.cancellationPolicy),
+    policy: PLATFORM_DEFAULT_TERMS,
     isConsultantInitiated: false,
     unitPaise: ledger.unitPaise,
     remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
@@ -245,11 +239,11 @@ export async function planSelfLeave(
   userId: string,
   now = new Date(),
 ): Promise<SeatRefundPlan> {
-  const windowHours = eventRefundWindowHours(
-    seat.refundWindowHours,
-    await planWindowHours(tx, kind, eventId),
-  );
   if (kind === "webinar") {
+    const windowHours = eventRefundWindowHours(
+      seat.refundWindowHours,
+      await webinarWindowHours(tx, eventId),
+    );
     // An order captured after a move still bought the old time; a seat bought again bought at its paid hold.
     const joinedAt =
       seat.holdStartedAt ??
@@ -309,16 +303,6 @@ export async function planSelfLeave(
   const movesForgive = !cls?.retimeDeadlineAt;
   // A session under way when the attendee leaves is theirs to forfeit, so it
   // counts as delivered and the ladder prices only what has not started.
-  if (ledger.deliveredHeld + ledger.inProgressHeld === 0) {
-    assertOutsideWindow(
-      ledger.remaining[0],
-      joinedAt,
-      windowHours,
-      now,
-      movesForgive,
-    );
-    return { mode: "full", sessions };
-  }
   return {
     amountPaise: classSeatQuote(ledger, payment, joinedAt, now, movesForgive),
     sessions,

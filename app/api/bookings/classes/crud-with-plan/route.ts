@@ -25,7 +25,6 @@ import {
 import { ClassPlanBodySchema, ClassContentSchema } from "@/schemas/plans";
 import { editorStatusOrRefusal } from "@/lib/api/plans/event-status";
 import { EventEditorStatusSchema } from "@/schemas/event-instance";
-import { refundWindowHoursSchema } from "@/lib/booking/refund-window";
 import { ScheduledEventStatus, Prisma } from "@prisma/client";
 import {
   EVENT_PUBLISHABLE_FROM,
@@ -102,8 +101,6 @@ const PostClassWithPlanBodySchema = ClassPlanBodySchema.omit({
   classContents: true, // Omit to override with input schema
 }).extend({
   expertProfileId: z.string().min(1, "Consultant profile ID is required"),
-  // #1780 row 2 — the plan's free-cancellation window (24–168 h).
-  refundWindowHours: refundWindowHoursSchema,
   // Topics as names - API will find or create them
   topics: z
     .array(z.string().min(1, "Topic name cannot be empty"))
@@ -216,7 +213,6 @@ export async function POST(request: NextRequest) {
       durationInMonths,
       pricePaise,
       maxParticipants,
-      refundWindowHours,
       language,
       level,
       prerequisites,
@@ -358,7 +354,6 @@ export async function POST(request: NextRequest) {
                   durationInMonths,
                   pricePaise,
                   maxParticipants,
-                  refundWindowHours,
                   lateJoinUntilSession,
                   lateJoinersGetPastRecordings,
                   language,
@@ -645,7 +640,6 @@ export async function PATCH(request: NextRequest) {
       sessionsPerWeek,
       emailSupport,
       maxParticipants,
-      refundWindowHours,
       language,
       level,
       prerequisites,
@@ -917,9 +911,6 @@ export async function PATCH(request: NextRequest) {
                   // that batch's override; the plan's default moves only without one.
                   if (maxParticipants !== undefined && !classToUpdate)
                     updateData.maxParticipants = maxParticipants;
-                  // #1780 row 2 — the window lives on the plan; seats snapshot it.
-                  if (refundWindowHours !== undefined)
-                    updateData.refundWindowHours = refundWindowHours;
                   // #1819 — the host's late-join settings; null resets to "until session 1".
                   if (lateJoinUntilSession !== undefined)
                     updateData.lateJoinUntilSession = lateJoinUntilSession;

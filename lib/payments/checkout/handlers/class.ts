@@ -172,17 +172,13 @@ export async function handleClassCheckout(
     organizationId: payerOrganizationId,
     seatRegistration: seatRegistrationFor(priorSeat, userId, "CLASS"),
   });
-  // #1780 row 2 — the seat keeps the refund window it was sold under; #1819 —
-  // and the sessions it paid for, which fix its refund unit.
+  // The seat keeps the sessions it paid for, which fix its refund unit.
   await stampRecordedSeat(tx, {
     appointmentId: wrapper.id,
     userId,
     status: _skipPayment ? "CONFIRMED" : "HELD",
     kind: "CLASS",
-    data: {
-      refundWindowHours: plan.refundWindowHours,
-      sessionsPurchased: enrolment.remaining,
-    },
+    data: { sessionsPurchased: enrolment.remaining },
   });
 
   const boughtSessions = sessionsBought(sessions, enrolment.remaining, heldAt);

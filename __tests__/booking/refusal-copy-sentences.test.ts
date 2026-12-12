@@ -134,6 +134,22 @@ describe("the cancellation note names the zero tier and the freeze", () => {
       }).lines,
     ).toContain(CANCEL_FREEZE_LINE);
   });
+
+  it("states the class ladder, whatever window the plan carries, and keeps the webinar window", () => {
+    const at = { eventWindowHours: 168, funding: { kind: "gateway" } } as const;
+    expect(purchaseCancellationCopy({ ...at, eventKind: "class" })).toEqual({
+      heading: "If you leave this class",
+      lines: [
+        "Leave any time: each remaining session is refunded in full with 24 hours' notice, half from 2 to 24 hours, and not within 2 hours.",
+        "Sessions already held are not refunded.",
+      ],
+    });
+    expect(
+      purchaseCancellationCopy({ ...at, eventKind: "webinar" }).lines,
+    ).toEqual([
+      "Cancel at least 7 days before it starts and the seat is refunded in full. Inside that window the seat cannot be refunded.",
+    ]);
+  });
 });
 
 describe("USE_RETIME explains the inside-24-hour case", () => {

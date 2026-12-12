@@ -142,11 +142,8 @@ export default function RefundPolicyPage() {
               <div className="space-y-3">
                 <ul>
                   <li>
-                    <strong>Before the first session:</strong>{" "}
-                    {REFUND_POLICY_COPY.eventWindow}
-                  </li>
-                  <li>
-                    <strong>After the class has started:</strong>{" "}
+                    <strong>Leaving a class:</strong>{" "}
+                    {REFUND_POLICY_COPY.classLeave}{" "}
                     {REFUND_POLICY_COPY.classSeries}
                   </li>
                   <li>

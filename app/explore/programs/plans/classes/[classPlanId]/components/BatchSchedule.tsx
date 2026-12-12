@@ -13,7 +13,6 @@ import {
   canonicalZone,
   formatInViewerZone,
   zoneDisplayLabel,
-  zoneLabel,
 } from "@/lib/time/viewer-zone";
 import { cn } from "@/utils/tailwind";
 import { Button } from "@/components/ui/button";
@@ -244,17 +243,6 @@ function BatchPanel({
           </p>
           {card.phase !== "completed" && (
             <p className="text-sm text-muted-foreground">{seatsLine(card)}</p>
-          )}
-          {card.freeCancellationUntil && (card.canEnrol || enrolled) && (
-            <p className="text-sm text-muted-foreground">
-              Free cancellation until{" "}
-              {formatInViewerZone(
-                card.freeCancellationUntil,
-                zone,
-                "EEE d MMM, h:mm a",
-              )}{" "}
-              {zoneLabel(card.freeCancellationUntil, zone)}.
-            </p>
           )}
         </div>
         {enrolled && <Badge variant="secondary">You are enrolled</Badge>}
