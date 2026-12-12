@@ -17,7 +17,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findFirst: jest.fn() },
-    membership: { findFirst: jest.fn(async () => null) },
+    orgMembership: { findFirst: jest.fn(async () => null) },
     planMaterial: {
       findFirst: jest.fn(),
       findUnique: jest.fn(async () => null),

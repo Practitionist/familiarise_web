@@ -105,7 +105,7 @@ export default async function MyProgramPage({
     eligiblePrograms,
   } = await getMyProgramData({
     orgId,
-    membershipId: access.member.id,
+    orgMembershipId: access.member.id,
     userId: access.member.userId,
     learnerProfileId: access.member.learnerProfileId,
   });

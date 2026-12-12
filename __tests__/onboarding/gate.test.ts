@@ -36,7 +36,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: jest.fn(),
-    membership: { findFirst: jest.fn() },
+    orgMembership: { findFirst: jest.fn() },
     invitation: { findFirst: jest.fn() },
   },
 }));
@@ -48,7 +48,7 @@ import { completeOnboardingGateAction } from "../../actions/onboarding-gate.acti
 
 const mockGetSession = getSession as unknown as jest.Mock;
 const mockTransaction = prisma.$transaction as unknown as jest.Mock;
-const mockMembership = prisma.membership.findFirst as unknown as jest.Mock;
+const mockMembership = prisma.orgMembership.findFirst as unknown as jest.Mock;
 const mockInvitation = prisma.invitation.findFirst as unknown as jest.Mock;
 const mockEnsureConsent = ensureConsentPurposes as unknown as jest.Mock;
 

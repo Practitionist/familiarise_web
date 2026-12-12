@@ -136,7 +136,7 @@ describe("setSentryOrgContext", () => {
     setSentryOrgContext({
       orgId: "org_one",
       orgRole: "OWNER",
-      membershipId: "mem_1",
+      orgMembershipId: "mem_1",
     });
     setSentryOrgContext({ orgId: "org_two" });
 
@@ -214,8 +214,8 @@ describe("setSentryOrgContext", () => {
   });
 
   it("omits the membership id for an admin crossing a tenant boundary", () => {
-    // requireOrgAccess passes no membershipId on the admin path, because the
-    // `__admin_stub_…` value is not a real Membership.id and would be a
+    // requireOrgAccess passes no orgMembershipId on the admin path, because the
+    // `__admin_stub_…` value is not a real OrgMembership.id and would be a
     // broken join key for whoever reads the user panel.
     setSentryOrgContext({ orgId: "org_abc", orgRole: "ADMIN" });
     expect(currentUser).not.toHaveProperty("membership_id");

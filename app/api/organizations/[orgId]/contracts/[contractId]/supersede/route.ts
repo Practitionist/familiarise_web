@@ -334,7 +334,7 @@ export async function POST(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "CONTRACT",
           action: AUDIT_ACTIONS.CONTRACT.CONTRACT_SUPERSEDED,
           description: `Contract superseded by a new contract (${CONTRACT_SUPERSESSION_REASON_LABEL[body.reason]})`,
@@ -368,8 +368,8 @@ export async function POST(
       const kind =
         body.reason === "RENEWAL" ? "CONTRACT_RENEWED" : "CONTRACT_ACTIVATED";
       const effectiveDateVal = successor.effectiveFrom ?? new Date();
-      const operatorRows = tx.membership?.findMany
-        ? await tx.membership.findMany({
+      const operatorRows = tx.orgMembership?.findMany
+        ? await tx.orgMembership.findMany({
             where: {
               organizationId: orgId,
               status: "ACTIVE",

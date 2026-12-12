@@ -104,7 +104,7 @@ function whereFromFilters(
   }
 
   if (filters.hasExperts) {
-    where.memberships = { some: EXPERT_MEMBERSHIP_WHERE };
+    where.orgMemberships = { some: EXPERT_MEMBERSHIP_WHERE };
   }
 
   return where;
@@ -147,14 +147,16 @@ async function rankByExpertCount(
     select: {
       id: true,
       name: true,
-      _count: { select: { memberships: { where: EXPERT_MEMBERSHIP_WHERE } } },
+      _count: {
+        select: { orgMemberships: { where: EXPERT_MEMBERSHIP_WHERE } },
+      },
     },
   });
 
   return rows
     .sort(
       (a, b) =>
-        b._count.memberships - a._count.memberships ||
+        b._count.orgMemberships - a._count.orgMemberships ||
         a.name.localeCompare(b.name),
     )
     .slice(skip, skip + take)
@@ -180,7 +182,7 @@ const orgListSelect = {
     },
   },
   kybVerification: { select: { kybVerifiedAt: true } },
-  _count: { select: { memberships: { where: EXPERT_MEMBERSHIP_WHERE } } },
+  _count: { select: { orgMemberships: { where: EXPERT_MEMBERSHIP_WHERE } } },
 } satisfies Prisma.OrganizationSelect;
 
 function toListItem(
@@ -210,7 +212,7 @@ function toListItem(
     // There is no `verified` boolean on Organization — KYB sign-off is the
     // only durable verification signal, and ACTIVE status is already implied.
     isVerified: Boolean(row.kybVerification?.kybVerifiedAt),
-    expertCount: row._count.memberships,
+    expertCount: row._count.orgMemberships,
   };
 }
 

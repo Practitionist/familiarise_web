@@ -99,14 +99,14 @@ export const consultantListInclude = {
 
 // Separate include for org membership.
 //
-// Arch 4-Modified shape: a consultant belongs to an org via `Membership`
+// Arch 4-Modified shape: a consultant belongs to an org via `OrgMembership`
 // (relation name "ConsultantMembership"). "Consultant" in the org context
-// is `Membership.persona = EXPERT`, and a hosting org is `Organization.canHost=true`.
+// is `OrgMembership.persona = EXPERT`, and a hosting org is `Organization.canHost=true`.
 //
 // Typed via `satisfies` so Prisma's generated include types validate the
 // filter at compile time (no `as const` string-literal narrowing needed).
 export const orgMembershipInclude = {
-  memberships: {
+  orgMemberships: {
     where: {
       persona: "EXPERT",
       status: "ACTIVE",
@@ -166,7 +166,7 @@ type ConsultantCardRow = Prisma.Result<
  * Server→Client boundary. Add a field here only if a card actually renders it.
  */
 export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
-  const { memberships, ...c } = row;
+  const { orgMemberships: memberships, ...c } = row;
   const firstOrg = memberships[0]?.organization ?? null;
   // #1300 — a person card shows the 1:1 score, no fallback (#1566), and the
   // count beside it is the same track's denominator. Null renders as "not
@@ -497,7 +497,7 @@ export function affiliationWhere(
   // orgMembershipInclude.
   if (orgSlug) {
     conditions.push({
-      memberships: {
+      orgMemberships: {
         some: {
           persona: "EXPERT",
           status: "ACTIVE",

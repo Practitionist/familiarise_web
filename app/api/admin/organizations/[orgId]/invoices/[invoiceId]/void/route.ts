@@ -27,7 +27,7 @@ export const POST = withOpsAction(
         mode: body.mode,
         reason: body.reason,
         // The org's audit page renders this prefix as "Platform admin".
-        actorMembershipId: `__admin_stub_${actor.userId}`,
+        actorOrgMembershipId: `__admin_stub_${actor.userId}`,
       });
       return {
         target: { kind: "OrganizationInvoice", id: voided.invoiceId },

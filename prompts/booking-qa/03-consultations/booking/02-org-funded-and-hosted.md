@@ -13,7 +13,7 @@ WHERE o.name ILIKE '%wipro%' OR o.name ILIKE '%learnpro%';
 
 SELECT pa.id, pa.status, m."userId", p.name, p.status AS program_status, p."coveredPlanTypes"
 FROM "ProgramAssignment" pa JOIN "Program" p ON p.id = pa."programId"
-JOIN "Membership" m ON m.id = pa."membershipId"
+JOIN "OrgMembership" m ON m.id = pa."orgMembershipId"
 WHERE m."userId" IN (:b4UserId, :drUserId);
 ```
 

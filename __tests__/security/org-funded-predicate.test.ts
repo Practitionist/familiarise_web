@@ -22,7 +22,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: { findFirst: jest.fn() },
-    membership: { findUnique: jest.fn() },
+    orgMembership: { findUnique: jest.fn() },
   },
 }));
 

@@ -354,7 +354,7 @@ export const EXCLUSION_PROBES: ExclusionProbe[] = [
   {
     table: "ProgramAssignment",
     constraint: "program_assignment_no_active_overlap",
-    columns: `"programId", "membershipId", "periodStart", "periodEnd", "status"`,
+    columns: `"programId", "orgMembershipId", "periodStart", "periodEnd", "status"`,
     cases: [
       {
         label: "first assignment",

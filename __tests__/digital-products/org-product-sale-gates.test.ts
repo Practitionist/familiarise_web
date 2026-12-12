@@ -119,7 +119,7 @@ jest.mock("../../lib/prisma", () => {
   };
   const db = {
     digitalProduct,
-    membership,
+    orgMembership: membership,
     organization,
     $executeRaw: async () => 1,
   };

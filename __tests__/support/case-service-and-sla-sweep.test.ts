@@ -30,7 +30,7 @@ jest.mock("../../lib/prisma", () => {
       findMany: jest.fn(async () => [{ id: "staff" }]),
       findUnique: jest.fn(),
     },
-    membership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
+    orgMembership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
     appointment: { findMany: jest.fn(async () => []) },
     expertProfile: { findMany: jest.fn(async () => []) },
     supportCaseCounter: { upsert: jest.fn(async () => ({ nextSeq: 2 })) },
@@ -127,7 +127,7 @@ beforeEach(() => {
     id: "message",
     seq: 2,
   });
-  (prisma.membership.findMany as jest.Mock).mockResolvedValue([]);
+  (prisma.orgMembership.findMany as jest.Mock).mockResolvedValue([]);
   (prisma.appointment.findMany as jest.Mock).mockReset().mockResolvedValue([]);
   (prisma.expertProfile.findMany as jest.Mock)
     .mockReset()
@@ -504,7 +504,7 @@ it("hides organization-owned correspondence after membership removal", async () 
       submitterUserId: "customer",
     }),
   );
-  (prisma.membership.findUnique as jest.Mock).mockResolvedValueOnce({
+  (prisma.orgMembership.findUnique as jest.Mock).mockResolvedValueOnce({
     role: "OWNER",
     status: "REMOVED",
   });

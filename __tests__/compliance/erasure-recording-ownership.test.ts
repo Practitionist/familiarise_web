@@ -35,7 +35,7 @@ jest.mock("../../lib/prisma", () => ({
       }),
     },
     organization: { findMany: async () => [] },
-    membership: { findMany: async () => [] },
+    orgMembership: { findMany: async () => [] },
     expertPayout: { count: async () => 0 },
     expertEarnings: { count: async () => 0 },
     dispute: { count: async () => 0 },

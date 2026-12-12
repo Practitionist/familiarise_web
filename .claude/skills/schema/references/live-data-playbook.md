@@ -102,7 +102,7 @@ DROP VIEW "FailedEmail";
 
 > **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
-**Here.** A renamed field keeps its column through `@map("<old column>")`. Examples: `Payment.amountPaise` is `@map("amount")`, `BillingAccount.walletBalancePaise` is `@map("walletBalance")`, and the four `learnerProfileId` foreign keys (on `User`, `Membership`, `ConsultantReview` and `Trial`) are `@map("consulteeProfileId")`. Raw queries alias the old column to the new field name (`u."consulteeProfileId" AS "learnerProfileId"` in `lib/digital-products/review-reminders.ts`). The default index and foreign-key names that Prisma derives from the column keep the old column name through the map, so the schema diff stays empty.
+**Here.** A renamed field keeps its column through `@map("<old column>")`. Examples: `Payment.amountPaise` is `@map("amount")`, `BillingAccount.walletBalancePaise` is `@map("walletBalance")`, and the four `learnerProfileId` foreign keys (on `User`, `OrgMembership`, `ConsultantReview` and `Trial`) are `@map("consulteeProfileId")`. Raw queries alias the old column to the new field name (`u."consulteeProfileId" AS "learnerProfileId"` in `lib/digital-products/review-reminders.ts`). The default index and foreign-key names that Prisma derives from the column keep the old column name through the map, so the schema diff stays empty.
 
 **With live data.** `@map` alone is the first step and may be the last. If the column must really change, a column has no view-style alias, so the shape is the five movements of `expand-contract.md` with a database-side mirror so that no writer can put the two columns out of step. The sequence for `Payment.amount` becoming `Payment.amountPaise`:
 

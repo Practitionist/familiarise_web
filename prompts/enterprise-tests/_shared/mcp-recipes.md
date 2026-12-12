@@ -150,7 +150,7 @@ mcp__supabase__execute_sql({
   project_id: "pzmbxqdgibfkhjwzeprf",
   query: `
     SELECT m.role, m.status, u.email, o.slug
-    FROM "Membership" m
+    FROM "OrgMembership" m
     JOIN "User" u ON u.id = m."userId"
     JOIN "Organization" o ON o.id = m."organizationId"
     WHERE u.email = 'founder@wipro.test' AND o.slug = 'wipro';

@@ -57,7 +57,7 @@ export async function recordSubscriptionAllocationCap(
     return null;
   }
 
-  const membership = await tx.membership.findUnique({
+  const membership = await tx.orgMembership.findUnique({
     where: {
       userId_organizationId: {
         userId: consulteeUserId,
@@ -74,7 +74,7 @@ export async function recordSubscriptionAllocationCap(
   const now = new Date();
   const assignment = await tx.programAssignment.findFirst({
     where: {
-      membershipId: membership.id,
+      orgMembershipId: membership.id,
       // #1132 follow-up — checkout filters on status too; without it the
       // period window alone matched ROLLED / CLOSED / CANCELLED rows, so a
       // dead assignment inside its old window could still be debited by a

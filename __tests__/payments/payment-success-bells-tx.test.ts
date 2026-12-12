@@ -100,7 +100,7 @@ function confirmationTx() {
         },
       ),
     },
-    membership: {},
+    orgMembership: {},
   } as unknown as Tx;
   return { tx, upserts };
 }

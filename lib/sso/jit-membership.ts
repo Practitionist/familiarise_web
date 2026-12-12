@@ -60,7 +60,7 @@ export async function provisionSsoMembership(
     return { kind: "skipped", reason: "PROVIDER_WITHOUT_ORGANIZATION" };
   }
 
-  const existing = await prisma.membership.findUnique({
+  const existing = await prisma.orgMembership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
     select: { id: true, status: true },
   });
@@ -111,7 +111,7 @@ export async function provisionSsoMembership(
       prisma.$transaction(
         async (tx): Promise<OrgRole | "SEAT_CAP_REACHED"> => {
           if (orgStatus === "PENDING_VERIFICATION") {
-            const activeMembers = await tx.membership.count({
+            const activeMembers = await tx.orgMembership.count({
               where: { organizationId, status: "ACTIVE" },
             });
             if (activeMembers >= UNVERIFIED_ORG_SEAT_CAP) {
@@ -155,7 +155,7 @@ export async function provisionSsoMembership(
             userId,
             persona: joinPersona,
           });
-          const created = await tx.membership.create({
+          const created = await tx.orgMembership.create({
             data: {
               userId,
               organizationId,
@@ -173,7 +173,7 @@ export async function provisionSsoMembership(
           await tx.orgAuditLog.create({
             data: {
               organizationId,
-              targetMembershipId: created.id,
+              targetOrgMembershipId: created.id,
               category: "MEMBER",
               action: invitationId
                 ? AUDIT_ACTIONS.MEMBER.INVITE_ACCEPTED
@@ -196,7 +196,7 @@ export async function provisionSsoMembership(
             organizationId,
             eventType: "member.added",
             payload: {
-              membershipId: created.id,
+              orgMembershipId: created.id,
               userId,
               role: joinRole,
               persona: joinPersona,

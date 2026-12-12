@@ -6,7 +6,7 @@
  * An ACTIVE membership outlives the org it belongs to.
  *
  * `PATCH /api/organizations/[orgId]` soft-deletes by stamping `DEACTIVATED` +
- * `deletedAt` and touching no Membership row, while every `?orgScope=` caller
+ * `deletedAt` and touching no OrgMembership row, while every `?orgScope=` caller
  * authorises against `ctx.memberships` alone. So a member of a torn-down org
  * kept reading that org's appointments, documents, recordings and
  * collaborations through the personal door forever — while `requireOrgAccess`

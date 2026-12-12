@@ -10,7 +10,7 @@ last-reviewed: 2026-06-05
 
 This document covers the `ProgramAssignment` lifecycle (`AssignmentStatus`), the nightly cycle-advance cron, the roll-vs-close decision table, successor minting and the rollover chain, the PAUSED and CANCELLED paths, and how cycle-close interplays with overage settlement. It is for engineers touching `advance-program-cycles`, assignment CRUD, or reconcile, and it was last verified against code on 2026-06-05 (#779 §A/§B).
 
-A `ProgramAssignment` is a per-cycle entitlement row — one per `(Program, Membership, periodStart)`. Before #779 an assignment's liveness was inferred from `periodEnd` versus now, which left zombie assignments: rows whose period had ended but which nothing ever advanced or closed, so caps and seat counts drifted. This engine is what kills them, because it gives every assignment an explicit `status` and a nightly job that moves it.
+A `ProgramAssignment` is a per-cycle entitlement row — one per `(Program, OrgMembership, periodStart)`. Before #779 an assignment's liveness was inferred from `periodEnd` versus now, which left zombie assignments: rows whose period had ended but which nothing ever advanced or closed, so caps and seat counts drifted. This engine is what kills them, because it gives every assignment an explicit `status` and a nightly job that moves it.
 
 ## State machine
 
@@ -64,8 +64,8 @@ model ProgramAssignment {
   /// #779 §A — set when the cycle engine processed this row (idempotency gate).
   rolledAt DateTime?
 
-  @@unique([programId, membershipId, periodStart])
-  @@index([membershipId, periodEnd])
+  @@unique([programId, orgMembershipId, periodStart])
+  @@index([orgMembershipId, periodEnd])
   @@index([status, periodEnd])
 }
 
@@ -101,7 +101,7 @@ successor.id`. Emits `PROGRAM_ASSIGNMENT_ROLLED`.
   same audit action with `closed: true` + `reason`.
 
 **Idempotency** has two layers: the `rolledAt`/status claim gate, and the
-`rolledToAssignmentId @unique` + successor `@@unique([programId, membershipId,
+`rolledToAssignmentId @unique` + successor `@@unique([programId, orgMembershipId,
 periodStart])` constraints — a double-mint by a second replica trips `P2002`,
 which is caught and skipped cleanly.
 
@@ -227,7 +227,7 @@ check ([ledger integrity](../../finance/20-ledger/06-integrity-and-reconciliatio
   trail:** the closed cycle's `consumedPaise`/`engagementsUsed` stay frozen on
   their own row, so "what did this student burn in March?" is a row lookup, not a
   reconstruction from the ledger. **Idempotency:** a fresh row keyed by
-  `@@unique([programId, membershipId, periodStart])` plus
+  `@@unique([programId, orgMembershipId, periodStart])` plus
   `rolledToAssignmentId @unique` means a double-fired cron trips `P2002` on the
   second mint and skips cleanly — whereas an in-place mutation has no natural
   unique to collide on, so a re-run would silently re-zero a cycle that had

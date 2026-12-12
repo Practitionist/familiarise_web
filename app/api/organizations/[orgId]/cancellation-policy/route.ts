@@ -133,7 +133,7 @@ export async function PUT(
           await tx.orgAuditLog.create({
             data: {
               organizationId: orgId,
-              actorMembershipId: access.member.id,
+              actorOrgMembershipId: access.member.id,
               category: "SETTINGS",
               action: AUDIT_ACTIONS.SETTINGS.CANCELLATION_POLICY_PUBLISHED,
               description: `Cancellation policy published at version ${created.version}`,

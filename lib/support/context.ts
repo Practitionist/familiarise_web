@@ -272,7 +272,7 @@ export async function buildSupportContext(
   // never grants access to anyone else's transcript (ADR 20).
   let isOrgOperator = false;
   if (appt.organizationId) {
-    const membership = await prisma.membership.findFirst({
+    const membership = await prisma.orgMembership.findFirst({
       where: {
         userId,
         organizationId: appt.organizationId,

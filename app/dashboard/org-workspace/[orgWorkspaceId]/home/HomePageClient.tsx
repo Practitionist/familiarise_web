@@ -44,7 +44,7 @@ import { formatCurrencyTotals } from "../currency-totals";
 import { NotActiveGroup } from "../NotActiveGroup";
 
 interface OrgMembershipRow {
-  membershipId: string;
+  orgMembershipId: string;
   role: OrgRole;
   status: string;
   organization: {
@@ -251,7 +251,7 @@ export function HomePageClient({ orgWorkspaceId }: { orgWorkspaceId: string }) {
           >
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
               {g.rows.map((row) => (
-                <OrgCard key={row.membershipId} row={row} />
+                <OrgCard key={row.orgMembershipId} row={row} />
               ))}
             </div>
           </Section>
@@ -260,7 +260,7 @@ export function HomePageClient({ orgWorkspaceId }: { orgWorkspaceId: string }) {
           <NotActiveGroup count={inactiveRows.length}>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
               {inactiveRows.map((row) => (
-                <OrgCard key={row.membershipId} row={row} />
+                <OrgCard key={row.orgMembershipId} row={row} />
               ))}
             </div>
           </NotActiveGroup>

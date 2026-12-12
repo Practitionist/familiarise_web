@@ -10,7 +10,7 @@
  *   User.erasedAt    → now()
  *   User.pseudonymousId → sha256(userId + ERASURE_SALT)
  *
- *   Membership[].status   → ERASED (every active row across every org)
+ *   OrgMembership[].status   → ERASED (every active row across every org)
  *   Collaborator.status   → REMOVED (every PENDING/ACCEPTED row, #1580)
  *   ConsultantProfile.headline / videoIntroUrl → NULL, deletedAt → now()
  *   Profile files (avatar, display image, cover, intro video, certificate
@@ -1061,7 +1061,7 @@ export async function soleOwnedOrganizations(
   userId: string,
   options?: { includeInactive?: boolean },
 ): Promise<SoleOwnerOrganization[]> {
-  const owned = await db.membership.findMany({
+  const owned = await db.orgMembership.findMany({
     where: {
       userId,
       role: "OWNER",
@@ -1086,7 +1086,7 @@ export async function soleOwnedOrganizations(
   });
   if (owned.length === 0) return [];
 
-  const otherOwnerGroups = await db.membership.groupBy({
+  const otherOwnerGroups = await db.orgMembership.groupBy({
     by: ["organizationId"],
     where: {
       organizationId: { in: owned.map((o) => o.organizationId) },
@@ -1138,7 +1138,7 @@ export async function readPublicFootprint(
     select: { id: true },
   });
   const memberships =
-    (await db.membership?.findMany?.({
+    (await db.orgMembership?.findMany?.({
       where: { userId },
       select: { organization: { select: { slug: true } } },
     })) ?? [];
@@ -1269,7 +1269,7 @@ export async function scrubUser(
 
   // Collect affected memberships BEFORE the transaction so we know
   // which orgs to fan webhooks out to.
-  const memberships = await prisma.membership.findMany({
+  const memberships = await prisma.orgMembership.findMany({
     where: {
       userId,
       // Avoid re-suspending memberships that are already terminal.
@@ -1352,7 +1352,7 @@ export async function scrubUser(
     if (block) throw new ErasureBlockedByBookingsError(block);
 
     if (memberships.length > 0) {
-      await tx.membership.updateMany({
+      await tx.orgMembership.updateMany({
         where: { userId, status: { in: ["PENDING", "ACTIVE", "SUSPENDED"] } },
         data: { status: "ERASED" },
       });
@@ -1362,7 +1362,7 @@ export async function scrubUser(
       // so ROLLED/CLOSED history is never re-stamped.
       await tx.programAssignment.updateMany({
         where: {
-          membershipId: { in: memberships.map((m) => m.id) },
+          orgMembershipId: { in: memberships.map((m) => m.id) },
           periodEnd: { gte: now },
           status: { in: ["ACTIVE", "PAUSED"] },
         },
@@ -1588,7 +1588,7 @@ export async function scrubUser(
         organizationId: orgId,
         eventType: "member.removed",
         payload: {
-          membershipId: orgMembership?.id,
+          orgMembershipId: orgMembership?.id,
           role: orgMembership?.role,
           previousStatus: orgMembership?.status,
           pseudonymousId,

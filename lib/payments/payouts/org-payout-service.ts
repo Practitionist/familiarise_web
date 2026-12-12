@@ -236,7 +236,7 @@ export interface CreateOrgPayoutBatchOptions {
   paymentGateway?: PaymentGateway;
   idempotencyKey?: string;
   notes?: string;
-  actorMembershipId?: string | null;
+  actorOrgMembershipId?: string | null;
   createdBy?: string;
 }
 
@@ -541,7 +541,7 @@ export async function createOrgPayoutBatch(
             await tx.orgAuditLog.create({
               data: {
                 organizationId: orgId,
-                actorMembershipId: opts.actorMembershipId ?? null,
+                actorOrgMembershipId: opts.actorOrgMembershipId ?? null,
                 category: "PAYOUT",
                 action: AUDIT_ACTIONS.PAYOUT.PAYOUT_INITIATED,
                 description: `Payout batch created: ${readyEarnings.length} ${readyEarnings.length === 1 ? "earning" : "earnings"}, ${formatNotificationMoney(amountAfterTds, SETTLEMENT_CURRENCY)} after ${formatNotificationMoney(tds.tdsAmountPaise, SETTLEMENT_CURRENCY)} TDS under ${tdsSectionLabel(tds.tdsSection)}`,
@@ -895,7 +895,7 @@ async function processOrgPayoutClaim(
           await tx.orgAuditLog.create({
             data: {
               organizationId: payout.organizationId,
-              actorMembershipId: null,
+              actorOrgMembershipId: null,
               category: "PAYOUT",
               action: AUDIT_ACTIONS.PAYOUT.PAYOUT_PROCESSED,
               description: `Payout of ${formatNotificationMoney(payout.amountPaise, SETTLEMENT_CURRENCY)} is processing`,
@@ -1815,7 +1815,7 @@ async function markPayoutFailedFromSubmission(
             select: { organizationId: true },
           })
         ).organizationId,
-        actorMembershipId: null,
+        actorOrgMembershipId: null,
         category: "PAYOUT",
         action: AUDIT_ACTIONS.PAYOUT.PAYOUT_FAILED,
         description: "Payout submission rejected by the payment provider",
@@ -2370,10 +2370,10 @@ async function stageOrgPayoutEmailsInTx(
     reason?: string | null;
   },
 ): Promise<StagedRecipientEmail[]> {
-  if (!tx.membership || !tx.user || !tx.emailOutbox) {
+  if (!tx.orgMembership || !tx.user || !tx.emailOutbox) {
     return [];
   }
-  const members = await tx.membership.findMany({
+  const members = await tx.orgMembership.findMany({
     where: {
       organizationId: params.organizationId,
       status: "ACTIVE",
@@ -2531,7 +2531,7 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
         await tx.orgAuditLog.create({
           data: {
             organizationId: payout.organizationId,
-            actorMembershipId: null,
+            actorOrgMembershipId: null,
             category: "PAYOUT",
             action: AUDIT_ACTIONS.PAYOUT.PAYOUT_COMPLETED,
             description: `Payout of ${formatNotificationMoney(payout.amountPaise, SETTLEMENT_CURRENCY)} completed`,
@@ -2597,7 +2597,7 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
 
         const canStageBells =
           typeof tx.notificationOutbox?.upsert === "function" &&
-          typeof tx.membership?.findMany === "function";
+          typeof tx.orgMembership?.findMany === "function";
         const notifyStaged = canStageBells
           ? await notifyOrgPayoutCompleted(
               payout.organizationId,
@@ -2821,7 +2821,7 @@ async function recordOrgPayoutFailureOutcome(
   await tx.orgAuditLog.create({
     data: {
       organizationId: p.organizationId,
-      actorMembershipId: null,
+      actorOrgMembershipId: null,
       category: "PAYOUT",
       action: reversed
         ? AUDIT_ACTIONS.PAYOUT.PAYOUT_REVERSED

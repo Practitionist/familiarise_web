@@ -370,7 +370,7 @@ export async function getNeedsYouSummary(
   userId: string,
   consultantProfileId: string,
 ): Promise<NeedsYouSummary> {
-  const deliveringMemberships = await prisma.membership.findMany({
+  const deliveringMemberships = await prisma.orgMembership.findMany({
     where: {
       userId,
       status: "ACTIVE",

@@ -138,7 +138,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
         },
       })),
     },
-    membership: {
+    orgMembership: {
       findUnique: jest.fn(async () => ({ id: "mem-1", status: "ACTIVE" })),
     },
     program: { findFirst: jest.fn(async () => configs) },
@@ -149,7 +149,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
       })),
       findUniqueOrThrow: jest.fn(async () => ({
         programId: "prog-1",
-        membershipId: "mem-1",
+        orgMembershipId: "mem-1",
         ...s.meter,
         program: { type: program.type, ...configs },
       })),
@@ -187,7 +187,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
                 ...s.util,
                 programAssignmentId: "asg-1",
                 programAssignment: {
-                  membershipId: "mem-1",
+                  orgMembershipId: "mem-1",
                   program: { type: program.type },
                 },
               }

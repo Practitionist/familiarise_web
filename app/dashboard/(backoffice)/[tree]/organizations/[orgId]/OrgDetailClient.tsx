@@ -86,7 +86,7 @@ export function OrgDetailClient({ org }: Readonly<{ org: OrgDetail }>) {
                     .filter(Boolean)
                     .join(" and ") || "Neither yet",
               },
-              { label: "Members", value: `${org._count.memberships}` },
+              { label: "Members", value: `${org._count.orgMemberships}` },
               { label: "Contracts", value: `${org._count.contracts}` },
               { label: "Created", value: day(org.createdAt) },
             ]}

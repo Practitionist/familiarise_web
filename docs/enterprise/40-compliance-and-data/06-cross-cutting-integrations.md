@@ -33,7 +33,7 @@ that follow — if a box and its section ever disagree, the section wins.
 
 ```mermaid
 flowchart TB
-  ENT["Enterprise tenancy layer<br/>Organization · Membership · Contract"]:::wired
+  ENT["Enterprise tenancy layer<br/>Organization · OrgMembership · Contract"]:::wired
 
   subgraph BOOK["A · Booking plane"]
     APPT["Appointments<br/>Appointment.organizationId"]:::wired
@@ -50,8 +50,8 @@ flowchart TB
     LEDGER["Double-entry ledger<br/>LedgerTransaction / LedgerEntry"]:::wired
   end
 
-  subgraph ACCESS["C · Membership & access"]
-    ROLES["Roles · Invitations<br/>Membership.role"]:::wired
+  subgraph ACCESS["C · OrgMembership & access"]
+    ROLES["Roles · Invitations<br/>OrgMembership.role"]:::wired
     SSO["SSO + domain claims<br/>OrganizationSSOSettings"]:::wired
   end
 
@@ -240,14 +240,14 @@ Each section also lists:
 
 ### C.1 Roles & Permissions — ✅ Wired
 
-- **Schema:** `Membership.role` (7-role ladder: OWNER → MAINTAINER → BILLING_ADMIN → MANAGER → EXPERT → SUPPORT → LEARNER). `OrgRole` enum.
+- **Schema:** `OrgMembership.role` (7-role ladder: OWNER → MAINTAINER → BILLING_ADMIN → MANAGER → EXPERT → SUPPORT → LEARNER). `OrgRole` enum.
 - **Code paths:** [`lib/auth-helpers.ts:requireOrgAccess`](../../../lib/auth-helpers.ts) with a key from the permission matrix in [`lib/auth/org-permissions.ts`](../../../lib/auth/org-permissions.ts). Role-transition reconciliation in [`lib/api/organizations/membership-transitions.ts`](../../../lib/api/organizations/membership-transitions.ts).
 - **Why:** Role rank decides not just permission but profile reconciliation — LEARNER lazy-creates `LearnerProfile`, EXPERT lazy-creates `ConsultantProfile`. The bridge ensures consultant earnings and consultee bookings work the moment a role flip commits.
 - **Future work:** none open.
 
 ### C.2 Invitations — ✅ Wired (incl. `member.added` outbound webhook)
 
-- **Schema:** BetterAuth `Invitation` table bridged to `Membership` at accept time. `OrgDomainClaim` (`@@unique([organizationId, domain])` + partial unique index on `domain WHERE verifiedAt IS NOT NULL`) for SSO auto-join.
+- **Schema:** BetterAuth `Invitation` table bridged to `OrgMembership` at accept time. `OrgDomainClaim` (`@@unique([organizationId, domain])` + partial unique index on `domain WHERE verifiedAt IS NOT NULL`) for SSO auto-join.
 - **Code paths:** [`app/api/organizations/[orgId]/invitations/route.ts`](../../../app/api/organizations/[orgId]/invitations/route.ts) and [`app/api/organizations/invitations/accept/route.ts`](../../../app/api/organizations/invitations/accept/route.ts). `HostInvitableMemberRoleSchema` extends the standard list with EXPERT when the org is `canHost=true` (`#729`). Accepting an invitation completes inline onboarding (`#1867`), re-verifies capability against the invited role (`#1726`), and fires the **`member.added`** outbound webhook (`enqueueOutboundWebhookEvent`).
 - **Org dashboard surface:** `/members?tab=invitations`
 - **Why:** Self-service add of EXPERT is gated to canHost orgs at the schema and accept level so a sponsor-only org cannot accidentally onboard a consultant, and `member.added` keeps downstream customer directories in sync.
@@ -257,13 +257,13 @@ Each section also lists:
 
 - **Schema:** `OrgWorkspaceProfile` (1:1 with `User`, mirrors `ConsultantProfile`/`StaffProfile`). Preference columns: `defaultLandingOrganizationId`, `locale` (stored, not read yet) and the unread `notificationRoutingMode`. Workspace white-label branding (a banner, a custom domain, hiding platform branding) is not modelled; per-org branding lives on `OrgBrandingProfile`.
 - **Code paths:** [`app/dashboard/org-workspace/`](../../../app/dashboard/org-workspace) — 6 pages.
-- **Why:** A single human can operate multiple orgs (consultancy with several clients). The workspace profile lets the session carry the operator's preferences across the orgs they have access to, without polluting `Membership` (which is per-org).
+- **Why:** A single human can operate multiple orgs (consultancy with several clients). The workspace profile lets the session carry the operator's preferences across the orgs they have access to, without polluting `OrgMembership` (which is per-org).
 - **Future work:** none open.
 
 ### C.4 SSO + Domain Claims + Policy-Flip Session Revocation (`#1241`) — ✅ Wired
 
 - **Schema:** `OrganizationSSOSettings.{enforceSSO, ssoEnforcedAt, defaultPersonaForAutoJoin}`, `OrgDomainClaim` (DNS TXT verification; `@@unique([organizationId, domain])` + partial unique index on verified domain), `SsoProvider` (OIDC only; `domainVerified` is the staff-approval flag).
-- **Code paths:** [`app/api/organizations/[orgId]/sso/providers/route.ts`](../../../app/api/organizations/[orgId]/sso/providers/route.ts) (OIDC discovery at registration, encrypted client secret), [`app/api/admin/organizations/[orgId]/sso-providers/[providerId]/approval/route.ts`](../../../app/api/admin/organizations/[orgId]/sso-providers/[providerId]/approval/route.ts) (staff approval), [`lib/sso/enforce-session.ts`](../../../lib/sso/enforce-session.ts) (the `enforceSSO` veto at session creation **plus `#1241` policy-flip session revocation**), [`lib/sso/jit-membership.ts`](../../../lib/sso/jit-membership.ts) (SSO JIT auto-join, which also dispatches the **`member.added`** outbound webhook when a new `Membership` is provisioned), [`app/api/auth/sso/domain-check/route.ts`](../../../app/api/auth/sso/domain-check/route.ts).
+- **Code paths:** [`app/api/organizations/[orgId]/sso/providers/route.ts`](../../../app/api/organizations/[orgId]/sso/providers/route.ts) (OIDC discovery at registration, encrypted client secret), [`app/api/admin/organizations/[orgId]/sso-providers/[providerId]/approval/route.ts`](../../../app/api/admin/organizations/[orgId]/sso-providers/[providerId]/approval/route.ts) (staff approval), [`lib/sso/enforce-session.ts`](../../../lib/sso/enforce-session.ts) (the `enforceSSO` veto at session creation **plus `#1241` policy-flip session revocation**), [`lib/sso/jit-membership.ts`](../../../lib/sso/jit-membership.ts) (SSO JIT auto-join, which also dispatches the **`member.added`** outbound webhook when a new `OrgMembership` is provisioned), [`app/api/auth/sso/domain-check/route.ts`](../../../app/api/auth/sso/domain-check/route.ts).
 - **Org dashboard surface:** `/settings/sso` (domains and providers).
 - **Why:** A verified domain plus staff approval means no org can point another org's addresses at its own IdP. **SSO Enforcement Session Revocation (`#1241`):** When an org admin flips `enforceSSO: false → true`, the update stamps `OrganizationSSOSettings.ssoEnforcedAt = now()` and immediately revokes all existing non-SSO (`password` / social OAuth) `Session` rows for active members of that org, while `enforce-session.ts` rejects any session created prior to `ssoEnforcedAt` that was not authenticated via the org's OIDC provider. See [SSO and authentication](../20-iam-and-security/01-sso-and-authentication.md).
 - **Future work:** none open. SAML and SCIM are not supported.
@@ -400,9 +400,9 @@ See `system-events`. Raw engineering payloads go here, never to `OrgAuditLog`. `
 
 ### G.3 Notifications (Novu) — ✅ Wired
 
-- **Schema:** No Prisma — Novu is external (queued via `NotificationOutbox`). Roster derived from `Membership` at trigger time.
+- **Schema:** No Prisma — Novu is external (queued via `NotificationOutbox`). Roster derived from `OrgMembership` at trigger time.
 - **Code paths:** [`lib/novu/org-workflows.ts`](../../../lib/novu/org-workflows.ts) — 12 helpers. Workflow IDs in [`lib/novu/workflows.ts`](../../../lib/novu/workflows.ts).
-- **Why:** Each `notifyOrg*` helper queries the relevant `Membership` roster (OWNER-only for finance events; all-active for membership events) and triggers Novu. Non-throwing — Novu downtime never blocks the underlying mutation.
+- **Why:** Each `notifyOrg*` helper queries the relevant `OrgMembership` roster (OWNER-only for finance events; all-active for membership events) and triggers Novu. Non-throwing — Novu downtime never blocks the underlying mutation.
 - **Future work:** Workflow template body/email/digest config in the Novu dashboard (ops track).
 
 ### G.4 Outbound webhooks — ✅ Wired (incl. 24h secret-rotation grace & full lifecycle coverage)
@@ -481,7 +481,7 @@ These are not org-aware, by design. The rationale is in the row.
 | **Affiliates**                     | Same rationale as referrals.                                                                                                                                                                                        |
 | **Public marketplace search**      | Org-private discovery lives at `/explore/enterprise/organisations` already; public search stays user-scoped to avoid mixing trust models.                                                                           |
 | **Consultation templates / types** | Platform-defined. Org-specific templates would enable vertical deployments (healthcare/legal) but no customer has asked.                                                                                            |
-| **Calendar / availability**        | Member-scoped via `Membership`. No separate org calendar concept — orgs view their members' calendars through the `/appointments` aggregate, not a dedicated route.                                                 |
+| **Calendar / availability**        | Member-scoped via `OrgMembership`. No separate org calendar concept — orgs view their members' calendars through the `/appointments` aggregate, not a dedicated route.                                              |
 | **Support tickets**                | Currently global routing. Org-scoped ticket routing is a sensible v2 feature; deferred until ticket volume justifies the per-org SLA infrastructure.                                                                |
 
 The combined SKIP rationale: every one of these would add 100–500 LoC of org-scoping plumbing and at least one schema migration with no concrete customer demand. The cost of "reopen if asked" is low (each is a clean forward addition); the cost of "ship pre-demand" is the maintenance burden of unused code.

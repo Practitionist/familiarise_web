@@ -94,7 +94,7 @@ const ROWS: Record<string, unknown[]> = {
       billingEmail: "billing@acme.test",
       createdAt: AT,
       billingAccount: { id: "ba-1", fundingSource: "WALLET" },
-      _count: { memberships: 3, contracts: 1 },
+      _count: { orgMemberships: 3, contracts: 1 },
     },
   ],
   moderationReport: [

@@ -42,7 +42,7 @@ it("opens a published or archived, never taken-down, listing to its expert or ca
       {
         expertProfileId: null,
         organization: {
-          memberships: {
+          orgMemberships: {
             some: {
               userId: "u_1",
               status: "ACTIVE",

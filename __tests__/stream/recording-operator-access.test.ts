@@ -66,7 +66,7 @@ jest.mock("../../lib/stream/recording-slots", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: { findFirst: jest.fn(async () => null) },
+    orgMembership: { findFirst: jest.fn(async () => null) },
     payment: { findMany: jest.fn(async () => []) },
     collaborator: { findFirst: jest.fn(async () => null) },
     orgAuditLog: { create: jest.fn(async () => ({ id: "audit-1" })) },
