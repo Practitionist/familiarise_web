@@ -63,6 +63,10 @@ const EXEMPT: Record<string, string> = {
   "POST /api/participants/webinar/[webinarId]/remove": REMOVAL,
   "PUT /api/organizations/[orgId]/cancellation-policy":
     "Imports the policy's tiers and validator only; saves terms and moves no money.",
+  "POST /api/admin/payout-controls/stop":
+    "A brake: stops minting and sending on both payout rails and moves no money, so it works in any phase.",
+  "POST /api/admin/payout-controls/experts/[expertProfileId]/pause":
+    "A brake: holds one expert's payouts and moves no money, so it works in any phase.",
 };
 
 /** Payment modules whose functions move money or change its state. */
