@@ -32,6 +32,7 @@ describe("process-payouts job — flag off is not a failure (#1757)", () => {
   it("flag off + 3 APPROVED → parked notice, no error", () => {
     const v = classifyEmptyRun({
       waiting: 3,
+      orgWaiting: 0,
       livePayoutsEnabled: false,
       payoutsStopped: false,
     });
@@ -43,6 +44,7 @@ describe("process-payouts job — flag off is not a failure (#1757)", () => {
     expect(
       classifyEmptyRun({
         waiting: 3,
+        orgWaiting: 0,
         livePayoutsEnabled: true,
         payoutsStopped: false,
       }),
@@ -57,6 +59,7 @@ describe("process-payouts job — flag off is not a failure (#1757)", () => {
     expect(
       classifyEmptyRun({
         waiting: 0,
+        orgWaiting: 0,
         livePayoutsEnabled: false,
         payoutsStopped: false,
       }),
@@ -67,12 +70,40 @@ describe("process-payouts job — flag off is not a failure (#1757)", () => {
     expect(
       classifyEmptyRun({
         waiting: 3,
+        orgWaiting: 0,
         livePayoutsEnabled: true,
         payoutsStopped: true,
       }),
     ).toEqual({
       kind: "parked",
-      notice: "payouts stopped by an administrator; 3 APPROVED payout(s) wait",
+      notice:
+        "payouts stopped by an administrator; 3 APPROVED payout(s) wait (3 expert, 0 organisation)",
     });
+  });
+
+  it("payouts stopped with only organisation payouts held → parked notice with their count", () => {
+    expect(
+      classifyEmptyRun({
+        waiting: 0,
+        orgWaiting: 2,
+        livePayoutsEnabled: true,
+        payoutsStopped: true,
+      }),
+    ).toEqual({
+      kind: "parked",
+      notice:
+        "payouts stopped by an administrator; 2 APPROVED payout(s) wait (0 expert, 2 organisation)",
+    });
+  });
+
+  it("payouts stopped with nothing held on either rail → ok", () => {
+    expect(
+      classifyEmptyRun({
+        waiting: 0,
+        orgWaiting: 0,
+        livePayoutsEnabled: true,
+        payoutsStopped: true,
+      }),
+    ).toEqual({ kind: "ok" });
   });
 });

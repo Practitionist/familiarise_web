@@ -10,6 +10,7 @@ import {
 } from "./payout-service";
 import {
   createOrgPayoutBatches,
+  pendingOrgPayoutWhere,
   processPendingOrgPayouts,
   type OrgBatchResult,
 } from "./org-payout-service";
@@ -57,7 +58,7 @@ export async function runCreatePayoutBatches(opts: {
         pastDeadline,
       });
       const notices = [
-        consultant.stopped
+        consultant.stopped || org.stopped
           ? "payouts are stopped; the batch minted nothing more"
           : null,
         consultant.capSplits.payouts > 0
@@ -84,25 +85,28 @@ export async function runCreatePayoutBatches(opts: {
  */
 export function classifyEmptyRun(input: {
   waiting: number;
+  /** APPROVED organisation payouts the stop switch holds; counted only while it is on. */
+  orgWaiting: number;
   livePayoutsEnabled: boolean;
   payoutsStopped: boolean;
 }):
   | { kind: "ok" }
   | { kind: "parked"; notice: string }
   | { kind: "failed"; error: string } {
-  if (input.waiting === 0) return { kind: "ok" };
+  if (input.waiting === 0 && input.orgWaiting === 0) return { kind: "ok" };
   if (!input.livePayoutsEnabled) {
     return {
       kind: "parked",
-      notice: `live payouts disabled (ENABLE_LIVE_PAYOUTS); ${input.waiting} APPROVED payout(s) parked by design`,
+      notice: `live payouts disabled (ENABLE_LIVE_PAYOUTS); ${input.waiting + input.orgWaiting} APPROVED payout(s) parked by design`,
     };
   }
   if (input.payoutsStopped) {
     return {
       kind: "parked",
-      notice: `payouts stopped by an administrator; ${input.waiting} APPROVED payout(s) wait`,
+      notice: `payouts stopped by an administrator; ${input.waiting + input.orgWaiting} APPROVED payout(s) wait (${input.waiting} expert, ${input.orgWaiting} organisation)`,
     };
   }
+  if (input.waiting === 0) return { kind: "ok" };
   return {
     kind: "failed",
     error: `${input.waiting} APPROVED payouts waiting; processing lock held or RazorpayX balance short`,
@@ -133,6 +137,7 @@ export async function runProcessPayouts(opts: {
     "process-payouts",
     { failMode: "closed" },
     async ({ signal }) => {
+      const payoutsStopped = (await readPayoutControls(prisma)).payoutsStopped;
       const results = await processApprovedPayouts({
         ...REQUEST_PAYOUT_RUN_BOUNDS,
         limit: opts.limit,
@@ -146,17 +151,27 @@ export async function runProcessPayouts(opts: {
         .filter((r) => !r.success && r.error)
         .map((r) => `Payout ${r.payoutId}: ${r.error}`);
 
+      const org = await processPendingOrgPayouts({
+        limit: opts.limit,
+        triggeredByUserId: opts.triggeredByUserId,
+        signal,
+      });
+      errors.push(...org.errors);
+
       let notice: string | null = null;
       let lockFault = false;
       if (results.length === 0) {
-        const waiting = await prisma.expertPayout.count({
-          where: APPROVED_PAYOUT_WHERE,
-        });
         const verdict = classifyEmptyRun({
-          waiting,
+          waiting: await prisma.expertPayout.count({
+            where: APPROVED_PAYOUT_WHERE,
+          }),
+          orgWaiting: payoutsStopped
+            ? await prisma.organizationPayout.count({
+                where: pendingOrgPayoutWhere(),
+              })
+            : 0,
           livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
-          payoutsStopped:
-            waiting > 0 && (await readPayoutControls(prisma)).payoutsStopped,
+          payoutsStopped,
         });
         if (verdict.kind === "parked") notice = verdict.notice;
         if (verdict.kind === "failed") {
@@ -170,13 +185,6 @@ export async function runProcessPayouts(opts: {
         const totalPaise = capWaits.reduce((s, w) => s + w.amountPaise, 0);
         notice = `${capWaits.length} approved payout(s) totalling ${totalPaise} paise wait for ${caps.join(" and ")}`;
       }
-
-      const org = await processPendingOrgPayouts({
-        limit: opts.limit,
-        triggeredByUserId: opts.triggeredByUserId,
-        signal,
-      });
-      errors.push(...org.errors);
 
       return {
         success: !lockFault,

@@ -1860,7 +1860,7 @@ export interface OrgProcessingResult {
 }
 
 /** Org payouts the processing pass may claim; a platform hold parks the row. */
-function pendingOrgPayoutWhere(): Prisma.OrganizationPayoutWhereInput {
+export function pendingOrgPayoutWhere(): Prisma.OrganizationPayoutWhereInput {
   return {
     status: { in: PAYOUT_ALLOWED_FROM.PROCESSING },
     platformHeldAt: null,
@@ -3222,6 +3222,8 @@ export interface OrgBatchResult {
   failed: number;
   /** Eligible orgs this run did not reach because `limit` was spent. */
   remaining: number;
+  /** The stop switch was on, so the run minted nothing more once it read it. */
+  stopped: boolean;
   errors: string[];
 }
 
@@ -3252,11 +3254,13 @@ export async function createOrgPayoutBatches(opts?: {
     skippedNotEligible: 0,
     failed: 0,
     remaining: 0,
+    stopped: false,
     errors: [],
   };
 
   if ((await readPayoutControls(prisma)).payoutsStopped) {
     result.success = true;
+    result.stopped = true;
     return result;
   }
 
@@ -3318,7 +3322,10 @@ export async function createOrgPayoutBatches(opts?: {
         continue;
       }
       // A stop that lands mid-run ends it.
-      if (err instanceof PayoutCreationStoppedError) break;
+      if (err instanceof PayoutCreationStoppedError) {
+        result.stopped = true;
+        break;
+      }
       if (err instanceof PayoutValidationError) {
         result.skippedNotEligible++;
         result.errors.push(`${orgId}: ${err.message}`);
