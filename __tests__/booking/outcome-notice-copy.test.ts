@@ -79,22 +79,28 @@ it("a webinar has no make-up to promise: its seat is refunded 14 days after the 
 });
 
 it.each([
-  ["HOST_ABSENT", "learner", true, false],
-  ["HOST_ABSENT", "host", true, true],
-  ["CUT_SHORT", "learner", false, false],
-  ["CUT_SHORT", "host", false, false],
+  ["HOST_ABSENT", "learner", true, true, false],
+  ["HOST_ABSENT", "host", true, true, true],
+  ["HOST_ABSENT", "learner", false, false, false],
+  ["HOST_ABSENT", "host", false, false, true],
+  ["CUT_SHORT", "learner", true, false, false],
+  ["CUT_SHORT", "host", true, false, false],
 ] as const)(
-  "a plan's %s notice to the %s promises 7 more days only for an expert absence, and names the strike only to the expert",
-  (outcome, side, sevenDays, strike) => {
+  "a plan's %s notice to the %s (plan reopens: %s) promises 7 more days: %s, and names the strike to the expert: %s",
+  (outcome, side, planReopens, sevenDays, strike) => {
     const text = proposedNoticeCopy({
       ...base,
       booking: "subscription",
       outcome,
       side,
       refund: null,
+      planReopens,
     }).lines.join(" ");
     expect(text).toContain("plan");
     expect(/7 days longer/.test(text)).toBe(sevenDays);
+    expect(/is not extended/.test(text)).toBe(
+      outcome === "HOST_ABSENT" && !planReopens,
+    );
     expect(/reliability record/.test(text)).toBe(strike);
   },
 );

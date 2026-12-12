@@ -44,6 +44,8 @@ export interface ProposedNoticeInput {
   /** The recipient seat's refund for this session already exists, so nothing more is promised. */
   priorRefund: PriorRefund | null;
   hasRecording: boolean;
+  /** A plan session's expert absence: whether its confirmation would reopen the plan (`planNoShowReopens`). */
+  planReopens?: boolean;
 }
 
 const SUBJECT: Record<NegativeMoneyOutcome, Record<NoticeSide, string>> = {
@@ -152,7 +154,9 @@ function learnerSilence(input: ProposedNoticeInput): string {
       : `We'll cancel the session automatically after ${close}, or sooner if you confirm the expert didn't join.`;
   }
   if (isPlanNoShow(input)) {
-    return `After ${close}, or sooner if you confirm it, the session goes back to your plan and your plan runs 7 days longer.`;
+    return input.planReopens === false
+      ? `After ${close}, or sooner if you confirm it, the session is recorded as missed, and your plan is not extended.`
+      : `After ${close}, or sooner if you confirm it, the session goes back to your plan and your plan runs 7 days longer.`;
   }
   return `After ${close}, or sooner if you confirm it, ${voidRemedy(input, "learner")}.`;
 }
@@ -166,7 +170,9 @@ function hostSilence(input: ProposedNoticeInput): string {
     return `${lead} the booking is refunded in full and the miss is added to your reliability record, which only you and our team see.`;
   }
   if (isPlanNoShow(input)) {
-    return `${lead} the session goes back to the learner's plan, the plan runs 7 days longer, and the miss is added to your reliability record, which only you and our team see.`;
+    return input.planReopens === false
+      ? `${lead} the session is recorded as missed, the plan is not extended, and the miss is added to your reliability record, which only you and our team see.`
+      : `${lead} the session goes back to the learner's plan, the plan runs 7 days longer, and the miss is added to your reliability record, which only you and our team see.`;
   }
   return `${lead} ${voidRemedy(input, "host")}.`;
 }
