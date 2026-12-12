@@ -294,12 +294,32 @@ async function settleAndStamp(
   signal: AbortSignal,
 ): Promise<void> {
   await withAppointmentLock(session.appointmentId, async () => {
-    if (!(await settleOne(session, result, signal))) return;
-    const claimed = await prisma.appointmentOccurrence.updateMany({
-      where: { id: session.id, seatsSettledAt: null },
-      data: { seatsSettledAt: new Date() },
-    });
-    result.stamped += claimed.count;
+    const settled = await settleOne(session, result, signal);
+    if (!settled) return;
+    // A payment captured after the seats were read is settled by the next run,
+    // never stamped past: the capture and this stamp serialise on the session row.
+    result.stamped += await withSerializableRetry(() =>
+      prisma.$transaction(
+        async (tx) => {
+          if (settled !== true) {
+            const paid = await tx.payment.findMany({
+              where: {
+                ...paidSeatPaymentWhere(session),
+                id: { notIn: settled },
+              },
+              select: { id: true },
+            });
+            if (paid.length > 0) return 0;
+          }
+          const claimed = await tx.appointmentOccurrence.updateMany({
+            where: { id: session.id, seatsSettledAt: null },
+            data: { seatsSettledAt: new Date() },
+          });
+          return claimed.count;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
+    );
   });
 }
 
@@ -345,12 +365,24 @@ export async function settleCancelledSessionForOne(
   );
 }
 
-/** True when the session is made up or every seat that held it is refunded. */
+/** The paid seat orders a missed session's unit is owed to. */
+const paidSeatPaymentWhere = (session: CancelledSession) =>
+  ({
+    appointmentId: session.appointmentId,
+    paymentStatus: "SUCCEEDED",
+    deletedAt: null,
+    amountPaise: { gt: 0 },
+  }) satisfies Prisma.PaymentWhereInput;
+
+/**
+ * Settled when the session is made up or its parent cancelled (true), or every
+ * seat paid when it was read is refunded (those payments' ids); false to retry.
+ */
 async function settleOne(
   session: CancelledSession,
   result: SettleCancelledSessionsResult,
   signal: AbortSignal,
-): Promise<boolean> {
+): Promise<true | string[] | false> {
   // A cancelled parent refunded every undelivered session, this one included; refunding it again would over-pay.
   const { class: cls, webinar, consultation } = session.appointment;
   if ((cls ?? webinar ?? consultation)?.status === "CANCELLED") return true;
@@ -366,12 +398,7 @@ async function settleOne(
   if (madeUp) return true;
 
   const payments = await prisma.payment.findMany({
-    where: {
-      appointmentId: session.appointmentId,
-      paymentStatus: "SUCCEEDED",
-      deletedAt: null,
-      amountPaise: { gt: 0 },
-    },
+    where: paidSeatPaymentWhere(session),
     select: {
       id: true,
       amountPaise: true,
@@ -387,7 +414,7 @@ async function settleOne(
     if (outcome === null) pending += 1;
     else if (outcome) result.refunded += 1;
   }
-  return pending === 0;
+  return pending === 0 && payments.map((p) => p.id);
 }
 
 type SeatPayment = {

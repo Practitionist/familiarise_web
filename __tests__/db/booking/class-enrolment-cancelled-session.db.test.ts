@@ -12,7 +12,11 @@ import prisma from "../../../lib/prisma";
 import { futureAt, HOUR_MS, seedHost } from "./harness";
 import { seedBuyer } from "./harness-host";
 import { classCheckoutInput, seedClassUnderWay } from "./harness-class-series";
-import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
+import {
+  refundedPaise,
+  refundOnRows,
+  refundOnRowsEachTest,
+} from "./harness-refunds";
 import { shownSeatTerms } from "./harness-seat-leave";
 import {
   atClock,
@@ -110,9 +114,10 @@ async function classWithSession5Cancelled(opts: { lapsed: boolean }) {
 type Cls = Awaited<ReturnType<typeof classWithSession5Cancelled>>;
 
 /** The quote, then the checkout and the capture, for one buyer: what the quote priced and the seat it sold. */
-async function buySeat(
-  cls: Pick<Cls, "classId" | "classPlanId" | "appointmentId">,
-) {
+type Sold = Pick<Cls, "classId" | "classPlanId" | "appointmentId">;
+
+/** The quote, then the checkout that holds the seat: what the quote priced and the open order. */
+async function holdSeat(cls: Sold) {
   const buyer = await seedBuyer();
   const input = classCheckoutInput(cls, `cancelled-5-${randomUUID()}`);
   const quoted = await calculateAmountAndValidate(input, buyer.userId);
@@ -120,21 +125,29 @@ async function buySeat(
   const order = await prisma.payment.findFirstOrThrow({
     where: { userId: buyer.userId, appointmentId: cls.appointmentId },
   });
+  return { buyer, quoted, order };
+}
+
+/** The gateway's capture of the held seat's order, inside its hold, and the seat it leaves. */
+async function captureSeat(
+  cls: Sold,
+  held: Awaited<ReturnType<typeof holdSeat>>,
+) {
   await handlePaymentSuccess(
-    order.paymentIntent,
+    held.order.paymentIntent,
     {
       appointmentId: "pending",
       appointmentType: "CLASS",
-      userId: buyer.userId,
+      userId: held.buyer.userId,
       planId: cls.classPlanId,
       eventId: cls.classId,
     },
-    Number(order.amountPaise),
+    Number(held.order.amountPaise),
     undefined,
     { captureTime: { kind: "signed_event", at: new Date() } },
   );
-  const seat = await prisma.appointmentParticipant.findFirstOrThrow({
-    where: { appointmentId: cls.appointmentId, userId: buyer.userId },
+  return prisma.appointmentParticipant.findFirstOrThrow({
+    where: { appointmentId: cls.appointmentId, userId: held.buyer.userId },
     select: {
       id: true,
       status: true,
@@ -144,7 +157,12 @@ async function buySeat(
       holdStartedAt: true,
     },
   });
-  return { buyer, quoted, order, seat };
+}
+
+/** The quote, then the checkout and the capture, for one buyer: what the quote priced and the seat it sold. */
+async function buySeat(cls: Sold) {
+  const held = await holdSeat(cls);
+  return { ...held, seat: await captureSeat(cls, held) };
 }
 
 /** Ages the cancel past its make-up window and runs the sweep for session 5. */
@@ -506,5 +524,68 @@ describe("the sessions a seat stores at purchase", () => {
     expect(
       mockReported.filter((op) => op.includes("seat-sessions-unknown")),
     ).toHaveLength(1);
+  });
+});
+
+describe("a sold session settled between checkout and capture", () => {
+  /** An ₹8,000 class of 8 sessions, none held, session 5 cancelled by the host. */
+  async function classWithSession5Owed() {
+    const cls = await verifiedClass(0);
+    const session5 = cls.occurrenceIds[4];
+    await cancelClassSession(cls.hosted, session5, cls.host.userId);
+    return { ...cls, session5 };
+  }
+  const lapse = (session5: string) =>
+    prisma.appointmentOccurrence.update({
+      where: { id: session5 },
+      data: { hostCancelledAt: new Date(Date.now() - 15 * DAY_MS) },
+    });
+
+  it("the sweep settles session 5 before the capture: the capture is refused, the seat released and the ₹8,000 refunded", async () => {
+    const cls = await classWithSession5Owed();
+    const held = await holdSeat(cls);
+    expect(held.quoted).toMatchObject({ amount: 8 * UNIT });
+    await lapse(cls.session5);
+    expect((await settleCancelledSessionForOne(cls.session5)).stamped).toBe(1);
+
+    const seat = await captureSeat(cls, held);
+
+    expect(seat.status).toBe("CANCELLED");
+    expect(await refundedPaise(held.order.id)).toBe(8 * UNIT);
+  });
+
+  it("the capture lands while the sweep is settling session 5: the sweep waits a run, then refunds the seat ₹1,000", async () => {
+    const cls = await classWithSession5Owed();
+    // Another seat, paid before, whose refund is where the capture overtakes the sweep.
+    const other = await seatPaidWith(cls.appointmentId, {
+      amount: 8 * UNIT,
+      originalAmount: 8 * UNIT,
+      paymentIntent: `order_dbtier_other_${cls.appointmentId}`,
+      sessionsPurchased: 8,
+    });
+    const held = await holdSeat(cls);
+    await lapse(cls.session5);
+    const door = jest.requireMock(
+      "../../../lib/payments/operations/booking-refund",
+    ) as { refundBookingPayment: jest.Mock };
+    door.refundBookingPayment.mockImplementationOnce(
+      async (args: Parameters<typeof refundOnRows>[0]) => {
+        await captureSeat(cls, held);
+        return refundOnRows(args);
+      },
+    );
+
+    const first = await settleCancelledSessionForOne(cls.session5);
+    expect(first.stamped).toBe(0);
+    const second = await settleCancelledSessionForOne(cls.session5);
+    expect(second.stamped).toBe(1);
+
+    const seat = await prisma.appointmentParticipant.findFirstOrThrow({
+      where: { appointmentId: cls.appointmentId, userId: held.buyer.userId },
+      select: { status: true },
+    });
+    expect(seat.status).toBe("CONFIRMED");
+    expect(await refundedPaise(held.order.id)).toBe(UNIT);
+    expect(await refundedPaise(other.paymentId)).toBe(UNIT);
   });
 });

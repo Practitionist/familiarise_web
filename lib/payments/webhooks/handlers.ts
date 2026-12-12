@@ -2227,6 +2227,14 @@ async function heldSeatRefusal(
       },
     });
     if (!batch) return "the class is missing";
+    // A seat never confirms holding a session settled before its capture: neither run, owed nor refunded to it.
+    const seat = await tx.appointmentParticipant.findFirst({
+      where: { appointmentId: args.appointmentId, userId: args.userId },
+      select: { sessionsSold: true },
+    });
+    if (seat?.sessionsSold.some((n) => settledWithoutRun(sessions, n))) {
+      return "a session the seat was sold was settled before the capture";
+    }
     const last = sessions.findLast((s) => s.completionStatus !== "CANCELLED");
     if (last && last.endsAt < now) return "the class has ended";
     if (args.paidInsideHold) {
@@ -2268,6 +2276,22 @@ async function heldSeatRefusal(
     if (busy) return "the buyer has another live booking at that time";
   }
   return null;
+}
+
+/** A missed session number whose settlement finished with no live row to run it. */
+function settledWithoutRun(
+  sessions: readonly {
+    ordinal: number;
+    completionStatus: string;
+    seatsSettledAt: Date | null;
+  }[],
+  ordinal: number,
+): boolean {
+  const rows = sessions.filter((s) => s.ordinal === ordinal);
+  return (
+    rows.some((s) => !!s.seatsSettledAt) &&
+    !rows.some((s) => !isDeadOccurrence(s))
+  );
 }
 
 /** Whether the event still has a place for this buyer, counting only seats that hold one now. */
