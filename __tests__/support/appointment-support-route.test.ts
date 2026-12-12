@@ -58,7 +58,7 @@ jest.mock("../../lib/prisma", () => {
       },
       appointmentOccurrence: memTable([], "occ"),
       // The thread readers apply the case read policy, which reads the viewer's memberships; none here.
-      membership: { findMany: jest.fn(async () => []) },
+      orgMembership: { findMany: jest.fn(async () => []) },
     },
   };
 });

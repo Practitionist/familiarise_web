@@ -521,7 +521,7 @@ async function preloadWindowContext(
 
   const bellTx: TriggerOptions["tx"] = {
     user: cachedUserDelegate,
-    membership: prisma.membership,
+    orgMembership: prisma.orgMembership,
     notificationOutbox: prisma.notificationOutbox,
   };
 

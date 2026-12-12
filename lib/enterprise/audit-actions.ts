@@ -222,7 +222,7 @@ export const AUDIT_ACTIONS = {
     VERIFICATION_RESUBMITTED: "VERIFICATION_RESUBMITTED",
     // Emitted by DELETE /api/organizations/[orgId] when an OWNER tears
     // an org down. Kept inside SYSTEM so the audit row outlives the
-    // org itself (soft-deleted targetMembershipId) and is still
+    // org itself (soft-deleted targetOrgMembershipId) and is still
     // auditable post-deletion.
     ORG_DELETED: "ORG_DELETED",
     // PR #655 Batch 6 — audit retention cron emits one summary row per

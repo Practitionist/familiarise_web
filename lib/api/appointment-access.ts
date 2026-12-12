@@ -132,7 +132,7 @@ export async function authorizeAppointment(
   // surface may take this branch — and the grant returns no session content.
   if (orgParty) {
     if (hostOrganizationId) {
-      const membership = await prisma.membership.findFirst({
+      const membership = await prisma.orgMembership.findFirst({
         where: {
           userId: session.user.id,
           organizationId: hostOrganizationId,

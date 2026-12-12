@@ -44,7 +44,7 @@ function makeFakeTx() {
     programAssignment: {
       findUniqueOrThrow: async () => ({
         programId: "program-1",
-        membershipId: "membership-1",
+        orgMembershipId: "membership-1",
         engagementsUsed: state.engagementsUsed,
         consumedPaise: 0,
         program: {

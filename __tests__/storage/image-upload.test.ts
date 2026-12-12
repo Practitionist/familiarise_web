@@ -787,7 +787,7 @@ describe("commitImageUpload", () => {
     });
     expect(mockTx.orgAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        actorMembershipId: "m1",
+        actorOrgMembershipId: "m1",
         description: "Organization logo updated",
       }),
     });

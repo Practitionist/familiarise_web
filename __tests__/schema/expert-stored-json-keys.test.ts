@@ -57,7 +57,7 @@ const mockTx = {
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: { findFirst: jest.fn() },
+    orgMembership: { findFirst: jest.fn() },
     $transaction: (fn: (tx: typeof mockTx) => unknown) => fn(mockTx),
   },
 }));
@@ -157,7 +157,7 @@ describe("the fee-waiver doors' audit images", () => {
 
 describe("the org catalog audit details", () => {
   it("stores the named expert under consultantProfileId", async () => {
-    (prisma.membership.findFirst as jest.Mock).mockResolvedValue({
+    (prisma.orgMembership.findFirst as jest.Mock).mockResolvedValue({
       id: "mem_1",
       expertProfile: { user: { timezone: "Asia/Kolkata" } },
     });

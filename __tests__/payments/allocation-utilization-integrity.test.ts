@@ -130,7 +130,7 @@ const mockTx = {
     findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
   },
   collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-  membership: { findUnique: jest.fn() },
+  orgMembership: { findUnique: jest.fn() },
   programAssignment: { findFirst: jest.fn() },
   bookingUtilization: { findUnique: jest.fn(), update: jest.fn() },
   // #1319 A9/A12 — allocation shadow-writes the participant edge and
@@ -185,7 +185,7 @@ beforeEach(() => {
     id: "placeholder-apt",
     occurrences: [occurrence("occ-new-1", 1)],
   });
-  mockTx.membership.findUnique.mockResolvedValue({
+  mockTx.orgMembership.findUnique.mockResolvedValue({
     id: "membership-1",
     status: "ACTIVE",
   });

@@ -83,7 +83,7 @@ async function hasOrgMetadataAccess(
   userId: string,
 ): Promise<boolean> {
   if (!organizationId) return false;
-  const membership = await prisma.membership.findFirst({
+  const membership = await prisma.orgMembership.findFirst({
     where: { organizationId, userId, status: "ACTIVE" },
     select: { role: true },
   });

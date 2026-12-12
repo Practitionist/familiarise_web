@@ -40,7 +40,7 @@ async function sellerUserIds(
       : [product.expertProfile.userId];
   }
   if (!product.organizationId) return [];
-  const managers = await tx.membership.findMany({
+  const managers = await tx.orgMembership.findMany({
     where: {
       organizationId: product.organizationId,
       status: "ACTIVE",

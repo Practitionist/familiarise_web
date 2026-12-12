@@ -16,7 +16,7 @@ const mockSeatScopeDb = {
   webinarPlan: { findUnique: jest.fn() },
   expertProfile: { findFirst: jest.fn() },
   collaborator: { findFirst: jest.fn() },
-  membership: { findUnique: jest.fn(), count: jest.fn() },
+  orgMembership: { findUnique: jest.fn(), count: jest.fn() },
 };
 const mockSeatScopeAuth = jest.fn();
 
@@ -76,8 +76,8 @@ function seedWebinar(organizationId: string | null = null) {
       TEAM[args.where.expertProfileId] ?? null,
   );
   // The named expert holds no active membership of the owning organisation.
-  mockSeatScopeDb.membership.count.mockResolvedValue(0);
-  mockSeatScopeDb.membership.findUnique.mockResolvedValue(null);
+  mockSeatScopeDb.orgMembership.count.mockResolvedValue(0);
+  mockSeatScopeDb.orgMembership.findUnique.mockResolvedValue(null);
   mockSeatScopeDb.appointment.findUnique.mockImplementation(
     async (args: {
       select?: { participants: { where: SeatWhere } };

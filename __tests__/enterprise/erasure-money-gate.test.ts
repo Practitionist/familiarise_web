@@ -118,7 +118,7 @@ jest.mock("../../lib/prisma", () => ({
         pseudonymousId: null,
       })),
     },
-    membership: {
+    orgMembership: {
       findMany: jest.fn(async () => []),
       count: jest.fn(async () => 0),
     },

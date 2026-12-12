@@ -239,7 +239,7 @@ describe("a licence draft raised before the buyer had any GST state", () => {
       orgId: "org-wipro",
       invoiceId: "inv-1",
       purchaseOrderId: null,
-      actorMembershipId: "m-1",
+      actorOrgMembershipId: "m-1",
     });
 
     expect(invoiceUpdateMany.mock.calls[0][0].data).toMatchObject({

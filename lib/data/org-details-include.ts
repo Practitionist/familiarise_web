@@ -39,7 +39,7 @@ export const orgDetailsInclude = {
   // LATERAL subquery instead of an unfiltered GROUP BY over the child table.
   _count: {
     select: {
-      memberships: true,
+      orgMemberships: true,
       contracts: true,
       invoices: true,
       purchaseOrders: true,

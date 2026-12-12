@@ -106,7 +106,7 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: (...a: unknown[]) => mockOccurrenceFindFirst(...a),
       count: (...a: unknown[]) => mockOccurrenceCount(...a),
     },
-    membership: {
+    orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
     },
     // The host side of a consultee-side proposal: the plan's own expert.

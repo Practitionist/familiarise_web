@@ -86,7 +86,7 @@ jest.mock("@/lib/prisma", () => ({
         billingAccount: null,
       }),
     },
-    membership: {
+    orgMembership: {
       findUnique: async ({
         where,
       }: {

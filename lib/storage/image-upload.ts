@@ -348,7 +348,7 @@ async function swapOrgBranding(
     await tx.orgAuditLog.create({
       data: {
         organizationId: owner.orgId,
-        actorMembershipId: owner.memberId,
+        actorOrgMembershipId: owner.memberId,
         category: "SETTINGS",
         action: AUDIT_ACTIONS.SETTINGS.SETTINGS_CHANGED,
         description: `Organization ${asset} ${next ? "updated" : "removed"}`,

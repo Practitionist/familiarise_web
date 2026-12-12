@@ -33,7 +33,7 @@ beforeEach(() => {
       id: "export-failed",
       kind: "PEOPLE",
       status: "FAILED",
-      requestedByMembershipId: "membership-1",
+      requestedByOrgMembershipId: "membership-1",
       fileSizeBytes: null,
       expiresAt: null,
       error: "PrismaClientKnownRequestError: secret table and stack details",

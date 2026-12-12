@@ -47,7 +47,7 @@ async function readProfile(userId: string) {
       },
       learnerProfile: { select: { id: true } },
       staffProfile: { select: { id: true, department: true, position: true } },
-      memberships: {
+      orgMemberships: {
         take: TAKE,
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         select: {

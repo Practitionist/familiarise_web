@@ -62,7 +62,7 @@ export async function recordCheckoutUtilization(
       amountPaise: amount,
       reason: "BOOKING",
       paymentId: payment.id,
-      membershipId: callerMembershipId ?? undefined,
+      orgMembershipId: callerMembershipId ?? undefined,
     });
   }
 

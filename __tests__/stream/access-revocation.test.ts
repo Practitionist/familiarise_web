@@ -94,7 +94,7 @@ const mockRevocationPrisma = {
   class: { findUnique: jest.fn(), findFirst: jest.fn() },
   webinarPlan: { findUnique: jest.fn() },
   classPlan: { findUnique: jest.fn() },
-  membership: { findFirst: jest.fn() },
+  orgMembership: { findFirst: jest.fn() },
   user: {
     findMany: jest.fn(async (_args?: unknown): Promise<unknown[]> => []),
   },
@@ -1303,7 +1303,7 @@ describe("daily membership reconciler", () => {
         { expertProfile: { userId: "0190a000-0000-7000-8000-000000000004" } },
       ],
     });
-    mockRevocationPrisma.membership.findFirst.mockImplementation(
+    mockRevocationPrisma.orgMembership.findFirst.mockImplementation(
       async ({ where }: { where: { userId: string } }) =>
         where.userId === "0190a000-0000-7000-8000-000000000005"
           ? { role: "MANAGER" }

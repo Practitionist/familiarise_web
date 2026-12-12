@@ -39,7 +39,7 @@ const mockFindMany = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: { findMany: (...a: unknown[]) => mockFindMany(...a) },
+    orgMembership: { findMany: (...a: unknown[]) => mockFindMany(...a) },
     planMaterial: {
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),

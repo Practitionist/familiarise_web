@@ -167,7 +167,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
     platformFeeSchedule: { findFirst: jest.fn(async () => null) },
     expertFeeWaiver: { findFirst: jest.fn(async () => null) },
     expertCustomerRelationship: { findUnique: jest.fn(async () => null) },
-    membership: { findFirst: jest.fn(async () => null) },
+    orgMembership: { findFirst: jest.fn(async () => null) },
     organization: {
       findUnique: jest.fn(async () => ({
         status: "ACTIVE",

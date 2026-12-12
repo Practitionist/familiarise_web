@@ -29,7 +29,7 @@ Concrete examples from the codebase:
 
 | Entity                | Status enum                    | Terminal values                                    | Transition route                                                                                                                                                                                                                                                                                                                                                 |
 | --------------------- | ------------------------------ | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Membership`          | `MemberStatus`                 | `REMOVED`                                          | `DELETE /api/organizations/[orgId]/members/[memberId]` flips to `REMOVED`                                                                                                                                                                                                                                                                                        |
+| `OrgMembership`       | `MemberStatus`                 | `REMOVED`                                          | `DELETE /api/organizations/[orgId]/members/[memberId]` flips to `REMOVED`                                                                                                                                                                                                                                                                                        |
 | `Organization`        | `OrgStatus`                    | `DEACTIVATED`                                      | `POST /api/admin/organizations/[orgId]/verify` with `action=DEACTIVATE`                                                                                                                                                                                                                                                                                          |
 | `Invitation`          | (String)                       | `CANCELED`, `EXPIRED`                              | `DELETE /api/organizations/[orgId]/invitations/[invitationId]` → `CANCELED`; `cleanup-auth-tokens` cron → `EXPIRED`                                                                                                                                                                                                                                              |
 | `Contract`            | `ContractStatus`               | `TERMINATED`, `EXPIRED`                            | `PATCH /api/organizations/[orgId]/contracts/[contractId]` with status transition                                                                                                                                                                                                                                                                                 |
@@ -78,7 +78,7 @@ The implementation is a tombstone scrub:
 - `User` row stays (financial records depend on it). Identifiable fields (`name`, `email`, `phoneNumber`, `image`) are overwritten with deterministic tombstones: `email = erased-<hash>@erased.invalid`, `name = ERASED_<hash>`.
 - `LearnerProfile` / `ExpertProfile` rows stay; their free text, links and preferences are nulled.
 - Work history, education, certificates and achievements are deleted, whether or not the account row stays. [What an erasure does to each table](../../compliance/02-dpdp-and-privacy.md#what-an-erasure-does-to-each-table-under-an-account) lists the rest.
-- `Membership` status flips to `ERASED` (new enum value, additive).
+- `OrgMembership` status flips to `ERASED` (new enum value, additive).
 - BetterAuth `Session` / `Account` rows ARE hard-deleted (Case 1).
 - `OrgAuditLog.details` JSON is scrubbed in-place for rows mentioning the erased user.
 - Financial rows (Payment, Refund, OrganizationInvoice) and the
@@ -124,7 +124,7 @@ sha256(userId + ERASURE_SALT)`, and leave every `Payment` /
 HYBRID campus org in the design-partner set; a graduating student who
 booked consultations through it files §12. Walking what `scrubUser`
 does to them: their `User.name`/`email`/`phone`/`bio` become tombstones,
-their `Membership` on IIT Madras flips to `ERASED`, their BetterAuth
+their `OrgMembership` on IIT Madras flips to `ERASED`, their BetterAuth
 `Session` + `Account` rows are hard-deleted (immediate sign-out
 everywhere), and a `member.removed` webhook fires to IIT Madras with
 `source: "dpdp_erasure"` so any HRIS downstream deprovisions too.
@@ -263,7 +263,7 @@ Summary table:
 | `User.image, phone, address, bio, linkedinUrl, dateOfBirth`                                                 | NULL                                                            |
 | `User.erasedAt`                                                                                             | `now()`                                                         |
 | `User.pseudonymousId`                                                                                       | `sha256(userId + ERASURE_SALT)`                                 |
-| `Membership[].status`                                                                                       | `ERASED`                                                        |
+| `OrgMembership[].status`                                                                                    | `ERASED`                                                        |
 | `ConsultantProfile.headline, videoIntroUrl`                                                                 | NULL, `deletedAt` stamped                                       |
 | `LearnerProfile.goals`                                                                                      | NULL                                                            |
 | `Trial.notes` (written by this user's consultee profile)                                                    | NULL                                                            |
@@ -377,7 +377,7 @@ Each org-namespaced delete route is audited against the four-case deletion polic
 | `DELETE /organizations/[orgId]/sso/providers/[providerId]` | `SsoProvider`    | hard-delete                          | OK — Case 4                 |
 | `DELETE /organizations/[orgId]/contracts/[contractId]`     | `Contract`       | hard-delete (DRAFT-only)             | OK — Case 2                 |
 | `DELETE /organizations/[orgId]/programs/[programId]`       | `Program`        | soft / hard depending on assignments | OK — hybrid, correct policy |
-| `DELETE /organizations/[orgId]/members/[memberId]`         | `Membership`     | soft (status=REMOVED)                | OK — default soft-delete    |
+| `DELETE /organizations/[orgId]/members/[memberId]`         | `OrgMembership`  | soft (status=REMOVED)                | OK — default soft-delete    |
 | `DELETE /organizations/[orgId]/invitations/[invitationId]` | `Invitation`     | soft (status=revoked)                | OK — default soft-delete    |
 | `DELETE /organizations/[orgId]`                            | `Organization`   | hard-delete with reference check     | REVIEW — see below          |
 

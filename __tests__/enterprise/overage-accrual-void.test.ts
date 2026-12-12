@@ -136,7 +136,7 @@ function world(invoicedChildIds: string[] = []) {
         programAssignmentId: "asg-1",
         wasOverage: true,
         programAssignment: {
-          membershipId: "mem-1",
+          orgMembershipId: "mem-1",
           program: { type: "LICENSED_SEAT" },
         },
       })),

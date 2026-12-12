@@ -37,7 +37,7 @@ A `RateCard` holds three basis-point numbers that sum to 10,000: `platformBps`, 
 
 **Resolution order** (`resolveEffectiveRateCard`), most specific first:
 
-1. The expert's `Membership.rateCardOverride`, if it belongs to the resolving organisation or contract.
+1. The expert's `OrgMembership.rateCardOverride`, if it belongs to the resolving organisation or contract.
 2. Contract-scoped card for the plan.
 3. Organisation-scoped card for the plan.
 4. Contract-scoped card for the plan type.

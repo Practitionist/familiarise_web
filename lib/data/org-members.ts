@@ -42,8 +42,8 @@ export async function getOrgMembers(
   );
 
   const [total, rows, groups, personaGroups] = await prisma.$transaction([
-    prisma.membership.count({ where }),
-    prisma.membership.findMany({
+    prisma.orgMembership.count({ where }),
+    prisma.orgMembership.findMany({
       where,
       select: {
         id: true,
@@ -59,13 +59,13 @@ export async function getOrgMembers(
       skip,
       take,
     }),
-    prisma.membership.groupBy({
+    prisma.orgMembership.groupBy({
       by: ["role"],
       where: countsWhere,
       _count: { _all: true },
       orderBy: { role: "asc" },
     }),
-    prisma.membership.groupBy({
+    prisma.orgMembership.groupBy({
       by: ["persona"],
       where: countsWhere,
       _count: { _all: true },

@@ -35,7 +35,7 @@ it("lists only the sponsor's own funded seats, with member, title, date and atte
     organizationId: "sponsor-org",
     role: "LEARNER",
     payment: { organizationId: "sponsor-org" },
-    user: { memberships: { some: { organizationId: "sponsor-org" } } },
+    user: { orgMemberships: { some: { organizationId: "sponsor-org" } } },
   });
 
   m.appointmentParticipant.count.mockResolvedValue(1);
