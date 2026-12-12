@@ -14,6 +14,7 @@ import {
   AppointmentBusyError,
   BookingLockUnavailableError,
 } from "@/utils/appointmentlock";
+import { idSchema } from "@/schemas/common/id";
 import { BookingRuleError } from "./booking-rule-error";
 import { bookingRuleResponse } from "./booking-rule-response";
 import {
@@ -68,7 +69,16 @@ export function planSessionDoor<S extends z.ZodTypeAny>(door: {
     const { session } = auth;
     const limited = await applyRateLimit(eventMutationLimiter, session.user.id);
     if (limited) return limited;
-    const { appointmentId, occurrenceId } = await params;
+    const { appointmentId, occurrenceId: rawOccurrenceId } = await params;
+    // The occurrence id reaches a native uuid column; a malformed one is the caller's 400, never a 500.
+    const occurrence = idSchema.safeParse(rawOccurrenceId);
+    if (!occurrence.success) {
+      return NextResponse.json(
+        { error: "Session not found", details: occurrence.error.flatten() },
+        { status: 400 },
+      );
+    }
+    const occurrenceId = occurrence.data;
 
     return await withIdempotency(
       request,

@@ -254,7 +254,8 @@ describe("the return route", () => {
       {
         params: Promise.resolve({
           appointmentId: "appt-1",
-          occurrenceId: "occ-1",
+          // The door refuses a non-uuid occurrence id before any read.
+          occurrenceId: "01934a1c-5b6f-7c2d-8e9f-0a1b2c3d4e60",
         }),
       },
     );
