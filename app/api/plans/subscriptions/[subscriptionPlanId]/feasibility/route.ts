@@ -15,7 +15,10 @@ import { publicProfileFacts } from "@/lib/profiles/public-profile";
 import { planBuyBlockedFor } from "@/lib/booking/plan-demand";
 import { leadMsFor } from "@/lib/booking/lead-time";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
-import { resolveSubscriptionCheckoutPeriod } from "@/lib/payments/checkout/renewal";
+import {
+  resolvePlanStart,
+  resolvePriorPlanEnd,
+} from "@/lib/payments/checkout/renewal";
 import { applyRateLimit, checkoutContextLimiter } from "@/lib/rate-limit";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { MAX_SUBSCRIPTION_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
@@ -34,7 +37,7 @@ const QuerySchema = z.object({
  * checkout will refuse because the first week holds nothing (409
  * `NOT_PLACEABLE` at the checkout itself). Counts only, never times or other
  * buyers' bookings. With `renewsSubscriptionId` it also returns the start
- * checkout will store; a renewal id the viewer doesn't own answers exactly like no renewal.
+ * checkout will store; a subscription the viewer cannot renew answers exactly like no renewal.
  */
 export async function GET(
   request: NextRequest,
@@ -68,7 +71,6 @@ export async function GET(
         archivedAt: true,
         expertProfileId: true,
         sessionsPerWeek: true,
-        durationInMonths: true,
         sessionDurationInHours: true,
         expertProfile: {
           select: {
@@ -111,22 +113,23 @@ export async function GET(
         select: { id: true },
       });
       if (learner) {
-        try {
-          const period = await resolveSubscriptionCheckoutPeriod(prisma, {
-            schedulingPeriodStartsAt: query.data.startsAt,
-            renewsSubscriptionId: query.data.renewsSubscriptionId,
-            learnerProfileId: learner.id,
-            plan: {
-              id: subscriptionPlanId,
-              sessionsPerWeek: plan.sessionsPerWeek,
-              durationInMonths: plan.durationInMonths,
-            },
-            schedulingTimezone: zone,
-            now: new Date(now),
-          });
-          renewalStartsAt = period?.startsAt.toISOString() ?? null;
-        } catch (error) {
-          if (!(error instanceof BookingRuleError)) throw error;
+        // Checkout's own rules: the renewable prior plan's end, then the start it stores.
+        const priorPlanEnd = await resolvePriorPlanEnd(
+          prisma,
+          query.data.renewsSubscriptionId,
+          learner.id,
+          subscriptionPlanId,
+        );
+        if (priorPlanEnd) {
+          try {
+            renewalStartsAt = resolvePlanStart(
+              query.data.startsAt,
+              priorPlanEnd,
+              new Date(now),
+            ).toISOString();
+          } catch (error) {
+            if (!(error instanceof BookingRuleError)) throw error;
+          }
         }
       }
     }

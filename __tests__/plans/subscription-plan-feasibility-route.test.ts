@@ -67,7 +67,6 @@ beforeEach(() => {
     archivedAt: null,
     expertProfileId: "profile-1",
     sessionsPerWeek: 3,
-    durationInMonths: 1,
     sessionDurationInHours: 1,
     expertProfile: {
       verificationStatus: "VERIFIED",
@@ -185,16 +184,21 @@ describe("a renewal's start", () => {
     );
   });
 
-  it("answers like no renewal for a plan someone else owns", async () => {
-    db.mentorship.findUnique.mockResolvedValue(
-      prior({ requestedById: "learner-2" }),
-    );
-    const before = Date.now();
-    const body = await (await read(`?renewsSubscriptionId=${PRIOR_ID}`)).json();
-    const startsAt = Date.parse(body.renewalStartsAt);
-    expect(startsAt).toBeGreaterThanOrEqual(before);
-    expect(startsAt).toBeLessThanOrEqual(Date.now());
-  });
+  it.each([
+    ["someone else owns", { requestedById: "learner-2" }],
+    ["is on another plan", { mentorshipPlanId: "plan-2" }],
+    ["has not run yet", { status: "PENDING" }],
+    ["was deleted", { deletedAt: new Date() }],
+  ])(
+    "answers like no renewal for a subscription that %s",
+    async (_why, over) => {
+      db.mentorship.findUnique.mockResolvedValue(prior(over));
+      const body = await (
+        await read(`?renewsSubscriptionId=${PRIOR_ID}`)
+      ).json();
+      expect(body.renewalStartsAt).toBeNull();
+    },
+  );
 
   it("rejects a renewal id that is not a uuid", async () => {
     expect((await read("?renewsSubscriptionId=abc")).status).toBe(400);

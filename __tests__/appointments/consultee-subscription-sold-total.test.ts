@@ -14,7 +14,11 @@ const HOUR = 60 * 60 * 1000;
 
 // The consultee reader's include shape: every Mentorship and plan scalar.
 function subscriptionRow(
-  sold: { sessionsTotal: number | null; sessionsRefunded: number },
+  sold: {
+    sessionsTotal: number | null;
+    sessionsRefunded: number;
+    status?: string;
+  },
   occurrences: unknown[],
 ) {
   return {
@@ -67,6 +71,17 @@ it("a sold plan with nothing placed yet shows its sold sessions", () => {
     groupOf(subscriptionRow({ sessionsTotal: 4, sessionsRefunded: 0 }, [])),
   ).toEqual({ total: 4, completed: 0 });
 });
+
+it.each(["REJECTED", "EXPIRED"])(
+  "a %s request was never sold, so it counts no sessions",
+  (status) => {
+    expect(
+      groupOf(
+        subscriptionRow({ sessionsTotal: 8, sessionsRefunded: 0, status }, []),
+      ),
+    ).toEqual({ total: 0, completed: 0 });
+  },
+);
 
 it("a row sold before the total was frozen counts the plan's sessions", () => {
   expect(

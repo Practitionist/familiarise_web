@@ -157,6 +157,13 @@ function mapConsultation(
   };
 }
 
+/** A subscription the expert approved: its sold sessions are the row's total. */
+const SOLD_SUBSCRIPTION_STATUSES = new Set([
+  "APPROVED",
+  "APPROVED_PENDING_PAYMENT",
+  "COMPLETED",
+]);
+
 function mapSubscription(
   s: TSubscriptionWithPlan,
   now: Date,
@@ -192,10 +199,13 @@ function mapSubscription(
     ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
-    // The total is the sold entitlement, as on the detail page and the host's count.
+    // A sold plan counts its entitlement, as on the detail page and the host's count.
     group: {
       ...groupProgress(occurrences, now),
-      total: schedulableSessionsOf(s) ?? liveOccurrences(occurrences).length,
+      total:
+        (SOLD_SUBSCRIPTION_STATUSES.has(status)
+          ? schedulableSessionsOf(s)
+          : null) ?? liveOccurrences(occurrences).length,
     },
     meta: null,
     organizationId: target?.organizationId ?? null,

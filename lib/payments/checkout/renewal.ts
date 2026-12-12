@@ -181,7 +181,7 @@ export async function resolvePriorSubscriptionForRenewal(
  * when the request names neither a start nor a plan it renews.
  */
 export async function resolveSubscriptionCheckoutPeriod(
-  tx: Pick<Tx, "mentorship">,
+  tx: Tx,
   input: {
     schedulingPeriodStartsAt: string | undefined;
     renewsSubscriptionId: string | undefined;
