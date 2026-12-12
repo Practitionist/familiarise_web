@@ -231,10 +231,10 @@ A completed trial is announced by `stageTrialCompletedNotices` (`lib/booking/tri
 
 ### Admin / System
 
-| Workflow ID                  | Trigger Function                                          | Recipients          | Payload Type                   |
-| ---------------------------- | --------------------------------------------------------- | ------------------- | ------------------------------ |
-| `general-announcement`       | `POST /api/announcements` with `postToInbox: true`        | Every eligible user | `AnnouncementPayload`          |
-| `new-consultant-application` | `notifyNewConsultantApplication(adminUserIds[], payload)` | Admin team          | `ConsultantApplicationPayload` |
+| Workflow ID                  | Trigger Function                                                                                                            | Recipients                                  | Payload Type                   |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------ |
+| `general-announcement`       | `POST /api/announcements` with `postToInbox: true`; a plan session the expert dropped or missed (`stagePlanSessionNotices`) | Every eligible user; both sides of the plan | `AnnouncementPayload`          |
+| `new-consultant-application` | `notifyNewConsultantApplication(adminUserIds[], payload)`                                                                   | Admin team                                  | `ConsultantApplicationPayload` |
 
 **AnnouncementPayload**: `title`, `content`, `linkUrl?`, `linkText?`
 

@@ -1184,9 +1184,15 @@ When a restore brings at least one slot back, both parties hear that the origina
 
 When a withdrawn or expired proposal is restored, `restoreRescheduledBooking` reads the origin status from the `BookingStatusHistory` row the reschedule wrote. If that row is missing or its `fromStatus` is the unknown marker, the consultation arm now writes nothing, as the subscription arm always did, and reports once to Sentry as an expected event. It no longer restores to `APPROVED`, because that could confirm a booking whose payment was never made. Parking such a booking in a visible state instead is a separate state-machine decision that has not been taken.
 
-## Limits that count rows, not deletions
+## Reschedule caps, per session on both sides
 
-The consultee limit of two reschedules per booking (`MAX_CONSULTEE_RESCHEDULES` in the reschedule route) is counted today as occurrence rows with `completionStatus = RESCHEDULED`, scaled by the number of sessions involved. The allocator hard-deletes those released rows when it re-plans, so they vanish from the count and the cap does not bind. **Landing in Wave 0 (W0-7):** the count comes from `RescheduleRequest` rows, and a cap of two expert-initiated reschedules per booking is added, with a reliability strike for every expert cancel or no-show.
+Each side may move each session (its ordinal) at most twice: the learner (`MAX_CONSULTEE_RESCHEDULES`) and the expert (`MAX_EXPERT_RESCHEDULES`), both in `lib/booking/reschedule-caps.ts`. The count comes from the `RescheduleRequest` rows that really moved sessions (`countedReleases` in `lib/booking/released-sessions.ts`): a withdrawn request, one whose ending restored the booking (`restoredAt`) and one a payment dispute's freeze closed cost nothing. `priorReschedules` counts, per ordinal, the requests of one side that released it, and the route refuses a release that names an ordinal already moved twice by that side (`consulteeCapReached`, `expertCapReached`, both over `sessionCapReached`).
+
+- A learner over the cap gets 422 `MAX_RESCHEDULES_EXCEEDED`: "You can move each session at most 2 times."
+- An expert over the cap gets 409 `EXPERT_RESCHEDULE_CAP` (`expertRescheduleCapMessage`). On a plan it reads "You've already moved this session 2 times. If its time no longer works, use "I can't make this session" on it: the session goes back to the learner's plan." (the expert's drop, `docs/booking/08-cancellation-flow.md`); on a consultation it names cancelling and the reliability record. The toast title is "No moves left for this session".
+- A trial is one session: each side may move it once (`MAX_TRIAL_RESCHEDULES_PER_SIDE`, `trialCapReached`).
+
+Example: on a 24-session plan an expert who moved sessions 3 and 7 can still move session 12, and can move session 3 once more; a third move of session 3 is refused. A single-session consultation is unchanged in effect: its one session may be moved twice by each side.
 
 ## Deprecated & Superseded Approaches
 
@@ -1199,3 +1205,4 @@ The consultee limit of two reschedules per booking (`MAX_CONSULTEE_RESCHEDULES` 
 7. **A preference-only move with no stated preference closed `DECLINED`.** Placing the new time now closes it `ACCEPTED`.
 8. **Withdraw for the initiator only.** A learner whose sponsor admin opened a move, or an expert whose host-organisation operator did, could not take it back. Anyone acting for the side that opened it now can.
 9. **A webinar re-time and a class series move that wrote no session history.** Each moved session now gets one row with the actor.
+10. **An expert cap of two reschedules per booking in total.** A long plan let its expert move two sessions in its whole life, then left only cancelling the plan or not showing up. The expert's cap now counts per session, the learner's rule.

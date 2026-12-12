@@ -48,10 +48,6 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
   },
   "app/explore/experts/[consultantId]/components/ConsultationPricingToggle.tsx":
     { count: 1, why: IDEMPOTENCY_KEY },
-  "components/appointments/detail/SubscriptionReturnControls.tsx": {
-    count: 1,
-    why: IDEMPOTENCY_KEY,
-  },
   "components/dashboard/SystemJobsPanel.tsx": {
     count: 1,
     why: IDEMPOTENCY_KEY,
@@ -104,6 +100,7 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
   "components/support/useSupportThread.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "hooks/scheduling/useScheduling.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "lib/api/submission-key.ts": { count: 1, why: IDEMPOTENCY_KEY },
+  "lib/booking/plan-session-request.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "lib/payments/billing/overage-settlement.ts": {
     count: 2,
     why: `${IDEMPOTENCY_KEY} and ${GATEWAY_PLACEHOLDER}`,

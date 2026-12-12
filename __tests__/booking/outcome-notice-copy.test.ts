@@ -78,18 +78,23 @@ it("a webinar has no make-up to promise: its seat is refunded 14 days after the 
   );
 });
 
-it("no line of any proposed notice promises a plan session back with extra days", () => {
-  for (const outcome of ["HOST_ABSENT", "CUT_SHORT"] as const) {
-    for (const side of ["learner", "host"] as const) {
-      const text = proposedNoticeCopy({
-        ...base,
-        booking: "subscription",
-        outcome,
-        side,
-        refund: null,
-      }).lines.join(" ");
-      expect(text).toContain("plan");
-      expect(text).not.toMatch(/extra|7 days|seven days/i);
-    }
-  }
-});
+it.each([
+  ["HOST_ABSENT", "learner", true, false],
+  ["HOST_ABSENT", "host", true, true],
+  ["CUT_SHORT", "learner", false, false],
+  ["CUT_SHORT", "host", false, false],
+] as const)(
+  "a plan's %s notice to the %s promises 7 more days only for an expert absence, and names the strike only to the expert",
+  (outcome, side, sevenDays, strike) => {
+    const text = proposedNoticeCopy({
+      ...base,
+      booking: "subscription",
+      outcome,
+      side,
+      refund: null,
+    }).lines.join(" ");
+    expect(text).toContain("plan");
+    expect(/7 days longer/.test(text)).toBe(sevenDays);
+    expect(/reliability record/.test(text)).toBe(strike);
+  },
+);

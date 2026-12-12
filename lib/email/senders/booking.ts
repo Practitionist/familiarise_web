@@ -1026,6 +1026,53 @@ export async function prepareSessionOutcomeNoticeEmails(
   return screenPreparedEmails(prepared);
 }
 
+export interface PlanSessionNoticeEmailArgs {
+  emailType: "PLAN_SESSION_DROPPED" | "PLAN_SESSION_MISSED";
+  appointmentId: string;
+  userIds: string[];
+  /** Recipients the other party's change makes this a required notice for. */
+  requiredFor?: readonly string[];
+  /** One recipient's words and link, built in their own zone. */
+  noticeFor: (
+    userId: string,
+    zone: string,
+  ) => { copy: NoticeCopy; href: string };
+}
+
+function buildPlanSessionNoticeEmail(args: PlanSessionNoticeEmailArgs): {
+  userIds: string[];
+  spec: RecipientEmailSpec;
+} {
+  return {
+    userIds: args.userIds,
+    spec: {
+      emailType: args.emailType,
+      category: "APPOINTMENTS",
+      requiredFor: args.requiredFor,
+      traceRenderFailure: isRequired(args.requiredFor),
+      entityRef: `appointment:${args.appointmentId}`,
+      subject: (r) => args.noticeFor(r.userId, r.zone).copy.subject,
+      render: (r) => {
+        const { copy, href } = args.noticeFor(r.userId, r.zone);
+        return React.createElement(SessionOutcomeNoticeEmail, {
+          recipientName: greet(r),
+          subject: copy.subject,
+          lines: copy.lines,
+          actionLabel: copy.actionLabel,
+          actionHref: absolute(href),
+          unsubscribeUrl: r.unsubscribeUrl,
+        });
+      },
+    },
+  };
+}
+
+/** An expert's dropped or missed plan session, to both sides, staged on the writing transaction. */
+export const stagePlanSessionNoticeEmail =
+  defineLifecycleStager<PlanSessionNoticeEmailArgs>(
+    buildPlanSessionNoticeEmail,
+  );
+
 export interface AppointmentCompletedEmailArgs {
   appointmentId: string;
   userIds: string[];

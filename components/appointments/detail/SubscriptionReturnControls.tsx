@@ -13,6 +13,7 @@ import {
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { lastInstantBefore } from "@/lib/booking/entitlement";
 import { formatForViewer } from "@/lib/time/viewer-zone";
+import { planSessionRequest } from "@/lib/booking/plan-session-request";
 
 import {
   SessionConfirmDialog,
@@ -20,7 +21,7 @@ import {
 } from "./SessionConfirmDialog";
 import type { SessionRowAction } from "./SessionSchedule";
 
-interface ReturnableSessionRow {
+export interface PlanSessionRow {
   id: string;
   startsAt: Date | string;
   completionStatus: string | null;
@@ -30,19 +31,29 @@ interface ReturnableSessionRow {
 
 const toDate = (v: Date | string) => (v instanceof Date ? v : new Date(v));
 
-async function postReturn(appointmentId: string, occurrenceId: string) {
-  const res = await fetch(
-    `/api/appointments/${appointmentId}/occurrences/${occurrenceId}/return`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        // Random v4, not newId(): an idempotency key.
-        "Idempotency-Key": crypto.randomUUID(),
-      },
-      body: "{}",
-    },
+/** The plan's placed, confirmed sessions still ahead, by id: the ones a release door offers. */
+export function upcomingPlanSessions<T extends PlanSessionRow>(
+  sessions: readonly T[],
+  now: Date,
+): Map<string, T> {
+  return new Map(
+    sessions
+      .filter(
+        (s) =>
+          !s.deletedAt &&
+          !s.isTentative &&
+          (s.completionStatus ?? "SCHEDULED") === "SCHEDULED" &&
+          toDate(s.startsAt).getTime() > now.getTime(),
+      )
+      .map((s) => [s.id, s]),
   );
+}
+
+export async function postPlanSession(request: {
+  url: string;
+  init: RequestInit;
+}) {
+  const res = await fetch(request.url, request.init);
   const data = (await res.json().catch(() => ({}))) as {
     error?: string;
     planEndsAt?: string;
@@ -66,7 +77,7 @@ export function useSubscriptionReturnActions({
   enabled,
 }: Readonly<{
   appointmentId: string;
-  sessions: ReturnableSessionRow[];
+  sessions: PlanSessionRow[];
   sessionsReturned: number;
   rescheduleOpen: boolean;
   onChanged: () => void;
@@ -82,7 +93,9 @@ export function useSubscriptionReturnActions({
   const [pending, setPending] = useState<PendingConfirm | null>(null);
   const giveBack = useMutation({
     mutationFn: (occurrenceId: string) =>
-      postReturn(appointmentId, occurrenceId),
+      postPlanSession(
+        planSessionRequest(appointmentId, occurrenceId, "return", {}),
+      ),
     onSuccess: (data) => {
       toast({
         title: "Session returned to your plan",
@@ -104,17 +117,7 @@ export function useSubscriptionReturnActions({
   );
 
   const now = new Date();
-  const upcoming = new Map(
-    (enabled ? sessions : [])
-      .filter(
-        (s) =>
-          !s.deletedAt &&
-          !s.isTentative &&
-          (s.completionStatus ?? "SCHEDULED") === "SCHEDULED" &&
-          toDate(s.startsAt).getTime() > now.getTime(),
-      )
-      .map((s) => [s.id, s]),
-  );
+  const upcoming = upcomingPlanSessions(enabled ? sessions : [], now);
   if (upcoming.size === 0) {
     return { rowActions: () => [], footnote: null, dialog };
   }

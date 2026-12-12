@@ -56,6 +56,29 @@ export async function recordExpertStrike(
   return true;
 }
 
+/** Whether a no-show strike already names this session, so a repeated confirmation records none. */
+export async function sessionHasNoShowStrike(
+  tx: Pick<Tx, "systemEvent">,
+  args: { expertProfileId: string; occurrenceId: string },
+): Promise<boolean> {
+  const row = await tx.systemEvent.findFirst({
+    where: {
+      correlationId: expertReliabilityCorrelationId(args.expertProfileId),
+      AND: [
+        { context: { path: ["strike"], equals: "CONSULTANT_NO_SHOW" } },
+        {
+          context: {
+            path: ["occurrenceIds"],
+            array_contains: [args.occurrenceId],
+          },
+        },
+      ],
+    },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
 type StrikeReader = Pick<
   Tx,
   "systemEvent" | "platformIncident" | "appointmentOccurrence"

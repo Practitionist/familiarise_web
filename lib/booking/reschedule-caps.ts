@@ -12,15 +12,20 @@ import { EXPERT_CANCEL_RELIABILITY_LINE } from "@/lib/booking/expert-reliability
 
 /** Consultee reschedules per session (occurrence ordinal). */
 export const MAX_CONSULTEE_RESCHEDULES = 2;
-/** Expert-initiated reschedules one booking allows; the next answers 409. */
+/** Expert reschedules per session (occurrence ordinal); the next move of that session answers 409. */
 export const MAX_EXPERT_RESCHEDULES = 2;
 
-/** The 409 EXPERT_RESCHEDULE_CAP sentence: cancel is the way out, and it is recorded. */
-export function expertRescheduleCapMessage(kind: "trial" | "booking"): string {
+/** The 409 EXPERT_RESCHEDULE_CAP sentence: the way out that is left, and what it costs. */
+export function expertRescheduleCapMessage(
+  kind: "trial" | "booking" | "plan",
+): string {
+  if (kind === "plan") {
+    return `You've already moved this session ${MAX_EXPERT_RESCHEDULES} times. If its time no longer works, use "I can't make this session" on it: the session goes back to the learner's plan.`;
+  }
   const used =
     kind === "trial"
       ? "You've already moved this trial once."
-      : `You've already rescheduled this booking ${MAX_EXPERT_RESCHEDULES} times.`;
+      : `You've already moved this session ${MAX_EXPERT_RESCHEDULES} times.`;
   const refund =
     kind === "trial"
       ? "the learner gets a full refund"
@@ -59,16 +64,26 @@ export async function priorReschedules(
   return { total: releases.length, byOrdinal };
 }
 
-/** Whether the consultee side has already moved any of these sessions to the cap. */
-export function consulteeCapReached(
+/** Whether one side has already moved any of these sessions as often as its per-session cap allows. */
+export function sessionCapReached(
   prior: PriorReschedules,
   ordinals: readonly number[],
+  cap: number,
 ): boolean {
-  return ordinals.some(
-    (ordinal) =>
-      (prior.byOrdinal.get(ordinal) ?? 0) >= MAX_CONSULTEE_RESCHEDULES,
-  );
+  return ordinals.some((ordinal) => (prior.byOrdinal.get(ordinal) ?? 0) >= cap);
 }
+
+/** Whether the consultee side has already moved any of these sessions to the cap. */
+export const consulteeCapReached = (
+  prior: PriorReschedules,
+  ordinals: readonly number[],
+) => sessionCapReached(prior, ordinals, MAX_CONSULTEE_RESCHEDULES);
+
+/** Whether the expert side has already moved any of these sessions to the cap. */
+export const expertCapReached = (
+  prior: PriorReschedules,
+  ordinals: readonly number[],
+) => sessionCapReached(prior, ordinals, MAX_EXPERT_RESCHEDULES);
 
 /** A trial is one session: each side may move it once. */
 export const MAX_TRIAL_RESCHEDULES_PER_SIDE = 1;

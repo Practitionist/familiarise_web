@@ -606,6 +606,12 @@ const BUSINESS_ERROR_ENTRIES = [
       "RETURN_CAP_REACHED",
       "RETURN_RESCHEDULE_OPEN",
       "SESSION_NOT_RETURNABLE",
+      // A plan session the expert drops back to the plan.
+      "SESSION_DROP_CAP_REACHED",
+      "SESSION_DROP_RESCHEDULE_OPEN",
+      "SESSION_DROP_STARTED",
+      "SESSION_DROP_STRIKE_UNCONFIRMED",
+      "SESSION_NOT_DROPPABLE",
       // A free rebook of an incident-voided session, or its refund-now twin.
       "INCIDENT_REMEDY_CLOSED",
       "INCIDENT_REMEDY_WRONG_KIND",

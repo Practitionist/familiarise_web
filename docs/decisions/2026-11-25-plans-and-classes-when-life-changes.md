@@ -1,6 +1,6 @@
 # ADR: What happens to a plan or a class when life changes part-way through
 
-- **Status**: Accepted (owner decisions, 2026-11-25). The owner approved every rule in the section "Decided rules" as recommended. Rules 1, 3, 4, 5 and 11 and the erasure check in rule 12 are **(built)**; every other rule is **(planned)** and names the work that builds it. The column "Today" describes `dev` as it was read on 2026-11-25; a built rule's column reads "Before".
+- **Status**: Accepted (owner decisions, 2026-11-25). The owner approved every rule in the section "Decided rules" as recommended. Rules 1, 3, 4, 5, 6, 7, 8 and 11 and the erasure check in rule 12 are **(built)**; every other rule is **(planned)** and names the work that builds it. The column "Today" describes `dev` as it was read on 2026-11-25; a built rule's column reads "Before".
 - **Date**: 2026-11-25
 - **Author**: Platform engineering
 - **Related**: [Class series money rules](2026-09-25-class-series-money-rules.md), [Session outcome report window](2026-11-23-session-outcome-report-window.md), [Product lifecycles](2026-11-13-product-lifecycles.md), [Subscription demand bounds](2026-11-13-subscription-demand-bounds.md), [Cancellation flow](../booking/08-cancellation-flow.md), [Recurring events journey](../booking/16-recurring-events-journey.md), [Earnings lifecycle](../finance/40-payouts/02-earnings-lifecycle.md); issue #3053 (paying an expert per delivered class session)
@@ -70,21 +70,25 @@ Each rule lists what happens today, the rule, a worked example, and the abuse th
 - **Before**: the cancel route (`app/api/appointments/[appointmentId]/cancel/route.ts`) refuses while any payment on the booking is disputed. A class is one booking carrying every seat's payment, so one seat's dispute blocks the host and staff from cancelling the class for all twenty.
 - **Rule**: the booking-wide refusal applies to 1:1 bookings only. A class or a webinar can be cancelled or re-timed; every other seat is refunded as usual, and the disputed seat's refund waits for its dispute.
 
-### 6. An expert who does not turn up to a plan session is held to account **(planned)**
+### 6. An expert who does not turn up to a plan session is held to account **(built)**
 
-- **Today**: the session quietly returns to the learner's allowance. Nobody is told, no strike is recorded (the detector in `scripts/appointments/detect-consultant-no-shows.ts` covers consultations only), and the plan's end does not move.
+- **Before**: the session quietly returned to the learner's allowance. Nobody was told, no strike was recorded (the detector in `scripts/appointments/detect-consultant-no-shows.ts` covers consultations only), and the plan's end did not move.
 - **Rule**: once the no-show is confirmed (the 48-hour report window closes, or a report confirms it), both sides are told, the plan's end moves out 7 days so the session can be retaken, and a strike is recorded.
+- **As built**: `applyPlanNoShowTx` (`lib/booking/plan-no-show.ts`) runs in the transaction that confirms a plan session's `HOST_ABSENT` void, through each door that confirms one: the window-close pass (`confirmPlanNoShow` in `lib/booking/session-outcome-sweep.ts`, which also covers the learner's agreeing report), ops Confirm and ops Set outcome (`confirmSessionOutcome` and `setSessionOutcome` in `lib/backoffice/session-outcomes.ts`). The consultation detector only proposes, so a plan session needs nothing from it. The void keeps the session on the plan; `planEndsAt` moves 7 days by compare-and-set on the end it read (a plan already ended or cancelled is not extended, and its notice says so); one `CONSULTANT_NO_SHOW` strike is written through `recordExpertStrike`; and both sides get a general bell and a `PLAN_SESSION_MISSED` email (the learner's never mentions the strike). It runs once per session: a strike already naming the session makes any later confirmation a no-op, and no confirmation runs inside a declared incident or maintenance window (`NO_SHOW_DURING_OUTAGE`). The proposed-verdict notice now says the plan runs 7 days longer, and to the expert that the miss is recorded. Nothing is refunded at confirmation; a session never retaken is refunded by the plan-end settlement. An operator's later overturn undoes neither the strike nor the 7 days, because the consultation path removes no strike either (`lib/backoffice` and `app/api/admin` only read strikes).
+- **Example**: on a ₹6,000 plan of 4 sessions the expert misses session 4. At the window's close the session is confirmed missed, the plan's end moves from 12 to 19 January, one strike is recorded and both sides are told once; the pass, ops Confirm or Set outcome run again change nothing.
 
-### 7. An expert can drop one plan session honestly **(planned)**
+### 7. An expert can drop one plan session honestly **(built)**
 
-- **Today**: an expert who cannot make one session can propose a new time (the learner must accept), cancel the whole plan, or not show up. The learner can return a session to the plan twice with 24 hours' notice (`lib/booking/session-return-rules.ts`); the expert has no equivalent.
-- **Rule**: an "I can't make this session" action. The session returns to the plan, the plan's end moves out 7 days, and both sides are told. There is no strike with 24 hours' notice or more, and a strike inside 24 hours. At most two strike-free uses per plan.
+- **Before**: an expert who could not make one session could propose a new time (the learner must accept), cancel the whole plan, or not show up. The learner can return a session to the plan twice with 24 hours' notice (`lib/booking/session-return-rules.ts`); the expert had no equivalent.
+- **Rule**: an "I can't make this session" action. The session returns to the plan, the plan's end moves out 7 days, and both sides are told. There is no strike with 24 hours' notice or more, and a strike inside 24 hours. At most two uses per plan in total (owner decision, 12 December 2026).
+- **As built**: `POST /api/appointments/[appointmentId]/occurrences/[occurrenceId]/drop` (`dropSessionToPlan` in `lib/booking/session-drop.ts`) beside the learner's return, sharing its read, its guards and its release (appointment lock, Serializable transaction). It refuses once the session has started, while a reschedule is open on the plan and while a payment dispute is active, as the return does. The cap is the learner's shape: `Mentorship.sessionsDroppedByExpert`, held to 0..2 by `mentorship_sessions_dropped_by_expert_range` and spent by compare-and-set in the write that moves `planEndsAt` 7 days, so two concurrent drops cannot both pass it. A drop less than 24 hours ahead records an `EXPERT_CANCEL` strike. The button ("I can't make this session" on each upcoming session row of the expert's booking view) states the rule before the click and sends whether its confirm named the strike; a drop that would record a strike its confirm did not name is refused (`SESSION_DROP_STRIKE_UNCONFIRMED`). Both sides get a general bell and a `PLAN_SESSION_DROPPED` email, the learner's required as a host cancel. No money moves, and the dropped session dates no earnings tranche (`settleSubscriptionCycle` counts only delivered sessions). The copy lives in `lib/booking/session-drop-rules.ts`.
 - **Abuse resisted**: the cap of two stops an expert stretching a paid plan for months, and the strike inside 24 hours keeps short-notice cancelling costly.
 
-### 8. The expert's reschedule cap counts per session **(planned)**
+### 8. The expert's reschedule cap counts per session **(built)**
 
-- **Today**: an expert may reschedule twice per booking in total, however many sessions it has; a learner may move each session twice (`lib/booking/reschedule-caps.ts`).
+- **Before**: an expert could reschedule twice per booking in total, however many sessions it had; a learner may move each session twice (`lib/booking/reschedule-caps.ts`).
 - **Rule**: an expert may move each session at most twice, the learner's rule. A single-session consultation is unchanged.
+- **As built**: `expertCapReached` over `priorReschedules` counts the expert's moves per ordinal, as `consulteeCapReached` does the learner's; a trial keeps one move per side. The 409 `EXPERT_RESCHEDULE_CAP` now names the session, and on a plan points to "I can't make this session".
 - **Example**: on the plan, an expert who moved two sessions in the first three weeks is no longer left with nothing but cancelling or not showing for the other nine weeks.
 
 ### 9. Leaving a class follows one ladder before and after the first session **(planned)**
@@ -154,6 +158,7 @@ The walk found these existing rules to be sound but nowhere stated to the people
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | 3, 4, 5 and the erasure check in 12 | One pull request: bans, lapsed removal cases, class cancel under a seat dispute, admin erasure                       |
 | 1                                   | Its own pull request, after the refunds and disputes work in flight merges, because both change the dispute handlers |
-| 6, 7, 8, 9 and the notices in 12    | One pull request, after the session outcome reports work merges, because rule 6 builds on confirmed voids            |
+| 6, 7, 8 (built)                     | One pull request, after the session outcome reports work merges, because rule 6 builds on confirmed voids            |
+| 9 and the notices in 12             | A later pull request                                                                                                 |
 | 10 (wording)                        | With the checkout and notices work                                                                                   |
 | 11                                  | In the session outcome reports pull request                                                                          |
