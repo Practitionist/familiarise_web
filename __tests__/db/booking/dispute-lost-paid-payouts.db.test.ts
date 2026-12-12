@@ -9,7 +9,6 @@
  */
 import "./harness-discovery";
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
@@ -23,6 +22,13 @@ import {
   handleDisputeUpdated,
 } from "../../../app/api/webhooks/utils";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
+import {
+  balancePaise,
+  clawback,
+  clawbacksAgainst,
+  journals,
+  seedCompletedPayout,
+} from "./harness-payouts";
 
 /** One plan earning; `payout` indexes the completed payout that paid it, null while unpaid and undated. */
 type Tranche = {
@@ -47,44 +53,6 @@ const HALF_PAID_WEEKS: Tranche[] = [
   { ...WEEK, payout: null },
   { ...WEEK, payout: null },
 ];
-
-/** A payout of `amountPaise` the bank completed with no tax withheld, and its ledger journal. */
-async function seedCompletedPayout(
-  consultantProfileId: string,
-  amountPaise: number,
-) {
-  const payout = await prisma.expertPayout.create({
-    data: {
-      expertProfileId: consultantProfileId,
-      provider: "RAZORPAY",
-      providerPayoutId: `pout_dbtier_${randomUUID()}`,
-      amountPaise: BigInt(amountPaise),
-      netAmountPaise: BigInt(amountPaise),
-      status: "COMPLETED",
-      method: "BANK_TRANSFER",
-      idempotencyKey: `payout_dbtier_${randomUUID()}`,
-      processedAt: new Date(),
-    },
-    select: { id: true },
-  });
-  await postLedgerTxn(prisma, {
-    idempotencyKey: `payout:${payout.id}`,
-    kind: "PAYOUT",
-    payoutId: payout.id,
-    postings: [
-      {
-        account: {
-          kind: "EXPERT_PAYABLE",
-          expertProfileId: consultantProfileId,
-        },
-        direction: "DEBIT",
-        amountPaise,
-      },
-      { account: { kind: "CASH" }, direction: "CREDIT", amountPaise },
-    ],
-  });
-  return payout.id;
-}
 
 const sum = (tranches: Tranche[], key: "feePaise" | "sharePaise") =>
   tranches.reduce((total, t) => total + t[key], 0);
@@ -209,47 +177,6 @@ const deliverLost = (
     webhookEventId,
   );
 
-/** Each journal matching `where`, as its sorted "<side> <account> <paise>" lines. */
-async function journals(where: Prisma.LedgerTransactionWhereInput) {
-  const rows = await prisma.ledgerTransaction.findMany({
-    where,
-    select: {
-      entries: {
-        select: {
-          direction: true,
-          amountPaise: true,
-          account: { select: { kind: true } },
-        },
-      },
-    },
-  });
-  return rows.map((row) =>
-    row.entries
-      .map((e) => `${e.direction} ${e.account.kind} ${Number(e.amountPaise)}`)
-      .sort(),
-  );
-}
-
-const clawbacksAgainst = (payoutId: string) =>
-  journals({ payoutId, idempotencyKey: { startsWith: "clawback:" } });
-
-/** The expert's balance on `kind`, read on the side the account normally carries, in paise. */
-async function balancePaise(
-  kind: "EXPERT_PAYABLE" | "EXPERT_RECEIVABLE",
-  consultantProfileId: string,
-) {
-  const normal = kind === "EXPERT_RECEIVABLE" ? "DEBIT" : "CREDIT";
-  const entries = await prisma.ledgerEntry.findMany({
-    where: { account: { kind, expertProfileId: consultantProfileId } },
-    select: { direction: true, amountPaise: true },
-  });
-  return entries.reduce(
-    (total, e) =>
-      total + (e.direction === normal ? 1 : -1) * Number(e.amountPaise),
-    0,
-  );
-}
-
 /** What the loss left on the ledger, each payout and each tranche, in plan order. */
 async function books(plan: SeededPlan, disputeId: string) {
   const payouts = await prisma.expertPayout.findMany({
@@ -287,12 +214,6 @@ async function books(plan: SeededPlan, disputeId: string) {
     ),
   };
 }
-
-/** The receivable a clawback of `paise` books against one payout. */
-const clawback = (paise: number) => [
-  `CREDIT EXPERT_PAYABLE ${paise}`,
-  `DEBIT EXPERT_RECEIVABLE ${paise}`,
-];
 
 const AFTER_THE_LOSS = {
   clawbacks: [[clawback(500_000)], [clawback(100_000)]],
