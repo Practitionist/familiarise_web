@@ -253,4 +253,16 @@ describe("a capture is credited only as Razorpay recorded it", () => {
     ).$executeRaw.mock.calls.map((call) => call.slice(1));
     expect(stamped).toEqual([["row_1"], ["row_2"]]);
   });
+
+  it("counts a cursor it could not move, so a run that credited everything still answers as needing attention", async () => {
+    mockFindMany.mockResolvedValue([orphan({ id: "row_1" })]);
+    mockConfirm.mockResolvedValue({ confirmed: true, balanceAfter: 50000 });
+    (
+      prisma as unknown as { $executeRaw: jest.Mock }
+    ).$executeRaw.mockRejectedValueOnce(new Error("connection reset"));
+
+    const r = await sweepOrphanedTopupCaptures();
+
+    expect(r).toMatchObject({ recredited: 1, cursorFailures: 1 });
+  });
 });

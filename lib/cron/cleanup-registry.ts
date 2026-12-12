@@ -2836,8 +2836,12 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           recredited: r.recredited,
           stillFailing: r.stillFailing,
           mismatched: r.mismatched,
+          cursorFailures: r.cursorFailures,
         }),
-        status: (r) => (r.stillFailing > 0 || r.mismatched > 0 ? 207 : 200),
+        status: (r) =>
+          r.stillFailing > 0 || r.mismatched > 0 || r.cursorFailures > 0
+            ? 207
+            : 200,
         failureMessage: "Failed to sweep captured top-ups",
       }),
   },

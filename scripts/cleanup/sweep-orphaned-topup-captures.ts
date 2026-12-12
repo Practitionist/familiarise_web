@@ -33,6 +33,8 @@ export interface TopupCaptureSweepResult {
   stillFailing: number;
   /** Captures whose amount or order differs from the top-up's: never credited, listed in one alert per run. */
   mismatched: number;
+  /** Rows whose polling cursor could not be moved; the run still needs attention. */
+  cursorFailures: number;
   errors: string[];
 }
 
@@ -146,6 +148,7 @@ async function sweepOrphanedTopupCapturesUnlocked(
   let scanned = 0;
   let recredited = 0;
   let stillFailing = 0;
+  let cursorFailures = 0;
 
   for (const t of orphans) {
     // A row not started is untouched and found again on the next run.
@@ -191,7 +194,7 @@ async function sweepOrphanedTopupCapturesUnlocked(
       const msg = e instanceof Error ? e.message : String(e);
       errors.push(`${t.clientIdempotencyKey}: ${msg}`);
     } finally {
-      await stampRead(t.id, errors);
+      if (!(await stampRead(t.id, errors))) cursorFailures++;
     }
   }
 
@@ -202,18 +205,21 @@ async function sweepOrphanedTopupCapturesUnlocked(
     recredited,
     stillFailing,
     mismatched: mismatches.length,
+    cursorFailures,
     errors: [...errors, ...mismatches],
   };
 }
 
-/** Moves the polling cursor without touching `updatedAt`, which records business changes. */
-async function stampRead(id: string, errors: string[]): Promise<void> {
+/** Moves the polling cursor without touching `updatedAt`, which records business changes; false when it failed. */
+async function stampRead(id: string, errors: string[]): Promise<boolean> {
   try {
     await prisma.$executeRaw`UPDATE "WalletTopUp" SET "lastReconciledAt" = now() WHERE id = ${id}`;
+    return true;
   } catch (error) {
     errors.push(
       `Polling cursor WalletTopUp ${id}: ${error instanceof Error ? error.message : String(error)}`,
     );
+    return false;
   }
 }
 
