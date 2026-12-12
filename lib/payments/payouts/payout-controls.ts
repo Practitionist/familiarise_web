@@ -1,0 +1,338 @@
+/**
+ * The administrator-set payout controls: the stop switch, the automatic-approval
+ * limit and the three caps. One fixed row, read through the caller's
+ * transaction; a missing row reads as the starting values, and a read error
+ * propagates, so a payout never moves on a control it could not read.
+ */
+import { PayoutStatus, type Prisma } from "@prisma/client";
+
+import type { Tx } from "@/lib/prisma";
+import { Refusal } from "@/lib/errors/refusal";
+import { istDayStart } from "@/lib/compliance/ist-period";
+import { sumPaise } from "@/lib/payments/utils/money";
+import {
+  PAYOUT_CAP_FLOOR_PAISE,
+  PAYOUT_CONTROLS_START,
+  type PayoutControlValues,
+} from "./constants";
+
+export const PAYOUT_CONTROLS_ID = "singleton";
+
+export interface PayoutControls extends PayoutControlValues {
+  /** False while no row is stored and the starting values apply. */
+  stored: boolean;
+  updatedAt: Date | null;
+}
+
+export async function readPayoutControls(
+  db: Pick<Tx, "platformPayoutConfig">,
+): Promise<PayoutControls> {
+  const row = await db.platformPayoutConfig.findUnique({
+    where: { id: PAYOUT_CONTROLS_ID },
+  });
+  if (!row) return { ...PAYOUT_CONTROLS_START, stored: false, updatedAt: null };
+  return {
+    payoutsStopped: row.payoutsStopped,
+    autoApproveLimitPaise: row.autoApproveLimitPaise,
+    perPayoutCapPaise: row.perPayoutCapPaise,
+    platformDailyCapPaise: row.platformDailyCapPaise,
+    expertDailyCapPaise: row.expertDailyCapPaise,
+    stored: true,
+    updatedAt: row.updatedAt,
+  };
+}
+
+/** Why a set of controls cannot be stored, as the administrator reads it; null when it can. Mirrors the table's CHECK. */
+export function payoutControlsProblem(v: PayoutControlValues): string | null {
+  const caps = [
+    v.perPayoutCapPaise,
+    v.platformDailyCapPaise,
+    v.expertDailyCapPaise,
+  ];
+  if (v.autoApproveLimitPaise < 0) {
+    return "The automatic-approval limit cannot be below zero.";
+  }
+  if (caps.some((cap) => cap !== null && cap < PAYOUT_CAP_FLOOR_PAISE)) {
+    return "A cap cannot be below ₹250, the smallest payout.";
+  }
+  const perPayout = v.perPayoutCapPaise;
+  if (perPayout === null) return null;
+  if (v.autoApproveLimitPaise > perPayout) {
+    return "The automatic-approval limit cannot be above the cap per payout.";
+  }
+  if (
+    [v.platformDailyCapPaise, v.expertDailyCapPaise].some(
+      (daily) => daily !== null && daily < perPayout,
+    )
+  ) {
+    return "A daily cap cannot be below the cap per payout.";
+  }
+  return null;
+}
+
+/** The one sentence a payee reads while the stop switch or a pause holds their payout; it never says which. */
+export const PAYOUTS_PAUSED_MESSAGE = "Payouts are paused for a short while.";
+
+/** The stop switch is on: no payout is minted on either rail. */
+export class PayoutCreationStoppedError extends Refusal {
+  constructor() {
+    super({
+      code: "PAYOUTS_STOPPED",
+      httpStatus: 409,
+      userMessage: PAYOUTS_PAUSED_MESSAGE,
+    });
+    this.name = "PayoutCreationStoppedError";
+  }
+}
+
+/** An administrator paused this expert's payouts: none is minted or approved for them. */
+export class PayoutExpertPausedError extends Refusal {
+  constructor(expertProfileId: string) {
+    super({
+      code: "EXPERT_PAYOUTS_PAUSED",
+      httpStatus: 409,
+      userMessage:
+        "This expert's payouts are paused. Resume them before approving a payout.",
+      devMessage: `Payouts of expert ${expertProfileId} are paused`,
+    });
+    this.name = "PayoutExpertPausedError";
+  }
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The IST day holding `now`: 18:30 UTC the day before, to 18:30 UTC. */
+export function istDayWindow(now: Date): { start: Date; end: Date } {
+  const start = istDayStart(now);
+  return { start, end: new Date(start.getTime() + DAY_MS) };
+}
+
+/**
+ * Money first sent on the expert rail in `now`'s IST day, by the first-submission
+ * date a retry never moves, plus payouts claimed and not yet staged. A failed
+ * submission sent nothing, so it does not count.
+ */
+export async function sentTodayPaise(
+  db: Pick<Tx, "expertPayout">,
+  now: Date,
+  expertProfileId?: string,
+): Promise<number> {
+  const { start, end } = istDayWindow(now);
+  const where: Prisma.ExpertPayoutWhereInput = {
+    ...(expertProfileId ? { expertProfileId } : {}),
+    OR: [
+      {
+        status: {
+          in: [
+            PayoutStatus.PROCESSING,
+            PayoutStatus.COMPLETED,
+            PayoutStatus.REVERSED,
+          ],
+        },
+        tdsDeductedAt: { gte: start, lt: end },
+      },
+      { status: PayoutStatus.PROCESSING, tdsDeductedAt: null },
+    ],
+  };
+  const agg = await db.expertPayout.aggregate({
+    where,
+    _sum: { amountPaise: true },
+  });
+  return sumPaise(agg._sum.amountPaise);
+}
+
+export type DailyPayoutCap = "PLATFORM_DAILY_CAP" | "EXPERT_DAILY_CAP";
+
+/** The daily caps this first send would cross, platform first; empty when it may go. */
+export async function dailyCapsCrossed(
+  db: Pick<Tx, "expertPayout">,
+  input: {
+    expertProfileId: string;
+    amountPaise: number;
+    controls: PayoutControlValues;
+    now: Date;
+  },
+): Promise<DailyPayoutCap[]> {
+  const { controls, amountPaise, now } = input;
+  const crossed: DailyPayoutCap[] = [];
+  if (
+    controls.platformDailyCapPaise !== null &&
+    (await sentTodayPaise(db, now)) + amountPaise >
+      controls.platformDailyCapPaise
+  ) {
+    crossed.push("PLATFORM_DAILY_CAP");
+  }
+  if (
+    controls.expertDailyCapPaise !== null &&
+    (await sentTodayPaise(db, now, input.expertProfileId)) + amountPaise >
+      controls.expertDailyCapPaise
+  ) {
+    crossed.push("EXPERT_DAILY_CAP");
+  }
+  return crossed;
+}
+
+const refuse = (code: string, userMessage: string, httpStatus = 409) =>
+  new Refusal({ code, userMessage, httpStatus });
+
+/** The stored row for a set of values, written whole so a missing row never mixes with database defaults. */
+const rowOf = (v: PayoutControlValues) => ({
+  payoutsStopped: v.payoutsStopped,
+  autoApproveLimitPaise: v.autoApproveLimitPaise,
+  perPayoutCapPaise: v.perPayoutCapPaise,
+  platformDailyCapPaise: v.platformDailyCapPaise,
+  expertDailyCapPaise: v.expertDailyCapPaise,
+});
+
+const valuesOf = (c: PayoutControls): PayoutControlValues => rowOf(c);
+
+/** Writes the controls an administrator changed, refusing a set the bounds forbid; returns them before and after. */
+export async function updatePayoutControls(
+  tx: Pick<Tx, "platformPayoutConfig">,
+  patch: Partial<Omit<PayoutControlValues, "payoutsStopped">>,
+): Promise<{ before: PayoutControlValues; after: PayoutControlValues }> {
+  const changed = Object.fromEntries(
+    Object.entries(patch).filter(([, value]) => value !== undefined),
+  ) as Partial<PayoutControlValues>;
+  if (Object.keys(changed).length === 0) {
+    throw refuse("EMPTY_PATCH", "Change at least one value.", 400);
+  }
+  const before = valuesOf(await readPayoutControls(tx));
+  const after = { ...before, ...changed };
+  const problem = payoutControlsProblem(after);
+  if (problem) throw refuse("CONTROLS_INVALID", problem);
+  await tx.platformPayoutConfig.upsert({
+    where: { id: PAYOUT_CONTROLS_ID },
+    create: { id: PAYOUT_CONTROLS_ID, ...rowOf(after) },
+    update: changed,
+  });
+  return { before, after };
+}
+
+/** Turns the stop switch on or off; refuses a switch already in that position. */
+export async function setPayoutsStopped(
+  tx: Pick<Tx, "platformPayoutConfig">,
+  stopped: boolean,
+): Promise<{ before: PayoutControlValues; after: PayoutControlValues }> {
+  const current = await readPayoutControls(tx);
+  if (current.payoutsStopped === stopped) {
+    throw stopped
+      ? refuse("ALREADY_STOPPED", "Payouts are already stopped.")
+      : refuse("NOT_STOPPED", "Payouts are not stopped.");
+  }
+  const before = valuesOf(current);
+  const after = { ...before, payoutsStopped: stopped };
+  if (current.stored) {
+    const moved = await tx.platformPayoutConfig.updateMany({
+      where: { id: PAYOUT_CONTROLS_ID, payoutsStopped: !stopped },
+      data: { payoutsStopped: stopped },
+    });
+    if (moved.count === 0) {
+      throw refuse(
+        "CONTROLS_CHANGED",
+        "The stop switch just changed. Reload and try again.",
+      );
+    }
+  } else {
+    await tx.platformPayoutConfig.create({
+      data: { id: PAYOUT_CONTROLS_ID, ...rowOf(after) },
+    });
+  }
+  return { before, after };
+}
+
+/** Pauses one expert's payouts; their open payouts stay where they are and wait at approval and at sending. */
+export async function pauseExpertPayouts(
+  tx: Pick<Tx, "expertProfile" | "expertPayout">,
+  expertProfileId: string,
+  now: Date,
+): Promise<{ pendingPayouts: number; approvedPayouts: number }> {
+  const paused = await tx.expertProfile.updateMany({
+    where: { id: expertProfileId, payoutsPausedAt: null },
+    data: { payoutsPausedAt: now },
+  });
+  if (paused.count === 0) {
+    const exists = await tx.expertProfile.findUnique({
+      where: { id: expertProfileId },
+      select: { id: true },
+    });
+    throw exists
+      ? refuse("ALREADY_PAUSED", "This expert's payouts are already paused.")
+      : refuse("EXPERT_NOT_FOUND", "Expert not found.", 404);
+  }
+  const [pendingPayouts, approvedPayouts] = [
+    await tx.expertPayout.count({
+      where: { expertProfileId, status: PayoutStatus.PENDING },
+    }),
+    await tx.expertPayout.count({
+      where: { expertProfileId, status: PayoutStatus.APPROVED },
+    }),
+  ];
+  return { pendingPayouts, approvedPayouts };
+}
+
+/** Lifts an expert's pause: what accrued is paid by the next batch or their next "Get paid now". */
+export async function resumeExpertPayouts(
+  tx: Pick<Tx, "expertProfile">,
+  expertProfileId: string,
+): Promise<{ pausedAt: Date }> {
+  const current = await tx.expertProfile.findUnique({
+    where: { id: expertProfileId },
+    select: { payoutsPausedAt: true },
+  });
+  if (!current) throw refuse("EXPERT_NOT_FOUND", "Expert not found.", 404);
+  const pausedAt = current.payoutsPausedAt;
+  const resumed = pausedAt
+    ? await tx.expertProfile.updateMany({
+        where: { id: expertProfileId, payoutsPausedAt: pausedAt },
+        data: { payoutsPausedAt: null },
+      })
+    : { count: 0 };
+  if (!pausedAt || resumed.count === 0) {
+    throw refuse("NOT_PAUSED", "This expert's payouts are not paused.");
+  }
+  return { pausedAt };
+}
+
+/**
+ * Lets one approved, unsent expert payout go out over both daily caps, recording
+ * who and when. The stop switch, a pause and the live-payouts flag still hold it,
+ * and its amount still counts toward the day's totals.
+ */
+export async function bypassDailyPayoutCaps(
+  tx: Pick<Tx, "expertPayout">,
+  payoutId: string,
+  adminUserId: string,
+  now: Date,
+): Promise<{ expertProfileId: string; amountPaise: number }> {
+  const bypassed = await tx.expertPayout.updateMany({
+    where: {
+      id: payoutId,
+      status: PayoutStatus.APPROVED,
+      dailyCapBypassedAt: null,
+    },
+    data: { dailyCapBypassedAt: now, dailyCapBypassedBy: adminUserId },
+  });
+  const row = await tx.expertPayout.findUnique({
+    where: { id: payoutId },
+    select: {
+      status: true,
+      expertProfileId: true,
+      amountPaise: true,
+      dailyCapBypassedBy: true,
+    },
+  });
+  if (!row) throw refuse("PAYOUT_NOT_FOUND", "Payout not found.", 404);
+  if (bypassed.count === 0) {
+    throw row.status === PayoutStatus.APPROVED && row.dailyCapBypassedBy
+      ? refuse(
+          "ALREADY_BYPASSED",
+          "This payout may already go over the daily caps.",
+        )
+      : refuse(
+          "PAYOUT_NOT_APPROVED",
+          "Only an approved payout that has not been sent can go over the daily caps.",
+        );
+  }
+  return { expertProfileId: row.expertProfileId, amountPaise: row.amountPaise };
+}
