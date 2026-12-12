@@ -28,8 +28,12 @@ jest.mock("../../lib/auth-helpers", () => {
   };
 });
 jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
+const signedInAt = { current: new Date() };
 jest.mock("../../lib/api/consultant-profile", () => ({
-  requireOwnConsultantProfile: async () => ({ profileId: "cp_1" }),
+  requireOwnConsultantProfile: async () => ({
+    profileId: "cp_1",
+    session: { session: { createdAt: signedInAt.current } },
+  }),
 }));
 jest.mock("../../lib/payments/tax/pan-crypto", () => ({
   encryptPAN: () => ({ encrypted: new Uint8Array([9]), last4: "234F" }),
@@ -128,6 +132,18 @@ describe("POST /api/admin/users/[userId]/tax-info/verify-pan", () => {
 });
 
 describe("PUT /api/consultant/tax-info", () => {
+  it("asks a session signed in over 15 minutes ago to sign in again, before any write", async () => {
+    signedInAt.current = new Date(Date.now() - 16 * 60_000);
+    const res = await putTaxInfo({
+      panNumber: "ABCDE1234F",
+      panHolderName: "Asha Rao",
+    });
+    signedInAt.current = new Date();
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("REAUTH_REQUIRED");
+    expect(tx.expertTaxInfo.upsert).not.toHaveBeenCalled();
+  });
+
   it("refuses a PAN without the name on it", async () => {
     const res = await putTaxInfo({ panNumber: "ABCDE1234F" });
     expect(res.status).toBe(400);

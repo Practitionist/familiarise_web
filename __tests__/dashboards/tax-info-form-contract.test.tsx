@@ -3,7 +3,7 @@
  */
 /**
  * The expert's tax form sends the name on the PAN with a new PAN, and alone when only the
- * name changed, in the shape the tax-info route parses.
+ * name changed, in the shape the tax-info route parses; a stale session signs in again and resends.
  */
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -16,6 +16,7 @@ jest.mock("@/components/ui/use-toast", () => ({
 import { TaxInfoForm } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/TaxInfoForm";
 import type { PayoutSetup } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/get-paid-api";
 import { consultantTaxInfoSchema } from "@/schemas/payouts";
+import { registerReauthHandler } from "@/lib/auth/reauth-client";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -126,4 +127,26 @@ it("refuses a new PAN without the name on it, before any request", async () => {
   expect(container.textContent).toContain(
     "Enter your name exactly as it is on your PAN.",
   );
+});
+
+it("a stale session opens the sign-in check and the same details are sent again", async () => {
+  const reauth = jest.fn(async () => true);
+  registerReauthHandler(reauth);
+  const stale = {
+    ok: false,
+    status: 403,
+    headers: new Headers({ "Content-Type": "application/json" }),
+    json: async () => ({ code: "REAUTH_REQUIRED" }),
+  };
+  fetchMock.mockResolvedValueOnce({ ...stale, clone: () => stale });
+
+  await submit(ON_FILE, [["pan-name-input", "Asha R Rao"]]);
+  registerReauthHandler(null);
+
+  expect(reauth).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  const [first, second] = fetchMock.mock.calls.map(
+    ([, init]) => (init as RequestInit).body,
+  );
+  expect(second).toBe(first);
 });

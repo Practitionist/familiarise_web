@@ -14,6 +14,7 @@ import { z } from "zod";
 import { encryptPAN } from "@/lib/payments/tax/pan-crypto";
 import { isValidUdyamNumber } from "@/lib/compliance/msme";
 import { readJsonBody } from "@/lib/api/parse";
+import { requireFreshSession } from "@/lib/auth/step-up";
 import {
   consultantTaxInfoSchema,
   type ConsultantTaxInfoInput,
@@ -174,9 +175,15 @@ export async function GET() {
  */
 export async function PUT(req: NextRequest) {
   try {
-    const { profileId: consultantProfileId, error: authError } =
-      await requireOwnConsultantProfile();
+    const {
+      profileId: consultantProfileId,
+      session,
+      error: authError,
+    } = await requireOwnConsultantProfile();
     if (authError) return authError;
+    // The name on the PAN gates payouts, so changing it needs a recent sign-in.
+    const stale = requireFreshSession(session);
+    if (stale) return stale;
 
     const read = await readJsonBody(req);
     if (read.error) return read.error;

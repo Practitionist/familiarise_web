@@ -136,7 +136,7 @@ export interface TaxInfoInput {
 }
 
 export async function saveTaxInfo(input: TaxInfoInput): Promise<void> {
-  const res = await fetch("/api/consultant/tax-info", {
+  const res = await fetchWithReauth("/api/consultant/tax-info", {
     method: "PUT",
     headers: JSON_HEADERS,
     body: JSON.stringify(input),
