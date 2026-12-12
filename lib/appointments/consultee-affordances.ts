@@ -55,6 +55,8 @@ export interface OpenRescheduleProposal {
   expiresAt: string | Date;
   initiatorRole: string;
   initiatedById: string;
+  /** The parent's status before a whole-booking move parked it at PENDING. */
+  originStatus?: string | null;
   proposedTimes: {
     startsAt: string | Date;
     endsAt: string | Date;
