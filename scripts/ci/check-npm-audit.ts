@@ -13,12 +13,6 @@ type Allowance = { id: string; until: string; reason: string };
 
 export const ALLOWLIST: readonly Allowance[] = [
   {
-    id: "GHSA-mrhx-c7xc-m3w5",
-    until: "2026-12-08",
-    reason:
-      "zod 3 has no patched release; the zod 4 migration removes it. Request bodies are capped by the host.",
-  },
-  {
     id: "GHSA-fc5q-39xc-vjpf",
     until: "2026-12-17",
     reason:
@@ -36,6 +30,7 @@ const Advisory = z.object({
 });
 const AuditReport = z.object({
   vulnerabilities: z.record(
+    z.string(),
     z.object({
       name: z.string(),
       via: z.array(z.union([z.string(), Advisory])),

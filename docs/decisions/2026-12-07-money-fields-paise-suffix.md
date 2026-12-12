@@ -1,6 +1,6 @@
 # ADR: Every INR money field ends in `Paise`, renamed in five pull requests with the column kept
 
-- **Status**: Accepted (owner sign-off 2026-12-06; owner decisions 2026-12-07). Built in steps: group 1 (`Payment.amount`) is the first pull request; groups 2 to 5 follow.
+- **Status**: Accepted (owner sign-off 2026-12-06; owner decisions 2026-12-07). Built in steps: group 1 (`Payment.amount`) is the first pull request; groups 2, 3 and 5 follow on `dev`, and group 4 is built on the cutover baseline (`docs/decisions/2026-12-11-baseline-earnings-and-payout-paise.md`).
 - **Date**: 2026-12-07
 - **Author**: Platform engineering
 - **Related**: issue #3257 (the infrastructure brief, section 6.2 "Rename B"); issue #3265 (the infrastructure tracker, section 1, row "Rename B"); issue #3156 (the mobile repository, which reads our JSON); `prisma/AGENTS.md`
@@ -47,13 +47,17 @@ That is 28 fields from the brief plus the two trial fields.
 
 Each pull request is atomic for the TypeScript compiler, so it is not split even when it passes 150 files.
 
+### Group 4 is built on the cutover baseline
+
+Group 4 (earnings, payouts and TDS records) was not built on `dev`. It lands on the cutover baseline branch with no `@map`, and two names differ from "old name plus `Paise`" so that they match the organisation rail: `ExpertPayout.tdsDeducted` and `TDSRecord.tdsDeducted` become `tdsAmountPaise` (as `OrganizationPayout.tdsAmountPaise`), and `ExpertEarnings.refundedShareAmount` becomes `refundedSharePaise`. The record is `docs/decisions/2026-12-11-baseline-earnings-and-payout-paise.md`.
+
 ### The column is kept, for now
 
 Each renamed field carries `@map("<old column>")`. The database does not change: a schema-to-schema `prisma migrate diff` between `dev` and the branch prints an empty migration. Raw SQL strings, the sidecars in `prisma/sql/` and `$queryRaw` column names keep the old names, because the shared database still has them. At the cutover to versioned migrations the maps are deleted, the hand-written SQL is renamed and the baseline is regenerated.
 
 ### JSON wire keys are renamed end to end
 
-A field that reaches the browser or the mobile app under a renamed model field is renamed in the same pull request, with its route, its zod schema or hand-written type and every caller. There is no alias and no mapping back to the old name. Payloads stored at or sent to a vendor keep the vendor's own names: the Razorpay `amount` request and response fields, webhook payload parsing, Novu payload keys and email template props. A key that mixes several sources in one list (the pending-payments list, where a row quotes a payment or a plan price) keeps its name until the group that renames the other source.
+A field that reaches the browser or the mobile app under a renamed model field is renamed in the same pull request, with its route, its zod schema or hand-written type and every caller. There is no alias and no mapping back to the old name. Each renamed key is listed, with its pull request and route, in `docs/api/wire-change-ledger.md`, which a pull request of this kind updates in the same pull request. Payloads stored at or sent to a vendor keep the vendor's own names: the Razorpay `amount` request and response fields, webhook payload parsing, Novu payload keys and email template props. A key that mixes several sources in one list (the pending-payments list, where a row quotes a payment or a plan price) keeps its name until the group that renames the other source.
 
 ### Group 2b: the referral fields
 
@@ -71,8 +75,8 @@ The reverse direction is accepted, not handled (owner decision, 2026-12-07). A p
 
 ### Left for the cutover on purpose
 
-- `CreditPoolConfig.creditBudgetPerCycle` becomes `creditBudgetPaise BigInt` at the cutover. It is an `Int` in rupees today, so the change is a unit change and a type change, not a rename; doing it with a `@map` would mislabel the stored unit.
-- `DiscountCode.discountValue` keeps its name. It is a percentage or a paise amount according to `discountType`, so no single suffix is true.
+- `CreditPoolConfig.creditBudgetPerCycle` became `creditBudgetPaise BigInt` on the cutover baseline branch (the delete-rules record, `docs/decisions/2026-12-08-delete-rules-and-plan-faq-check.md`). It was an `Int` in rupees, so the change is a unit change and a type change, not a rename; doing it with a `@map` would mislabel the stored unit. Every reader lost its `× 100`, and the programs form still takes credits and sends paise.
+- `DiscountCode.discountValue` kept its name here because it was a percentage or a paise amount according to `discountType`. The cutover baseline splits it into `percentBps` and `amountPaise` (`docs/decisions/2026-12-09-baseline-accepted-money.md`).
 
 ### Guards
 

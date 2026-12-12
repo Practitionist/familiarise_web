@@ -38,7 +38,7 @@ async function orgHostedView(
   if (
     membership?.status !== "ACTIVE" ||
     !ORG_SCOPE_READABLE_STATUSES.includes(membership.organization.status) ||
-    !hasOrgPermission(membership.role, "catalog.manage")
+    !hasOrgPermission(membership, "catalog.manage")
   ) {
     return NextResponse.json(
       { error: "Forbidden — your role does not grant catalog.manage" },
@@ -65,11 +65,11 @@ export async function GET(request: NextRequest) {
     const orgView = await orgHostedView(request, session.user.id);
     if (orgView) return orgView;
 
-    const consultantProfile = await prisma.consultantProfile.findFirst({
+    const expertProfile = await prisma.expertProfile.findFirst({
       where: { userId: session.user.id },
     });
 
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json({ data: EMPTY_COLLABORATIONS });
     }
 
@@ -103,8 +103,8 @@ export async function GET(request: NextRequest) {
     }
 
     const [collaborations, hosted] = await Promise.all([
-      getMyCollaborations(consultantProfile.id),
-      getHostedCollaborations(consultantProfile.id, scopeResolution.scope),
+      getMyCollaborations(expertProfile.id),
+      getHostedCollaborations(expertProfile.id, scopeResolution.scope),
     ]);
 
     return NextResponse.json({

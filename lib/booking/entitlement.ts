@@ -204,7 +204,7 @@ export interface PlanEndShape {
   planEndsAt: Date | string | null;
   schedulingPeriodStartsAt: Date | string;
   schedulingTimezone: string;
-  subscriptionPlan: { durationInMonths: number };
+  mentorshipPlan: { durationInMonths: number };
 }
 
 /** The one plan-end reader for sweeps, admin, documents, incidents and
@@ -214,7 +214,7 @@ export function subscriptionPlanEnd(sub: PlanEndShape): Date {
   if (sub.planEndsAt) return toDate(sub.planEndsAt);
   return planEndOf(
     toDate(sub.schedulingPeriodStartsAt),
-    sub.subscriptionPlan.durationInMonths,
+    sub.mentorshipPlan.durationInMonths,
     sub.schedulingTimezone,
   );
 }
@@ -304,6 +304,14 @@ export interface PurchasePlanShape extends SubscriptionPlanLength {
   sessionDurationInHours: number;
 }
 
+/** Hours a plan includes: sessions × the length of one; derived, never stored. */
+export function planTotalHours(plan: {
+  totalSessions: number;
+  sessionDurationInHours: number;
+}): number {
+  return plan.totalSessions * plan.sessionDurationInHours;
+}
+
 /**
  * The derived columns a plan row stores: a weeks plan derives its months
  * label, and both store sessions = weeks × sessions a week.
@@ -311,18 +319,13 @@ export interface PurchasePlanShape extends SubscriptionPlanLength {
 export function subscriptionPlanTotals(plan: PurchasePlanShape): {
   durationInMonths: number;
   totalSessions: number;
-  totalHours: number;
 } {
   const durationInMonths =
     plan.durationInWeeks !== null
       ? monthsForWeeks(plan.durationInWeeks)
       : plan.durationInMonths;
   const totalSessions = planWeeksOf(plan) * plan.sessionsPerWeek;
-  return {
-    durationInMonths,
-    totalSessions,
-    totalHours: totalSessions * plan.sessionDurationInHours,
-  };
+  return { durationInMonths, totalSessions };
 }
 
 /**
@@ -357,9 +360,9 @@ export function purchaseTermsOf(
 export function schedulableSessionsOf(sub: {
   sessionsTotal?: number | null;
   sessionsRefunded?: number | null;
-  subscriptionPlan?: { totalSessions?: number | null } | null;
+  mentorshipPlan?: { totalSessions?: number | null } | null;
 }): number | null {
-  const sold = sub.sessionsTotal ?? sub.subscriptionPlan?.totalSessions ?? null;
+  const sold = sub.sessionsTotal ?? sub.mentorshipPlan?.totalSessions ?? null;
   return sold === null ? null : Math.max(0, sold - (sub.sessionsRefunded ?? 0));
 }
 
@@ -386,19 +389,19 @@ export function activeClientsNotice(count: number): string | null {
 /** The weekly cap a sold subscription runs on: frozen at purchase, else the plan's. */
 export function soldSessionsPerWeek(sub: {
   sessionsPerWeek: number | null;
-  subscriptionPlan: { sessionsPerWeek: number };
+  mentorshipPlan: { sessionsPerWeek: number };
 }): number {
-  return sub.sessionsPerWeek ?? sub.subscriptionPlan.sessionsPerWeek;
+  return sub.sessionsPerWeek ?? sub.mentorshipPlan.sessionsPerWeek;
 }
 
 /** The session length a sold subscription runs on, in minutes. */
 export function soldSessionMinutes(sub: {
   sessionMinutes: number | null;
-  subscriptionPlan: { sessionDurationInHours: number };
+  mentorshipPlan: { sessionDurationInHours: number };
 }): number {
   return (
     sub.sessionMinutes ??
-    Math.round(sub.subscriptionPlan.sessionDurationInHours * 60)
+    Math.round(sub.mentorshipPlan.sessionDurationInHours * 60)
   );
 }
 
@@ -406,7 +409,7 @@ export interface SoldTermsShape {
   sessionsTotal: number | null;
   sessionsPerWeek: number | null;
   sessionsRefunded: number;
-  subscriptionPlan: {
+  mentorshipPlan: {
     totalSessions: number;
     sessionsPerWeek: number;
     durationInMonths: number;
@@ -424,7 +427,7 @@ export function soldTermsOf(
     sessionsTotal: sessionsTotalOf(sub),
     sessionsRefunded: sub.sessionsRefunded,
     sessionsPerWeek: soldSessionsPerWeek(sub),
-    durationInMonths: sub.subscriptionPlan.durationInMonths,
+    durationInMonths: sub.mentorshipPlan.durationInMonths,
   };
 }
 
@@ -440,9 +443,9 @@ export function firstCycleWindow(
 /** The frozen entitlement, or the plan's total for a pre-#1766 row. */
 export function sessionsTotalOf(sub: {
   sessionsTotal: number | null;
-  subscriptionPlan: { totalSessions: number };
+  mentorshipPlan: { totalSessions: number };
 }): number {
-  return sub.sessionsTotal ?? sub.subscriptionPlan.totalSessions;
+  return sub.sessionsTotal ?? sub.mentorshipPlan.totalSessions;
 }
 
 /**
@@ -519,7 +522,7 @@ export function subscriptionEntitlement(
     planEndsAt: input.planEndsAt ?? null,
     schedulingPeriodStartsAt: input.schedulingPeriodStartsAt,
     schedulingTimezone: tz,
-    subscriptionPlan: { durationInMonths: input.durationInMonths },
+    mentorshipPlan: { durationInMonths: input.durationInMonths },
   });
   const planEndMs = planEndsAt.getTime();
 

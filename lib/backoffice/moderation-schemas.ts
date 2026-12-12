@@ -9,7 +9,7 @@ import {
   ModerationReportStatus,
   ModerationReportType,
   ReviewActor,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import { z } from "zod";
 
@@ -59,6 +59,7 @@ export type ModerationSideEffects = z.infer<typeof moderationSideEffectsSchema>;
 /** A stored side-effect summary (a JSON column): read as the schema, or null when it is not one. */
 const storedSideEffects = z
   .unknown()
+  .optional()
   .transform((v): ModerationSideEffects | null => {
     const parsed = moderationSideEffectsSchema.safeParse(v);
     return parsed.success ? parsed.data : null;
@@ -79,7 +80,7 @@ const reviewSubjectSchema = z.object({
   rating: z.number(),
   reviewDescription: z.string().nullable(),
   appointmentId: z.string().nullable(),
-  consultantProfile: z.object({
+  expertProfile: z.object({
     user: z.object({ name: z.string().nullable() }),
   }),
 });
@@ -89,7 +90,7 @@ const reportPersonSchema = z.object({
   name: z.string().nullable(),
   email: z.string(),
   image: z.string().nullable(),
-  role: z.nativeEnum(UserRole),
+  role: z.nativeEnum(PlatformRole),
 });
 
 /** One report as `GET /api/staff/moderation/reports` lists it. */
@@ -236,7 +237,7 @@ export type ModerationReview = z.infer<typeof moderationReviewItemSchema>;
 
 export const moderationReviewsPageSchema = z.object({
   reviews: z.array(moderationReviewItemSchema),
-  distribution: z.record(z.number()),
+  distribution: z.record(z.string(), z.number()),
   pagination: pageMeta,
 });
 export type ModerationReviewsPageInput = z.input<

@@ -96,7 +96,7 @@ jest.mock("../../lib/prisma", () => ({
               creditUsages: [{ amountPaise: 5_000 }],
               refundOwedKey: null,
               appointmentId: "appt-1",
-              appointment: { classId: "class-1", subscriptionId: null },
+              appointment: { classId: "class-1", mentorshipId: null },
               ...row,
             }
           : null;

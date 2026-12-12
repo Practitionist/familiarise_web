@@ -263,7 +263,7 @@ export async function useRequestedSlots(
         // when requested, and kept for every approver.
         heldSlotStarts: requestedSlots,
         // Co-host arm: the consultant's own ACCEPTED seats occupy too.
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         leadTimeMs,
       },
     );
@@ -293,7 +293,7 @@ export async function useRequestedSlots(
     const batchProfiles = await allocationBatchProfiles({
       eventType,
       planId,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       consulteeUserId,
     });
     slotGrant = await lockPickedSlots(requestedSlots, batchProfiles);
@@ -477,7 +477,7 @@ export async function useRequestedSlots(
           });
         }
         await txOptions.inTx?.(tx, {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           freedWindows: [],
           placed: [],
         });

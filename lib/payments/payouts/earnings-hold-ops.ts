@@ -63,7 +63,7 @@ function requireReason(reason: string) {
 /** The earning and the table it lives in; consultant ids are tried first. */
 async function readEarning(db: EarningsHoldDb, id: string) {
   const select = { id: true, status: true, payment: OPEN_CLAIMS } as const;
-  const consultant = await db.consultantEarnings.findUnique({
+  const consultant = await db.expertEarnings.findUnique({
     where: { id },
     select,
   });
@@ -151,7 +151,7 @@ export async function releaseHeldEarnings(
     const topUp = await db.earningsHold.findMany({
       where: {
         ...(row.side === "consultant"
-          ? { consultantEarningsId: id }
+          ? { expertEarningsId: id }
           : { organizationEarningsId: id }),
         reason: EarningsHoldReason.OPERATOR,
         sourceRef: { startsWith: OWED_ALREADY_HELD_PREFIX },

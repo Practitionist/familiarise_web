@@ -73,6 +73,7 @@ async function ensureConsumerInvoicesForPeriod(
   periodStart: Date,
   periodEnd: Date,
   limit: number,
+  signal: AbortSignal,
 ): Promise<{ minted: number; skipped: number }> {
   const candidates = await prisma.payment.findMany({
     where: {
@@ -90,6 +91,7 @@ async function ensureConsumerInvoicesForPeriod(
   let minted = 0;
   let skipped = 0;
   for (const candidate of candidates) {
+    if (signal.aborted) break;
     try {
       const result = await prisma.$transaction((tx) =>
         mintConsumerInvoice(tx, { paymentId: candidate.id }),
@@ -124,7 +126,7 @@ async function collectRows(
           id: true,
           invoiceNumber: true,
           issuedAt: true,
-          supplyDate: true,
+          suppliedAt: true,
           placeOfSupply: true,
           taxableValuePaise: true,
           cgstPaise: true,
@@ -147,7 +149,7 @@ async function collectRows(
           invoiceNumber: true,
           issuedAt: true,
           placeOfSupply: true,
-          gstin: true,
+          buyerGstin: true,
           subtotalPaise: true,
           cgstPaise: true,
           sgstPaise: true,
@@ -175,7 +177,7 @@ async function collectRows(
           consumerInvoice: {
             select: {
               invoiceNumber: true,
-              supplyDate: true,
+              suppliedAt: true,
               placeOfSupply: true,
               sacCode: true,
               paymentId: true,
@@ -205,7 +207,7 @@ async function collectRows(
               invoiceNumber: true,
               issuedAt: true,
               placeOfSupply: true,
-              gstin: true,
+              buyerGstin: true,
               hsnCode: true,
               paymentId: true,
             },
@@ -222,7 +224,7 @@ async function collectRows(
       docType: "INVOICE",
       docNumber: inv.invoiceNumber,
       docDate: inv.issuedAt,
-      supplyDate: inv.supplyDate,
+      supplyDate: inv.suppliedAt,
       buyerType: "B2C",
       buyerGstin: null,
       placeOfSupply: inv.placeOfSupply,
@@ -247,7 +249,7 @@ async function collectRows(
       docDate: inv.issuedAt ?? new Date(0),
       supplyDate: inv.issuedAt,
       buyerType: "B2B",
-      buyerGstin: inv.gstin,
+      buyerGstin: inv.buyerGstin,
       placeOfSupply: inv.placeOfSupply,
       taxablePaise: inv.subtotalPaise,
       cgstPaise: inv.cgstPaise,
@@ -266,7 +268,7 @@ async function collectRows(
       docType: "CREDIT_NOTE",
       docNumber: note.creditNoteNumber,
       docDate: note.issuedAt,
-      supplyDate: note.consumerInvoice.supplyDate,
+      supplyDate: note.consumerInvoice.suppliedAt,
       buyerType: "B2C",
       buyerGstin: null,
       placeOfSupply: note.consumerInvoice.placeOfSupply,
@@ -289,7 +291,7 @@ async function collectRows(
       docDate: note.issuedAt ?? new Date(0),
       supplyDate: note.invoice?.issuedAt ?? null,
       buyerType: "B2B",
-      buyerGstin: note.invoice?.gstin ?? null,
+      buyerGstin: note.invoice?.buyerGstin ?? null,
       placeOfSupply: note.invoice?.placeOfSupply ?? null,
       taxablePaise: note.subtotalPaise,
       cgstPaise: note.cgstPaise,
@@ -361,14 +363,17 @@ export async function runGstOutwardRegisterExport(opts: {
   return await withCronLock(
     "gst-outward-register-export",
     { failMode: "closed" },
-    async () => {
+    async ({ signal }) => {
       const { periodStart, periodEnd } = resolvePeriod(opts.period);
 
       const healed = await ensureConsumerInvoicesForPeriod(
         periodStart,
         periodEnd,
         opts.limit,
+        signal,
       );
+      // The run that took the lease over uploads and stamps the register.
+      signal.throwIfAborted();
       if (healed.minted > 0) {
         console.warn(
           `[gst-register] WARN minted ${healed.minted} consumer invoice(s) that checkout did not — ` +
@@ -397,7 +402,7 @@ export async function runGstOutwardRegisterExport(opts: {
         }));
       if (commercialNotes > 0) {
         console.warn(
-          `[gst-register] WARN ${commercialNotes} commercial credit note(s) issued past the s.34(2) cutoff were left out of the register`,
+          `[gst-register] WARN ${commercialNotes} commercial credit note(s), which reverse no tax, were left out of the register`,
         );
       }
 
@@ -405,6 +410,7 @@ export async function runGstOutwardRegisterExport(opts: {
         periodStart,
         periodEnd,
       );
+      signal.throwIfAborted();
       await uploadPrivateFinanceObject({
         storagePath,
         body: Buffer.from(buildOutwardRegisterCsv(register.rows), "utf8"),

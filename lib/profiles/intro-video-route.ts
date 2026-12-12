@@ -51,12 +51,12 @@ export async function introVideoCaller(
     const limited = await applyRateLimit(limiter, `intro-video:${userId}`);
     if (limited) return { ok: false, response: limited };
   }
-  const profile = await prisma.consultantProfile.findFirst({
+  const profile = await prisma.expertProfile.findFirst({
     where: { userId, deletedAt: null },
     select: { id: true },
   });
   if (!profile) {
     return { ok: false, response: introVideoError({ code: "NOT_FOUND" }) };
   }
-  return { ok: true, owner: { consultantProfileId: profile.id, userId } };
+  return { ok: true, owner: { expertProfileId: profile.id, userId } };
 }

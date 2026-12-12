@@ -89,15 +89,15 @@ async function establish(host: SeededHost) {
       payment: { status: "SUCCEEDED", expiresAt: null },
     },
   );
-  await prisma.consultantEarnings.create({
+  await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: earlier.payment!.id,
-      grossAmount: BigInt(2_500_000),
+      grossAmountPaise: BigInt(2_500_000),
       platformFeePaise: BigInt(500_000),
-      consultantSharePaise: BigInt(2_000_000),
+      expertSharePaise: BigInt(2_000_000),
       status: "READY",
-      holdUntil: past,
+      holdUntilAt: past,
       createdAt: past,
     },
   });
@@ -127,16 +127,15 @@ async function paidBooking() {
   const org = await prisma.organization.create({
     data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
   });
-  const consultantEarning = await prisma.consultantEarnings.create({
+  const consultantEarning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId,
-      grossAmount: BigInt(50_000),
+      grossAmountPaise: BigInt(50_000),
       platformFeePaise: BigInt(10_000),
-      consultantSharePaise: BigInt(40_000),
-      appointmentOccurrenceId: booking.occurrenceId,
+      expertSharePaise: BigInt(40_000),
       status: "PENDING",
-      holdUntil: original,
+      holdUntilAt: original,
     },
   });
   const orgEarning = await prisma.organizationEarnings.create({
@@ -146,17 +145,17 @@ async function paidBooking() {
       grossAmountPaise: BigInt(50_000),
       platformFeePaise: BigInt(10_000),
       orgSharePaise: BigInt(5_000),
-      consultantSharePaise: BigInt(35_000),
+      expertSharePaise: BigInt(35_000),
       status: "PENDING",
-      holdUntil: original,
+      holdUntilAt: original,
     },
   });
   const asBuyer = () => {
     sessionUser.current = {
       id: buyer.userId,
-      role: "CONSULTEE",
-      consulteeProfileId: buyer.consulteeProfileId,
-      consultantProfileId: null,
+      role: "LEARNER",
+      learnerProfileId: buyer.learnerProfileId,
+      expertProfileId: null,
       name: "Buyer",
     };
   };
@@ -164,23 +163,23 @@ async function paidBooking() {
     sessionUser.current = {
       id: host.userId,
       role: "CONSULTANT",
-      consulteeProfileId: null,
-      consultantProfileId: host.consultantProfileId,
+      learnerProfileId: null,
+      expertProfileId: host.expertProfileId,
       name: "Expert",
     };
   };
   const holds = async () => {
     const [ce, oe] = await Promise.all([
-      prisma.consultantEarnings.findUniqueOrThrow({
+      prisma.expertEarnings.findUniqueOrThrow({
         where: { id: consultantEarning.id },
-        select: { holdUntil: true },
+        select: { holdUntilAt: true },
       }),
       prisma.organizationEarnings.findUniqueOrThrow({
         where: { id: orgEarning.id },
-        select: { holdUntil: true },
+        select: { holdUntilAt: true },
       }),
     ]);
-    return { consultant: ce.holdUntil, org: oe.holdUntil };
+    return { consultant: ce.holdUntilAt, org: oe.holdUntilAt };
   };
   return {
     booking,
@@ -333,36 +332,36 @@ it("a subscription's reschedule request leaves a delivered cycle's stamped tranc
       startsAt: deliveredAt,
       endsAt: new Date(deliveredAt.getTime() + HOUR_MS),
       isTentative: false,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       completionStatus: "COMPLETED",
     },
   });
   // The first cycle's tranche, stamped when that cycle was delivered.
   const stamped = new Date(Date.now() + 5 * DAY_MS);
-  const tranche = await prisma.consultantEarnings.create({
+  const tranche = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: booking.payment!.id,
-      grossAmount: BigInt(25_000),
+      grossAmountPaise: BigInt(25_000),
       platformFeePaise: BigInt(5_000),
-      consultantSharePaise: BigInt(20_000),
+      expertSharePaise: BigInt(20_000),
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: stamped,
+      holdUntilAt: stamped,
     },
   });
   const trancheDate = async () =>
     (
-      await prisma.consultantEarnings.findUniqueOrThrow({
+      await prisma.expertEarnings.findUniqueOrThrow({
         where: { id: tranche.id },
-        select: { holdUntil: true },
+        select: { holdUntilAt: true },
       })
-    ).holdUntil;
+    ).holdUntilAt;
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
-    consultantProfileId: null,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
+    expertProfileId: null,
     name: "Buyer",
   };
 

@@ -29,7 +29,7 @@ For a pre-launch platform built by a 2-3 person team, this is genuinely impressi
 1. **The `User` model is a god object (84 lines, 30+ fields, 20+ relations).**
 
    ```
-   User → consultantProfile, consulteeProfile, staffProfile, adminProfile,
+   User → consultantProfile, learnerProfile, staffProfile, adminProfile,
           appointmentOccurrences, payments, feedbacks, supportTickets, accounts,
           sessions, members, referralCode, referral, referralCredits,
           reportsSubmitted, reportsReceived, moderationActions,
@@ -37,7 +37,7 @@ For a pre-launch platform built by a 2-3 person team, this is genuinely impressi
           notificationPreferences, waitlist
    ```
 
-   Every query that touches `User` risks pulling in this entire relation graph. At 10K+ users with eager loading mistakes, this becomes a performance cliff. The `consultantProfileId` and `consulteeProfileId` stored directly on `User` (with `@unique`) means a user can only ever be ONE consultant and ONE consultee. That's fine semantically but creates tight coupling.
+   Every query that touches `User` risks pulling in this entire relation graph. At 10K+ users with eager loading mistakes, this becomes a performance cliff. The `consultantProfileId` and `learnerProfileId` stored directly on `User` (with `@unique`) means a user can only ever be ONE consultant and ONE consultee. That's fine semantically but creates tight coupling.
 
 2. **The `AvailabilityWindowWeekly` time representation is a nightmare waiting to happen.**
 

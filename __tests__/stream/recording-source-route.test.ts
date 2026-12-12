@@ -62,7 +62,7 @@ import {
   type RecordingSourceOption,
 } from "@/lib/stream/recording-sharing-contract";
 
-const OWNER = { id: "u-host", role: "USER", consultantProfileId: "host" };
+const OWNER = { id: "u-host", role: "USER", expertProfileId: "host" };
 
 function jsonRequest(body: unknown) {
   return new Request("http://localhost/x", {
@@ -109,7 +109,7 @@ describe("PATCH recording-source", () => {
       id: "inst-B",
       classPlanId: "plan-1",
       classPlan: {
-        consultantProfileId: "host",
+        expertProfileId: "host",
         classes: {
           some: {
             id: "inst-A",
@@ -176,7 +176,7 @@ describe("PATCH recording-source", () => {
 
   it("answers not found to a caller who does not own the plan", async () => {
     (getSession as jest.Mock).mockResolvedValue({
-      user: { id: "u-other", role: "USER", consultantProfileId: "someone" },
+      user: { id: "u-other", role: "USER", expertProfileId: "someone" },
     });
     mockTx.class.findFirst.mockResolvedValue(null);
     const res = await answer(await patch({ sourceId: "inst-A" }));
@@ -185,7 +185,7 @@ describe("PATCH recording-source", () => {
       where: {
         id: "inst-B",
         deletedAt: null,
-        classPlan: { consultantProfileId: "someone" },
+        classPlan: { expertProfileId: "someone" },
       },
       select: { classPlanId: true },
     });
@@ -194,11 +194,11 @@ describe("PATCH recording-source", () => {
 
   it("lets staff manage any plan, as the batch update route does", async () => {
     (getSession as jest.Mock).mockResolvedValue({
-      user: { id: "u-staff", role: "STAFF", consultantProfileId: null },
+      user: { id: "u-staff", role: "STAFF", expertProfileId: null },
     });
     await patch({ sourceId: "inst-A" });
     const { where } = mockTx.class.updateMany.mock.calls[0]![0];
-    expect(where.classPlan).not.toHaveProperty("consultantProfileId");
+    expect(where.classPlan).not.toHaveProperty("expertProfileId");
   });
 
   it("clears the pin without checking a source", async () => {
@@ -206,7 +206,7 @@ describe("PATCH recording-source", () => {
     expect(res).toEqual({ status: 200, body: { sourceId: null } });
     const { where, data } = mockTx.class.updateMany.mock.calls[0]![0];
     expect(data).toEqual({ sharedRecordingsFromId: null });
-    expect(where.classPlan).toEqual({ consultantProfileId: "host" });
+    expect(where.classPlan).toEqual({ expertProfileId: "host" });
   });
 
   it("refuses a body the schema does not take", async () => {

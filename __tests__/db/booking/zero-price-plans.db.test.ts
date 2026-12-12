@@ -30,8 +30,7 @@ jest.mock("../../../lib/compliance/dpdp", () => ({
 }));
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: (_job: string, _opts: unknown, run: () => Promise<unknown>) =>
-    run(),
+  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../../lib/observability/report", () => {
   const actual = jest.requireActual("../../../lib/observability/report");
@@ -61,11 +60,11 @@ beforeEach(() => jest.clearAllMocks());
 
 /** A ₹0 subscription plan of the host's. */
 const seedFreeSubscriptionPlan = (consultantProfileId: string, title: string) =>
-  prisma.subscriptionPlan.create({
+  prisma.mentorshipPlan.create({
     data: {
       title,
       pricePaise: BigInt(0),
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
@@ -75,7 +74,7 @@ const seedFreeSubscriptionPlan = (consultantProfileId: string, title: string) =>
 
 /** A subscription checkout body starting the plan's window `days` out. */
 const subscriptionCheckout = (planId: string, days: number) => ({
-  appointmentType: "SUBSCRIPTION" as const,
+  appointmentType: "MENTORSHIP" as const,
   planId,
   schedulingPeriodStartsAt: futureAt(days, 0).toISOString(),
   paymentGateway: "RAZORPAY" as const,
@@ -86,7 +85,7 @@ const subscriptionCheckout = (planId: string, days: number) => ({
 /** Conversion is about the expert relationship, so a ₹0 plan after a trial still converts it. */
 const TRIAL_AFTER_FREE_PURCHASE = (subscriptionId: string | null) => ({
   status: "CONVERTED",
-  convertedToSubscriptionId: subscriptionId,
+  convertedToMentorshipId: subscriptionId,
 });
 
 /** The buyer's one payment, after asserting it settled at ₹0 with nothing journalled or invoiced. */
@@ -105,13 +104,13 @@ async function expectFreeSettledPayment(userId: string) {
   expect(
     await prisma.consumerInvoice.count({ where: { paymentId: payment.id } }),
   ).toBe(0);
-  const earnings = await prisma.consultantEarnings.findMany({
+  const earnings = await prisma.expertEarnings.findMany({
     where: { paymentId: payment.id },
   });
   for (const row of earnings) {
-    expect(Number(row.grossAmount)).toBe(0);
+    expect(Number(row.grossAmountPaise)).toBe(0);
     expect(Number(row.platformFeePaise)).toBe(0);
-    expect(Number(row.consultantSharePaise)).toBe(0);
+    expect(Number(row.expertSharePaise)).toBe(0);
   }
   expect(reported).not.toHaveBeenCalled();
   return payment;
@@ -121,15 +120,15 @@ it("a ₹0 subscription is bought end to end through the checkout route", async 
   const host = await seedHost();
   await publishEveryHour(host);
   const plan = await seedFreeSubscriptionPlan(
-    host.consultantProfileId,
+    host.expertProfileId,
     "Free subscription",
   );
   const buyer = await seedBuyer();
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
-    consultantProfileId: null,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
+    expertProfileId: null,
     name: "Buyer",
   };
 
@@ -145,13 +144,13 @@ it("a ₹0 subscription is bought end to end through the checkout route", async 
   const payment = await expectFreeSettledPayment(buyer.userId);
   const appointment = await prisma.appointment.findUniqueOrThrow({
     where: { id: payment.appointmentId! },
-    select: { subscriptionId: true },
+    select: { mentorshipId: true },
   });
-  expect(appointment.subscriptionId).not.toBeNull();
-  const subscription = await prisma.subscription.findUniqueOrThrow({
-    where: { id: appointment.subscriptionId! },
+  expect(appointment.mentorshipId).not.toBeNull();
+  const subscription = await prisma.mentorship.findUniqueOrThrow({
+    where: { id: appointment.mentorshipId! },
   });
-  expect(subscription.subscriptionPlanId).toBe(plan.id);
+  expect(subscription.mentorshipPlanId).toBe(plan.id);
 
   // A fresh scope, so the run audits now instead of reusing today's verdict.
   const audit = await runReconcileLedgers({
@@ -168,7 +167,7 @@ it("a ₹0 consultation books on the no-gateway rail", async () => {
     data: {
       title: "Free consultation",
       pricePaise: BigInt(0),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       durationInHours: 1,
     },
   });
@@ -189,8 +188,8 @@ it("a ₹0 consultation books on the no-gateway rail", async () => {
 
 it("a ₹0 class seat is bought on the no-gateway rail", async () => {
   const host = await seedHost();
-  await prisma.consultantProfile.update({
-    where: { id: host.consultantProfileId },
+  await prisma.expertProfile.update({
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED" },
   });
   const cls = await seedClassUnderWay(host, {
@@ -229,14 +228,14 @@ it("a completed trial bought at ₹0 is confirmed without a fault", async () => 
   await publishEveryHour(host);
   const buyer = await seedBuyer();
   const plan = await seedFreeSubscriptionPlan(
-    host.consultantProfileId,
+    host.expertProfileId,
     "Free plan after a trial",
   );
   const trial = await prisma.trial.create({
     data: {
-      consulteeProfileId: buyer.consulteeProfileId,
-      consultantProfileId: host.consultantProfileId,
-      subscriptionPlanId: plan.id,
+      learnerProfileId: buyer.learnerProfileId,
+      expertProfileId: host.expertProfileId,
+      mentorshipPlanId: plan.id,
       status: "COMPLETED",
       completedAt: new Date(Date.now() - 24 * 3_600_000),
     },
@@ -245,14 +244,15 @@ it("a completed trial bought at ₹0 is confirmed without a fault", async () => 
   await handleCheckout(subscriptionCheckout(plan.id, 2), buyer.userId);
 
   const payment = await expectFreeSettledPayment(buyer.userId);
-  const { subscriptionId } = await prisma.appointment.findUniqueOrThrow({
-    where: { id: payment.appointmentId! },
-    select: { subscriptionId: true },
-  });
+  const { mentorshipId: subscriptionId } =
+    await prisma.appointment.findUniqueOrThrow({
+      where: { id: payment.appointmentId! },
+      select: { mentorshipId: true },
+    });
   expect(
     await prisma.trial.findUniqueOrThrow({
       where: { id: trial.id },
-      select: { status: true, convertedToSubscriptionId: true },
+      select: { status: true, convertedToMentorshipId: true },
     }),
   ).toEqual(TRIAL_AFTER_FREE_PURCHASE(subscriptionId));
 });
@@ -264,7 +264,7 @@ it("a charged payment whose earnings carry no gross still needs its journal", as
     data: {
       amountPaise: BigInt(9_000),
       originalAmountPaise: BigInt(0),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -273,13 +273,13 @@ it("a charged payment whose earnings carry no gross still needs its journal", as
       legs: { create: [{ source: "CARD", amountPaise: BigInt(9_000) }] },
     },
   });
-  await prisma.consultantEarnings.create({
+  await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(0),
+      grossAmountPaise: BigInt(0),
       platformFeePaise: BigInt(0),
-      consultantSharePaise: BigInt(0),
+      expertSharePaise: BigInt(0),
     },
   });
 

@@ -17,6 +17,7 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { keysetCsvStream, keysetWhere } from "@/lib/csv/keyset-export";
 import { clawbackRecoveredByPayout } from "@/lib/payments/payouts/clawback-recovery";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const PAYOUT_EXPORT_COLUMNS = 14;
 const PAYOUT_EXPORT_HEADER =
@@ -49,7 +50,6 @@ export async function GET(
     status: string;
     periodStart: Date;
     periodEnd: Date;
-    currency: string;
     grossRevenuePaise: number;
     platformFeePaise: number;
     refundsPaise: number;
@@ -79,7 +79,6 @@ export async function GET(
           status: true,
           periodStart: true,
           periodEnd: true,
-          currency: true,
           grossRevenuePaise: true,
           platformFeePaise: true,
           refundsPaise: true,
@@ -113,7 +112,7 @@ export async function GET(
       r.status,
       r.periodStart?.toISOString() ?? "",
       r.periodEnd?.toISOString() ?? "",
-      r.currency,
+      SETTLEMENT_CURRENCY,
       r.grossRevenuePaise.toString(),
       r.platformFeePaise.toString(),
       r.refundsPaise.toString(),

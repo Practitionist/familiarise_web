@@ -14,7 +14,9 @@ import vm from "node:vm";
 import ts from "typescript";
 
 import {
+  capToTick,
   dueTargets,
+  TARGETS,
   targetRequest,
   windowStartFor,
   isFirstDueTickOfHour,
@@ -76,14 +78,6 @@ describe("cron-tick targetRequest", () => {
     expect(targetRequest(base, "abandoned-payments")).toEqual({
       url: "https://site.test/api/cleanup/abandoned-payments?limit=10",
       timeoutMs: 20_000,
-    });
-  });
-
-  // A row it starts by the 16 s start deadline, gateway read included, ends inside the 24 s abort.
-  it("gives the orphan top-up sweep the draining budget and the sibling's slice", () => {
-    expect(targetRequest(base, "sweep-orphaned-topup-captures")).toEqual({
-      url: "https://site.test/api/cleanup/sweep-orphaned-topup-captures?limit=25",
-      timeoutMs: 24_000,
     });
   });
 
@@ -205,12 +199,12 @@ describe("cron-tick dueTargets cadence", () => {
     const offset0Targets = [
       "sweep-stuck-webhook-events",
       "sweep-orphaned-topup-captures",
-      "dispatch-outbound-webhooks",
+      "drain-webhook-outbox",
       "sync-payment-earnings",
       "alert-orphaned-payments",
     ];
     const offset5Targets = [
-      "retry-failed-emails",
+      "drain-email-outbox",
       "release-earnings",
       "reconcile-refunds",
       "abandoned-payments",
@@ -380,6 +374,23 @@ describe("cron-tick dueTargets cadence", () => {
 // #1686 — Netlify re-invokes a scheduled function that answers 5xx, up to
 // three attempts within ~10 s, each re-firing every due target. The failed
 // list in the logged body is the operator's signal; the status must stay 200.
+describe("cron-tick admission", () => {
+  it("defers the ledger report first, then the catalog's tail, and dispatches at most the cap", () => {
+    const overflow = [
+      "reconcile-ledgers",
+      ...TARGETS.filter((name) => name !== "reconcile-ledgers").slice(0, 13),
+    ] as Target[];
+    const { admitted, deferred } = capToTick(overflow);
+    expect(admitted).toHaveLength(MAX_TARGETS_PER_TICK);
+    expect(admitted).not.toContain("reconcile-ledgers");
+    expect(deferred).toEqual([overflow[13], "reconcile-ledgers"]);
+    expect(capToTick(overflow.slice(0, 5))).toEqual({
+      admitted: overflow.slice(0, 5),
+      deferred: [],
+    });
+  });
+});
+
 describe("cron-tick statusFor", () => {
   const { statusFor } = loadTicker();
 
@@ -606,14 +617,14 @@ describe("cron-tick failed-target reporting", () => {
 describe("cron-tick drain targets and failure reporting", () => {
   const at = (m: number) => new Date(Date.UTC(2026, 9, 4, 12, m, 0));
 
-  it("runs process-data-exports every 10 minutes and retry-moderation-enforcement every 30", () => {
+  it("runs process-data-exports every 10 minutes and drain-vendor-revocations every 30", () => {
     const exportsMinutes = [
       0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55,
     ].filter((m) => dueTargets(at(m)).includes("process-data-exports"));
     expect(exportsMinutes).toEqual([0, 10, 20, 30, 40, 50]);
     const moderationMinutes = [
       0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55,
-    ].filter((m) => dueTargets(at(m)).includes("retry-moderation-enforcement"));
+    ].filter((m) => dueTargets(at(m)).includes("drain-vendor-revocations"));
     expect(moderationMinutes).toEqual([25, 55]);
   });
 
@@ -624,7 +635,7 @@ describe("cron-tick drain targets and failure reporting", () => {
       );
     expect(reportMinutes("sweep-stuck-webhook-events")).toEqual([0]);
     expect(reportMinutes("release-earnings")).toEqual([5]);
-    expect(reportMinutes("retry-moderation-enforcement")).toEqual([25]);
+    expect(reportMinutes("drain-vendor-revocations")).toEqual([25]);
     expect(reportMinutes("reconcile-payout-status")).toEqual([40]);
     expect(reportMinutes("sentry-ingest-canary")).toEqual([50]);
   });

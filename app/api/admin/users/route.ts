@@ -2,16 +2,19 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
-import { Prisma, UserRole } from "@prisma/client";
+import { Prisma, PlatformRole } from "@prisma/client";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { pageNumberSchema } from "@/lib/backoffice/list-paging";
+import { userPersonaFilterSchema } from "@/lib/backoffice/people-list-schemas";
 
 const PAGE_SIZE = 20;
 
 const querySchema = z.object({
   page: pageNumberSchema,
   // "all" or an unknown role reads as no role filter.
-  role: z.nativeEnum(UserRole).optional().catch(undefined),
+  role: z.nativeEnum(PlatformRole).optional().catch(undefined),
+  // A persona is a profile row; an unknown value reads as no persona filter.
+  persona: userPersonaFilterSchema.optional().catch(undefined),
   search: z.string().trim().max(200).optional().catch(undefined),
   orgId: z.string().min(1).max(64).optional().catch(undefined),
 });
@@ -23,15 +26,18 @@ export async function GET(req: NextRequest) {
     if (auth.error) return auth.error;
 
     const searchParams = req.nextUrl.searchParams;
-    const { page, role, search, orgId } = querySchema.parse({
+    const { page, role, persona, search, orgId } = querySchema.parse({
       page: searchParams.get("page") ?? undefined,
       role: searchParams.get("role") ?? undefined,
+      persona: searchParams.get("persona") ?? undefined,
       search: searchParams.get("search") || undefined,
       orgId: searchParams.get("orgId") || undefined,
     });
 
     const where: Prisma.UserWhereInput = {
       ...(role ? { role } : {}),
+      ...(persona === "EXPERT" ? { expertProfile: { isNot: null } } : {}),
+      ...(persona === "LEARNER" ? { learnerProfile: { isNot: null } } : {}),
       ...(search
         ? {
             OR: [

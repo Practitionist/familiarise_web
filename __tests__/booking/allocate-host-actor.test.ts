@@ -68,8 +68,8 @@ type HostSession = Parameters<typeof resolveEventHostActor>[0];
 const sessionOf = (user: Partial<HostSession["user"]> = {}): HostSession => ({
   user: {
     id: "u-x",
-    role: "CONSULTEE",
-    consultantProfileId: undefined,
+    role: "LEARNER",
+    expertProfileId: undefined,
     ...user,
   } satisfies HostSession["user"],
 });
@@ -78,7 +78,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   consultationFindUnique.mockResolvedValue({
     consultationPlan: {
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
       organizationId: "org-host",
     },
   });
@@ -103,13 +103,13 @@ describe("resolveEventHostActor", () => {
 
   it("admits the plan's own consultant", async () => {
     expect(
-      await actor({ role: "CONSULTANT", consultantProfileId: "cp-host" }),
+      await actor({ role: "CONSULTANT", expertProfileId: "cp-host" }),
     ).toBe("consultant");
   });
 
   it("refuses a consultant who is this booking's consultee", async () => {
     expect(
-      await actor({ role: "CONSULTANT", consultantProfileId: "cp-other" }),
+      await actor({ role: "CONSULTANT", expertProfileId: "cp-other" }),
     ).toBeNull();
   });
 
@@ -133,7 +133,7 @@ describe("allocate rule-waiving flags", () => {
         }),
       }),
       "consultation",
-      "clzzzzzzz000consultation1",
+      "0193b2c4-fe9e-747c-8bf2-c90a177ef274",
     );
   const flags = () => {
     const [request] = allocate.mock.calls[0];
@@ -145,7 +145,7 @@ describe("allocate rule-waiving flags", () => {
   };
 
   it("ignores them for a host-org operator", async () => {
-    apiUser = { id: "u-op", role: "CONSULTEE" };
+    apiUser = { id: "u-op", role: "LEARNER" };
     hostOrgOperator();
     expect((await patch()).status).toBe(200);
     expect(flags()).toEqual({
@@ -156,7 +156,7 @@ describe("allocate rule-waiving flags", () => {
   });
 
   it("records the actor, and an org audit row for a host-org operator", async () => {
-    apiUser = { id: "u-op", role: "CONSULTEE" };
+    apiUser = { id: "u-op", role: "LEARNER" };
     membershipFindUnique.mockResolvedValue({
       id: "mem-op",
       status: "ACTIVE",
@@ -169,7 +169,7 @@ describe("allocate rule-waiving flags", () => {
     const orgAuditLog = { create: jest.fn() };
     await request.inTx(
       { orgAuditLog },
-      { consultantProfileId: "cp-host", freedWindows: [], placed: [] },
+      { expertProfileId: "cp-host", freedWindows: [], placed: [] },
     );
     expect(orgAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -184,7 +184,7 @@ describe("allocate rule-waiving flags", () => {
     apiUser = {
       id: "u-cp",
       role: "CONSULTANT",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
     };
     expect((await patch()).status).toBe(200);
     expect(flags()).toEqual({
@@ -201,9 +201,9 @@ describe("sponsor-org allocate", () => {
       id: "appt-1",
       organizationId: "org-payer",
       consultationId: "c1",
-      subscriptionId: null,
+      mentorshipId: null,
       consultation: { status },
-      subscription: null,
+      mentorship: null,
     });
     return orgAllocate(
       new NextRequest("http://localhost/x", {
@@ -279,7 +279,7 @@ describe("a booking re-placed through the allocate route", () => {
     apiUser = {
       id: "u-cp",
       role: "CONSULTANT",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
     };
     const tx = { marker: "allocation-tx" };
     allocate.mockImplementation(
@@ -287,7 +287,7 @@ describe("a booking re-placed through the allocate route", () => {
         inTx?: (tx: unknown, moved: unknown) => Promise<void>;
       }) => {
         await req.inTx?.(tx, {
-          consultantProfileId: "cp-host",
+          expertProfileId: "cp-host",
           freedWindows: [FREED],
           placed: [PLACED],
         });
@@ -301,7 +301,7 @@ describe("a booking re-placed through the allocate route", () => {
         body: JSON.stringify({ isAuto: false, slots: [PLACED.startsAt] }),
       }),
       "consultation",
-      "clzzzzzzz000consultation1",
+      "0193b2c4-fe9e-747c-8bf2-c90a177ef274",
     );
 
     expect(res.status).toBe(200);
@@ -319,7 +319,7 @@ describe("an allocation refusal carries what the client acts on", () => {
     apiUser = {
       id: "u-cp",
       role: "CONSULTANT",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
     };
     return handleAllocate(
       new NextRequest("http://localhost/x", {
@@ -327,7 +327,7 @@ describe("an allocation refusal carries what the client acts on", () => {
         body: JSON.stringify({ isAuto: false, slots: [TAKEN] }),
       }),
       "consultation",
-      "clzzzzzzz000consultation1",
+      "0193b2c4-fe9e-747c-8bf2-c90a177ef274",
     );
   };
   const viaSponsorOrg = () => {
@@ -335,9 +335,9 @@ describe("an allocation refusal carries what the client acts on", () => {
       id: "appt-1",
       organizationId: "org-payer",
       consultationId: "c1",
-      subscriptionId: null,
+      mentorshipId: null,
       consultation: { status: "APPROVED" },
-      subscription: null,
+      mentorship: null,
     });
     return orgAllocate(
       new NextRequest("http://localhost/x", {

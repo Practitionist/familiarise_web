@@ -96,13 +96,13 @@ const referralForVest = {
   referralCode: {
     select: {
       userId: true,
-      user: { select: { consultantProfile: { select: { id: true } } } },
+      user: { select: { expertProfile: { select: { id: true } } } },
     },
   },
   referredUser: {
     select: {
       name: true,
-      consultantProfile: {
+      expertProfile: {
         select: {
           id: true,
           taxInfo: { select: { panLast4: true } },
@@ -126,7 +126,7 @@ const referralForVest = {
       disputes: { select: { status: true } },
       earnings: {
         where: { role: "OWNER" },
-        select: { consultantProfile: { select: { userId: true } } },
+        select: { expertProfile: { select: { userId: true } } },
         take: 1,
       },
     },
@@ -394,7 +394,7 @@ async function claimBudget(
       id: REFERRAL_CONFIG_ID,
       version: cfg.version,
       isActive: true,
-      paused: false,
+      isPaused: false,
       currentPeriod: period,
       currentMonthSpentPaise: { lte: cfg.monthlyBudgetPaise - amount },
     },
@@ -501,7 +501,7 @@ async function vestConsumerReferral(
 
   const vested = await tx.referral.updateMany({
     where: vestableWhere(r.id, ready.occurrenceId, ready.deliveredBefore),
-    data: { status: "VESTED", vestedAt: now, referrerRewardPaidAt: now },
+    data: { status: "VESTED", vestedAt: now },
   });
   if (vested.count === 0) throw new VestRaced("referral");
   const creditMoved = await tx.referralCredit.updateMany({
@@ -546,7 +546,7 @@ async function vestExpertReferral(
   ready: { occurrenceId: string; deliveredBefore: Date; endsAt: Date },
   now: Date,
 ): Promise<VestOutcome> {
-  const referee = r.referredUser.consultantProfile;
+  const referee = r.referredUser.expertProfile;
   if (!referee) return voidReferral(tx, r.id, "NO_EXPERT_PROFILE", now);
   const kycDone =
     !!referee.taxInfo?.panLast4 &&
@@ -581,16 +581,16 @@ async function vestExpertReferral(
 
   const vested = await tx.referral.updateMany({
     where: vestableWhere(r.id, ready.occurrenceId, ready.deliveredBefore),
-    data: { status: "VESTED", vestedAt: now, referrerRewardPaidAt: now },
+    data: { status: "VESTED", vestedAt: now },
   });
   if (vested.count === 0) throw new VestRaced("referral");
 
   const expiresAt = new Date(now.getTime() + cfg.expertWaiverDays * DAY_MS);
-  const referrerProfileId = r.referralCode.user.consultantProfile?.id;
-  await tx.consultantFeeWaiver.createMany({
+  const referrerProfileId = r.referralCode.user.expertProfile?.id;
+  await tx.expertFeeWaiver.createMany({
     data: [
       {
-        consultantProfileId: referee.id,
+        expertProfileId: referee.id,
         reason: "REFERRED_EXPERT" as const,
         sessionsRemaining: cfg.expertWaiverSessions,
         expiresAt,
@@ -599,7 +599,7 @@ async function vestExpertReferral(
       ...(referrerProfileId
         ? [
             {
-              consultantProfileId: referrerProfileId,
+              expertProfileId: referrerProfileId,
               reason: "REFERRING_EXPERT" as const,
               sessionsRemaining: cfg.expertWaiverSessions,
               expiresAt,
@@ -644,7 +644,7 @@ export async function settleQualifyingReferral(
             return voidReferral(tx, r.id, state.reason, now);
           }
 
-          const sellerUserId = pay?.earnings[0]?.consultantProfile.userId;
+          const sellerUserId = pay?.earnings[0]?.expertProfile.userId;
           const referrerUserId = r.referralCode.userId;
           if (
             isExpertReferral
@@ -724,6 +724,7 @@ export async function hasVestReferralWork(
 export async function vestQualifyingReferrals(opts: {
   limit: number;
   now?: Date;
+  signal?: AbortSignal;
 }): Promise<VestRunResult> {
   const now = opts.now ?? new Date();
   const started = Date.now();
@@ -744,7 +745,7 @@ export async function vestQualifyingReferrals(opts: {
     failures: [],
   };
   for (const { id } of rows) {
-    if (Date.now() - started > RUN_DEADLINE_MS) break;
+    if (opts.signal?.aborted || Date.now() - started > RUN_DEADLINE_MS) break;
     result.scanned++;
     let rotate = true;
     try {
@@ -780,8 +781,11 @@ export async function runVestReferralCredits(opts: {
   return withCronLock(
     "vest-referral-credits",
     { failMode: "closed" },
-    async () => {
-      const result = await vestQualifyingReferrals({ limit: opts.limit });
+    async ({ signal }) => {
+      const result = await vestQualifyingReferrals({
+        limit: opts.limit,
+        signal,
+      });
       if (result.failed > 0) {
         reportSentryMessage("REFERRAL_VEST_FAILURES", {
           subsystem: "referrals",
@@ -811,6 +815,7 @@ export interface BreakageRunResult {
 export async function expireReferralCredits(opts: {
   limit: number;
   now?: Date;
+  signal?: AbortSignal;
 }): Promise<BreakageRunResult> {
   const now = opts.now ?? new Date();
   const started = Date.now();
@@ -822,7 +827,11 @@ export async function expireReferralCredits(opts: {
   };
   const failedIds = new Set<string>();
   let examined = 0;
-  while (examined < opts.limit && Date.now() - started <= RUN_DEADLINE_MS) {
+  while (
+    examined < opts.limit &&
+    Date.now() - started <= RUN_DEADLINE_MS &&
+    !opts.signal?.aborted
+  ) {
     const rows = await prisma.referralCredit.findMany({
       where: {
         state: "VESTED",
@@ -835,7 +844,9 @@ export async function expireReferralCredits(opts: {
     });
     if (rows.length === 0) break;
     for (const { id } of rows) {
-      if (Date.now() - started > RUN_DEADLINE_MS) break;
+      if (opts.signal?.aborted || Date.now() - started > RUN_DEADLINE_MS) {
+        break;
+      }
       examined++;
       try {
         const released = await withSerializableRetry(() =>
@@ -867,8 +878,11 @@ export async function runExpireReferralCredits(opts: {
   return withCronLock(
     "expire-referral-credits",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    async () => {
-      const result = await expireReferralCredits({ limit: opts.limit });
+    async ({ signal }) => {
+      const result = await expireReferralCredits({
+        limit: opts.limit,
+        signal,
+      });
       if (result.failed > 0) {
         reportSentryMessage("REFERRAL_BREAKAGE_FAILURES", {
           subsystem: "referrals",

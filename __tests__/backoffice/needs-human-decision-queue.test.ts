@@ -54,7 +54,7 @@ const SEATED = new Date("2026-01-01T00:00:00Z");
 
 const noPlans = {
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: null,
@@ -89,7 +89,7 @@ const rows = [
           pricePaise: 50_000,
           priceCurrency: "INR",
           durationInHours: 1,
-          consultantProfile: { userId: "u-expert" },
+          expertProfile: { userId: "u-expert" },
         },
         requestedBy: { userId: "u-learner" },
       },
@@ -106,7 +106,7 @@ const rows = [
     outcome: null,
     deliveredMinutes: null,
     lostMinutes: null,
-    meeting: { endedReason: "maintenance" },
+    meeting: { endedReason: "MAINTENANCE" },
     appointment: {
       ...noPlans,
       appointmentType: "WEBINAR",
@@ -121,7 +121,7 @@ const rows = [
           pricePaise: 0,
           priceCurrency: "INR",
           maxParticipants: 50,
-          consultantProfile: { userId: "u-expert" },
+          expertProfile: { userId: "u-expert" },
         },
       },
     },
@@ -185,7 +185,7 @@ it("names each row's booking, expert and learner, or the roster of an event", as
   });
   expect(items[1]).toMatchObject({
     aged: false,
-    endedReason: "maintenance",
+    endedReason: "MAINTENANCE",
     booking: {
       type: "WEBINAR",
       title: "Live Q&A",
@@ -267,7 +267,7 @@ it("offers Confirm on an applied negative verdict nobody confirmed and on a cons
       id: "occ-parked",
       completionStatus: "UNVERIFIED",
       outcome: "HOST_ABSENT",
-      appointment: { ...closed.appointment, appointmentType: "SUBSCRIPTION" },
+      appointment: { ...closed.appointment, appointmentType: "MENTORSHIP" },
     },
     rows[0],
   ]);
@@ -312,7 +312,7 @@ it("lists a reported verdict and names each counted report by side, leaving out 
     appointment: {
       ...noPlans,
       consultation: {
-        consultationPlan: { consultantProfile: { userId: "u-expert" } },
+        consultationPlan: { expertProfile: { userId: "u-expert" } },
       },
       participants: [{ userId: "u-learner", createdAt: SEATED }],
     },
@@ -374,8 +374,8 @@ it("counts a paid trial's expert's 'I was there' as the host's dispute in the op
         appointment: {
           ...noPlans,
           trial: {
-            subscriptionPlan: {
-              consultantProfile: { userId: "u-trial-expert" },
+            mentorshipPlan: {
+              expertProfile: { userId: "u-trial-expert" },
             },
           },
           participants: [{ userId: "u-learner", createdAt: SEATED }],

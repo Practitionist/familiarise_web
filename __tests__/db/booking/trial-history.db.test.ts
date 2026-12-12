@@ -24,11 +24,11 @@ async function seedPair() {
   const host = await seedHost();
   await publishEveryHour(host);
   const buyer = await seedBuyer();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Trial history plan",
       pricePaise: BigInt(400_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
@@ -47,9 +47,9 @@ type Pair = Awaited<ReturnType<typeof seedPair>>;
 function book({ host, buyer, plan }: Pair, startsAt: Date) {
   return prisma.$transaction((tx) =>
     bookTrialInTx(tx, {
-      consulteeProfileId: buyer.consulteeProfileId,
-      consultantProfileId: host.consultantProfileId,
-      subscriptionPlanId: plan.id,
+      learnerProfileId: buyer.learnerProfileId,
+      expertProfileId: host.expertProfileId,
+      mentorshipPlanId: plan.id,
       organizationId: null,
       consulteeUserId: buyer.userId,
       consultantUserId: host.userId,
@@ -92,7 +92,7 @@ describe("trial history per pair (real Postgres)", () => {
     const second = await book(pair, futureAt(4, 10));
 
     const rows = await prisma.trial.findMany({
-      where: { consulteeProfileId: pair.buyer.consulteeProfileId },
+      where: { learnerProfileId: pair.buyer.learnerProfileId },
       orderBy: { requestedAt: "asc" },
     });
     expect(rows.map((r) => [r.id, r.status])).toEqual([
@@ -120,7 +120,7 @@ describe("trial history per pair (real Postgres)", () => {
     expect(["in-transaction recheck", "pair index"]).toContain(losers[0]);
     expect(
       await prisma.trial.count({
-        where: { consulteeProfileId: pair.buyer.consulteeProfileId },
+        where: { learnerProfileId: pair.buyer.learnerProfileId },
       }),
     ).toBe(1);
   });
@@ -130,9 +130,9 @@ describe("trial history per pair (real Postgres)", () => {
     const insert = () =>
       prisma.trial.create({
         data: {
-          consulteeProfileId: buyer.consulteeProfileId,
-          consultantProfileId: host.consultantProfileId,
-          subscriptionPlanId: plan.id,
+          learnerProfileId: buyer.learnerProfileId,
+          expertProfileId: host.expertProfileId,
+          mentorshipPlanId: plan.id,
           status: TrialStatus.SCHEDULED,
         },
       });
@@ -152,9 +152,9 @@ describe("trial history per pair (real Postgres)", () => {
       .$transaction(async (tx) => {
         await tx.$executeRawUnsafe(`DROP INDEX "${TRIAL_PAIR_BLOCKING_INDEX}"`);
         await bookTrialInTx(tx, {
-          consulteeProfileId: pair.buyer.consulteeProfileId,
-          consultantProfileId: pair.host.consultantProfileId,
-          subscriptionPlanId: pair.plan.id,
+          learnerProfileId: pair.buyer.learnerProfileId,
+          expertProfileId: pair.host.expertProfileId,
+          mentorshipPlanId: pair.plan.id,
           organizationId: null,
           consulteeUserId: pair.buyer.userId,
           consultantUserId: pair.host.userId,
@@ -179,9 +179,9 @@ describe("trial history per pair (real Postgres)", () => {
       const row = (s: TrialStatus) =>
         prisma.trial.create({
           data: {
-            consulteeProfileId: buyer.consulteeProfileId,
-            consultantProfileId: host.consultantProfileId,
-            subscriptionPlanId: plan.id,
+            learnerProfileId: buyer.learnerProfileId,
+            expertProfileId: host.expertProfileId,
+            mentorshipPlanId: plan.id,
             status: s,
           },
         });

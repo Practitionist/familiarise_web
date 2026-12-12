@@ -346,7 +346,7 @@ export function SessionTimeline({
                 {
                   bookingStatus(
                     { kind: "TRIAL", status: "AWAITING_PAYMENT" },
-                    "CONSULTEE",
+                    "LEARNER",
                   ).label
                 }
               </span>

@@ -99,8 +99,8 @@ export async function findSelfHoldAppointmentIds(
     case "CONSULTATION":
       planScope = { consultation: { consultationPlanId: params.planId } };
       break;
-    case "SUBSCRIPTION":
-      planScope = { subscription: { subscriptionPlanId: params.planId } };
+    case "MENTORSHIP":
+      planScope = { mentorship: { mentorshipPlanId: params.planId } };
       break;
     default:
       planScope = null;
@@ -111,7 +111,7 @@ export async function findSelfHoldAppointmentIds(
     where: {
       ...planScope,
       deletedAt: null,
-      payment: {
+      payments: {
         some: {
           // #1478 — match any PENDING hold for this buyer/gateway/org on the
           // exact window (even if expiresAt has just lapsed and the cron has

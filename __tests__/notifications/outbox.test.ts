@@ -70,8 +70,7 @@ jest.mock("../../lib/prisma", () => {
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../lib/cron/with-cron-lock"),
-  withCronLock: (_name: string, _opts: unknown, fn: () => Promise<unknown>) =>
-    fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 jest.mock("../../lib/observability/ops-chat", () => ({
@@ -121,7 +120,7 @@ function row(overrides: Partial<StagedTrigger> = {}): StagedTrigger {
     transactionId: `appointment-booked:${"a".repeat(32)}`,
     attempts: 0,
     status: "PENDING",
-    notBefore: null,
+    notBeforeAt: null,
     firstAttemptAt: null,
     ...overrides,
   };
@@ -280,9 +279,9 @@ describe("stageTrigger + attemptTrigger", () => {
     });
   });
 
-  it("holds a row whose notBefore is in the future for the drain", async () => {
+  it("holds a row whose notBeforeAt is in the future for the drain", async () => {
     const result = await attemptTrigger(
-      row({ notBefore: new Date(Date.now() + 60 * 60 * 1000) }),
+      row({ notBeforeAt: new Date(Date.now() + 60 * 60 * 1000) }),
     );
 
     expect(result).toMatchObject({ success: true, outcome: "PENDING" });
@@ -427,6 +426,26 @@ describe("first attempt freezes the audience", () => {
       data: expect.objectContaining({
         status: "DEAD_LETTER",
         lastError: "policy:audience_revoked",
+      }),
+    });
+  });
+
+  it("dead-letters a row whose stored payload is not a flat Novu payload, and never calls Novu", async () => {
+    const result = await attemptTrigger(
+      row({ payload: { appointmentId: "appt-1", nested: { not: "flat" } } }),
+    );
+
+    expect(result).toMatchObject({
+      success: false,
+      outcome: "DEAD_LETTER",
+      deadLetterReason: "payload:invalid",
+    });
+    expect(requests()).toHaveLength(0);
+    expect(mockUpdateMany).toHaveBeenCalledWith({
+      where: { id: "nx-1", status: ACTIVE },
+      data: expect.objectContaining({
+        status: "DEAD_LETTER",
+        lastError: "payload:invalid",
       }),
     });
   });
@@ -1108,7 +1127,7 @@ describe("runNotificationDrainTick", () => {
           { status: "RETRY", nextRetryAt: { lte: now } },
         ],
       },
-      { OR: [{ notBefore: null }, { notBefore: { lte: now } }] },
+      { OR: [{ notBeforeAt: null }, { notBeforeAt: { lte: now } }] },
     ],
   };
 

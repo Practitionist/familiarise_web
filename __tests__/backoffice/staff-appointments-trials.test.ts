@@ -56,7 +56,7 @@ const base = {
   rescheduleRequests: [],
   _count: { participants: 0, occurrences: 0 },
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
 };
@@ -68,18 +68,18 @@ const pricedTrial = {
   appointmentType: "TRIAL",
   deletedAt: null,
   occurrences: [],
-  payment: [],
+  payments: [],
   trial: {
     status: "AWAITING_PAYMENT",
     agreedPricePaise: 17_800,
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Guitar basics",
       trialPricePaise: 0,
       trialDurationMinutes: 30,
-      consultantProfile: { userId: "u-expert" },
+      expertProfile: { userId: "u-expert" },
     },
-    consultantProfile: { userId: "u-host" },
-    consulteeProfile: { userId: "u-learner" },
+    expertProfile: { userId: "u-host" },
+    learnerProfile: { userId: "u-learner" },
   },
 };
 
@@ -97,7 +97,7 @@ const removedWrapper = {
       isTentative: true,
     },
   ],
-  payment: [
+  payments: [
     {
       id: "p1",
       amountPaise: 17_800,
@@ -145,18 +145,18 @@ it("searches a trial's plan, expert and learner", async () => {
     expect.arrayContaining([
       {
         trial: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: { contains: "ravi", mode: "insensitive" },
           },
         },
       },
-      { trial: { consultantProfile: { user: people } } },
-      { trial: { consulteeProfile: { user: people } } },
+      { trial: { expertProfile: { user: people } } },
+      { trial: { learnerProfile: { user: people } } },
     ]),
   );
   // The plan's author is not the trial's expert.
   expect(JSON.stringify(where.OR)).not.toContain(
-    '"subscriptionPlan":{"consultantProfile"',
+    '"subscriptionPlan":{"expertProfile"',
   );
 });
 

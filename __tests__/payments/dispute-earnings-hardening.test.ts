@@ -48,7 +48,7 @@ const recordTdsReversal = jest.fn<
   [
     {
       payoutId: string;
-      consultantProfileId: string;
+      expertProfileId: string;
       earningsId: string;
       refundAmountPaise: number;
       paymentAmountPaise: number;
@@ -133,7 +133,7 @@ jest.mock("../../lib/payments/operations/refund", () => ({
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/payments/discovery/dispute-discovery", () =>
   jest
@@ -184,7 +184,7 @@ interface DisputeRow {
   paymentId: string;
   evidence?: unknown;
   paymentGateway?: string;
-  dueBy?: Date | null;
+  dueAt?: Date | null;
   updatedAt?: Date;
 }
 
@@ -193,10 +193,10 @@ interface ConsultantEarningRow {
   paymentId: string;
   status: EarningStatus;
   preHoldStatus?: EarningStatus | null;
-  holdUntil?: Date | null;
-  consultantSharePaise: number;
-  refundedShareAmount: number;
-  consultantProfileId: string;
+  holdUntilAt?: Date | null;
+  expertSharePaise: number;
+  refundedSharePaise: number;
+  expertProfileId: string;
   payoutId: string | null;
   /** The payout as the batched-earnings read saw it. */
   payout?: { status: string } | null;
@@ -207,7 +207,7 @@ interface OrgEarningRow {
   paymentId: string;
   status: EarningStatus;
   preHoldStatus?: EarningStatus | null;
-  holdUntil?: Date | null;
+  holdUntilAt?: Date | null;
   orgSharePaise: number;
   refundedAmountPaise: number;
   organizationId: string;
@@ -227,7 +227,7 @@ const store = {
   disputes: [] as DisputeRow[],
   /** ConsultantPayout id → its live status. */
   payouts: new Map<string, string>(),
-  consultantEarnings: holds.consultant,
+  expertEarnings: holds.consultant,
   orgEarnings: holds.org,
 };
 
@@ -310,7 +310,7 @@ function makeTxStub() {
         return { count: 1 };
       },
     },
-    consultantPayout: {
+    expertPayout: {
       updateMany: async ({
         where,
         data,
@@ -442,10 +442,10 @@ function ce(
     paymentId: "pay_db_1",
     status: "READY",
     preHoldStatus: null,
-    holdUntil: null,
-    consultantSharePaise: 8_000,
-    refundedShareAmount: 0,
-    consultantProfileId: "cp_1",
+    holdUntilAt: null,
+    expertSharePaise: 8_000,
+    refundedSharePaise: 0,
+    expertProfileId: "cp_1",
     payoutId: null,
     ...over,
   };
@@ -458,7 +458,7 @@ function oe(
     paymentId: "pay_db_1",
     status: "READY",
     preHoldStatus: null,
-    holdUntil: null,
+    holdUntilAt: null,
     orgSharePaise: 2_000,
     refundedAmountPaise: 0,
     organizationId: "org_1",
@@ -469,7 +469,7 @@ function oe(
 }
 
 const rowOf = (id: string) =>
-  [...store.consultantEarnings, ...store.orgEarnings].find((e) => e.id === id);
+  [...store.expertEarnings, ...store.orgEarnings].find((e) => e.id === id);
 
 /** A loss whose gateway figure is the whole disputed amount: a figure-less loss settles nothing until its figure arrives. */
 const loseWithFigure = () =>
@@ -484,7 +484,7 @@ const loseWithFigure = () =>
 describe("#1020-1 — a dispute hold records the prior status", () => {
   test("tags PENDING and READY rows with their own prior status", async () => {
     seedPayment(10_000);
-    store.consultantEarnings.push(
+    store.expertEarnings.push(
       ce({ id: "ce_pend", status: "PENDING" }),
       ce({ id: "ce_ready", status: "READY" }),
     );
@@ -504,7 +504,7 @@ describe("#1020-1 — a dispute hold records the prior status", () => {
 
   test("a second dispute adds its own hold without clobbering the first's prior", async () => {
     seedPayment(10_000);
-    store.consultantEarnings.push(ce({ id: "ce_ready" }));
+    store.expertEarnings.push(ce({ id: "ce_ready" }));
 
     await openDispute(5_000, "disp_a");
     await openDispute(2_000, "disp_b");
@@ -527,7 +527,7 @@ describe("a dispute pulls a share out of an unsent payout only by cancelling it"
       seedPayment(10_000);
       // The batched read saw APPROVED; `live` is the payout's status at the CAS.
       store.payouts.set("po_1", live);
-      store.consultantEarnings.push(
+      store.expertEarnings.push(
         ce({
           id: "ce_b",
           status: "BATCHED",
@@ -557,7 +557,7 @@ describe("#1020-1 — WON releases this dispute's hold and restores the prior", 
     ["PENDING_TRUST", "PENDING_TRUST"],
   ] as const)("a %s row returns to %s", async (from, to) => {
     seedPayment(10_000);
-    store.consultantEarnings.push(ce({ id: "ce_1", status: from }));
+    store.expertEarnings.push(ce({ id: "ce_1", status: from }));
     store.orgEarnings.push(oe({ id: "oe_1", status: from }));
     await openDispute(5_000);
 
@@ -571,7 +571,7 @@ describe("#1020-1 — WON releases this dispute's hold and restores the prior", 
 
   test("a sibling dispute's hold keeps the row HELD", async () => {
     seedPayment(10_000);
-    store.consultantEarnings.push(ce({ id: "ce_1" }));
+    store.expertEarnings.push(ce({ id: "ce_1" }));
     await openDispute(5_000, "disp_1");
     await openDispute(2_000, "disp_2");
 
@@ -585,7 +585,7 @@ describe("#1020-1 — WON releases this dispute's hold and restores the prior", 
 describe("FIN-15 — a partial loss leaves the remainder payable", () => {
   test("half deducted: half the share reversed, the row back to READY", async () => {
     seedPayment(10_000);
-    store.consultantEarnings.push(ce({ id: "ce_1" }));
+    store.expertEarnings.push(ce({ id: "ce_1" }));
     store.orgEarnings.push(oe({ id: "oe_1" }));
     await openDispute(10_000);
 
@@ -593,7 +593,7 @@ describe("FIN-15 — a partial loss leaves the remainder payable", () => {
 
     expect(rowOf("ce_1")).toMatchObject({
       status: "READY",
-      refundedShareAmount: 4_000, // floor(8000 × 0.5)
+      refundedSharePaise: 4_000, // floor(8000 × 0.5)
     });
     expect(rowOf("oe_1")).toMatchObject({
       status: "READY",
@@ -604,14 +604,14 @@ describe("FIN-15 — a partial loss leaves the remainder payable", () => {
 
   test("a full loss reverses the whole remaining share and terminalises the row", async () => {
     seedPayment(10_000);
-    store.consultantEarnings.push(ce({ id: "ce_1", refundedShareAmount: 500 }));
+    store.expertEarnings.push(ce({ id: "ce_1", refundedSharePaise: 500 }));
     await openDispute(10_000);
 
     await loseWithFigure();
 
     expect(rowOf("ce_1")).toMatchObject({
       status: "REFUNDED",
-      refundedShareAmount: 8_000,
+      refundedSharePaise: 8_000,
     });
   });
 });
@@ -619,27 +619,27 @@ describe("FIN-15 — a partial loss leaves the remainder payable", () => {
 describe("FIN-27 — Razorpay `closed` is a loss only for what it deducted", () => {
   test("closed with nothing deducted releases the hold", async () => {
     seedPayment(10_000);
-    store.consultantEarnings.push(ce({ id: "ce_1" }));
+    store.expertEarnings.push(ce({ id: "ce_1" }));
     await openDispute(10_000);
 
     await handleDisputeUpdated("disp_1", "closed", null, null, 0);
 
     expect(rowOf("ce_1")).toMatchObject({
       status: "READY",
-      refundedShareAmount: 0,
+      refundedSharePaise: 0,
     });
   });
 
   test("closed with an amount deducted reverses that amount", async () => {
     seedPayment(10_000);
-    store.consultantEarnings.push(ce({ id: "ce_1" }));
+    store.expertEarnings.push(ce({ id: "ce_1" }));
     await openDispute(10_000);
 
     await handleDisputeUpdated("disp_1", "closed", null, null, 10_000);
 
     expect(rowOf("ce_1")).toMatchObject({
       status: "REFUNDED",
-      refundedShareAmount: 8_000,
+      refundedSharePaise: 8_000,
     });
   });
 });
@@ -649,7 +649,7 @@ describe("FIN-08 — the poll and the webhook settle a verdict identically", () 
     resetStore();
     jest.clearAllMocks();
     seedPayment(10_000);
-    store.consultantEarnings.push(ce({ id: "ce_1" }));
+    store.expertEarnings.push(ce({ id: "ce_1" }));
     store.orgEarnings.push(oe({ id: "oe_1" }));
     await openDispute(10_000);
     mockGetRazorpayDispute.mockResolvedValue({
@@ -657,7 +657,7 @@ describe("FIN-08 — the poll and the webhook settle a verdict identically", () 
       status: "lost",
       evidence: {},
       isChargeRefundable: false,
-      dueBy: undefined,
+      dueAt: undefined,
       paymentId: "pay_charge_1",
       amountDeductedPaise: 5_000,
     });
@@ -671,9 +671,9 @@ describe("FIN-08 — the poll and the webhook settle a verdict identically", () 
     }
     return {
       dispute: store.disputes.map((d) => d.status),
-      earnings: [...store.consultantEarnings, ...store.orgEarnings].map(
-        (e) => ({ ...e }),
-      ),
+      earnings: [...store.expertEarnings, ...store.orgEarnings].map((e) => ({
+        ...e,
+      })),
       holds: holds.holds.map((h) => ({
         reason: h.reason,
         sourceRef: h.sourceRef,
@@ -698,23 +698,23 @@ describe("FIN-08 — the poll and the webhook settle a verdict identically", () 
 describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
   test("PAID consultant earnings flip REFUNDED and page ops ONCE with the total", async () => {
     seedPayment(10_000);
-    store.consultantEarnings.push(
+    store.expertEarnings.push(
       {
         id: "ce_paid1",
         paymentId: "pay_db_1",
         status: "PAID",
-        consultantSharePaise: 6_000,
-        refundedShareAmount: 0,
-        consultantProfileId: "cp_1",
+        expertSharePaise: 6_000,
+        refundedSharePaise: 0,
+        expertProfileId: "cp_1",
         payoutId: "payout_1",
       },
       {
         id: "ce_paid2",
         paymentId: "pay_db_1",
         status: "PAID",
-        consultantSharePaise: 2_000,
-        refundedShareAmount: 0,
-        consultantProfileId: "cp_2",
+        expertSharePaise: 2_000,
+        refundedSharePaise: 0,
+        expertProfileId: "cp_2",
         payoutId: null,
       },
     );
@@ -722,7 +722,7 @@ describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
 
     await loseWithFigure();
 
-    expect(store.consultantEarnings.map((e) => e.status)).toEqual([
+    expect(store.expertEarnings.map((e) => e.status)).toEqual([
       "REFUNDED",
       "REFUNDED",
     ]);
@@ -739,13 +739,13 @@ describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
 
   test("an aborted transaction never pages — the page is post-commit", async () => {
     seedPayment(10_000);
-    store.consultantEarnings.push({
+    store.expertEarnings.push({
       id: "ce_paid1",
       paymentId: "pay_db_1",
       status: "PAID",
-      consultantSharePaise: 6_000,
-      refundedShareAmount: 0,
-      consultantProfileId: "cp_1",
+      expertSharePaise: 6_000,
+      refundedSharePaise: 0,
+      expertProfileId: "cp_1",
       payoutId: "payout_1",
     });
     await seedOpenDispute(10_000);

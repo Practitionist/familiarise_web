@@ -1,6 +1,6 @@
 /**
  * Staff Moderation Reviews API
- * List consultant reviews for moderation
+ * The reported-reviews queue: reviews that carry a pending report.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -10,18 +10,19 @@ import { Prisma } from "@prisma/client";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readPageParams } from "@/lib/backoffice/list-paging";
+import { REPORTED_REVIEW_WHERE } from "@/lib/backoffice/queue-predicates";
 import type { ModerationReviewsPageInput } from "@/lib/backoffice/moderation-schemas";
 import { reportSentryError } from "@/lib/observability/report";
 
 const querySchema = z.object({
-  consultantProfileId: z.string().min(1).optional(),
+  expertProfileId: z.string().min(1).optional(),
   minRating: z.coerce.number().int().min(1).max(5).optional(),
   maxRating: z.coerce.number().int().min(1).max(5).optional(),
 });
 
 /**
  * GET /api/staff/moderation/reviews
- * List reviews (optionally filtered)
+ * Reviews with a pending report, optionally narrowed by expert or rating.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const parsed = querySchema.safeParse({
-      consultantProfileId: searchParams.get("consultantProfileId") ?? undefined,
+      expertProfileId: searchParams.get("expertProfileId") ?? undefined,
       minRating: searchParams.get("minRating") ?? undefined,
       maxRating: searchParams.get("maxRating") ?? undefined,
     });
@@ -40,13 +41,17 @@ export async function GET(req: NextRequest) {
         { status: 400 },
       );
     }
-    const { consultantProfileId, minRating, maxRating } = parsed.data;
+    const {
+      expertProfileId: consultantProfileId,
+      minRating,
+      maxRating,
+    } = parsed.data;
     const { page, limit, skip: offset } = readPageParams(searchParams, 20);
 
-    const where: Prisma.ConsultantReviewWhereInput = {};
+    const where: Prisma.ExpertReviewWhereInput = { ...REPORTED_REVIEW_WHERE };
 
     if (consultantProfileId) {
-      where.consultantProfileId = consultantProfileId;
+      where.expertProfileId = consultantProfileId;
     }
     if (minRating !== undefined || maxRating !== undefined) {
       where.rating = {
@@ -56,7 +61,7 @@ export async function GET(req: NextRequest) {
     }
 
     const [reviews, total] = await Promise.all([
-      prisma.consultantReview.findMany({
+      prisma.expertReview.findMany({
         relationLoadStrategy: "join",
         where,
         // An allowlist, not a bare include: the profiles carry statutory PII
@@ -85,14 +90,14 @@ export async function GET(req: NextRequest) {
             orderBy: { createdAt: "desc" },
             take: 5,
           },
-          consultantProfile: {
+          expertProfile: {
             select: {
               id: true,
               user: { select: { name: true, email: true, image: true } },
             },
           },
           // The reviewer is a learner: STAFF read their public identity only.
-          consulteeProfile: {
+          learnerProfile: {
             select: {
               id: true,
               user: { select: { name: true, image: true } },
@@ -104,7 +109,7 @@ export async function GET(req: NextRequest) {
         take: limit,
         skip: offset,
       }),
-      prisma.consultantReview.count({ where }),
+      prisma.expertReview.count({ where }),
     ]);
 
     const formattedReviews = reviews.map((review) => ({
@@ -112,16 +117,16 @@ export async function GET(req: NextRequest) {
       rating: review.rating,
       reviewDescription: review.reviewDescription,
       consultant: {
-        profileId: review.consultantProfile.id,
-        name: review.consultantProfile.user.name,
-        email: review.consultantProfile.user.email,
-        image: review.consultantProfile.user.image,
+        profileId: review.expertProfile.id,
+        name: review.expertProfile.user.name,
+        email: review.expertProfile.user.email,
+        image: review.expertProfile.user.image,
       },
       // Sent even for an anonymous review: staff see its author, and the screen labels it.
       reviewer: {
-        profileId: review.consulteeProfile.id,
-        name: review.consulteeProfile.user.name,
-        image: review.consulteeProfile.user.image,
+        profileId: review.learnerProfile.id,
+        name: review.learnerProfile.user.name,
+        image: review.learnerProfile.user.image,
       },
       createdAt: review.createdAt,
       // #1300 — this queue deliberately does NOT filter `deletedAt`, so staff see
@@ -150,7 +155,7 @@ export async function GET(req: NextRequest) {
     // different population. Two numbers on one screen have to count the same rows,
     // and on this screen that includes the removed ones — telling them apart is
     // what the queue is for.
-    const ratingDistribution = await prisma.consultantReview.groupBy({
+    const ratingDistribution = await prisma.expertReview.groupBy({
       by: ["rating"],
       where,
       _count: { id: true },

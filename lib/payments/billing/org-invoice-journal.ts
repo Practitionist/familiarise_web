@@ -154,8 +154,7 @@ export async function postJournalMirror(
             select: {
               kind: true,
               organizationId: true,
-              consultantProfileId: true,
-              currency: true,
+              expertProfileId: true,
             },
           },
         },

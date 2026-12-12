@@ -1,30 +1,20 @@
 /**
- * #705 / #1319 — the one parser for "which objects do the sidecars promise?".
- *
- * `scripts/db/assert-sidecar-applied.ts` (the post-push assertion) and
- * `scripts/ci/check-db-sidecars.ts` (the CI guard) both read this, so a
- * regression test guards the script instead of a copy of it. Two parsers used
- * to exist: the CI one was quote-aware and saw triggers and non-unique
- * indexes across all three .sql files, the local one saw only unique indexes
- * in check-constraints.sql and stripped comments by line prefix. They could
- * disagree about what "applied" meant; now they cannot.
- *
- * Staged-for-the-reset objects are commented out, so stripping comments is
- * what excludes them. Splitting on the STAGED banner did NOT — active SQL sat
- * below it, which is how `appointment_doc_thread_version_unique` and
- * `onboarding_draft_payload_size` went unasserted.
+ * The one parser for "which named database objects does this SQL declare?": the
+ * constraints, indexes, triggers, views and functions Prisma's schema cannot hold.
+ * `scripts/ci/check-db-sidecars.ts` reads the migration history through it.
  */
 
-import fs from "node:fs";
-import path from "node:path";
-
-export type SidecarObjectKind = "constraint" | "index" | "trigger" | "view";
+export type SidecarObjectKind =
+  "constraint" | "index" | "trigger" | "view" | "function";
 
 export interface SidecarObject {
   kind: SidecarObjectKind;
   name: string;
   table?: string;
-  /** File name inside prisma/sql, e.g. check-constraints.sql. */
+  /** A function's argument types in declaration order, and its return type. */
+  args?: string[];
+  returns?: string;
+  /** Where it is declared: a migration folder, or a file name. */
   source: string;
 }
 
@@ -73,7 +63,7 @@ export function stripSqlComments(sql: string): string {
   let i = 0;
 
   while (i < sql.length) {
-    const dollar = /^\$[A-Za-z_]*\$/.exec(sql.slice(i));
+    const dollar = /^\$(?:[A-Za-z_]\w*)?\$/.exec(sql.slice(i, i + 64));
     if (dollar) {
       const end = scanDollarQuoted(sql, i, dollar[0]);
       out += sql.slice(i, end);
@@ -98,11 +88,24 @@ export function stripSqlComments(sql: string): string {
 const CONSTRAINT_RE =
   /ALTER\s+TABLE\s+"?(\w+)"?\s+ADD\s+CONSTRAINT\s+"?([A-Za-z0-9_]+)"?/gi;
 const INDEX_RE =
-  /CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"?([A-Za-z0-9_]+)"?/gi;
+  /CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"?([A-Za-z0-9_]+)"?(?:\s+ON\s+(?:ONLY\s+)?(?:"?\w+"?\.)?"?(\w+)"?)?/gi;
 const UNIQUE_INDEX_RE =
   /CREATE\s+UNIQUE\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"?([A-Za-z0-9_]+)"?/gi;
-const TRIGGER_RE = /CREATE\s+(?:CONSTRAINT\s+)?TRIGGER\s+(\w+)/gi;
+const TRIGGER_RE =
+  /CREATE\s+(?:CONSTRAINT\s+)?TRIGGER\s+(\w+)(?:[^;]*?\bON\s+(?:"?\w+"?\.)?"?(\w+)"?)?/gi;
 const VIEW_RE = /CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+"?([A-Za-z0-9_]+)"?/gi;
+const FUNCTION_RE =
+  /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?"?([A-Za-z0-9_]+)"?\s*\(([^)]*)\)\s*RETURNS\s+([A-Za-z_][\w.]*)/gi;
+
+/** An argument's type: the declaration without its mode, name and default. */
+function argumentType(declaration: string): string {
+  const words = declaration
+    .replace(/\s+(?:DEFAULT\b|=).*$/i, "")
+    .trim()
+    .split(/\s+/);
+  if (/^(?:IN|OUT|INOUT|VARIADIC)$/i.test(words[0])) words.shift();
+  return (words.length > 1 ? words.slice(1) : words).join(" ").toLowerCase();
+}
 
 /** Every declared object in one sidecar file's text. */
 export function parseSidecarSql(sql: string, source: string): SidecarObject[] {
@@ -112,32 +115,25 @@ export function parseSidecarSql(sql: string, source: string): SidecarObject[] {
     out.push({ kind: "constraint", table: m[1], name: m[2], source });
   }
   for (const m of active.matchAll(INDEX_RE)) {
-    out.push({ kind: "index", name: m[1], source });
+    out.push({ kind: "index", name: m[1], table: m[2], source });
   }
   for (const m of active.matchAll(TRIGGER_RE)) {
-    out.push({ kind: "trigger", name: m[1], source });
+    out.push({ kind: "trigger", name: m[1], table: m[2], source });
   }
   for (const m of active.matchAll(VIEW_RE)) {
     out.push({ kind: "view", name: m[1], source });
   }
+  for (const m of active.matchAll(FUNCTION_RE)) {
+    const args = m[2].trim() === "" ? [] : m[2].split(",").map(argumentType);
+    out.push({
+      kind: "function",
+      name: m[1],
+      args,
+      returns: m[3].toLowerCase(),
+      source,
+    });
+  }
   return out;
-}
-
-/** The files `db:sidecars` replays; other prisma/sql files are one-off rollouts of schema-declared objects. */
-export const SIDECAR_FILES = [
-  "check-constraints.sql",
-  "ledger-triggers.sql",
-  "payment-legs-triggers.sql",
-  "analytics-views.sql",
-  "database-settings.sql",
-] as const;
-
-/** Every declared object across the sidecar files in `dir`. */
-export function parseSidecarDirectory(dir: string): SidecarObject[] {
-  return SIDECAR_FILES.filter((f) => fs.existsSync(path.join(dir, f))).flatMap(
-    (file) =>
-      parseSidecarSql(fs.readFileSync(path.join(dir, file), "utf8"), file),
-  );
 }
 
 export interface SidecarObjects {
@@ -145,10 +141,7 @@ export interface SidecarObjects {
   indexes: string[];
 }
 
-/**
- * Back-compat shape used by the idempotency test: constraint names plus
- * UNIQUE index names from one file's text. Thin wrapper over parseSidecarSql.
- */
+/** Constraint names plus UNIQUE index names from one SQL text. */
 export function parseSidecarObjects(sql: string): SidecarObjects {
   const active = stripSqlComments(sql);
   return {

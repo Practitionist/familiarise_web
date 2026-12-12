@@ -18,10 +18,10 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { validateContractLicenseInput } from "@/lib/enterprise/contract-license-validation";
 import { nextPeriodEnd } from "@/lib/enterprise/cycle-engine";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { rollupOrgInvoiceAccruals } from "@/lib/payments/billing/invoice-rollup";
+import { unexpiredPurchaseOrder } from "@/lib/payments/billing/purchase-order-draw";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import type { StagedRecipientEmail as StagedEmail } from "@/lib/email/send-to-recipients";
 import {
@@ -33,26 +33,9 @@ import { notifyOrgContractStatusChanged } from "@/lib/novu/org-workflows";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { getAppUrl } from "@/lib/url";
 import { CONTRACT_SUPERSESSION_REASON_LABEL } from "@/lib/labels/org-labels";
+import { SupersedeContractBodySchema } from "@/schemas/contracts";
 
-const BodySchema = z
-  .object({
-    reason: z.enum(["AMENDMENT", "RENEWAL"]),
-    // New terms — anything omitted carries over from the old contract.
-    effectiveFrom: z.coerce.date().optional(),
-    effectiveTo: z.coerce.date().nullable().optional(),
-    paymentTermsDays: z.coerce.number().int().min(1).max(120).optional(),
-    autoRenew: z.coerce.boolean().optional(),
-    rateCardId: z.string().min(1).nullable().optional(),
-    // License overrides (E2E-audit P0 fix): when present, the carried-over
-    // BillingSubscription is re-priced with these instead of the old terms.
-    licenseModel: z.enum(["FLAT_FEE", "PER_SEAT"]).optional(),
-    licenseCycle: z.enum(["MONTHLY", "QUARTERLY", "ANNUAL"]).optional(),
-    licenseFeePaise: z.coerce.number().int().positive().optional(),
-    licenseRatePerSeatPaise: z.number().int().min(1).optional(),
-  })
-  .superRefine(validateContractLicenseInput);
-
-type SupersedeBody = z.infer<typeof BodySchema>;
+type SupersedeBody = z.infer<typeof SupersedeContractBodySchema>;
 
 function resolveEffectiveWindow(
   old: { effectiveFrom: Date; effectiveTo: Date | null },
@@ -150,7 +133,7 @@ function buildRepricedSubscriptionUpdateData(
     flatFeePaise,
     currentCycleStart: effectiveFrom,
     currentCycleEnd: subCycleEnd,
-    nextInvoiceDate: subCycleEnd,
+    nextInvoiceAt: subCycleEnd,
     startsAt: effectiveFrom,
     endsAt: effectiveTo ?? null,
     renewalReminderSentAt: null,
@@ -174,7 +157,7 @@ export async function POST(
   if (access.error) return access.error;
 
   const raw = await req.json().catch(() => null);
-  const parsed = BodySchema.safeParse(raw);
+  const parsed = SupersedeContractBodySchema.safeParse(raw);
   if (!parsed.success) {
     return NextResponse.json(
       { error: "Invalid body", detail: parsed.error.flatten() },
@@ -232,7 +215,7 @@ export async function POST(
                 id: old.purchaseOrderId,
                 organizationId: orgId,
                 status: "ACTIVE",
-                OR: [{ validUntil: null }, { validUntil: { gte: now } }],
+                ...unexpiredPurchaseOrder(now),
               },
             })
           : 0;

@@ -9,6 +9,7 @@ import {
   sellerOpensProductWhere,
 } from "@/lib/digital-products/seller";
 import { jsonError } from "@/lib/digital-products/creator";
+import { malformedIdResponse } from "@/lib/api/parse";
 import {
   readProductReviewsAfter,
   reviewCursorSchema,
@@ -18,6 +19,8 @@ type RouteParams = { params: Promise<{ productId: string }> };
 
 export async function GET(request: Request, { params }: RouteParams) {
   const { productId } = await params;
+  const malformed = malformedIdResponse(productId);
+  if (malformed) return malformed;
   const cursor = new URL(request.url).searchParams.get("cursor") ?? "";
   if (!reviewCursorSchema.safeParse(cursor).success) {
     return jsonError(400, "INVALID_CURSOR", "Invalid cursor");
@@ -37,15 +40,15 @@ export async function GET(request: Request, { params }: RouteParams) {
   }
   const product = await prisma.digitalProduct.findFirst({
     where: { id: productId, OR: opens },
-    select: { consultantProfileId: true, organizationId: true },
+    select: { expertProfileId: true, organizationId: true },
   });
   if (!product) return jsonError(404, "NOT_FOUND", "Product not found");
 
   const page = await readProductReviewsAfter(productId, cursor);
   const manages = !user?.id
     ? false
-    : product.consultantProfileId
-      ? user.consultantProfileId === product.consultantProfileId
+    : product.expertProfileId
+      ? user.expertProfileId === product.expertProfileId
       : product.organizationId
         ? await isOrgCatalogManager(prisma, user.id, product.organizationId)
         : false;

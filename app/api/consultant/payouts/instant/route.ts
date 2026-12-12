@@ -30,7 +30,7 @@ export async function POST() {
     const rateLimited = await applyRateLimit(moneyOpsLimiter, session.user.id);
     if (rateLimited) return rateLimited;
     // The profile is looked up by the session's own user, so it is always theirs.
-    const profile = await prisma.consultantProfile.findUnique({
+    const profile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
     });

@@ -23,7 +23,7 @@ jest.mock("@/lib/prisma", () => ({
     meeting: {
       findMany: jest.fn(async () => [{ id: "m-1", streamCallId: "call-1" }]),
     },
-    get streamRevocationRetry() {
+    get streamRevocationOutbox() {
       return mockRetry;
     },
   },
@@ -66,7 +66,7 @@ it("records the attempt and the error on the intent when a block genuinely fails
         nextRetryAt: generation,
       }),
       data: expect.objectContaining({
-        status: "FAILED",
+        status: "RETRY",
         attempts: { increment: 1 },
         lastError: "call block failed",
       }),

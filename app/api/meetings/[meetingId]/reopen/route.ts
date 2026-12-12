@@ -33,8 +33,9 @@ import {
 } from "@/lib/stream/call-cid";
 import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
 import { reportSentryError } from "@/lib/observability/report";
+import { isId } from "@/schemas/common/id";
 
-const PLAN_OWNER_SELECT = { select: { consultantProfileId: true } } as const;
+const PLAN_OWNER_SELECT = { select: { expertProfileId: true } } as const;
 
 const REOPEN_SELECT = {
   id: true,
@@ -50,33 +51,33 @@ const REOPEN_SELECT = {
       endsAt: true,
       completionStatus: true,
       deletedAt: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       appointment: {
         select: {
           deletedAt: true,
           consultation: {
             select: { status: true, consultationPlan: PLAN_OWNER_SELECT },
           },
-          subscription: {
-            select: { status: true, subscriptionPlan: PLAN_OWNER_SELECT },
+          mentorship: {
+            select: { status: true, mentorshipPlan: PLAN_OWNER_SELECT },
           },
           webinar: {
             select: {
               status: true,
-              webinarPlan: { select: { id: true, consultantProfileId: true } },
+              webinarPlan: { select: { id: true, expertProfileId: true } },
             },
           },
           class: {
             select: {
               status: true,
-              classPlan: { select: { id: true, consultantProfileId: true } },
+              classPlan: { select: { id: true, expertProfileId: true } },
             },
           },
           trial: {
             select: {
               status: true,
-              consultantProfileId: true,
-              subscriptionPlan: PLAN_OWNER_SELECT,
+              expertProfileId: true,
+              mentorshipPlan: PLAN_OWNER_SELECT,
             },
           },
         },
@@ -90,43 +91,43 @@ async function isAuthorizedReopenHost(
   occurrenceConsultantProfileId: string | null | undefined,
   appt: {
     consultation?: {
-      consultationPlan?: { consultantProfileId?: string | null } | null;
+      consultationPlan?: { expertProfileId?: string | null } | null;
     } | null;
-    subscription?: {
-      subscriptionPlan?: { consultantProfileId?: string | null } | null;
+    mentorship?: {
+      mentorshipPlan?: { expertProfileId?: string | null } | null;
     } | null;
     webinar?: {
       webinarPlan?: {
         id: string;
-        consultantProfileId?: string | null;
+        expertProfileId?: string | null;
       } | null;
     } | null;
     class?: {
       classPlan?: {
         id: string;
-        consultantProfileId?: string | null;
+        expertProfileId?: string | null;
       } | null;
     } | null;
     trial?: {
-      consultantProfileId?: string | null;
-      subscriptionPlan?: { consultantProfileId?: string | null } | null;
+      expertProfileId?: string | null;
+      mentorshipPlan?: { expertProfileId?: string | null } | null;
     } | null;
   },
 ): Promise<boolean> {
-  const userRecord = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { consultantProfileId: true },
+  const expertProfile = await prisma.expertProfile.findUnique({
+    where: { userId },
+    select: { id: true },
   });
-  const profileId = userRecord?.consultantProfileId;
+  const profileId = expertProfile?.id;
   if (!profileId) return false;
 
   const planOwnerId =
-    appt.consultation?.consultationPlan?.consultantProfileId ??
-    appt.subscription?.subscriptionPlan?.consultantProfileId ??
-    appt.webinar?.webinarPlan?.consultantProfileId ??
-    appt.class?.classPlan?.consultantProfileId ??
-    appt.trial?.consultantProfileId ??
-    appt.trial?.subscriptionPlan?.consultantProfileId ??
+    appt.consultation?.consultationPlan?.expertProfileId ??
+    appt.mentorship?.mentorshipPlan?.expertProfileId ??
+    appt.webinar?.webinarPlan?.expertProfileId ??
+    appt.class?.classPlan?.expertProfileId ??
+    appt.trial?.expertProfileId ??
+    appt.trial?.mentorshipPlan?.expertProfileId ??
     null;
 
   if (
@@ -142,9 +143,9 @@ async function isAuthorizedReopenHost(
 
   const collab = await prisma.collaborator.findFirst({
     where: {
-      consultantProfileId: profileId,
+      expertProfileId: profileId,
       status: "ACCEPTED",
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
       ...(webinarPlanId ? { webinarPlanId } : { classPlanId }),
     },
     select: { role: true },
@@ -155,7 +156,7 @@ async function isAuthorizedReopenHost(
 function isAppointmentInactiveForReopen(appt: {
   deletedAt?: Date | null;
   consultation?: { status?: string | null } | null;
-  subscription?: { status?: string | null } | null;
+  mentorship?: { status?: string | null } | null;
   webinar?: { status?: string | null } | null;
   class?: { status?: string | null } | null;
   trial?: { status?: string | null } | null;
@@ -163,7 +164,7 @@ function isAppointmentInactiveForReopen(appt: {
   if (appt.deletedAt) return true;
   const bookingStatus =
     appt.consultation?.status ??
-    appt.subscription?.status ??
+    appt.mentorship?.status ??
     appt.webinar?.status ??
     appt.class?.status ??
     appt.trial?.status ??
@@ -178,10 +179,12 @@ async function findMeetingForReopen(callId: string) {
       where: { streamCallId: callId },
       select: REOPEN_SELECT,
     })) ??
-    (await prisma.meeting.findUnique({
-      where: { id: callId },
-      select: REOPEN_SELECT,
-    })) ??
+    (isId(callId)
+      ? await prisma.meeting.findUnique({
+          where: { id: callId },
+          select: REOPEN_SELECT,
+        })
+      : null) ??
     (occurrenceId
       ? await prisma.meeting.findUnique({
           where: { appointmentOccurrenceId: occurrenceId },
@@ -250,7 +253,7 @@ export async function POST(
 
     const isAuthorizedHost = await isAuthorizedReopenHost(
       user.id,
-      meeting.occurrence.consultantProfileId,
+      meeting.occurrence.expertProfileId,
       meeting.occurrence.appointment,
     );
 

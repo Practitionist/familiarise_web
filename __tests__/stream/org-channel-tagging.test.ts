@@ -35,7 +35,7 @@ describe("bookingOrgId — one resolver for every booking shape", () => {
     // creator, approval and the reconciler in the first place.
     for (const planKey of [
       "consultationPlan",
-      "subscriptionPlan",
+      "mentorshipPlan",
       "webinarPlan",
       "classPlan",
     ] as const) {
@@ -63,7 +63,7 @@ describe("bookingOrgId — one resolver for every booking shape", () => {
     ).toBe("org-4");
     expect(
       bookingOrgId({
-        subscriptionPlan: { organizationId: null },
+        mentorshipPlan: { organizationId: null },
         appointment: { organizationId: "org-5" },
       }),
     ).toBe("org-5");

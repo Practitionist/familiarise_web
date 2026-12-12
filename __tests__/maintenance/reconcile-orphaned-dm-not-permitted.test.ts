@@ -49,7 +49,7 @@ jest.mock("../../lib/prisma", () => ({
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => Promise<unknown>) => fn(),
@@ -89,7 +89,7 @@ describe("reconcile-orphaned-confirmations — DM not permitted (#1708)", () => 
     jest.clearAllMocks();
     mockCommittedStamps.length = 0;
     (prisma.appointment.findMany as jest.Mock).mockResolvedValue([
-      { id: "appt-1", appointmentType: "WEBINAR", _count: { payment: 1 } },
+      { id: "appt-1", appointmentType: "WEBINAR", _count: { payments: 1 } },
     ]);
   });
 

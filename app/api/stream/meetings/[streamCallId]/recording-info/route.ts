@@ -52,14 +52,14 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                     webinarPlan: {
                       select: {
                         recordingEnabled: true,
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         // #1580 C-P1-4 — the accepted co-presenter reads recording state too.
                         collaborators: {
                           where: {
                             status: "ACCEPTED" as const,
-                            consultantProfile: { deletedAt: null },
+                            expertProfile: { deletedAt: null },
                           },
-                          select: { consultantProfileId: true, role: true },
+                          select: { expertProfileId: true, role: true },
                         },
                       },
                     },
@@ -70,14 +70,14 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                     classPlan: {
                       select: {
                         recordingEnabled: true,
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         // #1580 C-P1-4 — the accepted co-presenter reads recording state too.
                         collaborators: {
                           where: {
                             status: "ACCEPTED" as const,
-                            consultantProfile: { deletedAt: null },
+                            expertProfile: { deletedAt: null },
                           },
-                          select: { consultantProfileId: true, role: true },
+                          select: { expertProfileId: true, role: true },
                         },
                       },
                     },
@@ -90,7 +90,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                       // without selecting it the resolver reports recording as
                       // unavailable for every consultation.
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         recordingEnabled: true,
                       },
                     },
@@ -99,11 +99,11 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                     },
                   },
                 },
-                subscription: {
+                mentorship: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         recordingEnabled: true,
                       },
                     },
@@ -114,13 +114,13 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                 },
                 trial: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         recordingEnabled: true,
                       },
                     },
-                    consulteeProfile: {
+                    learnerProfile: {
                       select: { userId: true },
                     },
                   },
@@ -143,15 +143,15 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     // Authorization check - verify user has access to this meeting
     const consultantProfileId =
-      meeting.occurrence?.consultantProfileId ||
-      appointment?.webinar?.webinarPlan?.consultantProfileId ||
-      appointment?.class?.classPlan?.consultantProfileId ||
-      appointment?.consultation?.consultationPlan?.consultantProfileId ||
-      appointment?.subscription?.subscriptionPlan?.consultantProfileId ||
-      appointment?.trial?.consultantProfileId ||
-      appointment?.trial?.subscriptionPlan?.consultantProfileId;
+      meeting.occurrence?.expertProfileId ||
+      appointment?.webinar?.webinarPlan?.expertProfileId ||
+      appointment?.class?.classPlan?.expertProfileId ||
+      appointment?.consultation?.consultationPlan?.expertProfileId ||
+      appointment?.mentorship?.mentorshipPlan?.expertProfileId ||
+      appointment?.trial?.expertProfileId ||
+      appointment?.trial?.mentorshipPlan?.expertProfileId;
 
-    // Capability, not UserRole (#org-appts): an org EXPERT whose top-level role is CONSULTEE still owns recordings they delivered.
+    // Capability, not PlatformRole (#org-appts): an org EXPERT whose top-level role is LEARNER still owns recordings they delivered.
     // Access is granted if ANY independent path passes; each path is an
     // ownership/participation check, never a role gate.
     let hasAccess = false;
@@ -177,11 +177,11 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     // shows the button to exactly the people the mutations admit (#1580 C-P1-4).
     if (
       !hasAccess &&
-      (session.user.consultantProfileId === consultantProfileId ||
+      (session.user.expertProfileId === consultantProfileId ||
         isAppointmentOwner(
           appointment,
-          session.user.consultantProfileId,
-          meeting.occurrence?.consultantProfileId,
+          session.user.expertProfileId,
+          meeting.occurrence?.expertProfileId,
         ))
     ) {
       hasAccess = true;
@@ -191,8 +191,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     if (!hasAccess) {
       const consulteeUserId =
         appointment?.consultation?.requestedBy?.userId ||
-        appointment?.subscription?.requestedBy?.userId ||
-        appointment?.trial?.consulteeProfile?.userId;
+        appointment?.mentorship?.requestedBy?.userId ||
+        appointment?.trial?.learnerProfile?.userId;
       hasAccess = consulteeUserId === session.user.id;
     }
 

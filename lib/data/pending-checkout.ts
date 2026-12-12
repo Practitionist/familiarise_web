@@ -4,7 +4,7 @@
  * as "not found" and never as "not yours".
  */
 
-import type { Currency, PaymentStatus } from "@prisma/client";
+import type { PaymentStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
 import {
@@ -18,12 +18,13 @@ import {
 } from "@/lib/payments/tax/gst-regime";
 import { isRefusal } from "@/lib/errors/refusal";
 import { getUserCredits } from "@/lib/referrals/service";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface PendingCheckout {
   paymentId: string;
   status: PaymentStatus;
   planTitle: string;
-  currency: Currency;
+  currency: string;
   /** Plan price before discount, GST and credits. */
   basePaise: number;
   discountPaise: number;
@@ -43,7 +44,7 @@ export interface PendingCheckout {
   expiresAt: Date | null;
   /** The booking the abandon door keys on; null for a charge with no booking. */
   appointmentId: string | null;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
 }
 
 const planTitleSelect = { select: { title: true } } as const;
@@ -52,7 +53,6 @@ interface QuoteFreshnessInput {
   paymentStatus: PaymentStatus;
   amountPaise: number;
   originalAmountPaise: number;
-  buyerCountry: string | null;
   /** The held order's take that funded promo: 0 on a host-org sale. */
   promoFeeBps: number;
   welcomeDiscountPaise: number | null;
@@ -60,7 +60,8 @@ interface QuoteFreshnessInput {
   appointmentType: Parameters<typeof appointmentTypeToServiceType>[0] | null;
   discountCode: {
     discountType: CheckoutDiscountInput["discountType"];
-    discountValue: number | bigint;
+    percentBps: number | null;
+    amountPaise: number | bigint | null;
     maxDiscountPaise: number | bigint | null;
     isActive: boolean;
     expiresAt: Date | null;
@@ -100,7 +101,9 @@ function resolveLiveCoupon(
   return {
     liveDiscount: {
       discountType: liveCode.discountType,
-      discountValue: Number(liveCode.discountValue),
+      percentBps: liveCode.percentBps,
+      amountPaise:
+        liveCode.amountPaise !== null ? Number(liveCode.amountPaise) : null,
       maxDiscountPaise:
         liveCode.maxDiscountPaise !== null
           ? Number(liveCode.maxDiscountPaise)
@@ -150,7 +153,6 @@ async function resolveQuoteFreshness(input: QuoteFreshnessInput): Promise<{
   }
   const rederived = await deriveCheckoutAmount({
     basePaise: input.originalAmountPaise,
-    buyerCountry: input.buyerCountry ?? "IN",
     gstRegime,
     serviceType: input.appointmentType
       ? appointmentTypeToServiceType(input.appointmentType)
@@ -185,8 +187,6 @@ export async function readPendingCheckout(args: {
       amountPaise: true,
       originalAmountPaise: true,
       taxAmountPaise: true,
-      currency: true,
-      buyerCountry: true,
       platformFeeBps: true,
       hostOrganizationId: true,
       welcomeDiscountPaise: true,
@@ -196,7 +196,8 @@ export async function readPendingCheckout(args: {
         select: {
           code: true,
           discountType: true,
-          discountValue: true,
+          percentBps: true,
+          amountPaise: true,
           maxDiscountPaise: true,
           isActive: true,
           expiresAt: true,
@@ -216,16 +217,16 @@ export async function readPendingCheckout(args: {
         take: 1,
       },
       user: {
-        select: { id: true, consulteeProfile: { select: { id: true } } },
+        select: { id: true, learnerProfile: { select: { id: true } } },
       },
       appointment: {
         select: {
           appointmentType: true,
           consultation: { select: { consultationPlan: planTitleSelect } },
-          subscription: { select: { subscriptionPlan: planTitleSelect } },
+          mentorship: { select: { mentorshipPlan: planTitleSelect } },
           webinar: { select: { webinarPlan: planTitleSelect } },
           class: { select: { classPlan: planTitleSelect } },
-          trial: { select: { subscriptionPlan: planTitleSelect } },
+          trial: { select: { mentorshipPlan: planTitleSelect } },
         },
       },
     },
@@ -260,7 +261,6 @@ export async function readPendingCheckout(args: {
     paymentStatus: payment.paymentStatus,
     amountPaise: payment.amountPaise,
     originalAmountPaise: payment.originalAmountPaise,
-    buyerCountry: payment.buyerCountry,
     promoFeeBps: payment.hostOrganizationId ? 0 : (payment.platformFeeBps ?? 0),
     welcomeDiscountPaise: payment.welcomeDiscountPaise,
     userId: payment.user.id,
@@ -276,12 +276,12 @@ export async function readPendingCheckout(args: {
     status: payment.paymentStatus,
     planTitle:
       a?.consultation?.consultationPlan?.title ??
-      a?.subscription?.subscriptionPlan?.title ??
+      a?.mentorship?.mentorshipPlan?.title ??
       a?.webinar?.webinarPlan?.title ??
       a?.class?.classPlan?.title ??
-      a?.trial?.subscriptionPlan?.title ??
+      a?.trial?.mentorshipPlan?.title ??
       "Your booking",
-    currency: payment.currency,
+    currency: SETTLEMENT_CURRENCY,
     basePaise: payment.originalAmountPaise,
     discountPaise,
     discountCode: payment.discountCode?.code ?? null,
@@ -292,6 +292,6 @@ export async function readPendingCheckout(args: {
     quoteStaleReason,
     expiresAt: payment.expiresAt,
     appointmentId: payment.appointmentId,
-    consulteeProfileId: payment.user.consulteeProfile?.id ?? null,
+    learnerProfileId: payment.user.learnerProfile?.id ?? null,
   });
 }

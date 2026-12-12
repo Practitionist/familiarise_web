@@ -11,6 +11,7 @@ import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
+import { banLearner } from "./harness-ban";
 import {
   hostCancels,
   seatClassBuyer,
@@ -29,7 +30,6 @@ import {
   readOwedAlreadyHeld,
 } from "../../../lib/backoffice/needs-human";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
-import { cancelFutureEngagementsForUser } from "../../../lib/moderation/cancel-user-engagements";
 import {
   leaveEventSeat,
   quoteSeatLeave,
@@ -717,20 +717,17 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
   };
 
   /** The host's unpaid earning on the payment, so a held top-up places its hold. */
-  const hostEarning = (
-    host: { consultantProfileId: string },
-    paymentId: string,
-  ) =>
-    prisma.consultantEarnings.create({
+  const hostEarning = (host: { expertProfileId: string }, paymentId: string) =>
+    prisma.expertEarnings.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         paymentId,
-        grossAmount: BigInt(OWNER.price),
+        grossAmountPaise: BigInt(OWNER.price),
         platformFeePaise: BigInt(160_000),
-        consultantSharePaise: BigInt(640_000),
+        expertSharePaise: BigInt(640_000),
         cycleOrdinal: 0,
         status: "PENDING",
-        holdUntil: null,
+        holdUntilAt: null,
       },
     });
 
@@ -743,25 +740,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
       where: { id: paymentId },
       select: { userId: true },
     });
-    const consultant = await prisma.consultantProfile.findFirst({
-      where: { userId },
-      select: { id: true },
-    });
-    const consultee = await prisma.consulteeProfile.findFirst({
-      where: { userId },
-      select: { id: true },
-    });
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        consultantProfileId: consultant?.id ?? null,
-        consulteeProfileId: consultee?.id ?? null,
-      },
-    });
-    const admin = await seedHost();
-    return cancelFutureEngagementsForUser(userId, {
-      initiatedByUserId: admin.userId,
-    });
+    return banLearner(userId);
   };
 
   it("2,000 owed for the incident, 6,000 undelivered, 3,000 taken: 2,000 under the incident's key and 3,000 under the dispute's, however often the verdict is replayed", async () => {
@@ -1295,16 +1274,16 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
   it("the follow-up stops at the run's deadline, and a share recorded beyond its window is offered to a person by hand", async () => {
     const seat = await seatOwingIncident();
     // The host's unpaid earning, so the top-up's hold keeps its row listed at any age.
-    await prisma.consultantEarnings.create({
+    await prisma.expertEarnings.create({
       data: {
-        consultantProfileId: seat.host.consultantProfileId,
+        expertProfileId: seat.host.expertProfileId,
         paymentId: seat.paymentId,
-        grossAmount: BigInt(OWNER.price),
+        grossAmountPaise: BigInt(OWNER.price),
         platformFeePaise: BigInt(160_000),
-        consultantSharePaise: BigInt(640_000),
+        expertSharePaise: BigInt(640_000),
         cycleOrdinal: 0,
         status: "PENDING",
-        holdUntil: null,
+        holdUntilAt: null,
       },
     });
     await handleDisputeUpdated(seat.disputeId, "lost", null, null, TAKEN);

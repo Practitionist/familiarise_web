@@ -4,7 +4,6 @@
  */
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
-import { z } from "zod";
 
 import prisma from "@/lib/prisma";
 import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
@@ -16,13 +15,16 @@ import {
   RefundGatewayError,
   type RefundReplayRequest,
 } from "@/lib/payments/operations/refund";
-import { handSettledOwedSchema } from "@/lib/payments/operations/owed-refund-failure";
+import { refundMetadataSchema } from "@/schemas/refund-metadata";
 import { OpsRefusal } from "./ops-refusal-error";
+import type { PricedRequest } from "./ops-action-log";
 import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
+  RETURNED_REFUND_STATUSES,
 } from "@/lib/payments/refundable-balance";
+import type { BookingRefundResult } from "@/lib/payments/operations/booking-refund";
 
 /**
  * The cancellation quote with every rung replaced by `tierOverridePct`: the
@@ -43,7 +45,7 @@ export async function ladderOverrideAmount(
         select: {
           id: true,
           consultationId: true,
-          subscriptionId: true,
+          mentorshipId: true,
           classId: true,
           webinarId: true,
         },
@@ -69,7 +71,7 @@ export async function ladderOverrideAmount(
   const ctx = await resolveBookingRefundContext({
     appointmentId: appointment.id,
     consultationId: appointment.consultationId,
-    subscriptionId: appointment.subscriptionId,
+    mentorshipId: appointment.mentorshipId,
   });
   if (ctx.paidPayment?.id !== paymentId) {
     throw new OpsRefusal(
@@ -88,7 +90,7 @@ export async function ladderOverrideAmount(
     scheduledStarts: ctx.scheduledStarts,
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
-    isSubscription: !!appointment.subscriptionId,
+    isSubscription: !!appointment.mentorshipId,
     isConsultantInitiated: true,
     isFreeCreditFunded: false,
     grossPaise: ctx.paidPayment.amountPaise,
@@ -100,7 +102,9 @@ export async function ladderOverrideAmount(
   };
 }
 
-const SETTLED_OWED_METADATA = z.object({ settledOwed: handSettledOwedSchema });
+const SETTLED_OWED_METADATA = refundMetadataSchema
+  .pick({ settledOwed: true })
+  .required();
 
 /**
  * A gateway refund whose call threw after its keyed row was reserved is in
@@ -216,6 +220,88 @@ export async function refundablePaymentPaise(
   return payment
     ? refundableBalancePaise(Number(payment.amountPaise), payment)
     : 0;
+}
+
+/** The most a non-replay refund run may send: what its second-approver check priced, or a second admin approved. */
+export function clearedRefundPaise(priced: PricedRequest | undefined): number {
+  if (!priced) {
+    throw new OpsRefusal(
+      "PROPOSAL_INVALID",
+      "This refund has no approved amount. Open it again.",
+    );
+  }
+  return priced.amountPaise;
+}
+
+/**
+ * What a full refund sends: its cleared figure. Only a credit-funded payment prices at ₹0 and its rail takes
+ * no amount; any other ₹0 is refused, so a balance freed after pricing is never sent unapproved.
+ */
+export async function fullRefundAmount(
+  paymentId: string,
+  clearedPaise: number,
+): Promise<number | undefined> {
+  if (clearedPaise > 0) return clearedPaise;
+  const payment = await prisma.payment.findUnique({
+    where: { id: paymentId },
+    select: { paymentIntent: true },
+  });
+  if (fundingRailForIntent(payment?.paymentIntent) === "CREDITS") {
+    return undefined;
+  }
+  throw new OpsRefusal(
+    "NOTHING_TO_REFUND",
+    "Nothing on this payment can be refunded now. Open the refund again to see its balance.",
+  );
+}
+
+/** Refuses a refund whose figure moved since it was priced or approved; nothing is sent. */
+export function assertQuoteUnchanged(
+  clearedPaise: number,
+  quotePaise: number,
+): void {
+  if (clearedPaise === quotePaise) return;
+  throw new OpsRefusal(
+    "REFUND_QUOTE_CHANGED",
+    "The refundable amount changed since this refund was priced or approved. Open the refund again to see the new figure.",
+    409,
+    { clearedPaise, quotePaise },
+  );
+}
+
+/**
+ * A moved quote whose key already holds a SUCCEEDED or PENDING refund (a double-click) answers that refund
+ * as a replay would; with none, or a FAILED or CANCELLED one, the refusal stands. Read only: the writer releases keys.
+ */
+export async function refundUnderKeyOr(
+  err: unknown,
+  dedupeKey: string,
+  request: RefundReplayRequest,
+): Promise<BookingRefundResult> {
+  if (!(err instanceof OpsRefusal) || err.code !== "REFUND_QUOTE_CHANGED") {
+    throw err;
+  }
+  const row = await prisma.refund.findUnique({
+    where: { dedupeKey },
+    select: {
+      id: true,
+      paymentId: true,
+      amountPaise: true,
+      status: true,
+      metadata: true,
+      payment: { select: { paymentIntent: true } },
+    },
+  });
+  if (!row || !RETURNED_REFUND_STATUSES.has(row.status)) throw err;
+  assertRefundReplayMatches(row, request);
+  const recorded = SETTLED_OWED_METADATA.safeParse(row.metadata);
+  return {
+    refundId: row.id,
+    amountRefundedPaise: Number(row.amountPaise),
+    rail: fundingRailForIntent(row.payment.paymentIntent),
+    status: row.status === "SUCCEEDED" ? "SUCCEEDED" : "PENDING",
+    ...(recorded.success ? { settledOwed: recorded.data.settledOwed } : {}),
+  };
 }
 
 /** An upper bound on a whole-event refund: every SUCCEEDED seat's refundable balance. */

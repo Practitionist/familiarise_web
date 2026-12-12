@@ -36,11 +36,11 @@ async function seedTrialledPlan(completedDaysAgo = 1) {
   const host = await seedHost();
   await publishEveryHour(host);
   const buyer = await seedBuyer();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Trial conversion plan",
       pricePaise: BigInt(400_000),
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
@@ -49,9 +49,9 @@ async function seedTrialledPlan(completedDaysAgo = 1) {
   });
   const trial = await prisma.trial.create({
     data: {
-      consulteeProfileId: buyer.consulteeProfileId,
-      consultantProfileId: host.consultantProfileId,
-      subscriptionPlanId: plan.id,
+      learnerProfileId: buyer.learnerProfileId,
+      expertProfileId: host.expertProfileId,
+      mentorshipPlanId: plan.id,
       status: "COMPLETED",
       completedAt: new Date(Date.now() - completedDaysAgo * 24 * 3_600_000),
     },
@@ -62,7 +62,7 @@ async function seedTrialledPlan(completedDaysAgo = 1) {
 const trialOf = (id: string) =>
   prisma.trial.findUniqueOrThrow({
     where: { id },
-    select: { status: true, convertedToSubscriptionId: true },
+    select: { status: true, convertedToMentorshipId: true },
   });
 
 type Seeded = Awaited<ReturnType<typeof seedTrialledPlan>>;
@@ -71,7 +71,7 @@ type Seeded = Awaited<ReturnType<typeof seedTrialledPlan>>;
 async function startCheckout({ buyer, plan }: Seeded) {
   await handleCheckout(
     {
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: plan.id,
       schedulingPeriodStartsAt: futureAt(2, 0).toISOString(),
       paymentGateway: "RAZORPAY",
@@ -85,7 +85,7 @@ async function startCheckout({ buyer, plan }: Seeded) {
     select: {
       id: true,
       appointmentId: true,
-      appointment: { select: { subscriptionId: true } },
+      appointment: { select: { mentorshipId: true } },
     },
   });
 }
@@ -114,14 +114,14 @@ it("checkout start leaves the trial COMPLETED; the capture converts it", async (
   // Abandoned here, the trial is still a plain completed trial.
   expect(await trialOf(seeded.trial.id)).toEqual({
     status: "COMPLETED",
-    convertedToSubscriptionId: null,
+    convertedToMentorshipId: null,
   });
 
   await markCaptured(payment.id);
   await confirmCapture(payment.appointmentId!, seeded.buyer.userId);
   expect(await trialOf(seeded.trial.id)).toEqual({
     status: "CONVERTED",
-    convertedToSubscriptionId: payment.appointment!.subscriptionId,
+    convertedToMentorshipId: payment.appointment!.mentorshipId,
   });
 });
 
@@ -131,7 +131,7 @@ it("a plan paid more than 30 days after the trial ended is not its conversion", 
   await confirmCapture(payment.appointmentId!, seeded.buyer.userId);
   expect(await trialOf(seeded.trial.id)).toEqual({
     status: "COMPLETED",
-    convertedToSubscriptionId: null,
+    convertedToMentorshipId: null,
   });
 });
 

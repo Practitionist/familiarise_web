@@ -94,7 +94,7 @@ it("selects cases closed 180+ days ago with no hold, no recent appeal and no pur
       {
         OR: [
           { appealOfDecisionId: null },
-          { appealOfDecision: { supportCase: { closedAt: { lte: cutoff } } } },
+          { appealOfDecision: { case: { closedAt: { lte: cutoff } } } },
         ],
       },
     ],

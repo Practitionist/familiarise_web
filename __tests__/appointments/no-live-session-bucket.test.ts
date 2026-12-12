@@ -30,7 +30,7 @@ describe("bookings with no live session", () => {
   it("an approved plan with no occurrence yet is awaiting scheduling", () => {
     expect(
       deriveBucket(
-        { status: "APPROVED", occurrences: [], kind: "SUBSCRIPTION", now: NOW },
+        { status: "APPROVED", occurrences: [], kind: "MENTORSHIP", now: NOW },
         "consultant",
       ),
     ).toEqual({
@@ -71,17 +71,17 @@ describe("bookings with no live session", () => {
   it("the consultant list maps a slot-less subscription wrapper without crashing", () => {
     const wrapper = {
       id: "a-sub",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       organizationId: null,
       occurrences: [],
-      subscription: {
+      mentorship: {
         id: "s-1",
         status: "APPROVED",
-        subscriptionPlan: {
+        mentorshipPlan: {
           id: "plan-s",
           title: "Weekly coaching",
-          consultantProfileId: "cp-1",
-          consultantProfile: {
+          expertProfileId: "cp-1",
+          expertProfile: {
             id: "cp-1",
             userId: "u-cp",
             user: { id: "u-cp", name: "Asha", image: null },

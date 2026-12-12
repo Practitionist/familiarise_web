@@ -60,7 +60,7 @@ async function seatFreeBuyer(cls: { appointmentId: string }) {
     data: {
       amountPaise: BigInt(0),
       originalAmountPaise: BigInt(0),
-      paymentMethod: "free",
+      paymentMethod: "NONE",
       paymentIntent: `free_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -74,7 +74,7 @@ async function seatFreeBuyer(cls: { appointmentId: string }) {
     data: {
       appointmentId: cls.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
       sessionsPurchased: SHAPE.sessions,
@@ -259,7 +259,7 @@ describe("a make-up skip", () => {
         startsAt: makeUpAt,
         endsAt: new Date(makeUpAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: "SCHEDULED",
       },
     });
@@ -287,7 +287,7 @@ describe("a make-up skip", () => {
 
 /** A make-up for the void's ordinal starting `fromNowMs` from now, an hour long. */
 async function offerMakeUp(
-  host: { consultantProfileId: string },
+  host: { expertProfileId: string },
   cls: { appointmentId: string },
   voidId: string,
   fromNowMs: number,
@@ -304,7 +304,7 @@ async function offerMakeUp(
       startsAt,
       endsAt: new Date(startsAt.getTime() + HOUR_MS),
       isTentative: false,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       completionStatus: "SCHEDULED",
     },
     select: { id: true, ordinal: true },

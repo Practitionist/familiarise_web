@@ -10,7 +10,7 @@
  */
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "u_owner", consultantProfileId: "cp_owner" } },
+    session: { user: { id: "u_owner", expertProfileId: "cp_owner" } },
   }),
   requireApiSession: async () => ({ error: true }),
 }));
@@ -47,7 +47,7 @@ const state: { status: string; assets: Asset[]; sold: boolean } = {
 };
 const product = () => ({
   id: "dp_1",
-  consultantProfileId: "cp_owner",
+  expertProfileId: "cp_owner",
   slug: "guide-1",
   status: state.status,
   category: "DOCUMENT",
@@ -81,7 +81,7 @@ function makeTx() {
         verified() > 0
           ? {
               id: "dp_1",
-              consultantProfileId: "cp_owner",
+              expertProfileId: "cp_owner",
               organizationId: null,
             }
           : null,
@@ -283,7 +283,7 @@ it("purges the public pages only after a committed takedown or archive", async (
       updateMany: async () => ({ count }),
       count: async () => 1,
       findUniqueOrThrow: async () => ({
-        consultantProfileId: "cp_owner",
+        expertProfileId: "cp_owner",
         slug: "guide-1",
       }),
     },

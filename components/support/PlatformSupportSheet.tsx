@@ -73,7 +73,6 @@ interface TurnResponse {
   escalated: boolean;
   supportTicketId?: string;
   supportTicketReference?: string | null;
-  outcomeId?: string | null;
   replyByAt?: string | null;
   deduped?: boolean;
 }
@@ -84,7 +83,6 @@ interface DoneState {
   ticketReference?: string | null;
   /** The answer went onto a case that was already open. */
   existing?: boolean;
-  outcomeId?: string | null;
   replyByAt?: string | null;
   collectFeedback?: boolean;
 }
@@ -157,22 +155,18 @@ function PlatformCatalogPicker({
 
 function PlatformDoneView({
   done,
-  flowRating,
   feedback,
   feedbackPending,
   requestHref,
-  onRate,
-  onEscalateAfterRating,
+  onTalkToPerson,
   onFeedbackChange,
   onSubmitFeedback,
 }: Readonly<{
   done: DoneState;
-  flowRating: number | null;
   feedback: string;
   feedbackPending: boolean;
   requestHref?: (ticketId: string) => string;
-  onRate: (rating: number) => void;
-  onEscalateAfterRating: () => void;
+  onTalkToPerson: () => void;
   onFeedbackChange: (value: string) => void;
   onSubmitFeedback: () => void;
 }>) {
@@ -183,40 +177,16 @@ function PlatformDoneView({
         <Badge variant="secondary" className="mt-1">
           <CheckCircle2 className="mr-1 h-3 w-3" /> Resolved
         </Badge>
-        <div className="rounded-lg border border-border bg-card p-3 text-xs">
-          <p className="font-medium text-foreground">
-            {flowRating
-              ? "Thanks for rating this answer."
-              : "Was this answer helpful?"}
-          </p>
-          <div className="mt-1.5 flex items-center gap-1">
-            {[1, 2, 3, 4, 5].map((star) => (
-              <Button
-                key={star}
-                type="button"
-                size="sm"
-                variant={flowRating === star ? "default" : "outline"}
-                className="h-7 w-7 p-0 text-xs"
-                aria-label={`Rate ${star} out of 5`}
-                onClick={() => onRate(star)}
-              >
-                {star}★
-              </Button>
-            ))}
-          </div>
-          {flowRating !== null && flowRating <= 2 && (
-            <div className="mt-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-7 px-2 text-xs"
-                onClick={onEscalateAfterRating}
-              >
-                {HUMAN_EXIT_LABEL}
-              </Button>
-            </div>
-          )}
+        <div>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 px-2 text-xs"
+            onClick={onTalkToPerson}
+          >
+            {HUMAN_EXIT_LABEL}
+          </Button>
         </div>
       </div>
     );
@@ -480,7 +450,6 @@ export function PlatformSupportSheet({
   const [visitedNodeIds, setVisitedNodeIds] = useState<string[]>([]);
   const [messages, setMessages] = useState<LocalMessage[]>([]);
   const [done, setDone] = useState<DoneState | null>(null);
-  const [flowRating, setFlowRating] = useState<number | null>(null);
   const [feedback, setFeedback] = useState("");
   const [bareHumanLabel, setBareHumanLabel] = useState<string | null>(null);
   const [bareHumanDetails, setBareHumanDetails] = useState("");
@@ -586,7 +555,6 @@ export function PlatformSupportSheet({
       } else if (result.resolved) {
         setDone({
           resolved: true,
-          outcomeId: result.outcomeId ?? null,
           collectFeedback: (result.actions ?? []).some(
             (a) => a.kind === "COLLECT_FEEDBACK",
           ),
@@ -605,25 +573,6 @@ export function PlatformSupportSheet({
     },
   });
 
-  const rateOutcome = async (rating: number) => {
-    if (!done?.outcomeId) return;
-    try {
-      const res = await fetch(
-        `/api/support/flow-outcomes/${done.outcomeId}/rating`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ rating }),
-        },
-      );
-      if (res.ok) {
-        setFlowRating(rating);
-      }
-    } catch {
-      // Best-effort rating telemetry; never blocks the user.
-    }
-  };
-
   const startFlow = (flow: PlatformFlow) => {
     if (turn.isPending) return;
     sittingRef.current += 1;
@@ -632,12 +581,12 @@ export function PlatformSupportSheet({
     setVisitedNodeIds([]);
     setMessages([]);
     setDone(null);
-    setFlowRating(null);
     setBareHumanLabel(null);
     setBareHumanDetails("");
     setBareHumanUrgent(false);
     turn.mutate({
       flowId: flow.id,
+      // Random v4, not newId(): an idempotency key.
       clientTurnId: crypto.randomUUID(),
       chosenLabel: flow.title,
       epoch: sittingRef.current,
@@ -652,7 +601,6 @@ export function PlatformSupportSheet({
     setVisitedNodeIds([]);
     setMessages([]);
     setDone(null);
-    setFlowRating(null);
     setFeedback("");
     setBareHumanLabel(null);
     setBareHumanDetails("");
@@ -787,12 +735,10 @@ export function PlatformSupportSheet({
             {done && (
               <PlatformDoneView
                 done={done}
-                flowRating={flowRating}
                 feedback={feedback}
                 feedbackPending={sendFeedback.isPending}
                 requestHref={requestHref}
-                onRate={(star) => void rateOutcome(star)}
-                onEscalateAfterRating={() => {
+                onTalkToPerson={() => {
                   setDone(null);
                   setBareHumanLabel(HUMAN_EXIT_LABEL);
                 }}
@@ -841,6 +787,7 @@ export function PlatformSupportSheet({
               onSubmitTurn={(payload) =>
                 turn.mutate({
                   ...payload,
+                  // Random v4, not newId(): an idempotency key.
                   clientTurnId: crypto.randomUUID(),
                   epoch: sittingRef.current,
                 })

@@ -32,7 +32,7 @@ import { requireFreshSession } from "@/lib/auth/step-up";
 // Removed and erased memberships keep their rows for historical attribution
 // but are never paid again, so they have no routing to show or change.
 const ROUTABLE_EXPERT = {
-  role: "EXPERT" as const,
+  persona: "EXPERT" as const,
   status: { notIn: ["REMOVED", "ERASED"] as MemberStatus[] },
 } satisfies Prisma.MembershipWhereInput;
 
@@ -78,7 +78,7 @@ export async function PATCH(
 
   // #1851 decision 5 — where an expert is paid is a finance decision, so the
   // refusal matches the member PATCH's, code included.
-  if (!hasOrgPermission(access.member.role, "members.payoutRecipient.change")) {
+  if (!hasOrgPermission(access.member, "members.payoutRecipient.change")) {
     return NextResponse.json(
       {
         error:
@@ -100,7 +100,7 @@ export async function PATCH(
   try {
     const outcome = await prisma.$transaction(async (tx) => {
       const current = await tx.membership.findFirst({
-        where: { id: membershipId, organizationId: orgId, role: "EXPERT" },
+        where: { id: membershipId, organizationId: orgId, persona: "EXPERT" },
         select: { id: true, status: true, payoutRecipient: true },
       });
       if (!current) return "NOT_FOUND" as const;

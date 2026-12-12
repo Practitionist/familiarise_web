@@ -113,7 +113,7 @@ const mockTx = {
     ]),
   },
   refund: { findMany: jest.fn(async () => []) },
-  subscription: { findUnique: (...a: unknown[]) => mockPlanNow(...a) },
+  mentorship: { findUnique: (...a: unknown[]) => mockPlanNow(...a) },
   referralCreditUsage: {
     aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
   },
@@ -125,9 +125,9 @@ const ENGAGEMENT = {
   requestedBy: { user: { id: "learner-user", name: "Ada" } },
   appointment: {
     id: "appt-1",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     organizationId: null,
-    payment: [
+    payments: [
       {
         id: "pay-1",
         amountPaise: 3_600_000,
@@ -139,7 +139,7 @@ const ENGAGEMENT = {
 };
 const PLAN_ROW = {
   title: "Plan",
-  consultantProfile: { user: { id: "expert-user", name: "Dr Who" } },
+  expertProfile: { user: { id: "expert-user", name: "Dr Who" } },
 };
 
 jest.mock("@sentry/nextjs", () => ({
@@ -152,9 +152,9 @@ jest.mock("@/lib/prisma", () => ({
   ALLOCATION_TX_TIMEOUT_MS: 30_000,
   default: {
     user: { findUnique: (...a: unknown[]) => mockUserFindUnique(...a) },
-    subscription: {
+    mentorship: {
       findMany: (a: { where: Where }) => mockSubscriptionFindMany(a),
-      findUnique: async () => ({ ...ENGAGEMENT, subscriptionPlan: PLAN_ROW }),
+      findUnique: async () => ({ ...ENGAGEMENT, mentorshipPlan: PLAN_ROW }),
     },
     consultation: {
       findMany: (a: { where: Where }) => mockConsultationFindMany(a),
@@ -282,8 +282,10 @@ const ban = (userId: string) =>
 
 const expertIsBanned = () =>
   mockUserFindUnique.mockResolvedValue({
-    consulteeProfileId: null,
-    consultantProfileId: "expert-profile",
+    learnerProfileId: null,
+    expertProfileId: "expert-profile",
+    learnerProfile: null,
+    expertProfile: { id: "expert-profile" },
   });
 
 beforeEach(() => {
@@ -323,7 +325,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
     );
     // The quote is read on the cancel's own transaction, before the sessions are released.
     expect(mockContext).toHaveBeenCalledWith(
-      { appointmentId: "appt-1", subscriptionId: "sub-1" },
+      { appointmentId: "appt-1", mentorshipId: "sub-1" },
       undefined,
       mockTx,
     );
@@ -331,8 +333,10 @@ describe("a ban refunds a plan for what was not delivered", () => {
 
   it("learner banned, same plan: the same ₹24,000", async () => {
     mockUserFindUnique.mockResolvedValue({
-      consulteeProfileId: "learner-profile",
-      consultantProfileId: null,
+      learnerProfileId: "learner-profile",
+      expertProfileId: null,
+      learnerProfile: { id: "learner-profile" },
+      expertProfile: null,
     });
     mockContext.mockResolvedValue(
       planContext({ delivered: 8, placedAhead: 2 }),
@@ -481,8 +485,10 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
 
   const learnerIsBanned = (seat: Partial<typeof mockSeat>) => {
     mockUserFindUnique.mockResolvedValue({
-      consulteeProfileId: "learner-profile",
-      consultantProfileId: null,
+      learnerProfileId: "learner-profile",
+      expertProfileId: null,
+      learnerProfile: { id: "learner-profile" },
+      expertProfile: null,
     });
     mockSubscriptionFindMany.mockResolvedValue([]);
     Object.assign(mockSeat, {
@@ -650,8 +656,10 @@ describe("a ban's transactions run under the allocation limits, not the 5-second
 
   it("the banned learner's seat release", async () => {
     mockUserFindUnique.mockResolvedValue({
-      consulteeProfileId: "learner-profile",
-      consultantProfileId: null,
+      learnerProfileId: "learner-profile",
+      expertProfileId: null,
+      learnerProfile: { id: "learner-profile" },
+      expertProfile: null,
     });
     mockSubscriptionFindMany.mockResolvedValue([]);
     Object.assign(mockSeat, {

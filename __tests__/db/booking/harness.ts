@@ -23,11 +23,11 @@ export function futureAt(days: number, hourUtc: number, minute = 0): Date {
 
 /** A verified expert: only a verified expert takes a new booking or payment. */
 export async function seedHost() {
-  const { userId } = await seedUser("CONSULTANT");
-  const domain = await prisma.domain.create({
+  const { userId } = await seedUser("USER", "consultant");
+  const domain = await prisma.expertiseDomain.create({
     data: { name: `db-tier-${randomUUID()}` },
   });
-  const profile = await prisma.consultantProfile.create({
+  const profile = await prisma.expertProfile.create({
     data: {
       userId,
       domainId: domain.id,
@@ -35,24 +35,24 @@ export async function seedHost() {
       verificationStatus: "VERIFIED",
     },
   });
-  return { userId, consultantProfileId: profile.id };
+  return { userId, expertProfileId: profile.id };
 }
 export type SeededHost = Awaited<ReturnType<typeof seedHost>>;
 
 export async function seedConsultee() {
-  const { userId } = await seedUser("CONSULTEE");
-  const profile = await prisma.consulteeProfile.create({ data: { userId } });
-  return { userId, consulteeProfileId: profile.id };
+  const { userId } = await seedUser("USER", "learner");
+  const profile = await prisma.learnerProfile.create({ data: { userId } });
+  return { userId, learnerProfileId: profile.id };
 }
 export type SeededConsultee = Awaited<ReturnType<typeof seedConsultee>>;
 
 /** A dual-role user: an expert who also books other experts as a client. */
 export async function seedDualRole() {
   const host = await seedHost();
-  const profile = await prisma.consulteeProfile.create({
+  const profile = await prisma.learnerProfile.create({
     data: { userId: host.userId },
   });
-  return { ...host, consulteeProfileId: profile.id };
+  return { ...host, learnerProfileId: profile.id };
 }
 
 type HoldShape = {
@@ -85,32 +85,32 @@ export async function seedOneToOne(
       data: {
         title: "Database tier consultation",
         pricePaise: price,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     planId = plan.id;
     const row = await prisma.consultation.create({
       data: {
         consultationPlanId: plan.id,
-        requestedById: consultee.consulteeProfileId,
+        requestedById: consultee.learnerProfileId,
         status: shape.status,
         bookingSource: shape.bookingSource ?? "DIRECT_CHECKOUT",
       },
     });
     consultationId = row.id;
   } else {
-    const plan = await prisma.subscriptionPlan.create({
+    const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Database tier subscription",
         pricePaise: price,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     planId = plan.id;
-    const row = await prisma.subscription.create({
+    const row = await prisma.mentorship.create({
       data: {
-        subscriptionPlanId: plan.id,
-        requestedById: consultee.consulteeProfileId,
+        mentorshipPlanId: plan.id,
+        requestedById: consultee.learnerProfileId,
         status: shape.status,
         bookingSource: shape.bookingSource ?? "DIRECT_CHECKOUT",
         schedulingPeriodStartsAt: new Date(window.startsAt.getTime() - HOUR_MS),
@@ -123,10 +123,9 @@ export async function seedOneToOne(
   }
   const appointment = await prisma.appointment.create({
     data: {
-      appointmentType:
-        kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+      appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
       consultationId,
-      subscriptionId,
+      mentorshipId: subscriptionId,
     },
   });
   const occurrence = await prisma.appointmentOccurrence.create({
@@ -136,7 +135,7 @@ export async function seedOneToOne(
       startsAt: window.startsAt,
       endsAt: window.endsAt,
       isTentative: shape.isTentative,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       completionStatus: shape.completionStatus ?? "SCHEDULED",
       deletedAt: shape.deletedAt ?? null,
     },
@@ -153,14 +152,14 @@ export async function seedOneToOne(
       {
         appointmentId: appointment.id,
         userId: host.userId,
-        role: "CONSULTANT",
+        role: "EXPERT",
         status: seat,
         createdAt: bookedAt,
       },
       {
         appointmentId: appointment.id,
         userId: consultee.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: seat,
         createdAt: bookedAt,
       },
@@ -171,7 +170,7 @@ export async function seedOneToOne(
         data: {
           amountPaise: price,
           originalAmountPaise: price,
-          paymentMethod: "card",
+          paymentMethod: "CARD",
           paymentIntent: `order_dbtier_${randomUUID()}`,
           paymentGateway: "RAZORPAY",
           paymentStatus: shape.payment.status,
@@ -191,13 +190,12 @@ export async function seedOneToOne(
     appointmentId: appointment.id,
     occurrenceId: occurrence.id,
     consultationId,
-    subscriptionId,
+    mentorshipId: subscriptionId,
     planId,
     payment,
     /** The metadata the gateway order carries, as the capture reads it. */
     captureMetadata: {
-      appointmentType:
-        kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+      appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
       userId: consultee.userId,
       planId,
       startsAt: window.startsAt.toISOString(),
@@ -223,21 +221,21 @@ export async function seedPaidSubscription(
 ) {
   const { sessionsPerWeek = 2, totalSessions = 8, firstCycleDays = 30 } = shape;
   const price = BigInt(400_000);
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Database tier subscription",
       pricePaise: price,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       sessionsPerWeek,
       durationInMonths: 1,
       sessionDurationInHours: 1,
       totalSessions,
     },
   });
-  const subscription = await prisma.subscription.create({
+  const subscription = await prisma.mentorship.create({
     data: {
-      subscriptionPlanId: plan.id,
-      requestedById: subscriber.consulteeProfileId,
+      mentorshipPlanId: plan.id,
+      requestedById: subscriber.learnerProfileId,
       status: "PENDING",
       bookingSource: "DIRECT_CHECKOUT",
       schedulingPeriodStartsAt: periodStart,
@@ -250,20 +248,20 @@ export async function seedPaidSubscription(
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", subscriptionId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   await prisma.appointmentParticipant.createMany({
     data: [
       {
         appointmentId: appointment.id,
         userId: host.userId,
-        role: "CONSULTANT",
+        role: "EXPERT",
         status: "CONFIRMED",
       },
       {
         appointmentId: appointment.id,
         userId: subscriber.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
       },
     ],
@@ -272,7 +270,7 @@ export async function seedPaidSubscription(
     data: {
       amountPaise: price,
       originalAmountPaise: price,
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -282,7 +280,7 @@ export async function seedPaidSubscription(
       legs: { create: [{ source: "CARD", amountPaise: price }] },
     },
   });
-  return { subscriptionId: subscription.id, appointmentId: appointment.id };
+  return { mentorshipId: subscription.id, appointmentId: appointment.id };
 }
 
 /**
@@ -296,10 +294,10 @@ export async function overlappingOccupyingPairs(
     SELECT count(*)::int AS pairs
     FROM "AppointmentOccurrence" a
     JOIN "AppointmentOccurrence" b
-      ON a."consultantProfileId" = b."consultantProfileId"
+      ON a."expertProfileId" = b."expertProfileId"
      AND a.id < b.id
      AND tstzrange(a."startsAt", a."endsAt") && tstzrange(b."startsAt", b."endsAt")
-    WHERE a."consultantProfileId" = ${consultantProfileId}
+    WHERE a."expertProfileId" = ${consultantProfileId}
       AND a."deletedAt" IS NULL AND b."deletedAt" IS NULL
       AND a."hostCancelledAt" IS NULL AND b."hostCancelledAt" IS NULL
       AND a."completionStatus" <> 'CANCELLED' AND b."completionStatus" <> 'CANCELLED'`);

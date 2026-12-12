@@ -38,12 +38,12 @@ import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { isSessionRefundKey } from "@/lib/booking/class-series";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import type { HandSettledOwed } from "@/schemas/refund-metadata";
 import {
   CLEARED_MARKER,
   bumpOwedAttempt,
   countOwedDriveFailure,
   FAILED_HAND_REFUND,
-  type HandSettledOwed,
   MAX_REFUND_OWED_ATTEMPTS,
   nextAttempt,
   restoreOwedOnFailedRefund,
@@ -799,7 +799,7 @@ async function holdForHandTopUp(
   owedPaise: number,
 ): Promise<void> {
   const where = { paymentId, status: { in: TOP_UP_HOLDABLE } };
-  const consultant = await tx.consultantEarnings.findMany({
+  const consultant = await tx.expertEarnings.findMany({
     where,
     select: { id: true },
   });
@@ -934,7 +934,8 @@ export async function heldInsteadOf(
 
 /**
  * Stamps many markers in one statement, so a whole roster costs one round trip
- * inside the caller's transaction instead of one per seat. The unsent payouts
+ * inside the caller's transaction instead of one per seat. `ANY` uses the id index
+ * and `::text` matches each row, whether the id column is text or uuid. The unsent payouts
  * that batched any of these payments' earnings are cancelled in one more pass.
  */
 export async function stampRefundsOwed(
@@ -960,7 +961,7 @@ export async function stampRefundsOwed(
         "updatedAt" = now()
     FROM unnest(${ids}::text[], ${keys}::text[], ${owed}::bigint[], ${reasons}::text[])
       AS v(id, key, owed, reason)
-    WHERE p."id" = v.id
+    WHERE p."id" = ANY(${ids}) AND p."id"::text = v.id
       AND p."refundOwedKey" IS NULL
       AND p."paymentStatus" = 'SUCCEEDED'
       AND p."deletedAt" IS NULL`);

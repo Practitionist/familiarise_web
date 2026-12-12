@@ -30,10 +30,10 @@ jest.mock("@/lib/auth-guard", () => ({
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: {
+    expertProfile: {
       findUnique: (args: unknown) => mockConsultantProfile(args),
     },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: (args: unknown) => mockConsulteeProfile(args),
     },
     membership: { count: () => mockWorkspaceCount() },
@@ -72,7 +72,7 @@ async function load(dir: string) {
   return mod.default as (props: LayoutProps) => Promise<unknown>;
 }
 
-const OWNER = { id: "u1", role: "CONSULTEE", orgWorkspaceProfileId: "w1" };
+const OWNER = { id: "u1", role: "LEARNER", orgWorkspaceProfileId: "w1" };
 
 const SEGMENTS = [
   {
@@ -80,12 +80,12 @@ const SEGMENTS = [
     param: "consultantId",
     arrange: () => {
       mockRequireOnboarded.mockResolvedValue({
-        user: { ...OWNER, role: "CONSULTANT", consultantProfileId: "real" },
+        user: { ...OWNER, role: "CONSULTANT", expertProfileId: "real" },
       });
     },
     arrangeForeign: () => {
       mockRequireOnboarded.mockResolvedValue({
-        user: { ...OWNER, consultantProfileId: "mine" },
+        user: { ...OWNER, expertProfileId: "mine" },
       });
     },
   },
@@ -94,12 +94,12 @@ const SEGMENTS = [
     param: "consulteeId",
     arrange: () => {
       mockRequireOnboarded.mockResolvedValue({
-        user: { ...OWNER, consulteeProfileId: "real" },
+        user: { ...OWNER, learnerProfileId: "real" },
       });
     },
     arrangeForeign: () => {
       mockRequireOnboarded.mockResolvedValue({
-        user: { ...OWNER, consulteeProfileId: "mine" },
+        user: { ...OWNER, learnerProfileId: "mine" },
       });
     },
   },
@@ -207,7 +207,7 @@ describe("dashboard role roots 404 from their layout", () => {
     ["app/dashboard/consultee/[consulteeId]", "consulteeId"],
   ])("%s answers an owner from the session alone", async (dir, param) => {
     mockRequireOnboarded.mockResolvedValue({
-      user: { ...OWNER, consultantProfileId: "c1", consulteeProfileId: "e1" },
+      user: { ...OWNER, expertProfileId: "c1", learnerProfileId: "e1" },
     });
     const Layout = await load(dir);
     await expect(

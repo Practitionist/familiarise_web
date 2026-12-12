@@ -29,7 +29,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma, { type Tx } from "@/lib/prisma";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import {
   hasOrgPermission,
@@ -44,6 +44,7 @@ import {
 import { requireFreshSession } from "@/lib/auth/step-up";
 import { orgPayoutNeedsPlatformApproval } from "@/lib/payments/payouts/payout-requirements";
 import { ORG_PAYOUT_STATUS_LABEL } from "@/lib/labels/org-labels";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const PatchStatusSchema = z.enum(["APPROVED", "CANCELLED"]);
 
@@ -117,12 +118,12 @@ async function assertMayApprove(
   input: {
     orgId: string;
     payoutId: string;
-    actor: { id: string; role: MemberRole };
+    actor: { id: string; role: OrgRole };
     orgSlug: string;
     confirmSelfApproval: string | undefined;
   },
 ): Promise<boolean> {
-  if (!hasOrgPermission(input.actor.role, "payouts.approve")) {
+  if (!hasOrgPermission(input.actor, "payouts.approve")) {
     throw refusal(
       "Your role cannot approve payouts.",
       403,
@@ -177,9 +178,8 @@ export async function GET(
           grossAmountPaise: true,
           orgSharePaise: true,
           platformFeePaise: true,
-          consultantSharePaise: true,
+          expertSharePaise: true,
           refundedAmountPaise: true,
-          currency: true,
           status: true,
           createdAt: true,
         },
@@ -190,7 +190,12 @@ export async function GET(
   if (!payout) {
     return NextResponse.json({ error: "Payout not found" }, { status: 404 });
   }
-  return NextResponse.json({ payout });
+  return NextResponse.json({
+    payout: {
+      ...withSettlementCurrency(payout),
+      earnings: payout.earnings.map(withSettlementCurrency),
+    },
+  });
 }
 
 export async function PATCH(
@@ -268,7 +273,7 @@ export async function PATCH(
           current,
           await tx.organizationPayoutAccount.findUnique({
             where: { organizationId: orgId },
-            select: { payoutsAllowedAfter: true },
+            select: { payoutsAllowedFromAt: true },
           }),
         );
 
@@ -363,7 +368,7 @@ export async function PATCH(
       return next;
     });
 
-    return NextResponse.json({ payout: updated });
+    return NextResponse.json({ payout: withSettlementCurrency(updated) });
   } catch (err) {
     const refused = refusalResponse(err);
     if (refused) return refused;

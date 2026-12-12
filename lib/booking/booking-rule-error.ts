@@ -1,6 +1,6 @@
 import type {
   BookingMode,
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   OrgPlanVisibility,
 } from "@prisma/client";
 import { MARKETPLACE_VISIBILITY } from "@/lib/api/plans/visibility";
@@ -98,11 +98,11 @@ const NOT_ACCEPTING_BOOKINGS_MESSAGE =
  */
 export function assertExpertTakesDirectCheckout(
   appointmentType: string,
-  profile: { acceptingRequests: boolean; bookingMode: BookingMode } | null,
+  profile: { isAcceptingRequests: boolean; bookingMode: BookingMode } | null,
 ): void {
   const oneToOne =
-    appointmentType === "CONSULTATION" || appointmentType === "SUBSCRIPTION";
-  if (oneToOne && profile?.acceptingRequests === false) {
+    appointmentType === "CONSULTATION" || appointmentType === "MENTORSHIP";
+  if (oneToOne && profile?.isAcceptingRequests === false) {
     throw new BookingRuleError(
       "NOT_ACCEPTING_BOOKINGS",
       NOT_ACCEPTING_BOOKINGS_MESSAGE,
@@ -124,7 +124,7 @@ export function assertExpertTakesDirectCheckout(
  * trial and request doors, and every pay-link mint ask this. Booked sessions are untouched.
  */
 export function assertExpertVerified(
-  profile: { verificationStatus: ConsultantVerificationStatus } | null,
+  profile: { verificationStatus: ExpertVerificationStatus } | null,
   label: string,
 ): void {
   if (profile && profile.verificationStatus !== "VERIFIED") {

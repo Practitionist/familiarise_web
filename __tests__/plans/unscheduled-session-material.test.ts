@@ -44,11 +44,11 @@ const material = () => ({
   webinarId: null,
   organizationId: null,
   consultationPlan: null,
-  subscriptionPlan: null,
+  mentorshipPlan: null,
   webinarPlan: null,
   classPlan: {
     organizationId: null,
-    consultantProfile: { userId: "host" },
+    expertProfile: { userId: "host" },
     totalSessions: mockTotalSessions,
   },
 });
@@ -73,7 +73,7 @@ beforeEach(() => {
       HOSTS.has(userOf(args.where) ?? "") ? 1 : 0) as never);
   jest.mocked(prisma.appointment.findFirst).mockImplementation((async () => ({
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar: null,
     class: {

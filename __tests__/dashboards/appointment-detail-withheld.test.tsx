@@ -72,7 +72,7 @@ let viewerId = HOST;
 const user = (id: string, name: string) => ({ id, name, image: null });
 const seat = (id: string, name: string) => ({
   userId: id,
-  role: "CONSULTEE",
+  role: "LEARNER",
   user: user(id, name),
 });
 
@@ -86,7 +86,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
       organization: null,
       deletedAt: null,
       consultation: null,
-      subscription: null,
+      mentorship: null,
       class: null,
       trial: null,
       webinarId: "web-1",
@@ -99,7 +99,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
           title: "Design Systems Live",
           pricePaise: 30_000,
           priceCurrency: "INR",
-          consultantProfile: {
+          expertProfile: {
             id: "cp-host",
             userId: HOST,
             user: user(HOST, "Grace"),
@@ -107,7 +107,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
           collaborators: [
             {
               tier: "PRESENTER",
-              consultantProfile: {
+              expertProfile: {
                 id: "cp-presenter",
                 userId: PRESENTER,
                 user: user(PRESENTER, "David"),
@@ -115,7 +115,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
             },
             {
               tier: "CREW",
-              consultantProfile: {
+              expertProfile: {
                 id: "cp-crew",
                 userId: CREW,
                 user: user(CREW, "Ethan"),
@@ -124,7 +124,7 @@ function webinarDetail(seats: boolean): TAppointmentDetail {
           ],
         },
       },
-      payment: seats
+      payments: seats
         ? [
             {
               id: "p-a",

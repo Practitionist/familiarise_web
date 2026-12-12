@@ -2,7 +2,7 @@
  * Razorpay webhook event dispatch — the eventType → handler switch, extracted
  * from the route so it can be shared by (a) the live webhook route's after()
  * callback and (b) the B5 stuck-webhook sweeper (#785, task #10) which re-drives
- * WebhookEvent rows left processed=false after an after()-callback crash.
+ * WebhookEvent rows left isProcessed=false after an after()-callback crash.
  *
  * Deliberately Next-agnostic (NO `next/server` import) so the tsx sweeper can
  * import it without pulling the Next runtime. All handlers it calls are
@@ -39,6 +39,7 @@ import {
   razorpayPayoutErrorSchema,
   fundAccountValidationEntitySchema,
   disputeUpdateEntitySchema,
+  gatewayCurrencySchema,
   gatewayPaymentTime,
   razorpayWebhookEnvelopeSchema,
 } from "@/schemas/webhooks/razorpay";
@@ -55,13 +56,27 @@ import prisma from "@/lib/prisma";
 import { postGatewayFee } from "@/lib/payments/ledger/gateway-fee";
 import {
   isParkedOutcome,
+  parkUnappliedCapture,
   type ParkedCaptureOutcome,
 } from "@/lib/payments/webhooks/unapplied-capture";
+import { endIfRefundedAtGateway } from "@/lib/payments/webhooks/gateway-refunded-capture";
+import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
+import {
+  GatewayCurrencyError,
+  gatewayCurrencyCode,
+  requireGatewayCurrency,
+  toSettlementCurrency,
+} from "@/lib/payments/validation/currency-guards";
 import {
   recordPayerInstruments,
   type PayerInstrumentFields,
 } from "@/lib/payments/payer-instruments";
-import { type WebhookClaim, permanentFailure } from "@/lib/webhooks/event-log";
+import {
+  type WebhookClaim,
+  type WebhookRedrive,
+  isNewWebhookFailure,
+  permanentFailure,
+} from "@/lib/webhooks/event-log";
 import {
   errorMessageOf,
   reportSentryError,
@@ -83,7 +98,7 @@ const refundEntitySchema = z.object({
   id: z.string(),
   payment_id: z.string(),
   amount: z.number(),
-  currency: z.string().optional(),
+  currency: gatewayCurrencySchema.optional(),
   status: z.string(),
   speed_requested: z.string().nullable().optional(),
   speed_processed: z.string().nullable().optional(),
@@ -99,7 +114,7 @@ const disputeEntitySchema = z.object({
   id: z.string(),
   payment_id: z.string(),
   amount: z.number(),
-  currency: z.string().optional(),
+  currency: gatewayCurrencySchema.optional(),
   reason_code: z.string().nullable().optional(),
   reason_description: z.string().nullable().optional(),
   status: z.string(),
@@ -112,6 +127,7 @@ const disputeEntitySchema = z.object({
 
 const payoutEntitySchema = z.object({
   id: z.string(),
+  currency: gatewayCurrencySchema.nullish(),
   status: z.string(),
   failure_reason: z.string().nullable().optional(),
   status_details: razorpayPayoutStatusDetailsSchema,
@@ -181,6 +197,8 @@ export async function routeCapturedPayment(params: {
   notes: Record<string, string>;
   /** Captured amount in paise, for the parity check. */
   amountPaise?: number;
+  /** What this door read fresh at the gateway of the capture's refunds; absent, the booking rail reads them before confirming. */
+  refundedAtGatewayPaise?: number;
   /** The captured payment's currency as the gateway reported it; the booking rail parks anything but INR. */
   currency: string | undefined;
   /**
@@ -189,7 +207,7 @@ export async function routeCapturedPayment(params: {
    * absent, `handleOrgPaymentSuccess` refuses to mark an invoice PAID.
    */
   gatewayPaymentId?: string;
-  /** Razorpay's `method`; the standalone sale rails record it on their Payment. */
+  /** Razorpay's `method`; every rail that settles a Payment records it as the instrument. */
   method?: string;
   /** What the door knows of when the gateway took the money. */
   captureTime?: CaptureTimeEvidence;
@@ -217,11 +235,12 @@ export async function routeCapturedPayment(params: {
   return disposition;
 }
 
-/** Runs the capture's rail; only the booking rail parks a capture. */
+/** Runs the capture's rail; a capture not in INR is parked off the ledger on every rail. */
 async function dispatchCapturedPayment(params: {
   orderId: string;
   notes: Record<string, string>;
   amountPaise?: number;
+  refundedAtGatewayPaise?: number;
   currency: string | undefined;
   gatewayPaymentId?: string;
   method?: string;
@@ -236,9 +255,32 @@ async function dispatchCapturedPayment(params: {
   // is what's known here.
   Sentry.getCurrentScope().setTag("gatewayOrderId", orderId);
 
+  // Read first: a code that names no currency settles nothing and parks nothing.
+  const captureCurrency = gatewayCurrencyCode(currency);
   const rail = await captureRailFor(orderId, notes);
   // No rail settles on an order total: without a payment entity the amount is withheld.
   const capturedPaise = gatewayPaymentId ? amountPaise : undefined;
+  // The booking rail parks its own; every other rail's foreign capture is parked here, before its handler runs.
+  if (
+    rail.rail !== "booking" &&
+    rail.rail !== "unknown" &&
+    captureCurrency !== BOOKING_CAPTURE_CURRENCY
+  ) {
+    // An order-level event carries no payment to park; its payment.captured twin parks it.
+    if (!gatewayPaymentId || capturedPaise === undefined) {
+      return "parked_not_inr";
+    }
+    return prisma.$transaction((tx) =>
+      parkUnappliedCapture(tx, {
+        gatewayPaymentId,
+        orderId,
+        amount: capturedPaise,
+        currency: captureCurrency,
+        order: null,
+        reason: "NOT_INR",
+      }),
+    );
+  }
   switch (rail.rail) {
     case "wallet_top_up":
     case "org_invoice":
@@ -253,6 +295,7 @@ async function dispatchCapturedPayment(params: {
         orderId,
         capturedPaise,
         gatewayPaymentId,
+        method,
       );
       return "applied";
     case "digital_product_purchase":
@@ -265,6 +308,22 @@ async function dispatchCapturedPayment(params: {
       );
       return "applied";
     default: {
+      // A capture refunded at the gateway before any door confirmed it ends refunded, never confirmed.
+      if (
+        rail.rail === "booking" &&
+        gatewayPaymentId &&
+        amountPaise !== undefined &&
+        params.refundedAtGatewayPaise === undefined &&
+        (await endIfRefundedAtGateway({
+          orderId,
+          notes,
+          amountPaise,
+          currency,
+          gatewayPaymentId,
+        }))
+      ) {
+        return "applied";
+      }
       // The booking pipeline stores the `pay_` id on the Payment row it confirms.
       const outcome = await handlePaymentSuccess(
         orderId,
@@ -274,6 +333,7 @@ async function dispatchCapturedPayment(params: {
         {
           ...(captureTime ? { captureTime } : {}),
           currency,
+          ...(method ? { method } : {}),
         },
       );
       return isParkedOutcome(outcome) ? outcome : "applied";
@@ -321,6 +381,7 @@ export async function processRazorpayWebhookEvent(
   claim?: WebhookClaim,
   /** When the row was first stored; absent on the delivery that stored it. */
   receivedAt?: Date,
+  redrive: WebhookRedrive = {},
 ): Promise<void> {
   // PII-scrub the payload before logging — Razorpay payloads can carry
   // payer email/phone/contact, partial card/UPI fingerprints, and any
@@ -338,7 +399,7 @@ export async function processRazorpayWebhookEvent(
   let processingError: string | undefined;
   // #813/#812 — set when a handler DEFERS (event valid but its row not yet
   // written). On a defer we skip markWebhookEventProcessed so the row stays
-  // processed=false/error=null for the stuck-event sweeper to re-drive.
+  // isProcessed=false/error=null for the stuck-event sweeper to re-drive.
   let deferred = false;
 
   try {
@@ -451,16 +512,19 @@ export async function processRazorpayWebhookEvent(
               `Failed to resolve Razorpay payment_id ${refundEvent.payment_id} to order_id:`,
               lookupError,
             );
-            Sentry.captureException(lookupError, {
-              tags: { subsystem: "payments", provider: "razorpay" },
-              contexts: {
-                refund: {
-                  refundId: refundEvent.id,
-                  paymentId: refundEvent.payment_id,
+            // A sweeper re-drive leaves it to the event's own outcome, counted on the run.
+            if (!redrive.callerReports) {
+              Sentry.captureException(lookupError, {
+                tags: { subsystem: "payments", provider: "razorpay" },
+                contexts: {
+                  refund: {
+                    refundId: refundEvent.id,
+                    paymentId: refundEvent.payment_id,
+                  },
                 },
-              },
-              level: "warning",
-            });
+                level: "warning",
+              });
+            }
           }
         }
 
@@ -468,7 +532,7 @@ export async function processRazorpayWebhookEvent(
           refundEvent.id,
           paymentIntentId,
           refundEvent.amount,
-          refundEvent.currency || "INR",
+          refundEvent.currency,
           refundEvent.status,
           refundEvent.payment_id,
           refundEvent.notes,
@@ -511,16 +575,19 @@ export async function processRazorpayWebhookEvent(
               `Failed to resolve Razorpay payment_id ${failedRefundEvent.payment_id} to order_id:`,
               lookupError,
             );
-            Sentry.captureException(lookupError, {
-              tags: { subsystem: "payments", provider: "razorpay" },
-              contexts: {
-                refund: {
-                  refundId: failedRefundEvent.id,
-                  paymentId: failedRefundEvent.payment_id,
+            // A sweeper re-drive leaves it to the event's own outcome, counted on the run.
+            if (!redrive.callerReports) {
+              Sentry.captureException(lookupError, {
+                tags: { subsystem: "payments", provider: "razorpay" },
+                contexts: {
+                  refund: {
+                    refundId: failedRefundEvent.id,
+                    paymentId: failedRefundEvent.payment_id,
+                  },
                 },
-              },
-              level: "warning",
-            });
+                level: "warning",
+              });
+            }
           }
         }
 
@@ -528,7 +595,7 @@ export async function processRazorpayWebhookEvent(
           failedRefundEvent.id,
           failedPaymentIntentId,
           failedRefundEvent.amount,
-          failedRefundEvent.currency || "INR",
+          failedRefundEvent.currency,
           "failed",
           failedRefundEvent.payment_id,
           failedRefundEvent.notes,
@@ -552,12 +619,20 @@ export async function processRazorpayWebhookEvent(
         });
         if (!existingRefund) {
           // A parked capture's refund keeps no speed; its event is handled once the capture is known as parked.
-          deferred = !(await prisma.parkedCapture.findUnique({
+          const parked = await prisma.parkedCapture.findUnique({
             where: { gatewayPaymentId: speedEvent.payment_id },
-            select: { id: true },
-          }));
+            select: { currency: true },
+          });
+          if (parked) {
+            requireGatewayCurrency(speedEvent.currency, parked.currency);
+          } else {
+            // Only a real code can wait for its capture to be parked; a blank one throws.
+            gatewayCurrencyCode(speedEvent.currency);
+            deferred = true;
+          }
           break;
         }
+        toSettlementCurrency(speedEvent.currency);
         const prevMeta =
           existingRefund.metadata &&
           typeof existingRefund.metadata === "object" &&
@@ -585,7 +660,7 @@ export async function processRazorpayWebhookEvent(
           disputeCreatedEvent.id,
           disputeCreatedEvent.payment_id,
           disputeCreatedEvent.amount,
-          disputeCreatedEvent.currency || "INR",
+          disputeCreatedEvent.currency,
           disputeCreatedEvent.reason_description ||
             disputeCreatedEvent.reason_code ||
             "unknown",
@@ -618,6 +693,7 @@ export async function processRazorpayWebhookEvent(
           null,
           disputeProgressEvent.phase ?? null,
           eventId,
+          disputeProgressEvent.currency,
         );
         if (disputeProgressResult instanceof DeferSignal) {
           deferred = true;
@@ -642,6 +718,7 @@ export async function processRazorpayWebhookEvent(
           verdictEvent.amount_deducted ?? null,
           verdictEvent.phase ?? null,
           eventId,
+          verdictEvent.currency,
         );
         if (verdictResult instanceof DeferSignal) {
           deferred = true;
@@ -661,6 +738,7 @@ export async function processRazorpayWebhookEvent(
         const payoutEvent = payoutEntitySchema.parse(
           event.payload?.payout?.entity,
         );
+        toSettlementCurrency(payoutEvent.currency);
         const failureReason =
           payoutEvent.failure_reason ??
           payoutEvent.status_details?.description ??
@@ -753,15 +831,25 @@ export async function processRazorpayWebhookEvent(
         `⏳ Deferring ${eventType} ${eventId}: ${handlerError.message}`,
       );
     } else {
-      processingError = errorMessageOf(handlerError);
+      // A refused currency stays refused, so it leaves the sweeper's queue.
+      processingError =
+        handlerError instanceof GatewayCurrencyError
+          ? permanentFailure(errorMessageOf(handlerError))
+          : errorMessageOf(handlerError);
       console.error(
         `Razorpay webhook processing error for ${eventId}:`,
         handlerError,
       );
-      Sentry.captureException(handlerError, {
-        tags: { subsystem: "payments", provider: "razorpay" },
-        contexts: { dispatch: { eventType, eventId } },
-      });
+      // Paged once per event and failure kind; the sweeper pages its run's new failures together.
+      if (
+        !redrive.callerReports &&
+        isNewWebhookFailure(redrive.priorError, processingError)
+      ) {
+        Sentry.captureException(handlerError, {
+          tags: { subsystem: "payments", provider: "razorpay" },
+          contexts: { dispatch: { eventType, eventId } },
+        });
+      }
     }
   } finally {
     if (deferred) {
@@ -769,7 +857,7 @@ export async function processRazorpayWebhookEvent(
         .updateMany({
           where: {
             eventId,
-            processed: false,
+            isProcessed: false,
             ...(claim ? { claimedAt: claim.claimedAt } : {}),
           },
           data: { deferCount: { increment: 1 } },

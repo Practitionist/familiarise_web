@@ -43,31 +43,31 @@ const contains = (q: string) => ({ contains: q, mode: "insensitive" as const });
 function learnerArms(userId: string): Prisma.AppointmentWhereInput[] {
   return [
     { consultation: { requestedBy: { userId } } },
-    { subscription: { requestedBy: { userId } } },
-    { trial: { consulteeProfile: { userId } } },
+    { mentorship: { requestedBy: { userId } } },
+    { trial: { learnerProfile: { userId } } },
     {
       participants: {
-        some: { userId, role: "CONSULTEE", status: { in: [...ENTITLED_SEAT] } },
+        some: { userId, role: "LEARNER", status: { in: [...ENTITLED_SEAT] } },
       },
     },
   ];
 }
 
 function hostArms(userId: string): Prisma.AppointmentWhereInput[] {
-  const owns = { consultantProfile: { userId } };
+  const owns = { expertProfile: { userId } };
   const cohost = {
     collaborators: {
       some: {
         status: "ACCEPTED" as const,
         tier: "PRESENTER" as const,
-        consultantProfile: { userId },
+        expertProfile: { userId },
       },
     },
   };
   return [
     { consultation: { consultationPlan: owns } },
-    { subscription: { subscriptionPlan: owns } },
-    { trial: { consultantProfile: { userId } } },
+    { mentorship: { mentorshipPlan: owns } },
+    { trial: { expertProfile: { userId } } },
     { webinar: { webinarPlan: { OR: [owns, cohost] } } },
     { class: { classPlan: { OR: [owns, cohost] } } },
   ];
@@ -179,34 +179,34 @@ const sessionSelect = {
     select: {
       requestedBy: userName,
       consultationPlan: {
-        select: { title: true, consultantProfile: userName },
+        select: { title: true, expertProfile: userName },
       },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       schedulingPeriodStartsAt: true,
       requestedBy: userName,
-      subscriptionPlan: {
-        select: { title: true, consultantProfile: userName },
+      mentorshipPlan: {
+        select: { title: true, expertProfile: userName },
       },
     },
   },
   trial: {
     select: {
-      consulteeProfile: userName,
-      consultantProfile: userName,
-      subscriptionPlan: { select: { title: true } },
+      learnerProfile: userName,
+      expertProfile: userName,
+      mentorshipPlan: { select: { title: true } },
     },
   },
   webinar: {
     select: {
-      webinarPlan: { select: { title: true, consultantProfile: userName } },
+      webinarPlan: { select: { title: true, expertProfile: userName } },
     },
   },
   class: {
     select: {
-      classPlan: { select: { title: true, consultantProfile: userName } },
+      classPlan: { select: { title: true, expertProfile: userName } },
     },
   },
   occurrences: {
@@ -224,19 +224,19 @@ type SessionRow = Prisma.AppointmentGetPayload<{
 function toSession(row: SessionRow, learnerSide: boolean): LibrarySession {
   const plan =
     row.consultation?.consultationPlan ??
-    row.subscription?.subscriptionPlan ??
+    row.mentorship?.mentorshipPlan ??
     row.webinar?.webinarPlan ??
     row.class?.classPlan ??
     null;
-  const title = plan?.title ?? row.trial?.subscriptionPlan.title ?? "Session";
+  const title = plan?.title ?? row.trial?.mentorshipPlan.title ?? "Session";
   const expertName =
-    plan?.consultantProfile?.user.name ??
-    row.trial?.consultantProfile.user.name ??
+    plan?.expertProfile?.user.name ??
+    row.trial?.expertProfile.user.name ??
     null;
   const learnerName =
     row.consultation?.requestedBy.user.name ??
-    row.subscription?.requestedBy.user.name ??
-    row.trial?.consulteeProfile.user.name ??
+    row.mentorship?.requestedBy.user.name ??
+    row.trial?.learnerProfile.user.name ??
     null;
   return {
     appointmentId: row.id,
@@ -244,8 +244,7 @@ function toSession(row: SessionRow, learnerSide: boolean): LibrarySession {
     title,
     startsAt:
       (
-        row.occurrences[0]?.startsAt ??
-        row.subscription?.schedulingPeriodStartsAt
+        row.occurrences[0]?.startsAt ?? row.mentorship?.schedulingPeriodStartsAt
       )?.toISOString() ?? null,
     sessionCount: null,
     expertName,
@@ -329,7 +328,7 @@ function librarySession(
     title: view.title,
     startsAt:
       (
-        firstStartsAt ?? booking.subscription?.schedulingPeriodStartsAt
+        firstStartsAt ?? booking.mentorship?.schedulingPeriodStartsAt
       )?.toISOString() ?? null,
     sessionCount: view.slots.length,
     expertName: view.expertName,

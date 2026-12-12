@@ -91,7 +91,7 @@ export function agedParkedConsultationWhere(
   return {
     status: { in: CANCELLABLE_PARKED },
     appointment: {
-      payment: {
+      payments: {
         some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
       },
       rescheduleRequests: {
@@ -173,8 +173,8 @@ const PARKED_SELECT = {
   consultationPlan: {
     select: {
       title: true,
-      consultantProfileId: true,
-      consultantProfile: {
+      expertProfileId: true,
+      expertProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
     },
@@ -246,10 +246,10 @@ async function cancelOneParked(
 ): Promise<CancelledParked> {
   const consultantInitiated =
     row.appointment?.rescheduleRequests[0]?.initiatorRole ===
-    RescheduleInitiatorRole.CONSULTANT;
+    RescheduleInitiatorRole.EXPERT;
   const consulteeUserId = row.requestedBy?.user?.id ?? null;
   const consultantUserId =
-    row.consultationPlan?.consultantProfile?.user?.id ?? null;
+    row.consultationPlan?.expertProfile?.user?.id ?? null;
   return withAppointmentLock(appointmentId, () =>
     withSerializableRetry(() =>
       prisma.$transaction(
@@ -260,9 +260,9 @@ async function cancelOneParked(
             fromIn: CANCELLABLE_PARKED,
             data: {
               cancelledAt: now,
-              cancelledBy: null,
+              cancelledById: null,
               cancellationReason: consultantInitiated
-                ? CancellationReason.CONSULTANT_UNAVAILABLE
+                ? CancellationReason.EXPERT_UNAVAILABLE
                 : CancellationReason.OTHER,
               cancellationNotes: PARKED_CONSULTATION_REASON,
             },
@@ -281,12 +281,9 @@ async function cancelOneParked(
           await transitionParticipant(tx, { appointmentId }, "CANCELLED");
           const markers = await stampParkedRefunds(tx, row.id, appointmentId);
           // The expert moved the session and never placed it again: their miss.
-          if (
-            consultantInitiated &&
-            row.consultationPlan?.consultantProfileId
-          ) {
+          if (consultantInitiated && row.consultationPlan?.expertProfileId) {
             await recordExpertStrike(tx, {
-              consultantProfileId: row.consultationPlan.consultantProfileId,
+              expertProfileId: row.consultationPlan.expertProfileId,
               cause: "EXPERT_CANCEL",
               appointmentId,
               occurrenceIds: released.map((o) => o.id),
@@ -300,8 +297,7 @@ async function cancelOneParked(
               organizationId: row.appointment?.organizationId ?? null,
               consulteeName: row.requestedBy?.user?.name ?? "Consultee",
               consultantName:
-                row.consultationPlan?.consultantProfile?.user?.name ??
-                "Consultant",
+                row.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
               planTitle: row.consultationPlan?.title ?? "Consultation",
               appointmentType: "CONSULTATION",
               startsAt: released[0]?.startsAt ?? null,
@@ -333,7 +329,7 @@ export interface ParkedConsultationSweepResult {
   errors: string[];
 }
 
-/** Owes the client's DM and room removal after the commit; `retry-moderation-enforcement` drives it, not this money sweep. */
+/** Owes the client's DM and room removal after the commit; `drain-vendor-revocations` drives it, not this money sweep. */
 async function oweParkedAccessRevocation(
   row: ParkedRow,
   appointmentId: string,

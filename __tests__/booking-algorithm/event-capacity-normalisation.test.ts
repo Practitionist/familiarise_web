@@ -60,8 +60,8 @@ const base = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 
 const PLAN = {
   id: "plan-1",
-  consultantProfileId: "cp-1",
-  consultantProfile: { id: "cp-1", userId: "user-1" },
+  expertProfileId: "cp-1",
+  expertProfile: { id: "cp-1", userId: "user-1" },
   durationInHours: 1,
   maxParticipants: 10,
   topics: [],

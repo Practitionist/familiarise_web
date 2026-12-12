@@ -90,13 +90,13 @@ function makeWorld(rail: "CARD" | "WALLET") {
   };
   const tx = {
     ...holds.db,
-    consultantEarnings: {
-      ...holds.db.consultantEarnings,
+    expertEarnings: {
+      ...holds.db.expertEarnings,
       findFirst: jest.fn(async () => null),
       create: jest.fn(async ({ data }: { data: object }) => {
         const row = {
           id: `ce-${holds.consultant.length}`,
-          refundedShareAmount: 0,
+          refundedSharePaise: 0,
           payoutId: null,
           payout: null,
           ...data,
@@ -110,7 +110,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
           data,
         }: {
           where: { id: string };
-          data: { refundedShareAmount: number; status?: string };
+          data: { refundedSharePaise: number; status?: string };
         }) => {
           const row = holds.consultant.find((e) => e.id === where.id);
           Object.assign(row ?? {}, data);
@@ -165,7 +165,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
     billingAccount: { findUnique: jest.fn(async () => ({ ownerOrgId: ORG })) },
     supportCase: { findMany: jest.fn(async () => []) },
     platformFeeSchedule: { findFirst: jest.fn(async () => null) },
-    consultantFeeWaiver: { findFirst: jest.fn(async () => null) },
+    expertFeeWaiver: { findFirst: jest.fn(async () => null) },
     expertCustomerRelationship: { findUnique: jest.fn(async () => null) },
     membership: { findFirst: jest.fn(async () => null) },
     organization: {
@@ -188,7 +188,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
       payment: {
         ...payment,
         appointmentId: null,
-        appointment: { consultantProfile: { id: "consultant-1" } },
+        appointment: { expertProfile: { id: "consultant-1" } },
       } as unknown as Parameters<
         typeof createEarningsFromPayment
       >[0]["payment"],

@@ -16,7 +16,7 @@ const probe = {
 jest.mock("@/lib/auth-server", () => ({
   __esModule: true,
   getSession: async () => ({
-    user: { id: "host-1", consultantProfileId: "cp-1" },
+    user: { id: "host-1", expertProfileId: "cp-1" },
   }),
 }));
 jest.mock("@/lib/rate-limit", () => ({
@@ -146,7 +146,7 @@ const tx = {
       appointment: { organizationId: null },
     }),
   },
-  subscription: { findUnique: async () => null },
+  mentorship: { findUnique: async () => null },
   multipartUpload: {
     findUnique: jest.fn(async () => {
       unlessAborted();
@@ -176,8 +176,8 @@ jest.mock("@/lib/prisma", () => ({
       updateMany: (a: never) => tx.multipartUpload.updateMany(a),
     },
     appointmentOccurrence: { findMany: async () => state.rows },
-    consultantProfile: { findUnique: async () => ({ id: "cp-1" }) },
-    subscription: { findUnique: async () => null },
+    expertProfile: { findUnique: async () => ({ id: "cp-1" }) },
+    mentorship: { findUnique: async () => null },
     $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => {
       events.push("tx:begin");
       try {
@@ -213,11 +213,11 @@ const upload = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const plan = {
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   recordingEnabled: true,
   title: "Python",
   organizationId: null,
-  consultantProfile: { user: { name: "Host" } },
+  expertProfile: { user: { name: "Host" } },
 };
 const startsAt = new Date(Date.now() - 3 * 60 * 60 * 1000);
 const endsAt = new Date(Date.now() - 2 * 60 * 60 * 1000);
@@ -232,7 +232,7 @@ const gateRow = (over: Record<string, unknown> = {}) => ({
   hostCancelledAt: null,
   completionStatus: "UNVERIFIED",
   outcome: "OFFLINE",
-  consultantProfileId: null,
+  expertProfileId: null,
   meeting: null,
   multipartUploads: [{ id: "s-1", uploadedById: "host-1" }],
   appointment: {
@@ -243,7 +243,7 @@ const gateRow = (over: Record<string, unknown> = {}) => ({
     consultationId: null,
     webinarId: null,
     classId: "cls-1",
-    subscription: null,
+    mentorship: null,
     trial: null,
     occurrences: [{ endsAt }],
     webinar: null,
@@ -331,7 +331,7 @@ describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
         streamCallId: "occurrence-occ-1",
         organizationId: "org-1",
         endedAt: endsAt,
-        endedReason: "stream_not_found",
+        endedReason: "STREAM_NOT_FOUND",
         attendanceSettledAt: expect.any(Date),
         platform: "STREAM",
       },
@@ -340,7 +340,7 @@ describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
       data: expect.objectContaining({
         id: "r-1",
         title: expect.stringMatching(/^Class: Python - /),
-        recordingUrl: "",
+        recordingUrl: null,
         durationInMinutes: 2,
         recordedAt: startsAt,
         status: "AVAILABLE",
@@ -453,7 +453,7 @@ describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
             id: "cls-1",
             classPlan: {
               ...plan,
-              consultantProfileId: "cp-other",
+              expertProfileId: "cp-other",
               collaborators: [],
             },
           },
@@ -593,7 +593,7 @@ describe("a refusal the sweep's verify settles tells the uploader", () => {
           id: "cls-1",
           classPlan: {
             ...plan,
-            consultantProfileId: "cp-other",
+            expertProfileId: "cp-other",
             collaborators: [],
           },
         },

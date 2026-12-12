@@ -37,7 +37,7 @@ Never create or edit a workflow by hand in the Novu dashboard. The next sync wou
 
 ## Producers stage inside the transaction
 
-A route that owes a notice stages it inside the transaction that makes the business change: one `NotificationOutbox` row per bell and one `FailedEmail` row per email, with no vendor call. It runs the vendor attempts after the response through `flushNotificationsAfter` (`lib/novu/stage-then-attempt.ts`, which uses `scheduleAfter` in `lib/api/after-safe.ts`). The rows and the change commit or roll back together, so a notice cannot exist for a change that rolled back and a change cannot commit without its notice. Every read inside the transaction goes through `tx`, because a global-client read while the transaction holds the single Netlify connection deadlocks (`PG_POOL_MAX=1`). The architecture page ([01-architecture.md](./01-architecture.md)) has the full pipeline.
+A route that owes a notice stages it inside the transaction that makes the business change: one `NotificationOutbox` row per bell and one `EmailOutbox` row per email, with no vendor call. It runs the vendor attempts after the response through `flushNotificationsAfter` (`lib/novu/stage-then-attempt.ts`, which uses `scheduleAfter` in `lib/api/after-safe.ts`). The rows and the change commit or roll back together, so a notice cannot exist for a change that rolled back and a change cannot commit without its notice. Every read inside the transaction goes through `tx`, because a global-client read while the transaction holds the single Netlify connection deadlocks (`PG_POOL_MAX=1`). The architecture page ([01-architecture.md](./01-architecture.md)) has the full pipeline.
 
 ## Deprecated & Superseded Approaches
 

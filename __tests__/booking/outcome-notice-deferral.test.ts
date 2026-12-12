@@ -29,7 +29,7 @@ jest.mock("../../lib/email/preferences", () => ({
   loadEmailRecipients: jest.fn(async () => [
     {
       userId: "learner",
-      category: "appointments",
+      category: "APPOINTMENTS",
       email: "learner@example.com",
       name: "Asha",
       zone: "Asia/Kolkata",
@@ -64,20 +64,21 @@ jest.mock("../../lib/prisma", () => {
     meeting: {
       findUnique: jest.fn(async () => ({
         endedAt: at(60),
-        endedReason: "call_ended",
+        endedReason: "CALL_ENDED",
         streamCallId: "c",
         attendanceSettledAt: null,
       })),
     },
     appointmentParticipant: { updateMany: jest.fn(async () => ({ count: 0 })) },
     notificationOutbox: { createManyAndReturn: jest.fn(async () => []) },
-    failedEmail: {
+    emailOutbox: {
       createManyAndReturn: (...a: unknown[]) =>
         emailRows(...(a as [{ data: { recipient: string }[] }])),
     },
     emailSuppression: { findMany: jest.fn(async () => []) },
   };
   client.$executeRaw = jest.fn(async () => 1);
+  // A raw read returns the stored label, not the enum value.
   client.$queryRaw = jest.fn(async () => [
     {
       endedAt: at(60),
@@ -102,11 +103,11 @@ function at(m: number) {
 const PARTIES = {
   organizationId: null,
   consultation: null,
-  subscription: {
-    subscriptionPlan: {
+  mentorship: {
+    mentorshipPlan: {
       title: "Weekly mentoring",
       recordingEnabled: false,
-      consultantProfile: { userId: "host" },
+      expertProfile: { userId: "host" },
     },
   },
   trial: null,
@@ -120,7 +121,7 @@ const PARTIES = {
       paymentId: null,
     },
   ],
-  payment: [],
+  payments: [],
 };
 
 const slot = {
@@ -134,16 +135,16 @@ const slot = {
     extendedSeconds: 0,
     attendanceSettledAt: null,
     endedAt: at(60),
-    endedReason: "call_ended",
+    endedReason: "CALL_ENDED",
   },
   appointment: {
     organizationId: null,
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     consultationId: null,
     classId: null,
     webinarId: null,
-    subscription: {
-      subscriptionPlan: { consultantProfile: { userId: "host" } },
+    mentorship: {
+      mentorshipPlan: { expertProfile: { userId: "host" } },
     },
   },
 } as unknown as OutcomeSlot;

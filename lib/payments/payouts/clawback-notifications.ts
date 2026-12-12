@@ -38,8 +38,8 @@ export async function stageClawbackNotice(
     );
     dashboardUrl = `${getAppUrl()}/dashboard/organization/${input.payee.organizationId}/payouts`;
   } else {
-    const consultant = await db.consultantProfile.findUnique({
-      where: { id: input.payee.consultantProfileId },
+    const consultant = await db.expertProfile.findUnique({
+      where: { id: input.payee.expertProfileId },
       select: { userId: true },
     });
     recipients = consultant ? [consultant.userId] : [];

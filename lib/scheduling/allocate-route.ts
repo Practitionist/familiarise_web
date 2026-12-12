@@ -212,7 +212,7 @@ export async function handleAllocate(
               await auditInTx?.(tx);
               freedNotices = await stageNoticesForFreedWindows(
                 tx,
-                moved.consultantProfileId,
+                moved.expertProfileId,
                 moved.freedWindows,
                 moved.placed,
               );
@@ -342,7 +342,7 @@ export async function handleAllocate(
       if (validationError instanceof ZodError) {
         console.error(
           `${label} Validation failed after ${duration}ms:`,
-          JSON.stringify(validationError.errors, null, 2),
+          JSON.stringify(validationError.issues, null, 2),
         );
         return NextResponse.json(
           {

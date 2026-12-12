@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Prisma, type SessionEndReason } from "@prisma/client";
 import { z } from "zod";
 import prisma, { type PrismaLike } from "@/lib/prisma";
@@ -44,14 +43,14 @@ let tableReady = false;
 let reported = false;
 
 /**
- * True once `session_access_logs` exists. The probe cannot fail on a missing
+ * True once `SessionAccessLog` exists. The probe cannot fail on a missing
  * table, so it is safe inside a caller's transaction; a positive answer is cached.
  */
 export async function sessionAccessLogReady(db: PrismaLike): Promise<boolean> {
   if (tableReady) return true;
   try {
     const [row] = await db.$queryRaw<{ ready: boolean }[]>`
-      SELECT to_regclass('session_access_logs') IS NOT NULL AS ready`;
+      SELECT to_regclass('"SessionAccessLog"') IS NOT NULL AS ready`;
     tableReady = row?.ready === true;
   } catch {
     return false;
@@ -85,7 +84,10 @@ export function endReasonForPath(path: string | undefined): SessionEndReason {
   return "REVOKED";
 }
 
-const clientIp = z.string().trim().ip();
+const clientIp = z
+  .string()
+  .trim()
+  .pipe(z.union([z.ipv4(), z.ipv6()]));
 
 /**
  * One row per new session, written by the `session.create.after` hook. CERT-In
@@ -129,7 +131,7 @@ const END_STAMP_CHUNK = 1000;
  */
 function liveUserId(userId: string | null, lockUser: boolean) {
   if (userId === null) return Prisma.sql`NULL`;
-  return Prisma.sql`(SELECT u."id" FROM users u
+  return Prisma.sql`(SELECT u."id" FROM "User" u
     WHERE u."id" = ${userId} AND u."erasedAt" IS NULL
     ${lockUser ? Prisma.sql`FOR SHARE` : Prisma.empty})`;
 }
@@ -157,7 +159,7 @@ export async function recordSessionEnds(
       const expired = s.expiresAt <= now;
       const endReason: SessionEndReason =
         expired && reason !== "EXPIRED_COOKIE" ? "EXPIRED" : reason;
-      return Prisma.sql`(${randomUUID()}, ${s.id},
+      return Prisma.sql`(uuidv7(), ${s.id},
         ${liveUserId(s.userId, !sessionsLocked)}, ${s.ipAddress},
         ${s.userAgent}, ${s.createdAt}, ${expired ? s.expiresAt : now},
         ${endReason}::"SessionEndReason")`;
@@ -166,12 +168,12 @@ export async function recordSessionEnds(
       "end",
       () =>
         db.$executeRaw`
-        INSERT INTO session_access_logs
+        INSERT INTO "SessionAccessLog"
           ("id", "sessionId", "userId", "ipAddress", "userAgent", "startedAt", "endedAt", "endReason")
         VALUES ${Prisma.join(rows)}
         ON CONFLICT ("sessionId") DO UPDATE
           SET "endedAt" = EXCLUDED."endedAt", "endReason" = EXCLUDED."endReason"
-          WHERE session_access_logs."endedAt" IS NULL`,
+          WHERE "SessionAccessLog"."endedAt" IS NULL`,
     );
     ok &&= written;
   }

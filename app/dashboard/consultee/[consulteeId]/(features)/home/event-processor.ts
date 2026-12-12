@@ -35,7 +35,7 @@ import {
   seatLapsedOrReleased,
 } from "@/lib/appointments/status";
 import { payLinkHref, payablePaymentId } from "@/lib/payments/pay-link-href";
-import { isOrgFundedPaymentMethod } from "@/lib/payments/org-funded";
+import { isOrgFundedLegs } from "@/lib/payments/org-funded";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import {
   isCancelledLikeStatus,
@@ -107,10 +107,13 @@ export interface ProcessedEvent {
   orgFunded: boolean;
 }
 
-/** True when one of the viewer's live payments on the booking rode an org rail. */
+/** True when one of the viewer's live payments on the booking has an org-funded leg. */
 function paidByOrg(
   payments:
-    | ReadonlyArray<{ paymentMethod?: string | null; paymentStatus?: string }>
+    | ReadonlyArray<{
+        legs?: ReadonlyArray<{ source: string }>;
+        paymentStatus?: string;
+      }>
     | null
     | undefined,
 ): boolean {
@@ -118,7 +121,7 @@ function paidByOrg(
     (p) =>
       p.paymentStatus !== "FAILED" &&
       p.paymentStatus !== "EXPIRED" &&
-      isOrgFundedPaymentMethod(p.paymentMethod),
+      isOrgFundedLegs(p.legs),
   );
 }
 
@@ -346,7 +349,7 @@ function processConsultation(
       },
       requestedBy: {
         user: {
-          name: consultation.consultationPlan?.consultantProfile?.user?.name,
+          name: consultation.consultationPlan?.expertProfile?.user?.name,
         },
       },
     },
@@ -359,9 +362,8 @@ function processConsultation(
     type: "consultation",
     title: consultation.consultationPlan?.title ?? "Consultation",
     consultantName:
-      consultation.consultationPlan?.consultantProfile?.user?.name ?? "Expert",
-    consultantImage:
-      consultation.consultationPlan?.consultantProfile?.user?.image,
+      consultation.consultationPlan?.expertProfile?.user?.name ?? "Expert",
+    consultantImage: consultation.consultationPlan?.expertProfile?.user?.image,
     startsAt: session?.startsAt ?? null,
     endsAt: session?.endsAt ?? null,
     status: consultation.status ?? "PENDING",
@@ -375,14 +377,14 @@ function processConsultation(
     needsActionReason,
     // #1775 P-1 — the Pay target: our pay page for an order id, else the link.
     pendingPaymentUrl: payLinkHref({
-      paymentId: payablePaymentId(consultation.appointment?.payment),
+      paymentId: payablePaymentId(consultation.appointment?.payments),
       checkoutUrl: consultation.pendingPaymentUrl,
     }),
     joinableAppointment: session ? joinableAppointment : undefined,
     joinableSlot,
     joinableOccurrence: session?.run ?? null,
     organizationId: consultation.appointment?.organizationId ?? null,
-    orgFunded: paidByOrg(consultation.appointment?.payment),
+    orgFunded: paidByOrg(consultation.appointment?.payments),
   };
 }
 
@@ -419,7 +421,7 @@ function processSubscription(
   // Build meeting appointment
   const joinableAppointment: MeetingAppointment = {
     id: nextAppointment?.id ?? "",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     occurrences:
       nextAppointment?.occurrences?.map((s) => ({
         id: s.id,
@@ -428,13 +430,13 @@ function processSubscription(
         isTentative: s.isTentative,
         appointmentId: s.appointmentId,
       })) ?? [],
-    subscription: {
-      subscriptionPlan: {
-        title: subscription.subscriptionPlan?.title,
+    mentorship: {
+      mentorshipPlan: {
+        title: subscription.mentorshipPlan?.title,
       },
       requestedBy: {
         user: {
-          name: subscription.subscriptionPlan?.consultantProfile?.user?.name,
+          name: subscription.mentorshipPlan?.expertProfile?.user?.name,
         },
       },
     },
@@ -443,11 +445,10 @@ function processSubscription(
   return {
     id: subscription.id,
     type: "subscription",
-    title: subscription.subscriptionPlan?.title ?? "Subscription",
+    title: subscription.mentorshipPlan?.title ?? "Subscription",
     consultantName:
-      subscription.subscriptionPlan?.consultantProfile?.user?.name ?? "Expert",
-    consultantImage:
-      subscription.subscriptionPlan?.consultantProfile?.user?.image,
+      subscription.mentorshipPlan?.expertProfile?.user?.name ?? "Expert",
+    consultantImage: subscription.mentorshipPlan?.expertProfile?.user?.image,
     startsAt: nextSlot?.startsAt ?? null,
     endsAt: nextSlot?.endsAt ?? null,
     status: subscription.status ?? "PENDING",
@@ -460,14 +461,14 @@ function processSubscription(
     appointmentId: nextAppointment?.id,
     needsActionReason,
     pendingPaymentUrl: payLinkHref({
-      paymentId: payablePaymentId(nextAppointment?.payment),
+      paymentId: payablePaymentId(nextAppointment?.payments),
       checkoutUrl: subscription.pendingPaymentUrl,
     }),
     joinableAppointment: nextSlot ? joinableAppointment : undefined,
     joinableSlot: nextSlot?.rawSlot,
     joinableOccurrence: nextSlot?.run ?? null,
     organizationId: nextAppointment?.organizationId ?? null,
-    orgFunded: paidByOrg(nextAppointment?.payment),
+    orgFunded: paidByOrg(nextAppointment?.payments),
   };
 }
 
@@ -478,7 +479,7 @@ function processSubscription(
 function payablePaymentIdOf(
   appointment:
     | {
-        payment?: ReadonlyArray<{
+        payments?: ReadonlyArray<{
           id: string;
           paymentStatus: string;
           createdAt?: Date | string;
@@ -487,7 +488,7 @@ function payablePaymentIdOf(
     | null
     | undefined,
 ): string | null {
-  return payablePaymentId(appointment?.payment);
+  return payablePaymentId(appointment?.payments);
 }
 
 /**
@@ -564,8 +565,8 @@ function processWebinar(
   const collaborators: ProcessedCollaborator[] = (
     webinar.webinarPlan?.collaborators ?? []
   ).map((c) => ({
-    name: c.consultantProfile?.user?.name ?? "Collaborator",
-    image: c.consultantProfile?.user?.image,
+    name: c.expertProfile?.user?.name ?? "Collaborator",
+    image: c.expertProfile?.user?.image,
     role: c.role,
   }));
 
@@ -573,9 +574,8 @@ function processWebinar(
     id: webinar.id,
     type: "webinar",
     title: webinar.webinarPlan?.title ?? "Webinar",
-    consultantName:
-      webinar.webinarPlan?.consultantProfile?.user?.name ?? "Expert",
-    consultantImage: webinar.webinarPlan?.consultantProfile?.user?.image,
+    consultantName: webinar.webinarPlan?.expertProfile?.user?.name ?? "Expert",
+    consultantImage: webinar.webinarPlan?.expertProfile?.user?.image,
     startsAt: nextSlot.startsAt,
     endsAt: nextSlot.endsAt,
     status: webinar.status ?? "APPROVED",
@@ -593,7 +593,7 @@ function processWebinar(
     bookingStatus,
     collaborators,
     organizationId: webinar.appointment?.organizationId ?? null,
-    orgFunded: paidByOrg(webinar.appointment?.payment),
+    orgFunded: paidByOrg(webinar.appointment?.payments),
   };
 }
 
@@ -647,8 +647,8 @@ function processClass(
   const collaborators: ProcessedCollaborator[] = (
     classEvent.classPlan?.collaborators ?? []
   ).map((c) => ({
-    name: c.consultantProfile?.user?.name ?? "Collaborator",
-    image: c.consultantProfile?.user?.image,
+    name: c.expertProfile?.user?.name ?? "Collaborator",
+    image: c.expertProfile?.user?.image,
     role: c.role,
   }));
 
@@ -656,9 +656,8 @@ function processClass(
     id: classEvent.id,
     type: "class",
     title: classEvent.classPlan?.title ?? "Class",
-    consultantName:
-      classEvent.classPlan?.consultantProfile?.user?.name ?? "Expert",
-    consultantImage: classEvent.classPlan?.consultantProfile?.user?.image,
+    consultantName: classEvent.classPlan?.expertProfile?.user?.name ?? "Expert",
+    consultantImage: classEvent.classPlan?.expertProfile?.user?.image,
     startsAt: nextSlot.startsAt,
     endsAt: nextSlot.endsAt,
     status: classEvent.status ?? "APPROVED",
@@ -676,7 +675,7 @@ function processClass(
     bookingStatus,
     collaborators,
     organizationId: nextAppointment?.organizationId ?? null,
-    orgFunded: paidByOrg(nextAppointment?.payment),
+    orgFunded: paidByOrg(nextAppointment?.payments),
   };
 }
 
@@ -717,10 +716,9 @@ function processTrial(
   return {
     id: trial.id,
     type: "trial",
-    title: trial.subscriptionPlan?.title ?? "Trial",
-    consultantName:
-      trial.subscriptionPlan?.consultantProfile?.user?.name ?? "Expert",
-    consultantImage: trial.subscriptionPlan?.consultantProfile?.user?.image,
+    title: trial.mentorshipPlan?.title ?? "Trial",
+    consultantName: trial.mentorshipPlan?.expertProfile?.user?.name ?? "Expert",
+    consultantImage: trial.mentorshipPlan?.expertProfile?.user?.image,
     startsAt: session?.startsAt ?? null,
     endsAt: session?.endsAt ?? null,
     status: trial.status ?? "PENDING",
@@ -734,7 +732,7 @@ function processTrial(
         ? null
         : (payLinkHref({
             paymentId: payablePaymentId(
-              (trial.appointment as { payment?: unknown } | null)?.payment as
+              (trial.appointment as { payments?: unknown } | null)?.payments as
                 Parameters<typeof payablePaymentId>[0] | undefined,
             ),
             checkoutUrl: trial.pendingPaymentUrl,
@@ -746,7 +744,7 @@ function processTrial(
     joinableSlot: session?.rawSlot,
     joinableOccurrence: session?.run ?? null,
     organizationId: trial.appointment?.organizationId ?? null,
-    orgFunded: paidByOrg(trial.appointment?.payment),
+    orgFunded: paidByOrg(trial.appointment?.payments),
   };
 }
 

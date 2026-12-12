@@ -59,16 +59,15 @@ jest.mock("@/lib/prisma", () => ({
     // The roster's collaborator is on the team at the re-check unless a test ends it.
     collaborator: {
       findFirst: async (args: {
-        where: { consultantProfile?: { userId?: string } };
+        where: { expertProfile?: { userId?: string } };
       }) =>
-        args.where.consultantProfile?.userId === "collab" &&
-        !mockState.collabEnded
+        args.where.expertProfile?.userId === "collab" && !mockState.collabEnded
           ? { id: "c-1" }
           : null,
     },
     user: { findMany: async () => [] },
     meeting: { findMany: async () => mockState.meetings },
-    streamRevocationRetry: {
+    streamRevocationOutbox: {
       updateMany: (args: unknown) => mockIntentSettle(args),
       createMany: (args: unknown) => mockIntentCreateMany(args),
       findMany: async () => [],
@@ -174,7 +173,7 @@ const pay = (over: Row = {}): Row => ({
 const seat = (userId: string, status: string, payment: Row | null): Row => ({
   appointmentId: "appt-1",
   userId,
-  role: "CONSULTEE",
+  role: "LEARNER",
   status,
   paymentId: payment ? `pay-${userId}` : null,
   payment,
@@ -184,7 +183,7 @@ const ENDED = ["left", "removed", "refunded", "lapsed-hold", "auto-refunded"];
 
 function seatsWith(newcomerPayment: Row): Row[] {
   return [
-    { ...seat("host", "CONFIRMED", null), role: "CONSULTANT" },
+    { ...seat("host", "CONFIRMED", null), role: "EXPERT" },
     seat("stays", "CONFIRMED", pay()),
     seat("left", "CANCELLED", pay({ amountPaise: 0 })),
     seat("removed", "CANCELLED", pay()),
@@ -198,12 +197,12 @@ function seatsWith(newcomerPayment: Row): Row[] {
 const plan = {
   title: "Event",
   organizationId: null,
-  consultantProfile: { userId: "host", user: { id: "host" } },
+  expertProfile: { userId: "host", user: { id: "host" } },
   collaborators: [
     {
       role: "CO_HOST",
       tier: "PRESENTER",
-      consultantProfile: { userId: "collab" },
+      expertProfile: { userId: "collab" },
     },
   ],
 };
@@ -238,7 +237,7 @@ function arrange(kind: "WEBINAR" | "CLASS", seats: Row[]) {
         organizationId: null,
         occurrences: [],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         trial: null,
         webinar: kind === "WEBINAR" ? event : null,
         class: kind === "CLASS" ? event : null,
@@ -249,8 +248,8 @@ function arrange(kind: "WEBINAR" | "CLASS", seats: Row[]) {
         ...base,
         appointmentType: kind,
         // Every buyer's payment is still SUCCEEDED, as it is after a leave or a refund.
-        payment: seats
-          .filter((s) => s.role === "CONSULTEE")
+        payments: seats
+          .filter((s) => s.role === "LEARNER")
           .map((s) => ({ userId: s.userId })),
         participants: pick(args.select.participants.where),
       };
@@ -683,7 +682,7 @@ describe("event chat and call membership follows seats holding access", () => {
             data: { status?: string };
           };
           return (
-            data.status === "SUCCEEDED" &&
+            data.status === "SENT" &&
             (where.userId?.in ?? []).includes("rejoiner")
           );
         });

@@ -74,7 +74,7 @@ function useConsultantExtras({
   pathname,
 }: PersonalDashboardExtrasCtx<ConsultantDetails>): PersonalDashboardExtras {
   const verificationStatus = profile?.verificationStatus ?? undefined;
-  const isOwnDashboard = userDetails?.consultantProfileId === routeParam;
+  const isOwnDashboard = userDetails?.expertProfileId === routeParam;
   const { data: verification } = useVerificationStatus(
     userId,
     !!verificationStatus &&
@@ -194,14 +194,14 @@ function ConsultantLayoutInner({ children, params }: Readonly<PageProps>) {
         !!user &&
         (user.role === "ADMIN" ||
           user.role === "STAFF" ||
-          user.consultantProfileId === consultantId)
+          user.expertProfileId === consultantId)
       }
       resolveRedirectTarget={(user) => {
-        if (user.consultantProfileId) {
-          return `/dashboard/consultant/${user.consultantProfileId}/home`;
+        if (user.expertProfileId) {
+          return `/dashboard/consultant/${user.expertProfileId}/home`;
         }
-        if (user.consulteeProfileId) {
-          return `/dashboard/consultee/${user.consulteeProfileId}/home`;
+        if (user.learnerProfileId) {
+          return `/dashboard/consultee/${user.learnerProfileId}/home`;
         }
         return "/dashboard";
       }}

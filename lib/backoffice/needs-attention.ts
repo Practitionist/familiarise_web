@@ -13,11 +13,9 @@ import {
   DEAD_LETTER_BELL_WHERE,
   DEAD_LETTER_EMAIL_WHERE,
   PARKED_CAPTURE_WHERE,
-  PARKED_TOPUP_WHERE,
   STUCK_AUTO_REFUND_WHERE,
   parkedCaptureOrder,
   parkedCaptureSince,
-  parkedTopUpNote,
 } from "@/lib/backoffice/queue-predicates";
 import {
   DUNNABLE_ORG_STATUSES,
@@ -40,7 +38,6 @@ const UNGAUGED_LIMITS_MS = {
   refundedLiveBookings: 0,
   stuckAutoRefunds: 0,
   unappliedCaptures: 0,
-  parkedTopUps: 0,
 } as const;
 
 export type AttentionQueueKey =
@@ -160,7 +157,7 @@ const lastError = (text: string | null): string | null =>
   text ? scrubStringValue(text).slice(0, LAST_ERROR_MAX_CHARS) : null;
 interface ParkedCaptureListed {
   gatewayPaymentId: string;
-  gatewayOrderId: string;
+  gatewayOrderId: string | null;
   reason: keyof typeof UNAPPLIED_CAPTURE_STATE;
   currency: string;
   amountMinor: number;
@@ -240,7 +237,7 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
   FROM "Payment" p
   JOIN "Refund" r ON r."paymentId" = p.id
     AND r.status = 'SUCCEEDED' AND r."deletedAt" IS NULL
-  WHERE p."paymentStatus" = 'SUCCEEDED' AND p."deletedAt" IS NULL AND p.amount > 0
+  WHERE p."paymentStatus" = 'SUCCEEDED' AND p."deletedAt" IS NULL AND p."amountPaise" > 0
     AND p.id IN (
       SELECT i."paymentId" FROM "Refund" i
       WHERE i.status = 'SUCCEEDED' AND i."deletedAt" IS NULL
@@ -255,7 +252,7 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
       WHERE s."appointmentId" = p."appointmentId" AND s."userId" = p."userId"
         AND s.status IN ('CANCELLED', 'REFUNDED'))
   GROUP BY p.id
-  HAVING sum(r."amountPaise") >= p.amount`;
+  HAVING sum(r."amountPaise") >= p."amountPaise"`;
 
 const refundedLiveRowsSchema = z.array(
   z.object({
@@ -494,68 +491,6 @@ const SOURCES: readonly AttentionSource[] = [
     },
   },
   {
-    key: "parkedTopUps",
-    label: "Top-ups parked on amount mismatch",
-    money: true,
-    note: "Razorpay captured a different amount than the top-up authorised, so the wallet was never credited and the sweep stopped retrying. No console door refunds an unconfirmed top-up: follow docs/finance/70-operations/05-money-runbooks.md section 2 (refund the capture at Razorpay, or correct the wallet).",
-    read: async (now) => {
-      const where = PARKED_TOPUP_WHERE;
-      const { rows, total } = await windowOf(
-        (order, take) =>
-          prisma.walletTopUp.findMany({
-            where,
-            orderBy: [{ createdAt: order }, { id: order }],
-            take,
-            select: {
-              id: true,
-              providerOrderId: true,
-              providerPaymentId: true,
-              amountPaise: true,
-              status: true,
-              notes: true,
-              capturedAt: true,
-              createdAt: true,
-              billingAccount: {
-                select: {
-                  ownerOrgId: true,
-                  organization: { select: { name: true } },
-                },
-              },
-            },
-          }),
-        () => prisma.walletTopUp.count({ where }),
-      );
-      return splitWindow(
-        rows.map((t) => {
-          const park = parkedTopUpNote(t.notes);
-          const since = park?.parkedAt ?? t.capturedAt ?? t.createdAt;
-          const org =
-            t.billingAccount.organization?.name ?? t.billingAccount.ownerOrgId;
-          const captured = park
-            ? formatCurrencyAmount(park.capturedPaise, "INR")
-            : "an unknown amount";
-          return {
-            key: t.createdAt.getTime(),
-            item: {
-              id: t.providerPaymentId ?? t.id,
-              state: `${org}: ${formatCurrencyAmount(t.amountPaise, "INR")} expected, ${captured} captured`,
-              ageMs: now.getTime() - since.getTime(),
-              attempts: null,
-              lastError: `Top-up ${t.providerOrderId}, ${t.status}`,
-              links: [
-                {
-                  label: "Organisation",
-                  path: `organizations/${encodeURIComponent(t.billingAccount.ownerOrgId)}`,
-                },
-              ],
-            },
-          };
-        }),
-        total,
-      );
-    },
-  },
-  {
     key: "stuckAutoRefunds",
     label: "Automatic refunds that gave up",
     money: true,
@@ -663,7 +598,7 @@ const SOURCES: readonly AttentionSource[] = [
       };
       const consultant = await windowOf(
         (order, take) =>
-          prisma.consultantPayout.findMany({
+          prisma.expertPayout.findMany({
             where,
             orderBy: [{ updatedAt: order }, { id: order }],
             take,
@@ -675,7 +610,7 @@ const SOURCES: readonly AttentionSource[] = [
               failureReason: true,
             },
           }),
-        () => prisma.consultantPayout.count({ where }),
+        () => prisma.expertPayout.count({ where }),
       );
       const org = await windowOf(
         (order, take) =>
@@ -800,28 +735,28 @@ const SOURCES: readonly AttentionSource[] = [
     read: async (now) => {
       const where: Prisma.DisputeWhereInput = {
         status: { in: [...RESPONSE_DUE_DISPUTE_STATUSES] },
-        dueBy: { lte: new Date(now.getTime() + DISPUTE_RESPONSE_LEAD_MS) },
+        dueAt: { lte: new Date(now.getTime() + DISPUTE_RESPONSE_LEAD_MS) },
       };
       const { rows, total } = await windowOf(
         (order, take) =>
           prisma.dispute.findMany({
             where,
-            orderBy: [{ dueBy: order }, { id: order }],
+            orderBy: [{ dueAt: order }, { id: order }],
             take,
-            select: { id: true, paymentId: true, status: true, dueBy: true },
+            select: { id: true, paymentId: true, status: true, dueAt: true },
           }),
         () => prisma.dispute.count({ where }),
       );
       // Measured from the deadline itself; only the listing opens 48 h early.
       return splitWindow(
         rows.map((d) => {
-          const dueBy = (d.dueBy ?? now).getTime();
+          const dueAt = (d.dueAt ?? now).getTime();
           return {
-            key: dueBy,
+            key: dueAt,
             item: {
               id: d.id,
               state: d.status,
-              ageMs: now.getTime() - dueBy,
+              ageMs: now.getTime() - dueAt,
               attempts: null,
               lastError: null,
               links: [
@@ -842,7 +777,7 @@ const SOURCES: readonly AttentionSource[] = [
     note: "Events the sweep gave up on after 7 days, or marked permanent, stay listed until the audited requeue door puts them back in the queue.",
     read: async (now, limitMs) => {
       const where: Prisma.WebhookEventWhereInput = {
-        processed: false,
+        isProcessed: false,
         receivedAt: { lte: before(now, limitMs) },
       };
       const { rows, total } = await windowOf(
@@ -884,7 +819,7 @@ const SOURCES: readonly AttentionSource[] = [
     note: "Dead letters are listed at any age; holds and recipient refusals are not.",
     read: async (now, limitMs) => {
       const cutoff = before(now, limitMs);
-      const where: Prisma.FailedEmailWhereInput = {
+      const where: Prisma.EmailOutboxWhereInput = {
         OR: [
           { status: { in: [...RETRYING] }, nextRetryAt: { lte: cutoff } },
           {
@@ -897,7 +832,7 @@ const SOURCES: readonly AttentionSource[] = [
       };
       const { rows, total } = await windowOf(
         (order, take) =>
-          prisma.failedEmail.findMany({
+          prisma.emailOutbox.findMany({
             where,
             orderBy: [{ updatedAt: order }, { id: order }],
             take,
@@ -912,7 +847,7 @@ const SOURCES: readonly AttentionSource[] = [
               updatedAt: true,
             },
           }),
-        () => prisma.failedEmail.count({ where }),
+        () => prisma.emailOutbox.count({ where }),
       );
       return splitWindow(
         rows.map((e) => ({
@@ -997,7 +932,7 @@ const SOURCES: readonly AttentionSource[] = [
 
 /**
  * The stuck items of every watched queue, read-only and in sequence for
- * `PG_POOL_MAX=1`: thirteen statements while each table fits the cap, two more
+ * `PG_POOL_MAX=1`: eleven statements while each table fits the cap, two more
  * (newest rows and a count) for each table that overflows it, and one more for
  * each window of refunded live bookings that names a payment.
  */

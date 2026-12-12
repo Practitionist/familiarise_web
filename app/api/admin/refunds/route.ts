@@ -6,25 +6,40 @@ import { Prisma, RefundStatus, PaymentGateway } from "@prisma/client";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readPageParams } from "@/lib/backoffice/list-paging";
 import type { RefundListItem } from "@/lib/backoffice/money-list-schemas";
+import {
+  PARTIAL_SEARCH_COUNT_CAP,
+  refundSearch,
+} from "@/lib/backoffice/money-search";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
-import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
+import {
+  refundBookingPayment,
+  type BookingRefundResult,
+} from "@/lib/payments/operations/booking-refund";
 import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
 import {
   classSeriesLedgers,
   refundWholeEventPayments,
 } from "@/lib/payments/operations/event-refunds";
-import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import {
+  withOpsAction,
+  type PricedRequest,
+} from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import {
+  assertQuoteUnchanged,
+  clearedRefundPaise,
+  fullRefundAmount,
   refundableEventPaise,
   refundablePaymentPaise,
   refundInFlightOr,
+  refundUnderKeyOr,
 } from "@/lib/backoffice/refund-doors";
 import {
   assertRefundDoorOpen,
   assertTopUpOfPayment,
 } from "@/lib/backoffice/refund-eligibility";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /** One refund per dialog: a replay collapses on `Refund.dedupeKey @unique`, scoped to the admin and the payment. */
 function paymentRefundKey(
@@ -46,7 +61,6 @@ const REFUND_LIST_SELECT = {
   id: true,
   refundId: true,
   amountPaise: true,
-  currency: true,
   status: true,
   reason: true,
   paymentGateway: true,
@@ -81,12 +95,11 @@ export async function GET(req: NextRequest) {
     const { status, gateway, search } = filters.data;
     const { page, limit, skip } = readPageParams(searchParams);
 
+    const found = search ? refundSearch(search) : null;
     const where: Prisma.RefundWhereInput = {
       ...(status ? { status } : {}),
       ...(gateway ? { paymentGateway: gateway } : {}),
-      ...(search
-        ? { refundId: { contains: search, mode: "insensitive" } }
-        : {}),
+      ...found?.where,
     };
 
     // The status counts are dashboard-wide, unfiltered by search or gateway.
@@ -100,7 +113,11 @@ export async function GET(req: NextRequest) {
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           select: REFUND_LIST_SELECT,
         }),
-        prisma.refund.count({ where }),
+        // A fragment search scans, so its count stops at the cap.
+        prisma.refund.count({
+          where,
+          ...(found?.partial ? { take: PARTIAL_SEARCH_COUNT_CAP } : {}),
+        }),
         prisma.refund.count({ where: { status: "PENDING" } }),
         prisma.refund.count({ where: { status: "SUCCEEDED" } }),
         prisma.refund.count({ where: { status: "FAILED" } }),
@@ -111,7 +128,7 @@ export async function GET(req: NextRequest) {
       id: r.id,
       refundId: r.refundId,
       amountPaise: Number(r.amountPaise),
-      currency: r.currency,
+      currency: SETTLEMENT_CURRENCY,
       status: r.status,
       reason: r.reason,
       paymentGateway: r.paymentGateway,
@@ -150,6 +167,66 @@ export async function GET(req: NextRequest) {
 }
 
 const IDEMPOTENCY_KEY = z.string().trim().min(10).max(255);
+
+/** A single-payment refund: a full one sends what was priced or approved, refused if the balance moved since. */
+async function refundOnePayment(
+  body: {
+    paymentId: string;
+    idempotencyKey: string;
+    amountPaise?: number;
+    paysTopUp?: string;
+    reason: string;
+  },
+  actorUserId: string,
+  priced: PricedRequest | undefined,
+) {
+  const { paymentId } = body;
+  assertTopUpOfPayment({ paymentId, paysTopUp: body.paysTopUp });
+  const dedupeKey = paymentRefundKey(
+    actorUserId,
+    paymentId,
+    body.idempotencyKey,
+  );
+  // The issue door's eligibility: a free seat, a spent credit or a live dispute never reaches the writer.
+  const replay = await assertRefundDoorOpen(
+    paymentId,
+    dedupeKey,
+    body.amountPaise,
+  );
+  if (priced?.replay && !replay) throw new RefundReplayExpiredError();
+  const answered = (result: BookingRefundResult) => ({
+    target: refundTarget(body),
+    after: { ...result },
+    response: { kind: "payment", result },
+  });
+  let amountPaise = body.amountPaise;
+  if (!replay && amountPaise === undefined) {
+    // A full refund sends what was priced or approved, refused if the balance moved since.
+    const cleared = clearedRefundPaise(priced);
+    try {
+      assertQuoteUnchanged(cleared, await refundablePaymentPaise(paymentId));
+    } catch (err) {
+      return answered(await refundUnderKeyOr(err, dedupeKey, { paymentId }));
+    }
+    amountPaise = await fullRefundAmount(paymentId, cleared);
+  }
+  const result = await refundBookingPayment({
+    paymentId,
+    amountPaise,
+    reason: `admin refund: ${body.reason}`,
+    initiatedByUserId: actorUserId,
+    dedupeKey,
+    // A partial admin refund is not a cancellation; one that returns the rest ends the seat.
+    keepSeatIfPartial: true,
+    settlesOwedByHand: true,
+    paysTopUp: body.paysTopUp,
+    // A replay, whether pricing or the run saw it, may only answer the stored refund.
+    replayOnly: priced?.replay === true || !!replay,
+  }).catch((err: unknown) =>
+    refundInFlightOr(err, dedupeKey, { paymentId, amountPaise }),
+  );
+  return answered(result);
+}
 
 // Admin-initiated refund (#776 §C). Exactly one target: a single payment, or a
 // whole class/webinar (every attendee). Both go through the refund front doors
@@ -198,42 +275,7 @@ const refundDoor = withOpsAction(
         );
       }
       if (paymentId) {
-        assertTopUpOfPayment({ paymentId, paysTopUp: body.paysTopUp });
-        const dedupeKey = paymentRefundKey(
-          actor.userId,
-          paymentId,
-          body.idempotencyKey,
-        );
-        // The issue door's eligibility: a free seat, a spent credit or a live dispute never reaches the writer.
-        const replay = await assertRefundDoorOpen(
-          paymentId,
-          dedupeKey,
-          body.amountPaise,
-        );
-        if (priced?.replay && !replay) throw new RefundReplayExpiredError();
-        const result = await refundBookingPayment({
-          paymentId,
-          amountPaise: body.amountPaise,
-          reason: `admin refund: ${body.reason}`,
-          initiatedByUserId: actor.userId,
-          dedupeKey,
-          // A partial admin refund is not a cancellation; one that returns the rest ends the seat.
-          keepSeatIfPartial: true,
-          settlesOwedByHand: true,
-          paysTopUp: body.paysTopUp,
-          // Priced unheld as a replay, so the writer may only answer the stored refund.
-          replayOnly: priced?.replay === true,
-        }).catch((err: unknown) =>
-          refundInFlightOr(err, dedupeKey, {
-            paymentId,
-            amountPaise: body.amountPaise,
-          }),
-        );
-        return {
-          target: refundTarget(body),
-          after: { ...result },
-          response: { kind: "payment", result },
-        };
+        return refundOnePayment({ ...body, paymentId }, actor.userId, priced);
       }
 
       const eventKind = body.classId ? "class" : "webinar";
@@ -320,7 +362,7 @@ function refundTarget(body: {
   return { kind: "Webinar", id: body.webinarId ?? "unknown" };
 }
 
-const jsonObject = z.record(z.unknown());
+const jsonObject = z.record(z.string(), z.unknown());
 
 /**
  * POST — ADMIN, step-up, a typed reason, an ops log row, and a required

@@ -10,7 +10,7 @@ export const DEFAULT_PURGE_LIMIT = 200;
 /**
  * A never-verified consumer created with a password more than 7 days ago
  * that nothing hangs off: no other sign-in method, profile, booking, payment,
- * invoice, referral credit, membership, erasure request, grievance, support
+ * invoice, referral or referral credit, membership, erasure request, grievance, support
  * ticket or recording purchase. Re-applied in the delete itself, so
  * a user who verifies mid-run is never removed.
  */
@@ -20,24 +20,27 @@ export function unverifiedUserPurgeWhere(now: Date): Prisma.UserWhereInput {
   );
   return {
     emailVerified: false,
-    role: "CONSULTEE",
+    role: "USER",
     createdAt: { lt: cutoff },
     erasedAt: null,
-    consultantProfileId: null,
-    consulteeProfileId: null,
-    staffProfileId: null,
-    adminProfileId: null,
-    orgWorkspaceProfileId: null,
+    expertProfile: { is: null },
+    learnerProfile: { is: null },
+    staffProfile: { is: null },
+    adminProfile: { is: null },
+    orgWorkspaceProfile: { is: null },
     accounts: { every: { providerId: "credential" } },
-    Payment: { none: {} },
+    payments: { none: {} },
     consumerInvoices: { none: {} },
     appointmentParticipations: { none: {} },
     referralCredits: { none: {} },
+    referral: { is: null },
     memberships: { none: {} },
     erasureRequests: { none: {} },
     dpdpGrievances: { none: {} },
     supportCasesSubmitted: { none: {} },
     supportCasesRequested: { none: {} },
+    reportsSubmitted: { none: {} },
+    reportsReceived: { none: {} },
     digitalProductPurchases: { none: {} },
   };
 }

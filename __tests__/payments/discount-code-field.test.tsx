@@ -19,7 +19,7 @@ let harness: Harness | null = null;
 function Field() {
   const discount = useDiscountCode({
     amountPaise: 100000,
-    consultantProfileId: "cp1",
+    expertProfileId: "cp1",
   });
   harness = { refuse: discount.refuse, requote: discount.requote };
   return (
@@ -76,7 +76,8 @@ describe("DiscountCodeField", () => {
       valid: true,
       code: "SAVE5",
       discountType: "PERCENTAGE",
-      discountValue: 5,
+      percentBps: 500,
+      amountPaise: null,
       discountAmount: 5000,
     });
     render(<Field />);
@@ -91,7 +92,8 @@ describe("DiscountCodeField", () => {
       valid: true,
       code: "SAVE5",
       discountType: "PERCENTAGE",
-      discountValue: 5,
+      percentBps: 500,
+      amountPaise: null,
     });
     render(<Field />);
     await apply("save5");
@@ -115,7 +117,8 @@ describe("an applied code being re-read", () => {
       valid: true,
       code: "SAVE5",
       discountType: "PERCENTAGE",
-      discountValue: 5,
+      percentBps: 500,
+      amountPaise: null,
       discountAmount: 5000,
     });
     render(<Field />);
@@ -139,7 +142,8 @@ describe("an applied code being re-read", () => {
         valid: true,
         code: "SAVE5",
         discountType: "PERCENTAGE",
-        discountValue: 5,
+        percentBps: 500,
+        amountPaise: null,
         discountAmount: 2500,
       }),
     );

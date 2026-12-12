@@ -49,13 +49,13 @@ describe("the expert's own open move", () => {
   });
 
   it("reads as waiting on the client, not as a request", () => {
-    expect(ownMoveWaitingLine(row("CONSULTANT"))).toBe(
+    expect(ownMoveWaitingLine(row("EXPERT"))).toBe(
       "You proposed a new time · waiting on Charlotte",
     );
   });
 
   it("a learner's move or a closed proposal is not one", () => {
-    expect(ownMoveWaitingLine(row("CONSULTEE"))).toBeNull();
-    expect(ownMoveWaitingLine(row("CONSULTANT", "WITHDRAWN"))).toBeNull();
+    expect(ownMoveWaitingLine(row("LEARNER"))).toBeNull();
+    expect(ownMoveWaitingLine(row("EXPERT", "WITHDRAWN"))).toBeNull();
   });
 });

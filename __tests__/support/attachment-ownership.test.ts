@@ -35,7 +35,7 @@ const db = {
   planMaterial: { findMany: jest.fn(async () => []) },
   profileVerificationDocument: { findMany: jest.fn(async () => []) },
   certification: { findMany: jest.fn(async () => []) },
-  consultantProfile: { findMany: jest.fn(async () => []) },
+  expertProfile: { findMany: jest.fn(async () => []) },
   $transaction: jest.fn(),
 };
 jest.mock("../../lib/prisma", () => ({
@@ -50,7 +50,7 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
 }));
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
-    session: { user: { id: "uploader", role: "CONSULTEE" } },
+    session: { user: { id: "uploader", role: "LEARNER" } },
   }),
 }));
 jest.mock("../../lib/rate-limit", () => ({

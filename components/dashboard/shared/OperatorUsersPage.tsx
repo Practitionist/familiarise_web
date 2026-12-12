@@ -14,20 +14,32 @@ import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
-import { userRoleLabel } from "@/lib/labels/personal-dashboard";
+import { PERSONA_LABEL, userRoleLabel } from "@/lib/labels/personal-dashboard";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import { countLabel } from "@/lib/ui/count-label";
 import {
   userListPageSchema,
+  userListSearchParams,
+  userPersonaFilterSchema,
   type UserListItem,
+  type UserPersonaFilter,
 } from "@/lib/backoffice/people-list-schemas";
 
 const PAGE_SIZE = 20; // the route's fixed page size
 
-const ROLE_OPTIONS = ["CONSULTANT", "CONSULTEE", "STAFF", "ADMIN"].map(
+const ROLE_OPTIONS = ["USER", "ORG_OPERATOR", "STAFF", "ADMIN"].map(
   (value) => ({ value, label: userRoleLabel(value) }),
 );
+
+const ANY_PERSONA = "ANY";
+const PERSONA_OPTIONS = [
+  { value: ANY_PERSONA, label: "Any persona" },
+  ...userPersonaFilterSchema.options.map((value) => ({
+    value,
+    label: PERSONA_LABEL[value],
+  })),
+];
 
 const initials = (u: UserListItem) =>
   (u.name || u.email || "?")
@@ -85,14 +97,13 @@ export function OperatorUsersPage() {
   const { basePath } = useBackofficeCapability();
   const [search, setSearch] = useState("");
   const [role, setRole] = useState<string | null>(null);
+  const [persona, setPersona] = useState<UserPersonaFilter | null>(null);
   const [page, setPage] = useState(1);
 
   const { data, isPending, error, refetch } = useQuery({
-    queryKey: ["operator-users", page, search, role],
+    queryKey: ["operator-users", page, search, role, persona],
     queryFn: async () => {
-      const params = new URLSearchParams({ page: String(page) });
-      if (search) params.set("search", search);
-      if (role) params.set("role", role);
+      const params = userListSearchParams({ page, search, role, persona });
       const response = await fetch(`/api/admin/users?${params}`);
       return readListBody(
         response,
@@ -145,6 +156,19 @@ export function OperatorUsersPage() {
               },
               clearable: true,
             }}
+            selects={[
+              {
+                key: "persona",
+                label: "Persona",
+                value: persona ?? ANY_PERSONA,
+                options: PERSONA_OPTIONS,
+                onChange: (v) => {
+                  const parsed = userPersonaFilterSchema.safeParse(v);
+                  setPersona(parsed.success ? parsed.data : null);
+                  setPage(1);
+                },
+              },
+            ]}
           />
         }
         empty={

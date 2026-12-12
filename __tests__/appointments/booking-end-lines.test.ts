@@ -41,6 +41,7 @@ const lapsedHold = (history: BookingPresentationInput["history"]) =>
           paymentGateway: "RAZORPAY",
           receiptUrl: null,
           consumerInvoice: null,
+          legs: [],
           createdAt: new Date("2026-11-10T13:35:00Z"),
           amountPaise: 50_000,
           currency: "INR",
@@ -57,11 +58,11 @@ const lapsedHold = (history: BookingPresentationInput["history"]) =>
       source: "DIRECT_CHECKOUT",
       names: { payer: "Daniel Brown", consultant: "Lauren Anderson" },
     },
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone: "UTC", now: NOW },
   );
 
-const closedHold = (viewer: "CONSULTEE" | "CONSULTANT") =>
+const closedHold = (viewer: "LEARNER" | "EXPERT") =>
   bookingStatus(
     {
       kind: "CONSULTATION",
@@ -76,10 +77,10 @@ const closedHold = (viewer: "CONSULTEE" | "CONSULTANT") =>
 
 describe("a hold closed by Request again", () => {
   it("says so on the header, and the expert side names the learner by role in both places", () => {
-    expect(closedHold("CONSULTEE").line).toBe(
+    expect(closedHold("LEARNER").line).toBe(
       "You closed this payment link and requested again.",
     );
-    expect(closedHold("CONSULTANT").line).toBe(
+    expect(closedHold("EXPERT").line).toBe(
       "The learner closed this payment link and requested again.",
     );
   });
@@ -105,7 +106,7 @@ describe("a cancelled booking's reason line", () => {
   const cancelled = (extra: object) =>
     bookingStatus(
       { kind: "CONSULTATION", status: "CANCELLED", ...extra },
-      "CONSULTANT",
+      "EXPERT",
       { now: NOW, zone: "UTC" },
     );
 

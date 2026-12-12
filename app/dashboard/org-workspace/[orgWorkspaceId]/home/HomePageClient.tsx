@@ -16,7 +16,7 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Building2, Plus } from "lucide-react";
-import type { FundingSource, MemberRole, OrgStatus } from "@prisma/client";
+import type { FundingSource, OrgRole, OrgStatus } from "@prisma/client";
 
 import {
   DashboardHeader,
@@ -45,7 +45,7 @@ import { NotActiveGroup } from "../NotActiveGroup";
 
 interface OrgMembershipRow {
   membershipId: string;
-  role: MemberRole;
+  role: OrgRole;
   status: string;
   organization: {
     id: string;
@@ -65,14 +65,13 @@ interface OrgMembershipRow {
 }
 
 /** Group order: the roles that run an org first. */
-const ROLE_ORDER: MemberRole[] = [
+const ROLE_ORDER: OrgRole[] = [
   "OWNER",
   "MAINTAINER",
   "BILLING_ADMIN",
   "MANAGER",
   "SUPPORT",
-  "EXPERT",
-  "LEARNER",
+  "MEMBER",
 ];
 
 async function fetchOrgs(): Promise<{ data: OrgMembershipRow[] }> {

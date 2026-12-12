@@ -20,7 +20,7 @@ import { resolveRecordingWriteAccess } from "@/lib/stream/recording-write-access
 
 const none = {
   consultation: null,
-  subscription: null,
+  mentorship: null,
   trial: null,
   webinar: null,
   class: null,
@@ -31,7 +31,7 @@ const oneToOne = {
   ...none,
   consultation: {
     requestedById: "learner-p",
-    consultationPlan: { title: "1:1", consultantProfileId: "host-p" },
+    consultationPlan: { title: "1:1", expertProfileId: "host-p" },
   },
 };
 const orgClass = {
@@ -45,9 +45,9 @@ const orgClass = {
       id: "plan",
       title: "Class",
       lateJoinersGetPastRecordings: true,
-      consultantProfileId: "host-p",
+      expertProfileId: "host-p",
       organizationId: "org-1",
-      collaborators: [{ consultantProfileId: "cohost-p" }],
+      collaborators: [{ expertProfileId: "cohost-p" }],
       classContents: [],
     },
   },
@@ -60,8 +60,8 @@ async function access(
 ) {
   (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(booking);
   (prisma.user.findUnique as jest.Mock).mockResolvedValue({
-    consultantProfile: profileId ? { id: profileId } : null,
-    consulteeProfile: null,
+    expertProfile: profileId ? { id: profileId } : null,
+    learnerProfile: null,
   });
   (prisma.membership.findFirst as jest.Mock).mockResolvedValue(
     manager ? { role: "MANAGER", organization: { name: "LearnPro" } } : null,

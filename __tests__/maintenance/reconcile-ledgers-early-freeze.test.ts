@@ -9,7 +9,7 @@
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (_n: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 const programAssignmentFindMany = jest.fn(async (_a: unknown) => {
@@ -27,13 +27,13 @@ const db = {
       id: "rep_1",
       runAt: new Date(),
       durationMs: 0,
-      ok: false,
+      isBalanced: false,
     }),
     update: jest.fn(async (_a: unknown) => ({
       id: "rep_1",
       runAt: new Date(),
       durationMs: 0,
-      ok: false,
+      isBalanced: false,
     })),
   },
   billingAccount: {
@@ -83,7 +83,7 @@ describe("runReconcileLedgers onWalletDrift", () => {
     expect(db.ledgerReconciliationReport.update).toHaveBeenCalledWith({
       where: { id: "rep_1" },
       data: expect.objectContaining({
-        ok: false,
+        isBalanced: false,
         summary: expect.objectContaining({
           status: "FAILED",
           error: "cut off",

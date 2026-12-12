@@ -26,7 +26,6 @@ import type {
   ContractSupersessionReason,
   CoveredPlanType,
   FundingSource,
-  MemberRole,
   MemberStatus,
   OrgAuditCategory,
   OrgDirectoryType,
@@ -39,6 +38,7 @@ import type {
   ProgramStatus,
   ProgramType,
 } from "@prisma/client";
+import { OrgRole, Persona } from "@prisma/client";
 import { ORG_ROLE_RANK } from "@/lib/auth/role-ranks";
 import {
   hasOrgPermission,
@@ -120,7 +120,7 @@ export function orgStatusLabel(status: string): string {
 
 export const SESSION_TYPE_LABEL: Record<AppointmentsType, string> = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription session",
+  MENTORSHIP: "Subscription session",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial session",
@@ -130,7 +130,7 @@ export const COVERED_PLAN_TYPE_LABEL: Record<CoveredPlanType, string> = {
   CONSULTATION: "Consultation",
   CLASS: "Class",
   WEBINAR: "Webinar",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
 };
 
 export const ORG_AUDIT_CATEGORY_LABEL: Record<OrgAuditCategory, string> = {
@@ -242,20 +242,35 @@ export const PROGRAM_STATUS_TONE: Record<ProgramStatus, Tone> = {
   CANCELLED: "neutral",
 };
 
-// ───────────────────────────── MemberRole ─────────────────────────────
+// ───────────────────────────── OrgRole ─────────────────────────────
 
 // UI labels mirror the enum values 1:1 — one vocabulary across code,
 // logs, and user-facing copy. Avoids the "enum says MAINTAINER, UI says
 // Admin" mismatch that makes support tickets confusing.
-export const MEMBER_ROLE_LABEL: Record<MemberRole, string> = {
+export const MEMBER_ROLE_LABEL: Record<OrgRole, string> = {
   OWNER: "Owner",
   MAINTAINER: "Maintainer",
   BILLING_ADMIN: "Billing admin",
   MANAGER: "Manager",
+  SUPPORT: "Support",
+  MEMBER: "Member",
+};
+
+/** The persona words end users read, B2C and B2B alike. */
+export const PERSONA_LABEL: Record<Persona, string> = {
   EXPERT: "Expert",
   LEARNER: "Learner",
-  SUPPORT: "Support",
 };
+
+/** A membership as people read it: "Learner" for a MEMBER, else "Owner · Expert" or "Owner". */
+export function memberRoleLabel(
+  role: OrgRole,
+  persona: Persona | null,
+): string {
+  if (persona === null) return MEMBER_ROLE_LABEL[role];
+  if (role === "MEMBER") return PERSONA_LABEL[persona];
+  return `${MEMBER_ROLE_LABEL[role]} · ${PERSONA_LABEL[persona]}`;
+}
 
 /** The roles holding `surface`, as words ("Owner or Billing admin"), for who-can-act copy. */
 export function rolesHoldingLabel(surface: OrgSurface): string {
@@ -266,20 +281,24 @@ export function rolesHoldingLabel(surface: OrgSurface): string {
   return `${labels.slice(0, -1).join(", ")} or ${labels.at(-1)}`;
 }
 
-// Zod enum mirroring the prisma MemberRole enum; exported for callers that
-// need to narrow a string coming from the API / DB at a boundary where
-// typescript can't prove the type.
-export const MemberRoleSchema = z.enum([
-  "OWNER",
-  "MAINTAINER",
-  "BILLING_ADMIN",
-  "MANAGER",
-  "EXPERT",
-  "LEARNER",
-  "SUPPORT",
-]);
+// Derived from the Prisma enums, so a value added to the schema is accepted here.
+export const MemberRoleSchema = z.nativeEnum(OrgRole);
+export const PersonaSchema = z.nativeEnum(Persona);
 
-export const MEMBER_ROLE_DESCRIPTION: Record<MemberRole, string> = {
+/** MEMBER grants no management, so a MEMBER row or invitation names a persona. */
+export function memberHoldsPersona(v: {
+  role?: OrgRole;
+  persona?: Persona | null;
+}): boolean {
+  return v.role !== "MEMBER" || (v.persona !== null && v.persona !== undefined);
+}
+
+export const MEMBER_PERSONA_REQUIRED = {
+  message: "A Member takes part as an Expert or a Learner. Choose one.",
+  path: ["persona"],
+};
+
+export const MEMBER_ROLE_DESCRIPTION: Record<OrgRole, string> = {
   OWNER: "Full control: billing, members, settings, deletion.",
   // #1527 — descriptions follow lib/auth/org-permissions.ts.
   MAINTAINER:
@@ -295,10 +314,9 @@ export const MEMBER_ROLE_DESCRIPTION: Record<MemberRole, string> = {
     "Manages invoices, POs, payouts, rate cards, and outbound webhooks. No member or SSO changes.",
   MANAGER:
     "Day-to-day operations: appointments, the catalog and consent, with a read-only view of members and money.",
-  EXPERT: "Delivers services on behalf of the organization.",
-  LEARNER: "Consumes services through the organization's programs.",
   SUPPORT:
     "Sees appointments, members and support conversations to help members. No money figures.",
+  MEMBER: "No management rights. Takes part as an expert or a learner.",
 };
 
 // ───────────────────────────── MemberStatus ─────────────────────────────
@@ -337,9 +355,8 @@ export function expertVerificationLabel(isVerified: boolean): string {
 // updates all three.
 //
 // Why subsets?
-//   - Prisma's full `MemberRole` enum includes CONSULTANT and SUPPORT.
-//     Self-service wizards shouldn't let a founder pick those (CONSULTANT
-//     needs canHost=true and the apply flow; SUPPORT is an operator role).
+//   - Self-service wizards offer no SUPPORT (an operator role invited from
+//     the dashboard) and only the LEARNER persona (EXPERT needs canHost).
 //   - Prisma's full `FundingSource` enum includes PROJECT, which is v2
 //     (milestone workflow missing). Keeping it out of self-service keeps
 //     invalid states unrepresentable.
@@ -359,92 +376,57 @@ export const SELF_SERVICE_FUNDING_SOURCES =
   SelfServiceFundingSourceSchema.options;
 
 // Self-service onboarding (the org-creation wizard) for a sponsor-only org.
-// EXPERT is assigned only on canHost=true orgs (see
-// HostInvitableMemberRoleSchema below); SUPPORT is invited from the
-// dashboard's Members › Add people by an OWNER or MAINTAINER (#1527).
-// BILLING_ADMIN is included here so OWNERs can invite a finance lead
-// from the org-creation wizard onwards without leaving the dashboard.
+// A MEMBER invited here joins with the LEARNER persona; SUPPORT and the
+// EXPERT persona are offered from the dashboard's Members › Add people.
 export const SelfServiceMemberRoleSchema = z.enum([
   "OWNER",
   "MAINTAINER",
   "BILLING_ADMIN",
   "MANAGER",
-  "LEARNER",
+  "MEMBER",
 ]);
 export type SelfServiceMemberRole = z.infer<typeof SelfServiceMemberRoleSchema>;
 export const SELF_SERVICE_MEMBER_ROLES = SelfServiceMemberRoleSchema.options;
 
 /**
- * Role-floor for JIT (Just-In-Time) SSO auto-provisioning.
- *
- * When a user signs in via the org's IdP for the first time and no
- * Membership row exists yet, `lib/auth.ts:customSession` creates one
- * with `OrganizationSSOSettings.defaultRoleForAutoJoin`. Restricting
- * that field to `LEARNER` enforces principle-of-least-privilege:
- *
- *   - An attacker who somehow gets past the IdP (misconfigured Okta,
- *     IdP-issued unverified email, etc.) lands as LEARNER, not OWNER.
- *   - Org admins explicitly promote new members from `/dashboard/
- *     organization/<id>/members` after first signin — a deliberate
- *     audit-logged action.
- *
- * Previously, `SelfServiceMemberRoleSchema` was reused here, which
- * allowed `defaultRoleForAutoJoin = "OWNER"`. With SSO enabled, the
- * first SSO user became co-owner instantly. That's a catastrophic
- * privilege-grant; see audit Phase A.1.
- *
- * See `docs/enterprise/20-iam-and-security/01-sso-and-authentication.md#jit-default-role`.
+ * The persona an SSO just-in-time join takes; the role is always MEMBER.
+ * Restricted to LEARNER, the least privilege: an account that gets past a
+ * misconfigured IdP lands as a learner, and operators promote it afterwards.
  */
-export const JitDefaultRoleSchema = z.literal("LEARNER");
-
-// Host-invitable subset — adds EXPERT to the self-service set. Used by
-// the Members + Invitations dashboard surfaces and the matching server
-// schemas when the org has canHost=true. EXPERT carries the implicit
-// guarantee that the org has a payout account, so the canHost gate is
-// non-negotiable: a sponsor-only org assigning EXPERT would have no
-// settlement path for the consultant's earnings.
-export const HostInvitableMemberRoleSchema = z.enum([
-  "OWNER",
-  "MAINTAINER",
-  "BILLING_ADMIN",
-  "MANAGER",
-  "SUPPORT",
-  "LEARNER",
-  "EXPERT",
-]);
-export const HOST_INVITABLE_MEMBER_ROLES =
-  HostInvitableMemberRoleSchema.options;
+export const JitDefaultPersonaSchema = z.literal("LEARNER");
 
 /**
- * Returns the role list `viewerRole` can pick when inviting or re-roling on
- * the given org:
- *   - OWNER, MAINTAINER and BILLING_ADMIN only for an OWNER — the guard in
- *     lib/enterprise/membership-guards.ts refuses anyone else
- *     (ROLE_REQUIRES_OWNER, #789 / #1851 decision 6)
- *   - MANAGER and SUPPORT always
- *   - LEARNER only when canSponsor=true (sponsor-side; needs Contract/Program/Wallet
- *     to actually fund sessions — host-only orgs have no settlement path)
- *   - EXPERT only when canHost=true (host-side; needs payout account / RateCard)
- *
- * Mirrors the server-side gates (`LEARNER_REQUIRES_CANSPONSOR`,
- * `EXPERT_REQUIRES_CANHOST` and the OWNER-only roles) so the dropdown never
- * offers a role the server would refuse.
+ * The rungs `viewer` can grant when inviting or editing: OWNER, MAINTAINER
+ * and BILLING_ADMIN only for a holder of `members.role.grant.governance`
+ * (ROLE_REQUIRES_OWNER in lib/enterprise/membership-guards.ts); MANAGER,
+ * SUPPORT and MEMBER always.
  */
-export function getInvitableRoles(
-  viewerRole: MemberRole,
-  canSponsor: boolean,
-  canHost: boolean,
-): MemberRole[] {
-  const roles: MemberRole[] = hasOrgPermission(
-    viewerRole,
+export function getInvitableRoles(viewer: {
+  role: OrgRole;
+  persona: Persona | null;
+}): OrgRole[] {
+  const roles: OrgRole[] = hasOrgPermission(
+    viewer,
     "members.role.grant.governance",
   )
     ? ["OWNER", "MAINTAINER", "BILLING_ADMIN"]
     : [];
-  roles.push("MANAGER", "SUPPORT");
-  if (canSponsor) roles.push("LEARNER");
-  if (canHost) roles.push("EXPERT");
+  roles.push("MANAGER", "SUPPORT", "MEMBER");
   return roles;
+}
+
+/**
+ * The personas the org can give a member, mirroring the server gates
+ * (`LEARNER_REQUIRES_CANSPONSOR`, `EXPERT_REQUIRES_CANHOST`).
+ */
+export function getInvitablePersonas(
+  canSponsor: boolean,
+  canHost: boolean,
+): Persona[] {
+  const personas: Persona[] = [];
+  if (canHost) personas.push("EXPERT");
+  if (canSponsor) personas.push("LEARNER");
+  return personas;
 }
 
 /**
@@ -462,11 +444,11 @@ export function narrowFundingSource(
 
 /**
  * Narrow an untyped value to a self-service member role, falling back to
- * LEARNER if unrecognized.
+ * MEMBER if unrecognized.
  */
 export function narrowSelfServiceRole(
   v: unknown,
-  fallback: SelfServiceMemberRole = "LEARNER",
+  fallback: SelfServiceMemberRole = "MEMBER",
 ): SelfServiceMemberRole {
   const parsed = SelfServiceMemberRoleSchema.safeParse(v);
   return parsed.success ? parsed.data : fallback;
@@ -541,7 +523,7 @@ export function orgSizeBucketLabel(bucket: string): string {
 export interface FallbackOrgCandidate {
   organizationId: string;
   organizationSlug?: string | null;
-  role: MemberRole | string;
+  role: OrgRole | string;
 }
 
 /**
@@ -561,9 +543,9 @@ export function selectFallbackOrgMembership<T extends FallbackOrgCandidate>(
   let best = memberships[0];
   for (const candidate of memberships) {
     const rank =
-      ORG_ROLE_RANK[candidate.role as MemberRole] ?? Number.NEGATIVE_INFINITY;
+      ORG_ROLE_RANK[candidate.role as OrgRole] ?? Number.NEGATIVE_INFINITY;
     const bestRank =
-      ORG_ROLE_RANK[best.role as MemberRole] ?? Number.NEGATIVE_INFINITY;
+      ORG_ROLE_RANK[best.role as OrgRole] ?? Number.NEGATIVE_INFINITY;
     if (
       rank > bestRank ||
       (rank === bestRank &&

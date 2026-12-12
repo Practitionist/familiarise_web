@@ -42,7 +42,7 @@ const txStub = {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
   },
-  subscription: {
+  mentorship: {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
   },
@@ -65,7 +65,7 @@ const txStub = {
   },
   // #1766 — a subscription cancel stamps the undelivered earnings tranches in
   // the same transaction.
-  consultantEarnings: {
+  expertEarnings: {
     findMany: jest.fn().mockResolvedValue([]),
     updateMany: jest.fn().mockResolvedValue({ count: 0 }),
   },
@@ -76,7 +76,7 @@ const txStub = {
   refund: { findMany: jest.fn().mockResolvedValue([]) },
   // An expert-side cancel of a paid booking writes a reliability strike.
   systemEvent: { create: jest.fn().mockResolvedValue({}) },
-  streamRevocationRetry: createMockRevocationRetryTable(),
+  streamRevocationOutbox: createMockRevocationRetryTable(),
   // #1851 decision 2 — an act-for-org cancel writes the org's audit row.
   orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
   // transitionOccurrenceCompletion reads the from-status, then moves the cohort with
@@ -237,7 +237,7 @@ function consultationAppointment() {
     appointmentType: "CONSULTATION",
     organizationId: null,
     consultationId: "cons-1",
-    subscriptionId: null,
+    mentorshipId: null,
     cancellationPolicy: null,
     occurrences: [{ startsAt: new Date(Date.now() + 120 * HOUR) }],
     consultation: {
@@ -245,12 +245,12 @@ function consultationAppointment() {
       requestedById: CONSULTEE_PROFILE,
       consultationPlan: {
         title: "Strategy call",
-        consultantProfileId: CONSULTANT_PROFILE,
-        consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfileId: CONSULTANT_PROFILE,
+        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
       requestedBy: { user: { id: CONSULTEE_USER, name: "Ada" } },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   };
@@ -259,17 +259,17 @@ function consultationAppointment() {
 function subscriptionAppointment() {
   return {
     ...consultationAppointment(),
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     consultationId: null,
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
       requestedById: CONSULTEE_PROFILE,
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Monthly plan",
-        consultantProfileId: CONSULTANT_PROFILE,
-        consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfileId: CONSULTANT_PROFILE,
+        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
       requestedBy: { user: { id: CONSULTEE_USER, name: "Ada" } },
     },
@@ -328,7 +328,7 @@ function bookingRows(opts: {
     {
       id: APPT,
       cancellationPolicy: null,
-      payment: opts.noPayment
+      payments: opts.noPayment
         ? []
         : [
             {
@@ -341,11 +341,11 @@ function bookingRows(opts: {
             },
           ],
       occurrences: [...done, ...gone, ...unverified, ...live],
-      subscription: {
+      mentorship: {
         sessionsTotal:
           opts.sessionsTotal ??
           done.length + gone.length + unverified.length + live.length,
-        subscriptionPlan: { totalSessions: 0 },
+        mentorshipPlan: { totalSessions: 0 },
       },
     },
   ];
@@ -359,8 +359,8 @@ function sessionAs(role: "consultant" | "consultee" | "admin") {
         name: "Ops",
         role: "ADMIN",
         twoFactorEnabled: true,
-        consultantProfileId: null,
-        consulteeProfileId: null,
+        expertProfileId: null,
+        learnerProfileId: null,
       },
     };
   }
@@ -370,14 +370,14 @@ function sessionAs(role: "consultant" | "consultee" | "admin") {
         ? {
             id: CONSULTANT_USER,
             name: "Dr Who",
-            consultantProfileId: CONSULTANT_PROFILE,
-            consulteeProfileId: null,
+            expertProfileId: CONSULTANT_PROFILE,
+            learnerProfileId: null,
           }
         : {
             id: CONSULTEE_USER,
             name: "Ada",
-            consultantProfileId: null,
-            consulteeProfileId: CONSULTEE_PROFILE,
+            expertProfileId: null,
+            learnerProfileId: CONSULTEE_PROFILE,
           },
   };
 }
@@ -386,7 +386,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   txCommitted = false;
   txStub.consultation.updateMany.mockResolvedValue({ count: 1 });
-  txStub.subscription.updateMany.mockResolvedValue({ count: 1 });
+  txStub.mentorship.updateMany.mockResolvedValue({ count: 1 });
   txStub.appointmentOccurrence.findMany.mockResolvedValue([]);
   txStub.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([
     { id: "slot-1" },
@@ -877,8 +877,8 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       user: {
         id: "org-owner-1",
         name: "Org Owner",
-        consultantProfileId: null,
-        consulteeProfileId: null,
+        expertProfileId: null,
+        learnerProfileId: null,
       },
     });
     mockAppointmentFindUnique.mockResolvedValue(orgFundedAppointment());
@@ -887,7 +887,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       role: "OWNER",
     });
     // The org's money paid, which is the whole basis of the act-for-org right.
-    mockOrgFundingPayment.mockResolvedValue({ paymentMethod: "WALLET" });
+    mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "WALLET" }] });
     // Inside the final two hours: the buyer's own tier pays nothing here, while
     // the consultant tier would pay in full. The org admin must score as the
     // buyer they act for.
@@ -915,8 +915,8 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       user: {
         id: "org-expert-1",
         name: "Org Expert",
-        consultantProfileId: null,
-        consulteeProfileId: null,
+        expertProfileId: null,
+        learnerProfileId: null,
       },
     });
     mockAppointmentFindUnique.mockResolvedValue(orgFundedAppointment());
@@ -942,8 +942,8 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       user: {
         id: "org-owner-3",
         name: "Org Owner",
-        consultantProfileId: null,
-        consulteeProfileId: null,
+        expertProfileId: null,
+        learnerProfileId: null,
       },
     });
     mockAppointmentFindUnique.mockResolvedValue(orgFundedAppointment());
@@ -951,7 +951,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       status: "ACTIVE",
       role: "OWNER",
     });
-    mockOrgFundingPayment.mockResolvedValue({ paymentMethod: "CARD" });
+    mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "CARD" }] });
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120] }),
     );
@@ -968,8 +968,8 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       user: {
         id: "org-owner-2",
         name: "Pending Owner",
-        consultantProfileId: null,
-        consulteeProfileId: null,
+        expertProfileId: null,
+        learnerProfileId: null,
       },
     });
     mockAppointmentFindUnique.mockResolvedValue(orgFundedAppointment());
@@ -1148,7 +1148,7 @@ describe("the refund is bound to the click", () => {
     txStub.consultation.updateMany.mockResolvedValue({ count: 0 });
     mockConsultationFindUnique.mockResolvedValue({
       status: "CANCELLED",
-      cancelledBy: CONSULTEE_USER,
+      cancelledById: CONSULTEE_USER,
       cancelledAt: new Date(),
       cancellationReason: null,
     });

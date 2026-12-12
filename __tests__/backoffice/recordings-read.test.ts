@@ -59,10 +59,10 @@ const booking = {
   consultation: {
     consultationPlan: {
       title: "Career review",
-      consultantProfile: { user: person },
+      expertProfile: { user: person },
     },
   },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,
@@ -223,13 +223,7 @@ describe("readRecordings", () => {
     expect(mockRecordingCount).toHaveBeenCalledWith({
       where: recordingsWhere(filters, NOW),
     });
-    for (const column of [
-      "storagePath",
-      "recordingUrl",
-      "thumbnailUrl",
-      "previewClipUrl",
-      "previewClipStoragePath",
-    ]) {
+    for (const column of ["storagePath", "recordingUrl", "thumbnailUrl"]) {
       expect(args.select).not.toHaveProperty(column);
     }
   });
@@ -291,7 +285,7 @@ describe("readRecordings", () => {
       webinar: {
         webinarPlan: {
           title: "Systems",
-          consultantProfile: { user: { id: "u-w", name: "W", email: null } },
+          expertProfile: { user: { id: "u-w", name: "W", email: null } },
         },
       },
     };
@@ -300,8 +294,8 @@ describe("readRecordings", () => {
       appointmentType: "TRIAL",
       consultation: null,
       trial: {
-        subscriptionPlan: { title: "Coaching" },
-        consultantProfile: { user: { id: "u-t", name: "T", email: null } },
+        mentorshipPlan: { title: "Coaching" },
+        expertProfile: { user: { id: "u-t", name: "T", email: null } },
       },
     };
     mockRecordingFindMany.mockResolvedValue([

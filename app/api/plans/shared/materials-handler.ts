@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { reportSentryError } from "@/lib/observability/report";
@@ -31,7 +30,6 @@ import {
   parseJsonBody,
 } from "@/lib/documents/api-error";
 import { validateUploadFile } from "@/lib/documents/file-policy";
-import { getMaterialViewerUrl } from "@/lib/documents/urls";
 import {
   MaterialCommitSchema,
   MaterialFileSchema,
@@ -57,13 +55,15 @@ import {
   isUnerasedUser,
   lockUnerasedUserTx,
 } from "@/lib/compliance/erasure/live-owner";
+import { newId } from "@/lib/ids/new-id";
+import { isId } from "@/schemas/common/id";
 
 // Type definitions
 export interface PlanMaterialsConfig {
   planType: PlanType;
   planIdField: string;
   planModel:
-    "consultationPlan" | "subscriptionPlan" | "webinarPlan" | "classPlan";
+    "consultationPlan" | "mentorshipPlan" | "webinarPlan" | "classPlan";
 }
 
 /**
@@ -73,7 +73,7 @@ export interface PlanMaterialsConfig {
 interface OrgMaterialActor {
   organizationId: string;
   membershipId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   planType: PlanType;
   planId: string;
 }
@@ -88,7 +88,7 @@ type MaterialAccess =
 
 interface MaterialPlan {
   id: string;
-  consultantProfile: { id: string; userId: string } | null;
+  expertProfile: { id: string; userId: string } | null;
   organizationId: string | null;
 }
 
@@ -102,16 +102,16 @@ async function resolvePlanAccess(
   plan: MaterialPlan | null,
   planType: PlanType,
 ): Promise<MaterialAccess> {
-  if (!plan?.consultantProfile) {
+  if (!plan?.expertProfile) {
     return { allowed: false, error: "Plan not found" };
   }
   if (
-    plan.consultantProfile.userId === userId &&
+    plan.expertProfile.userId === userId &&
     (!plan.organizationId ||
       (await isActiveOrgExpert(
         prisma,
         plan.organizationId,
-        plan.consultantProfile.id,
+        plan.expertProfile.id,
       )))
   ) {
     return {
@@ -131,7 +131,7 @@ async function resolvePlanAccess(
         orgActor: {
           organizationId: plan.organizationId,
           membershipId: access.member.id,
-          consultantProfileId: plan.consultantProfile.id,
+          expertProfileId: plan.expertProfile.id,
           planType,
           planId: plan.id,
         },
@@ -146,7 +146,7 @@ async function resolvePlanAccess(
 
 const PLAN_SELECT = {
   id: true,
-  consultantProfile: { select: { id: true, userId: true } },
+  expertProfile: { select: { id: true, userId: true } },
   organizationId: true,
 } as const;
 
@@ -169,8 +169,8 @@ async function verifyMaterialManageAccess(
           select: PLAN_SELECT,
         });
         break;
-      case "subscriptionPlan":
-        plan = await prisma.subscriptionPlan.findFirst({
+      case "mentorshipPlan":
+        plan = await prisma.mentorshipPlan.findFirst({
           where: { id: planId },
           select: PLAN_SELECT,
         });
@@ -217,7 +217,7 @@ async function resolveMaterialRowAccess(
       storagePath: true,
       originalName: true,
       consultationPlan: { select: PLAN_SELECT },
-      subscriptionPlan: { select: PLAN_SELECT },
+      mentorshipPlan: { select: PLAN_SELECT },
       webinarPlan: { select: PLAN_SELECT },
       classPlan: { select: PLAN_SELECT },
     },
@@ -226,7 +226,7 @@ async function resolveMaterialRowAccess(
 
   const candidates: Array<[PlanType, MaterialPlan | null]> = [
     ["consultation", material.consultationPlan],
-    ["subscription", material.subscriptionPlan],
+    ["subscription", material.mentorshipPlan],
     ["webinar", material.webinarPlan],
     ["class", material.classPlan],
   ];
@@ -270,7 +270,7 @@ async function auditOrgMaterialChange(
   const expert = await tx.membership.findFirst({
     where: {
       organizationId: actor.organizationId,
-      consultantProfileId: actor.consultantProfileId,
+      expertProfileId: actor.expertProfileId,
     },
     select: { id: true },
   });
@@ -342,7 +342,8 @@ async function orgChangesForPlan(
     ...new Set(
       rows
         .map((r) => r.actorMembershipId)
-        .filter((id): id is string => id !== null),
+        // A platform admin's stub id is a label, not a membership.
+        .filter((id): id is string => id !== null && isId(id)),
     ),
   ];
   const actors = await prisma.membership.findMany({
@@ -370,8 +371,8 @@ async function lockPlanRowForUpdate(
 ): Promise<void> {
   if (planModel === "consultationPlan") {
     await tx.$executeRaw`SELECT 1 FROM "ConsultationPlan" WHERE id = ${planId} FOR UPDATE`;
-  } else if (planModel === "subscriptionPlan") {
-    await tx.$executeRaw`SELECT 1 FROM "SubscriptionPlan" WHERE id = ${planId} FOR UPDATE`;
+  } else if (planModel === "mentorshipPlan") {
+    await tx.$executeRaw`SELECT 1 FROM "MentorshipPlan" WHERE id = ${planId} FOR UPDATE`;
   } else if (planModel === "webinarPlan") {
     await tx.$executeRaw`SELECT 1 FROM "WebinarPlan" WHERE id = ${planId} FOR UPDATE`;
   } else {
@@ -404,8 +405,8 @@ const PLAN_MODEL: Record<
     planModel: "consultationPlan",
   },
   subscription: {
-    planIdField: "subscriptionPlanId",
-    planModel: "subscriptionPlan",
+    planIdField: "mentorshipPlanId",
+    planModel: "mentorshipPlan",
   },
   webinar: { planIdField: "webinarPlanId", planModel: "webinarPlan" },
   class: { planIdField: "classPlanId", planModel: "classPlan" },
@@ -860,7 +861,7 @@ export function handleUploadMaterial(
               where: inScope,
               _max: { order: true },
             });
-            const id = randomUUID();
+            const id = newId();
             const row = await tx.planMaterial.create({
               data: {
                 id,
@@ -868,7 +869,6 @@ export function handleUploadMaterial(
                 originalName: body.originalName,
                 fileSize: stored.fileSize,
                 mimeType: stored.mimeType,
-                fileUrl: getMaterialViewerUrl(id),
                 storagePath: stored.copy.key,
                 description: body.description || null,
                 order: (maxOrder._max.order ?? -1) + 1,
@@ -1129,7 +1129,6 @@ export function handleReplaceMaterial(
               fileSize: stored.fileSize,
               mimeType: stored.mimeType,
               isStorageMissing: false,
-              missingDetectedAt: null,
               ...moved,
             },
           });

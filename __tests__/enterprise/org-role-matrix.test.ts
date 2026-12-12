@@ -9,7 +9,7 @@
 
 import { readFileSync } from "fs";
 import { join } from "path";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 const mockRequireOrgAccess = jest.fn();
 const mockProgramFindFirst = jest.fn();
@@ -49,14 +49,13 @@ import {
 import { dataConsentHref } from "@/lib/dashboard/account-href";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
-const ROLES: MemberRole[] = [
+const ROLES: OrgRole[] = [
   "OWNER",
   "MAINTAINER",
   "BILLING_ADMIN",
   "MANAGER",
   "SUPPORT",
-  "EXPERT",
-  "LEARNER",
+  "MEMBER",
 ];
 const API = "app/api/organizations/[orgId]";
 
@@ -66,12 +65,11 @@ describe("org-details money redaction (P0-1)", () => {
     payoutAccount: { bankName: "HDFC", accountNumberLast4: "1234" },
   };
 
-  it.each<[MemberRole, boolean, boolean]>([
+  it.each<[OrgRole, boolean, boolean]>([
     ["OWNER", true, true],
     ["BILLING_ADMIN", true, true],
     ["SUPPORT", false, false],
-    ["EXPERT", false, false],
-    ["LEARNER", false, false],
+    ["MEMBER", false, false],
   ])("%s wallet=%s payout=%s", (role, wallet, payout) => {
     const out = redactOrgDetailsForRole(row, role);
     expect(out.billingAccount?.walletBalancePaise !== null).toBe(wallet);
@@ -93,7 +91,7 @@ describe("program roster is programs.read; everyone else sees own (P0-2)", () =>
     ]);
   });
 
-  it.each<MemberRole>(["EXPERT", "LEARNER", "SUPPORT"])(
+  it.each<OrgRole>(["MEMBER", "SUPPORT"])(
     "%s gets only their own rows, without spend",
     async (role) => {
       mockRequireOrgAccess.mockResolvedValue({
@@ -125,11 +123,11 @@ describe("audit category split (P0-6)", () => {
     expect(auditRowScope("MANAGER")).toHaveProperty("NOT");
     expect(auditRowScope("BILLING_ADMIN")).toHaveProperty("OR");
     expect(auditRowScope("OWNER")).toEqual({});
-    expect(auditRowScope("LEARNER")).toBeNull();
+    expect(auditRowScope("MEMBER")).toBeNull();
   });
 
   it("only a billing manager reads a draft invoice's generation row", () => {
-    const hidesDraft = (role: MemberRole) =>
+    const hidesDraft = (role: OrgRole) =>
       JSON.stringify(auditRowScope(role)).includes('"DRAFT"');
     expect(hidesDraft("MAINTAINER")).toBe(true);
     expect(hidesDraft("BILLING_ADMIN")).toBe(false);
@@ -186,24 +184,55 @@ describe("route guards read matrix keys, not ranks (P0-3, P0-4)", () => {
   });
 
   it("the Settings GET floor holds only for General and Billing contacts", () => {
-    for (const role of ["MANAGER", "SUPPORT", "EXPERT", "LEARNER"] as const) {
-      expect(hasOrgPermission(role, "settings.manage")).toBe(false);
-      expect(hasOrgPermission(role, "billing.manage")).toBe(false);
+    for (const role of ["MANAGER", "SUPPORT", "MEMBER"] as const) {
+      expect(hasOrgPermission({ role }, "settings.manage")).toBe(false);
+      expect(hasOrgPermission({ role }, "billing.manage")).toBe(false);
     }
   });
 
   it("BILLING_ADMIN is refused identity and org chat reads", () => {
-    expect(hasOrgPermission("BILLING_ADMIN", "identity.read")).toBe(false);
-    expect(hasOrgPermission("BILLING_ADMIN", "messaging.read")).toBe(false);
-    expect(hasOrgPermission("BILLING_ADMIN", "activity.read")).toBe(false);
+    expect(hasOrgPermission({ role: "BILLING_ADMIN" }, "identity.read")).toBe(
+      false,
+    );
+    expect(hasOrgPermission({ role: "BILLING_ADMIN" }, "messaging.read")).toBe(
+      false,
+    );
+    expect(hasOrgPermission({ role: "BILLING_ADMIN" }, "activity.read")).toBe(
+      false,
+    );
+  });
+});
+
+describe("the persona grants the member-facing surfaces, on any rung", () => {
+  it.each<[OrgRole, "EXPERT" | "LEARNER" | null, boolean, boolean]>([
+    ["MEMBER", "LEARNER", true, false],
+    ["MEMBER", "EXPERT", false, true],
+    ["OWNER", "LEARNER", true, false],
+    ["OWNER", "EXPERT", false, true],
+    ["OWNER", null, false, false],
+    ["MANAGER", null, false, false],
+  ])(
+    "%s with persona %s: myProgram=%s myArrangement=%s",
+    (role, persona, program, arrangement) => {
+      expect(hasOrgPermission({ role, persona }, "myProgram.read")).toBe(
+        program,
+      );
+      expect(hasOrgPermission({ role, persona }, "myArrangement.read")).toBe(
+        arrangement,
+      );
+    },
+  );
+
+  it("a holder read without its persona is refused the persona surfaces", () => {
+    expect(hasOrgPermission({ role: "MEMBER" }, "myProgram.read")).toBe(false);
   });
 });
 
 describe("role matrix decisions (#1527 decisions 1–8)", () => {
   it("MANAGER keeps read-only Billing but loses Payouts (decision 1)", () => {
-    expect(hasOrgPermission("MANAGER", "billing.read")).toBe(true);
-    expect(hasOrgPermission("MANAGER", "billing.manage")).toBe(false);
-    expect(hasOrgPermission("MANAGER", "payouts.read")).toBe(false);
+    expect(hasOrgPermission({ role: "MANAGER" }, "billing.read")).toBe(true);
+    expect(hasOrgPermission({ role: "MANAGER" }, "billing.manage")).toBe(false);
+    expect(hasOrgPermission({ role: "MANAGER" }, "payouts.read")).toBe(false);
     const out = redactOrgDetailsForRole(
       {
         billingAccount: { walletBalancePaise: 1, creditLimitPaise: 2 },
@@ -217,10 +246,14 @@ describe("role matrix decisions (#1527 decisions 1–8)", () => {
 
   it("every member reads the names-only directory; only operators the roster (decision 3)", () => {
     for (const role of ROLES) {
-      expect(hasOrgPermission(role, "members.directory")).toBe(true);
+      expect(hasOrgPermission({ role }, "members.directory")).toBe(true);
     }
-    expect(hasOrgPermission("EXPERT", "members.read")).toBe(false);
-    expect(hasOrgPermission("BILLING_ADMIN", "members.read")).toBe(false);
+    expect(
+      hasOrgPermission({ role: "MEMBER", persona: "EXPERT" }, "members.read"),
+    ).toBe(false);
+    expect(hasOrgPermission({ role: "BILLING_ADMIN" }, "members.read")).toBe(
+      false,
+    );
     const route = read(`${API}/members/directory/route.ts`);
     expect(route).toContain('permission: "members.directory"');
     expect(route).not.toContain("email: true");
@@ -285,13 +318,15 @@ describe("role matrix decisions (#1527 decisions 1–8)", () => {
       params,
     );
     expect(all.status).toBe(400);
-    expect(hasOrgPermission("MANAGER", "consent.requestWithdrawal")).toBe(true);
+    expect(
+      hasOrgPermission({ role: "MANAGER" }, "consent.requestWithdrawal"),
+    ).toBe(true);
   });
 
   it("a member reads + withdraws only their own consent (#1527 3c)", async () => {
     mockRequireOrgAccess.mockResolvedValue({
       session: { user: { id: "learner-user" } },
-      member: { id: "m-le", role: "LEARNER" },
+      member: { id: "m-le", role: "MEMBER", persona: "LEARNER" },
       org: { id: "o" },
     });
     const params = { params: Promise.resolve({ orgId: "o" }) };
@@ -303,24 +338,34 @@ describe("role matrix decisions (#1527 decisions 1–8)", () => {
       params,
     );
     expect(del.status).toBe(403);
-    expect(dataConsentHref({ consulteeProfileId: "c1" })).toBe(
+    expect(dataConsentHref({ learnerProfileId: "c1" })).toBe(
       "/dashboard/consultee/c1/settings/account#data-consent",
     );
   });
 
   it("non-owners are never offered OWNER; SUPPORT is invitable (P1-7)", () => {
-    expect(getInvitableRoles("MAINTAINER", true, true)).not.toContain("OWNER");
+    expect(
+      getInvitableRoles({ role: "MAINTAINER", persona: null }),
+    ).not.toContain("OWNER");
     // #1851 decision 6 — nor MAINTAINER or BILLING_ADMIN.
-    expect(getInvitableRoles("MAINTAINER", true, true)).not.toContain(
-      "BILLING_ADMIN",
+    expect(
+      getInvitableRoles({ role: "MAINTAINER", persona: null }),
+    ).not.toContain("BILLING_ADMIN");
+    expect(getInvitableRoles({ role: "MAINTAINER", persona: null })).toContain(
+      "SUPPORT",
     );
-    expect(getInvitableRoles("MAINTAINER", true, true)).toContain("SUPPORT");
-    expect(getInvitableRoles("OWNER", true, true)).toContain("OWNER");
+    expect(getInvitableRoles({ role: "OWNER", persona: null })).toContain(
+      "OWNER",
+    );
   });
 
   it("MAINTAINER manages branding, reads identity; secrets stay OWNER (decision 7)", () => {
-    expect(hasOrgPermission("MAINTAINER", "settings.manage")).toBe(true);
-    expect(hasOrgPermission("MAINTAINER", "identity.read")).toBe(true);
+    expect(hasOrgPermission({ role: "MAINTAINER" }, "settings.manage")).toBe(
+      true,
+    );
+    expect(hasOrgPermission({ role: "MAINTAINER" }, "identity.read")).toBe(
+      true,
+    );
     expect(read(`${API}/branding/[asset]/route.ts`)).toContain(
       'permission: "settings.manage"',
     );
@@ -328,13 +373,19 @@ describe("role matrix decisions (#1527 decisions 1–8)", () => {
     expect(ssoProviders.split("export async function POST")[1]).toContain(
       'permission: "identity.manage"',
     );
-    expect(hasOrgPermission("MAINTAINER", "identity.manage")).toBe(false);
+    expect(hasOrgPermission({ role: "MAINTAINER" }, "identity.manage")).toBe(
+      false,
+    );
   });
 
   it("MANAGER assigns seats; design stays GOVERNANCE (decision 8)", () => {
-    expect(hasOrgPermission("MANAGER", "programs.assign")).toBe(true);
-    expect(hasOrgPermission("MANAGER", "programs.manage")).toBe(false);
-    expect(hasOrgPermission("BILLING_ADMIN", "programs.assign")).toBe(false);
+    expect(hasOrgPermission({ role: "MANAGER" }, "programs.assign")).toBe(true);
+    expect(hasOrgPermission({ role: "MANAGER" }, "programs.manage")).toBe(
+      false,
+    );
+    expect(hasOrgPermission({ role: "BILLING_ADMIN" }, "programs.assign")).toBe(
+      false,
+    );
   });
 });
 

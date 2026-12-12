@@ -23,19 +23,19 @@ export async function ownOpenOrderHoldsForCheckout(
 ): Promise<{ creditsPaise: number; discountCodeIds: string[] }> {
   return prisma.$transaction(async (tx) => {
     let period: { startsAt: Date; endsAt: Date } | null = null;
-    if (input.appointmentType === "SUBSCRIPTION") {
-      const plan = await tx.subscriptionPlan.findUnique({
+    if (input.appointmentType === "MENTORSHIP") {
+      const plan = await tx.mentorshipPlan.findUnique({
         where: { id: input.planId },
         select: {
           id: true,
           sessionsPerWeek: true,
           durationInMonths: true,
-          consultantProfile: {
+          expertProfile: {
             select: { user: { select: { timezone: true } } },
           },
         },
       });
-      const consultee = await tx.consulteeProfile.findUnique({
+      const consultee = await tx.learnerProfile.findUnique({
         where: { userId },
         select: { id: true },
       });
@@ -44,10 +44,10 @@ export async function ownOpenOrderHoldsForCheckout(
         period = await resolveSubscriptionCheckoutPeriod(tx, {
           schedulingPeriodStartsAt: input.schedulingPeriodStartsAt,
           renewsSubscriptionId: input.renewsSubscriptionId,
-          consulteeProfileId: consultee.id,
+          learnerProfileId: consultee.id,
           plan,
           schedulingTimezone: resolveSchedulingTimezone(
-            plan.consultantProfile?.user?.timezone,
+            plan.expertProfile?.user?.timezone,
           ),
         });
       } catch (error) {

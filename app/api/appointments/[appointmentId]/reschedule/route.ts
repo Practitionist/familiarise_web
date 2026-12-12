@@ -139,8 +139,8 @@ function roleOf(
   isConsultee: boolean,
   isConsultant: boolean,
 ): RescheduleInitiatorRole | null {
-  if (isConsultee) return "CONSULTEE";
-  if (isConsultant) return "CONSULTANT";
+  if (isConsultee) return "LEARNER";
+  if (isConsultant) return "EXPERT";
   return null;
 }
 
@@ -284,12 +284,12 @@ async function requestReschedule(
       select: {
         organizationId: true,
         consultationId: true,
-        subscriptionId: true,
+        mentorshipId: true,
         consultation: {
           select: { consultationPlan: { select: { organizationId: true } } },
         },
-        subscription: {
-          select: { subscriptionPlan: { select: { organizationId: true } } },
+        mentorship: {
+          select: { mentorshipPlan: { select: { organizationId: true } } },
         },
         webinar: {
           select: { webinarPlan: { select: { organizationId: true } } },
@@ -298,7 +298,7 @@ async function requestReschedule(
           select: { classPlan: { select: { organizationId: true } } },
         },
         trial: {
-          select: { subscriptionPlan: { select: { organizationId: true } } },
+          select: { mentorshipPlan: { select: { organizationId: true } } },
         },
       },
     });
@@ -306,8 +306,8 @@ async function requestReschedule(
       orgScope?.webinar?.webinarPlan?.organizationId ??
       orgScope?.class?.classPlan?.organizationId ??
       orgScope?.consultation?.consultationPlan?.organizationId ??
-      orgScope?.subscription?.subscriptionPlan?.organizationId ??
-      orgScope?.trial?.subscriptionPlan?.organizationId ??
+      orgScope?.mentorship?.mentorshipPlan?.organizationId ??
+      orgScope?.trial?.mentorshipPlan?.organizationId ??
       null;
     const hostOrgMembership = hostOrgId
       ? await prisma.membership.findUnique({
@@ -327,7 +327,7 @@ async function requestReschedule(
     const isHostOrgOperator =
       hostOrgMembership?.status === "ACTIVE" &&
       hostOrgMembership.organization.status !== "DEACTIVATED" &&
-      hasOrgPermission(hostOrgMembership.role, "catalog.manage");
+      hasOrgPermission(hostOrgMembership, "catalog.manage");
     const fundingOrgActor = orgScope
       ? await resolveOrgActor(session.user.id, orgScope, "reschedule")
       : null;
@@ -351,17 +351,17 @@ async function requestReschedule(
                 include: {
                   consultationPlan: {
                     include: {
-                      consultantProfile: PROFILE_OWNER_SELECT,
+                      expertProfile: PROFILE_OWNER_SELECT,
                     },
                   },
                   requestedBy: true,
                 },
               },
-              subscription: {
+              mentorship: {
                 include: {
-                  subscriptionPlan: {
+                  mentorshipPlan: {
                     include: {
-                      consultantProfile: PROFILE_OWNER_SELECT,
+                      expertProfile: PROFILE_OWNER_SELECT,
                     },
                   },
                   requestedBy: true,
@@ -381,8 +381,8 @@ async function requestReschedule(
                 select: {
                   id: true,
                   status: true,
-                  consultantProfileId: true,
-                  consulteeProfileId: true,
+                  expertProfileId: true,
+                  learnerProfileId: true,
                 },
               },
             },
@@ -392,46 +392,46 @@ async function requestReschedule(
             throw new AppointmentNotFoundError("appointment", appointmentId);
           }
 
-          const consultantProfileId = session.user.consultantProfileId;
-          const consulteeProfileId = session.user.consulteeProfileId;
+          const consultantProfileId = session.user.expertProfileId;
+          const learnerProfileId = session.user.learnerProfileId;
 
           let isParticipant = false;
           let initiatorRole: RescheduleInitiatorRole | null = null;
 
           if (appointment.consultation) {
             const consultationConsultantId =
-              appointment.consultation.consultationPlan?.consultantProfileId;
+              appointment.consultation.consultationPlan?.expertProfileId;
             const isConsultant =
               (Boolean(consultantProfileId) &&
                 consultantProfileId === consultationConsultantId) ||
               isHostOrgOperator;
             const isConsultee =
-              Boolean(consulteeProfileId) &&
-              consulteeProfileId === appointment.consultation.requestedById;
+              Boolean(learnerProfileId) &&
+              learnerProfileId === appointment.consultation.requestedById;
             isParticipant = isConsultant || isConsultee;
             initiatorRole = roleOf(isConsultee, isConsultant);
-          } else if (appointment.subscription) {
+          } else if (appointment.mentorship) {
             const subscriptionConsultantId =
-              appointment.subscription.subscriptionPlan?.consultantProfileId;
+              appointment.mentorship.mentorshipPlan?.expertProfileId;
             const isConsultant =
               (Boolean(consultantProfileId) &&
                 consultantProfileId === subscriptionConsultantId) ||
               isHostOrgOperator;
             const isConsultee =
-              Boolean(consulteeProfileId) &&
-              consulteeProfileId === appointment.subscription.requestedById;
+              Boolean(learnerProfileId) &&
+              learnerProfileId === appointment.mentorship.requestedById;
             isParticipant = isConsultant || isConsultee;
             initiatorRole = roleOf(isConsultee, isConsultant);
           } else if (appointment.webinar) {
             const webinarConsultantId =
-              appointment.webinar.webinarPlan?.consultantProfileId;
+              appointment.webinar.webinarPlan?.expertProfileId;
             isParticipant =
               (Boolean(consultantProfileId) &&
                 consultantProfileId === webinarConsultantId) ||
               isHostOrgOperator;
           } else if (appointment.class) {
             const classConsultantId =
-              appointment.class.classPlan?.consultantProfileId;
+              appointment.class.classPlan?.expertProfileId;
             isParticipant =
               (Boolean(consultantProfileId) &&
                 consultantProfileId === classConsultantId) ||
@@ -441,10 +441,10 @@ async function requestReschedule(
             // answer the move or cancel the trial.
             const isConsultant =
               Boolean(consultantProfileId) &&
-              consultantProfileId === appointment.trial.consultantProfileId;
+              consultantProfileId === appointment.trial.expertProfileId;
             const isConsultee =
-              Boolean(consulteeProfileId) &&
-              consulteeProfileId === appointment.trial.consulteeProfileId;
+              Boolean(learnerProfileId) &&
+              learnerProfileId === appointment.trial.learnerProfileId;
             isParticipant = isConsultant || isConsultee;
             initiatorRole = roleOf(isConsultee, isConsultant);
             if (!initiatorRole) {
@@ -477,14 +477,14 @@ async function requestReschedule(
           const isOrgAdminActor =
             !isParticipant && !isPrivilegedUser && fundingOrgActor !== null;
           if (isOrgAdminActor) {
-            initiatorRole = "CONSULTEE";
+            initiatorRole = "LEARNER";
           }
 
           if (!isParticipant && !isPrivilegedUser && !isOrgAdminActor) {
             throw new RescheduleAuthorizationError();
           }
           if (
-            initiatorRole === "CONSULTEE" &&
+            initiatorRole === "LEARNER" &&
             !isOrgAdminActor &&
             !isPrivilegedUser &&
             actorSuspendedInFundingOrg
@@ -495,8 +495,8 @@ async function requestReschedule(
           // Derive type from DB instead of trusting query param
           const derivedType = appointment.consultation
             ? "CONSULTATION"
-            : appointment.subscription
-              ? "SUBSCRIPTION"
+            : appointment.mentorship
+              ? "MENTORSHIP"
               : appointment.webinar
                 ? "WEBINAR"
                 : appointment.class
@@ -556,7 +556,7 @@ async function requestReschedule(
             (releasableFrom as string[]).includes(s.completionStatus),
           );
           const isPerSessionReschedule =
-            derivedType === "SUBSCRIPTION" &&
+            derivedType === "MENTORSHIP" &&
             Boolean(slotIds && slotIds.length > 0);
           const slotsToReschedule = isPerSessionReschedule
             ? liveOccurrences.filter((s) => slotIds?.includes(s.id))
@@ -599,7 +599,7 @@ async function requestReschedule(
             !proposedSlots?.length ||
             (await bookingSettled(tx, {
               consultationId: appointment.consultation?.id,
-              subscriptionId: appointment.subscription?.id,
+              mentorshipId: appointment.mentorship?.id,
             }));
           if (
             proposedSlots?.some((s) =>
@@ -622,7 +622,7 @@ async function requestReschedule(
           // its start: its first proposed half-hour. A plan session is bound
           // by its plan week instead.
           if (
-            !appointment.subscription &&
+            !appointment.mentorship &&
             proposedSlots?.length &&
             isBeyondBookingHorizon(
               Math.min(...proposedSlots.map((s) => s.startsAt.getTime())),
@@ -637,17 +637,17 @@ async function requestReschedule(
 
           // A released batch is re-placed into one plan week, so a release
           // across two weeks is refused before any confirmed time moves.
-          const plan = appointment.subscription?.subscriptionPlan;
+          const plan = appointment.mentorship?.mentorshipPlan;
           if (
-            appointment.subscription &&
+            appointment.mentorship &&
             plan &&
             spansPlanWeeks(
               {
                 sessionsPerWeek: plan.sessionsPerWeek,
                 durationInMonths: plan.durationInMonths,
                 schedulingPeriodStartsAt:
-                  appointment.subscription.schedulingPeriodStartsAt,
-                schedulingTimezone: appointment.subscription.schedulingTimezone,
+                  appointment.mentorship.schedulingPeriodStartsAt,
+                schedulingTimezone: appointment.mentorship.schedulingTimezone,
               },
               slotsToReschedule.map((s) => s.startsAt),
             )
@@ -678,7 +678,7 @@ async function requestReschedule(
           // exactly what this release moved.
           const parentStatus =
             appointment.consultation?.status ??
-            appointment.subscription?.status ??
+            appointment.mentorship?.status ??
             appointment.trial?.status ??
             null;
           const parentMovable = isTrial
@@ -712,7 +712,7 @@ async function requestReschedule(
               role: initiatorRole,
             });
             if (trialCapReached(prior)) {
-              throw initiatorRole === "CONSULTANT"
+              throw initiatorRole === "EXPERT"
                 ? Object.assign(
                     new Error(expertRescheduleCapMessage("trial")),
                     { httpStatus: 409, code: "EXPERT_RESCHEDULE_CAP" },
@@ -730,7 +730,7 @@ async function requestReschedule(
               role: initiatorRole,
             });
             if (
-              initiatorRole === "CONSULTANT" &&
+              initiatorRole === "EXPERT" &&
               prior.total >= MAX_EXPERT_RESCHEDULES
             ) {
               throw Object.assign(
@@ -739,7 +739,7 @@ async function requestReschedule(
               );
             }
             if (
-              initiatorRole === "CONSULTEE" &&
+              initiatorRole === "LEARNER" &&
               consulteeCapReached(
                 prior,
                 slotsToReschedule.map((s) => s.ordinal),
@@ -825,17 +825,17 @@ async function requestReschedule(
             // A subscription tranche keeps the date its delivered cycle stamped.
             const pendingEarningsWhere = {
               status: "PENDING" as const,
-              holdUntil: { not: null, lt: rescheduledHoldUntil },
+              holdUntilAt: { not: null, lt: rescheduledHoldUntil },
               cycleOrdinal: null,
               payment: { appointmentId },
             };
-            await tx.consultantEarnings?.updateMany?.({
+            await tx.expertEarnings?.updateMany?.({
               where: pendingEarningsWhere,
-              data: { holdUntil: rescheduledHoldUntil },
+              data: { holdUntilAt: rescheduledHoldUntil },
             });
             await tx.organizationEarnings?.updateMany?.({
               where: pendingEarningsWhere,
-              data: { holdUntil: rescheduledHoldUntil },
+              data: { holdUntilAt: rescheduledHoldUntil },
             });
           }
 
@@ -864,7 +864,7 @@ async function requestReschedule(
                 data: { requestedAt: new Date() },
                 fromIn: [appointment.consultation.status],
               });
-            } else if (appointment.subscription) {
+            } else if (appointment.mentorship) {
               // #448 — a per-session reschedule leaves the subscription's
               // status alone (the sessions carry RESCHEDULED); only a
               // whole-plan release re-enters PENDING.
@@ -872,10 +872,10 @@ async function requestReschedule(
                 // #1583 A-P0-03 — a locking touch, not a count: the UPDATE
                 // holds the parent row lock until commit, so a lockless sweep
                 // cannot terminalise it between this check and the commit.
-                const live = await tx.subscription.updateMany({
+                const live = await tx.mentorship.updateMany({
                   where: {
-                    id: appointment.subscription.id,
-                    status: appointment.subscription.status,
+                    id: appointment.mentorship.id,
+                    status: appointment.mentorship.status,
                   },
                   data: { updatedAt: new Date() },
                 });
@@ -886,10 +886,10 @@ async function requestReschedule(
                 await transitionSubscriptionRequest(tx, {
                   ...auditMeta,
                   appointmentId,
-                  where: { id: appointment.subscription.id },
+                  where: { id: appointment.mentorship.id },
                   to: "PENDING",
                   data: { requestedAt: new Date() },
-                  fromIn: [appointment.subscription.status],
+                  fromIn: [appointment.mentorship.status],
                 });
               }
             }
@@ -1019,7 +1019,7 @@ async function requestReschedule(
             // The parent ids the post-commit proposal read needs; appointment is only in scope here.
             logContext: {
               consultationId: appointment.consultation?.id,
-              subscriptionId: appointment.subscription?.id,
+              mentorshipId: appointment.mentorship?.id,
               trialId: appointment.trial?.id,
             },
             rescheduleRequestId,
@@ -1092,10 +1092,10 @@ async function requestReschedule(
         : null;
       const proposalTarget =
         proposal ??
-        (result.logContext.subscriptionId
+        (result.logContext.mentorshipId
           ? {
               type: "subscription" as const,
-              id: result.logContext.subscriptionId,
+              id: result.logContext.mentorshipId,
             }
           : null);
 
@@ -1196,7 +1196,7 @@ async function requestReschedule(
               consultationPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -1206,12 +1206,12 @@ async function requestReschedule(
               },
             },
           },
-          subscription: {
+          mentorship: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -1223,15 +1223,15 @@ async function requestReschedule(
           },
           trial: {
             select: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
               },
-              consulteeProfile: {
+              learnerProfile: {
                 select: { userId: true, user: { select: { name: true } } },
               },
             },
@@ -1241,23 +1241,23 @@ async function requestReschedule(
 
       if (appointment) {
         const consultation = appointment.consultation;
-        const subscription = appointment.subscription;
+        const subscription = appointment.mentorship;
         const trial = appointment.trial;
 
         const plan =
           consultation?.consultationPlan ??
-          subscription?.subscriptionPlan ??
-          trial?.subscriptionPlan ??
+          subscription?.mentorshipPlan ??
+          trial?.mentorshipPlan ??
           null;
         const requestedBy =
           consultation?.requestedBy ??
           subscription?.requestedBy ??
-          trial?.consulteeProfile ??
+          trial?.learnerProfile ??
           null;
 
         const userIds: string[] = [];
-        if (plan?.consultantProfile?.userId) {
-          userIds.push(plan.consultantProfile.userId);
+        if (plan?.expertProfile?.userId) {
+          userIds.push(plan.expertProfile.userId);
         }
         if (requestedBy?.userId) {
           userIds.push(requestedBy.userId);
@@ -1270,10 +1270,10 @@ async function requestReschedule(
         );
 
         const appointmentType = consultation
-          ? "consultation"
+          ? "CONSULTATION"
           : trial
-            ? "trial"
-            : "subscription";
+            ? "TRIAL"
+            : "MENTORSHIP";
 
         // Earliest of the times asked for, while they are still on offer.
         const proposedAt =
@@ -1315,8 +1315,7 @@ async function requestReschedule(
                   ? { respondBy: result.proposalExpiresAt.toISOString() }
                   : {}),
                 appointmentType,
-                consultantName:
-                  plan?.consultantProfile?.user?.name ?? "Consultant",
+                consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
                 consulteeName: requestedBy?.user?.name ?? "Participant",
                 planTitle: planTitleOrSessionLabel(
                   plan?.title,

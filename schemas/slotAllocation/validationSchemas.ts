@@ -17,6 +17,7 @@
  */
 
 import { z } from "zod";
+import { isId } from "@/schemas/common/id";
 
 /**
  * The most 30-minute atoms one allocation can need: the largest plan the plan
@@ -58,13 +59,15 @@ export const slotStartsSchema = z
 export const allocationRequestSchema = z
   .object({
     isAuto: z.boolean({
-      required_error: "'isAuto' is required",
-      invalid_type_error: "'isAuto' must be a boolean (true/false)",
+      error: (issue) =>
+        issue.input === undefined
+          ? "'isAuto' is required"
+          : "'isAuto' must be a boolean (true/false)",
     }),
 
     useRequestedSlots: z
       .boolean({
-        invalid_type_error: "'useRequestedSlots' must be a boolean",
+        error: "'useRequestedSlots' must be a boolean",
       })
       .optional(),
 
@@ -73,7 +76,7 @@ export const allocationRequestSchema = z
     // reschedule/re-allocation flows omit it to keep replace semantics.
     initialAllocation: z
       .boolean({
-        invalid_type_error: "'initialAllocation' must be a boolean",
+        error: "'initialAllocation' must be a boolean",
       })
       .optional(),
 
@@ -81,7 +84,7 @@ export const allocationRequestSchema = z
     // expectedTentativeSlotCount is required so stale tabs are always caught.
     isReschedule: z
       .boolean({
-        invalid_type_error: "'isReschedule' must be a boolean",
+        error: "'isReschedule' must be a boolean",
       })
       .optional(),
 
@@ -89,7 +92,7 @@ export const allocationRequestSchema = z
     // live tentative slot count or the allocate returns 409.
     expectedTentativeSlotCount: z
       .number({
-        invalid_type_error: "'expectedTentativeSlotCount' must be a number",
+        error: "'expectedTentativeSlotCount' must be a number",
       })
       .int()
       .nonnegative()
@@ -103,7 +106,7 @@ export const allocationRequestSchema = z
     // consultee cannot wave away the consultant's schedule.
     override: z
       .boolean({
-        invalid_type_error: "'override' must be a boolean",
+        error: "'override' must be a boolean",
       })
       .optional(),
 
@@ -112,7 +115,7 @@ export const allocationRequestSchema = z
     // on the consultee's behalf, only after the shortfall has been shown.
     allowPartial: z
       .boolean({
-        invalid_type_error: "'allowPartial' must be a boolean",
+        error: "'allowPartial' must be a boolean",
       })
       .optional()
       .default(false),
@@ -123,7 +126,7 @@ export const allocationRequestSchema = z
     // the same reason as `allowPartial`.
     topUp: z
       .boolean({
-        invalid_type_error: "'topUp' must be a boolean",
+        error: "'topUp' must be a boolean",
       })
       .optional()
       .default(false),
@@ -177,36 +180,9 @@ export const validationRequestSchema = z.object({
   }),
 });
 
-/**
- * EVENT ID SCHEMA
- *
- * Used by: All API routes for validating URL path parameters
- *
- * Validates:
- * - ID is a valid UUID or CUID format
- *
- * UUID format: xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx
- * CUID format: cxxxxxxxxxxxxxxxxxxxxxxxxx
- *
- * COMPATIBILITY FIX:
- * Different Prisma models use different ID formats based on schema.prisma:
- * - UUID events: Consultation (@default(uuid()))
- * - CUID events: Subscription, Webinar, Class (all @default(cuid()))
- * - CUID plans: ConsultationPlan, SubscriptionPlan, WebinarPlan, ClassPlan
- *
- * Keep `isEventIdFormat` in sync — SSR timings gates and the allocate client
- * reuse that helper so a bad mock PK fails closed before the Zod 400 toast.
- */
-/** UUID format: 8-4-4-4-12 hexadecimal characters */
-const EVENT_ID_UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** CUIDv1 (Prisma <5): 'c' + 24 chars = 25 total; CUIDv2: letter + 23 = 24 */
-const EVENT_ID_CUID_RE = /^[a-z][a-z0-9]{23,24}$/;
-
-/** Same rule as `eventIdSchema`, for SSR/client guards without throwing. */
+/** An event or plan id in a URL path: the shared id rule from `schemas/common/id.ts`. */
 export function isEventIdFormat(id: string | null | undefined): boolean {
-  if (!id) return false;
-  return EVENT_ID_UUID_RE.test(id) || EVENT_ID_CUID_RE.test(id);
+  return !!id && isId(id);
 }
 
 export const EVENT_ID_INVALID_MESSAGE =
@@ -255,7 +231,7 @@ export const paginationSchema = z.object({
  * Output: "slots: Each slot must be a valid ISO datetime; isAuto: Required field"
  */
 export function formatZodError(error: z.ZodError): string {
-  return error.errors
+  return error.issues
     .map((err) => {
       const path = err.path.join(".");
       return path ? `${path}: ${err.message}` : err.message;

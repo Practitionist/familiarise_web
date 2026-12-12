@@ -35,7 +35,7 @@ export async function cancelOpenPayoutsForPayments(
   const consultantPayoutIds = [
     ...new Set(
       (
-        await tx.consultantEarnings.findMany({
+        await tx.expertEarnings.findMany({
           where: {
             ...ofPayments,
             status: EarningStatus.BATCHED,
@@ -50,7 +50,7 @@ export async function cancelOpenPayoutsForPayments(
   ];
   const consultant: string[] = [];
   for (const id of consultantPayoutIds) {
-    const { count } = await tx.consultantPayout.updateMany({
+    const { count } = await tx.expertPayout.updateMany({
       where: {
         id,
         status: { in: [...OPEN_PAYOUT_STATUSES] },
@@ -62,7 +62,7 @@ export async function cancelOpenPayoutsForPayments(
     if (count === 1) consultant.push(id);
   }
   if (consultant.length > 0) {
-    await tx.consultantEarnings.updateMany({
+    await tx.expertEarnings.updateMany({
       where: { payoutId: { in: consultant }, status: EarningStatus.BATCHED },
       data: { status: EarningStatus.READY, payoutId: null },
     });
@@ -112,7 +112,7 @@ export async function cancelOpenPayoutsForPayments(
   );
   const consultantLeft =
     consultantMissed.length > 0
-      ? await tx.consultantPayout.findMany({
+      ? await tx.expertPayout.findMany({
           where: {
             id: { in: consultantMissed },
             status: { in: [...OPEN_PAYOUT_STATUSES] },

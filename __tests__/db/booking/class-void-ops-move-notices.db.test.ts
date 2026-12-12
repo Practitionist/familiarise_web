@@ -89,7 +89,7 @@ async function exitNotices(appointmentId: string, userId: string) {
         recipients: { has: userId },
       },
     }),
-    prisma.failedEmail.count({
+    prisma.emailOutbox.count({
       where: {
         emailType: "CLASS_SESSION_EXIT_AVAILABLE",
         entityRef: `appointment:${appointmentId}`,

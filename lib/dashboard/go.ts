@@ -11,8 +11,8 @@ export type GoFacet = "expert" | "client" | "auto" | "library";
 
 export interface GoViewer {
   role: string | null | undefined;
-  consultantProfileId?: string | null;
-  consulteeProfileId?: string | null;
+  expertProfileId?: string | null;
+  learnerProfileId?: string | null;
   orgWorkspaceProfileId?: string | null;
   /** ACTIVE memberships (session). */
   organizationIds?: readonly string[];
@@ -62,14 +62,14 @@ function join(base: string, path: readonly string[]): string {
 }
 
 function expertHref(viewer: GoViewer, path: readonly string[]): string | null {
-  return viewer.consultantProfileId
-    ? join(`/dashboard/consultant/${viewer.consultantProfileId}`, path)
+  return viewer.expertProfileId
+    ? join(`/dashboard/consultant/${viewer.expertProfileId}`, path)
     : null;
 }
 
 function clientHref(viewer: GoViewer, path: readonly string[]): string | null {
-  return viewer.consulteeProfileId
-    ? join(`/dashboard/consultee/${viewer.consulteeProfileId}`, path)
+  return viewer.learnerProfileId
+    ? join(`/dashboard/consultee/${viewer.learnerProfileId}`, path)
     : null;
 }
 
@@ -87,10 +87,10 @@ const EXPERT_ONLY = new Set([
 ]);
 const CLIENT_ONLY = new Set(["payments"]);
 
-/** The role's own side first, then whichever personal tree exists. */
-function roleFirst(viewer: GoViewer, path: readonly string[]): string | null {
+/** The workspace for its own pages, else expert before learner (the personasOf() order). */
+function homeFirst(viewer: GoViewer, path: readonly string[]): string | null {
   if (
-    viewer.role === "ORG_WORKSPACE" &&
+    viewer.role === "ORG_OPERATOR" &&
     viewer.orgWorkspaceProfileId &&
     (!path[0] ||
       ["home", "support", "settings", "activity", "billing"].includes(path[0]))
@@ -106,9 +106,6 @@ function roleFirst(viewer: GoViewer, path: readonly string[]): string | null {
   }
   if (EXPERT_ONLY.has(path[0] ?? "")) return expertHref(viewer, path);
   if (CLIENT_ONLY.has(path[0] ?? "")) return clientHref(viewer, path);
-  if (viewer.role === "CONSULTEE") {
-    return clientHref(viewer, path) ?? expertHref(viewer, path);
-  }
   return expertHref(viewer, path) ?? clientHref(viewer, path);
 }
 
@@ -125,7 +122,7 @@ export function resolveGoHref(
   if (facet === "client") return clientHref(viewer, path) ?? GO_FALLBACK;
   if (facet === "library") {
     return path.length === 0
-      ? (roleFirst(viewer, ["library"]) ?? GO_FALLBACK)
+      ? (homeFirst(viewer, ["library"]) ?? GO_FALLBACK)
       : GO_FALLBACK;
   }
   if (facet !== "auto") return GO_FALLBACK;
@@ -145,5 +142,5 @@ export function resolveGoHref(
       return `/dashboard/organization/${orgId}/appointments/${appointmentId}`;
     }
   }
-  return roleFirst(viewer, path) ?? GO_FALLBACK;
+  return homeFirst(viewer, path) ?? GO_FALLBACK;
 }

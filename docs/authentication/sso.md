@@ -5,7 +5,7 @@
 | Status        | Live                                                                                                                                                                                  |
 | Audience      | Engineers, ADMINs, enterprise support                                                                                                                                                 |
 | Last reviewed | 2026-10-10                                                                                                                                                                            |
-| Versions      | `better-auth` 1.7.14, `@better-auth/sso` 1.7.14                                                                                                                                       |
+| Versions      | `better-auth` 1.7.30, `@better-auth/sso` 1.7.30                                                                                                                                       |
 | Source        | `lib/sso/*`, `lib/prisma-sso-secret-extension.ts`, `app/api/organizations/[orgId]/sso/**`, `app/api/admin/organizations/[orgId]/sso-providers/**`, `scripts/rotate-sso-secret-key.ts` |
 
 An organization can route its users' sign-in through its own identity provider
@@ -142,7 +142,7 @@ sequenceDiagram
    It writes the typed `Membership`, after the org-status and seat-cap gates,
    in a Serializable transaction. A PENDING, unexpired `Invitation` for the
    email and org supplies the role, and is CAS-marked ACCEPTED in the same
-   transaction. Otherwise the role is `defaultRoleForAutoJoin` (LEARNER). Any
+   transaction. Otherwise the role is `defaultPersonaForAutoJoin` (LEARNER). Any
    existing membership row, REMOVED and SUSPENDED included, is left alone.
 6. **Proof** (`lib/sso/provider-proof.ts`). When the signed-in user is an
    ACTIVE OWNER of the provider's org, the provider gets `provenAt` and

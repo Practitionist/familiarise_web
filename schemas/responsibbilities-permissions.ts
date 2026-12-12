@@ -2,11 +2,13 @@ import { z } from "zod";
 
 export const ResponsibilitiesAndPermissionsSchema = z.object({
   departments: z.record(
+    z.string(),
     z.object({
       positions: z.record(
+        z.string(),
         z.object({
-          responsibilities: z.record(z.array(z.string())),
-          permissions: z.record(z.array(z.string())),
+          responsibilities: z.record(z.string(), z.array(z.string())),
+          permissions: z.record(z.string(), z.array(z.string())),
         }),
       ),
     }),

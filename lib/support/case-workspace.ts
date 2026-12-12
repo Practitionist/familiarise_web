@@ -22,6 +22,7 @@ import { ticketTopic } from "./case-topic";
 import { effectiveResolutionDueAt, slaStateOf } from "./sla";
 import { readableCaseEvent } from "./case-event-copy";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 export const TIMELINE_LIMIT = 200;
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
@@ -36,20 +37,20 @@ const BOOKING_SELECT = {
       consultationPlan: {
         select: {
           title: true,
-          consultantProfile: { select: { user: { select: { name: true } } } },
+          expertProfile: { select: { user: { select: { name: true } } } },
         },
       },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       status: true,
       bookingSource: true,
       requestedBy: { select: { user: { select: { name: true } } } },
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
-          consultantProfile: { select: { user: { select: { name: true } } } },
+          expertProfile: { select: { user: { select: { name: true } } } },
         },
       },
     },
@@ -57,11 +58,11 @@ const BOOKING_SELECT = {
   trial: {
     select: {
       status: true,
-      consulteeProfile: { select: { user: { select: { name: true } } } },
-      subscriptionPlan: {
+      learnerProfile: { select: { user: { select: { name: true } } } },
+      mentorshipPlan: {
         select: {
           title: true,
-          consultantProfile: { select: { user: { select: { name: true } } } },
+          expertProfile: { select: { user: { select: { name: true } } } },
         },
       },
     },
@@ -72,7 +73,7 @@ const BOOKING_SELECT = {
       webinarPlan: {
         select: {
           title: true,
-          consultantProfile: { select: { user: { select: { name: true } } } },
+          expertProfile: { select: { user: { select: { name: true } } } },
         },
       },
     },
@@ -83,7 +84,7 @@ const BOOKING_SELECT = {
       classPlan: {
         select: {
           title: true,
-          consultantProfile: { select: { user: { select: { name: true } } } },
+          expertProfile: { select: { user: { select: { name: true } } } },
         },
       },
     },
@@ -117,12 +118,12 @@ export async function readCaseBooking(
       _count: { select: PARKED_SESSIONS_COUNT },
       // The requester's own seat: a removed or departed attendee's booking is not the event's.
       participants: {
-        where: { userId: requester.id, role: "CONSULTEE" },
+        where: { userId: requester.id, role: "LEARNER" },
         select: { status: true },
         take: 1,
       },
       // The requester's own payment on a class or webinar; any payment on a 1:1.
-      payment: {
+      payments: {
         where: {
           deletedAt: null,
           OR: [
@@ -134,7 +135,6 @@ export async function readCaseBooking(
           paymentStatus: true,
           expiresAt: true,
           amountPaise: true,
-          currency: true,
           // Landed refunds only, as the lists read them.
           refunds: {
             where: { status: "SUCCEEDED", deletedAt: null },
@@ -167,16 +167,16 @@ export async function readCaseBooking(
   // A lapsed open move reads as the original, as the lists restore it.
   const a = withLapsedMoveRestored(stored);
   const expert =
-    a.consultation?.consultationPlan.consultantProfile?.user?.name ??
-    a.subscription?.subscriptionPlan.consultantProfile?.user?.name ??
-    a.trial?.subscriptionPlan.consultantProfile?.user?.name ??
-    a.webinar?.webinarPlan.consultantProfile?.user?.name ??
-    a.class?.classPlan.consultantProfile?.user?.name ??
+    a.consultation?.consultationPlan.expertProfile?.user?.name ??
+    a.mentorship?.mentorshipPlan.expertProfile?.user?.name ??
+    a.trial?.mentorshipPlan.expertProfile?.user?.name ??
+    a.webinar?.webinarPlan.expertProfile?.user?.name ??
+    a.class?.classPlan.expertProfile?.user?.name ??
     null;
   const learner =
     a.consultation?.requestedBy.user?.name ??
-    a.subscription?.requestedBy.user?.name ??
-    a.trial?.consulteeProfile.user?.name ??
+    a.mentorship?.requestedBy.user?.name ??
+    a.trial?.learnerProfile.user?.name ??
     (a.class || a.webinar ? requesterName : null);
   return {
     appointmentId: a.id,
@@ -188,7 +188,7 @@ export async function readCaseBooking(
     lastStartsAt: iso(a.occurrences.at(-1)?.startsAt),
     status:
       a.consultation?.status ??
-      a.subscription?.status ??
+      a.mentorship?.status ??
       a.trial?.status ??
       a.class?.status ??
       a.webinar?.status ??
@@ -206,12 +206,11 @@ function caseStatusFacts(
   a: {
     id: string;
     consultation: { bookingSource: string } | null;
-    subscription: { bookingSource: string } | null;
-    payment: {
+    mentorship: { bookingSource: string } | null;
+    payments: {
       paymentStatus: string;
       expiresAt: Date | null;
       amountPaise: number;
-      currency: string;
       refunds: { amountPaise: number; updatedAt: Date }[];
     }[];
     rescheduleRequests: OpenRescheduleProposal[];
@@ -222,7 +221,7 @@ function caseStatusFacts(
   const r = facts.reschedule;
   return {
     source:
-      a.consultation?.bookingSource ?? a.subscription?.bookingSource ?? null,
+      a.consultation?.bookingSource ?? a.mentorship?.bookingSource ?? null,
     // Payment state is payments.read only; without it the status derives from the rest.
     ...(showPayment
       ? {
@@ -262,7 +261,6 @@ export async function readPayment(
     select: {
       id: true,
       amountPaise: true,
-      currency: true,
       paymentStatus: true,
       createdAt: true,
       paymentIntent: true,
@@ -272,7 +270,7 @@ export async function readPayment(
     ? {
         id: p.id,
         amountPaise: Number(p.amountPaise),
-        currency: p.currency,
+        currency: SETTLEMENT_CURRENCY,
         status: p.paymentStatus,
         createdAt: p.createdAt.toISOString(),
         rail: fundingRailForIntent(p.paymentIntent),

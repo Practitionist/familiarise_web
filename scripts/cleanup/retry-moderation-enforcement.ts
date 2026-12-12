@@ -44,6 +44,16 @@ import {
   publicProfileFacts,
 } from "@/lib/profiles/public-profile";
 import { nextRetryAt } from "@/lib/retry/backoff";
+import { OUTBOX_DRAINABLE } from "@/lib/outbox/status";
+import { removeErasedAccount } from "@/lib/compliance/erasure/account-removal";
+import {
+  completeErasureRequestIfSettled,
+  SETTLED_ERASURE_WHERE,
+} from "@/lib/compliance/erasure/request-completion";
+import {
+  recordVendorStep,
+  type VendorStepOutcome,
+} from "@/lib/compliance/erasure/vendor-step";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import {
   startDeadlineShare,
@@ -105,8 +115,14 @@ const runFailures = createRunFailureReporter("moderation");
 
 const MAX_ATTEMPTS = REVOCATION_ATTEMPT_CAP;
 
+/** A claimed vendor erasure is not due again until a whole half-hourly run has passed it by. */
+const VENDOR_CLAIM_MS = 45 * 60_000;
+
 /** A seat or refund revocation is not started with less than this left before the run deadline. */
 const MIN_SEAT_REVOCATION_SLICE_MS = 5_000;
+
+/** How long the first Stream drain may start rows before the oldest vendor step gets its turn. */
+const FIRST_STREAM_SLICE_MS = 7_000;
 
 const RETRYABLE_ACTIONS: ModerationActionType[] = [
   "USER_BANNED",
@@ -146,9 +162,9 @@ const failedEnforcementWhere = (
 /** Owed revocations due now; a capped kind past the attempt budget already wrote its give-up. */
 function streamRevocationDueWhere(
   now: Date,
-): Prisma.StreamRevocationRetryWhereInput {
+): Prisma.StreamRevocationOutboxWhereInput {
   return {
-    status: { in: ["PENDING", "FAILED"] },
+    status: { in: [...OUTBOX_DRAINABLE] },
     AND: [
       {
         OR: [
@@ -161,15 +177,17 @@ function streamRevocationDueWhere(
   };
 }
 
-function vendorErasureDueWhere(now: Date): Prisma.VendorErasureRetryWhereInput {
+function vendorErasureDueWhere(
+  now: Date,
+): Prisma.VendorErasureOutboxWhereInput {
   return {
-    status: { in: ["PENDING", "FAILED"] },
+    status: { in: [...OUTBOX_DRAINABLE] },
     attempts: { lt: MAX_ATTEMPTS },
     OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
   };
 }
 
-/** Ticker idle probe: a failed enforcement, an owed revocation or a vendor erasure due now. */
+/** Ticker idle probe: a failed enforcement, an owed revocation, a vendor erasure due now, or an erasure request left to complete. */
 export async function hasModerationRetryWork(
   db: PrismaLike,
   now: Date,
@@ -182,17 +200,23 @@ export async function hasModerationRetryWork(
   });
   if (action) return true;
   if (outOfTime()) return true;
-  const revocation = await db.streamRevocationRetry.findFirst({
+  const revocation = await db.streamRevocationOutbox.findFirst({
     where: streamRevocationDueWhere(now),
     select: { id: true },
   });
   if (revocation) return true;
   if (outOfTime()) return true;
-  const erasure = await db.vendorErasureRetry.findFirst({
+  const erasure = await db.vendorErasureOutbox.findFirst({
     where: vendorErasureDueWhere(now),
     select: { id: true },
   });
-  return erasure !== null;
+  if (erasure) return true;
+  if (outOfTime()) return true;
+  const settled = await db.erasureRequest.findFirst({
+    where: SETTLED_ERASURE_WHERE,
+    select: { id: true },
+  });
+  return settled !== null;
 }
 
 type ActionRow = {
@@ -272,7 +296,7 @@ export async function retryModerationEnforcement(
   // Flush inside the lock: a call refused by the lock never flushes the
   // running sweep's failures.
   return withCronLock(
-    "retry-moderation-enforcement",
+    "drain-vendor-revocations",
     { failMode: "closed" },
     async () => {
       try {
@@ -335,46 +359,83 @@ async function retryModerationEnforcementUnlocked(
     ACTION_ROWS_START_SHARE,
     runStartedAt,
   );
-  for (const row of rows) {
-    // An unstarted row stays failed and due; the drains below still get their start window.
-    if (rowsOutOfTime()) break;
-    const summary = summaryOf(row);
-    const budget = { maxAttempts, giveUpOlderThan, outOfTime: rowsOutOfTime };
-    if (summary.stream === "failed")
-      await retryOne(row, summary, budget, result);
-    if (summary.collaboratorRevocation === "failed") {
-      await retryCollaboratorRevocation(row, summary, budget, result);
-    }
-    if (summary.unpaidSales === "failed") {
-      await retryUnpaidSalesEnding(row, summary, budget, result);
-    }
-  }
-
-  // The erasure scrub records the Stream revocations and vendor
-  // erasures it could not land; there is no erasure sweep of its own, so this
-  // one drains them.
+  const runDeadlineMs = runStartedAt + SWEEP_START_DEADLINE_MS;
   const settledRequestIds = new Set<string>();
-  const { isStreamConfigured } = await import("@/lib/stream-client");
-  const streamReady = isStreamConfigured();
-  if (streamReady) {
-    await drainErasureRevocations(
-      result,
-      limit,
-      settledRequestIds,
-      runStartedAt + SWEEP_START_DEADLINE_MS,
+  // One drain's failure is reported once a run and leaves the others their turn.
+  const attempt = async (drain: string, work: () => Promise<void>) => {
+    try {
+      await work();
+    } catch (error) {
+      result.errors.push(`${drain}: ${errMsg(error)}`);
+      runFailures.add("drain-failed", error, { drain });
+    }
+  };
+  const drainStream = (startUntilMs: number) =>
+    attempt("Stream revocations", () =>
+      drainErasureRevocations(
+        result,
+        limit,
+        settledRequestIds,
+        runDeadlineMs,
+        startUntilMs,
+      ),
     );
-  } else {
-    result.streamUnconfigured += await prisma.streamRevocationRetry.count({
-      where: streamRevocationDueWhere(new Date()),
+  const drainVendors = (
+    steps: Awaited<ReturnType<typeof dueVendorErasureSteps>>,
+    startUntilMs: number,
+  ) =>
+    drainVendorErasureRetries(steps, result, settledRequestIds, startUntilMs);
+
+  // One thing at a time: on a one-connection pool, work run side by side times out waiting.
+  try {
+    await attempt("moderation actions", async () => {
+      for (const row of rows) {
+        // An unstarted row stays failed and due; the drains below still get their start window.
+        if (rowsOutOfTime()) break;
+        const summary = summaryOf(row);
+        const budget = {
+          maxAttempts,
+          giveUpOlderThan,
+          outOfTime: rowsOutOfTime,
+        };
+        if (summary.stream === "failed")
+          await retryOne(row, summary, budget, result);
+        if (summary.collaboratorRevocation === "failed") {
+          await retryCollaboratorRevocation(row, summary, budget, result);
+        }
+        if (summary.unpaidSales === "failed") {
+          await retryUnpaidSalesEnding(row, summary, budget, result);
+        }
+      }
     });
+
+    // The erasure scrub records the Stream revocations and vendor erasures it could not land;
+    // there is no erasure sweep of its own, so this one drains them.
+    const { isStreamConfigured } = await import("@/lib/stream-client");
+    const streamReady = isStreamConfigured();
+    // Revocations first, so a slow file deletion cannot hold one up; then the oldest vendor
+    // step whatever is left of the run, so a busy Stream queue cannot hold that up.
+    if (streamReady) await drainStream(Date.now() + FIRST_STREAM_SLICE_MS);
+    let vendorSteps: Awaited<ReturnType<typeof dueVendorErasureSteps>> = [];
+    await attempt("vendor steps", async () => {
+      vendorSteps = await dueVendorErasureSteps(result, limit, streamReady);
+      await drainVendors(vendorSteps.slice(0, 1), Number.POSITIVE_INFINITY);
+    });
+    if (streamReady) {
+      await drainStream(runDeadlineMs);
+    } else {
+      await attempt("Stream revocations", async () => {
+        result.streamUnconfigured += await prisma.streamRevocationOutbox.count({
+          where: streamRevocationDueWhere(new Date()),
+        });
+      });
+    }
+    await attempt("vendor steps", () =>
+      drainVendors(vendorSteps.slice(1), runDeadlineMs),
+    );
+  } finally {
+    await finalizeCompletedErasureRequests(settledRequestIds, limit);
   }
-  await drainVendorErasureRetries(
-    result,
-    limit,
-    settledRequestIds,
-    streamReady,
-  );
-  await finalizeCompletedErasureRequests(settledRequestIds);
   if (result.streamUnconfigured > 0) await reportStreamUnconfigured(result);
 
   // #1270 review — a sweep that left enforcement unlanded did not succeed.
@@ -393,14 +454,14 @@ async function reportStreamUnconfigured(
   console.warn(
     JSON.stringify({
       event: "cron.config-skip",
-      job: "retry-moderation-enforcement",
+      job: "drain-vendor-revocations",
       skipped: "Stream not configured",
       rows: result.streamUnconfigured,
     }),
   );
   await reportStandingFinding(
     {
-      key: "retry-moderation-enforcement:stream-unconfigured",
+      key: "drain-vendor-revocations:stream-unconfigured",
       ids: ["stream-keys"],
       message: "Stream not configured: owed Stream revocations stay pending",
     },
@@ -418,7 +479,7 @@ async function executeErasureRevocationRow(
   row: {
     planType: string | null;
     planId: string;
-    erasureRequest: { userId: string };
+    userId: string;
   },
   deps: {
     principalPrefix: string;
@@ -432,7 +493,7 @@ async function executeErasureRevocationRow(
 ): Promise<string | null> {
   if (row.planId.startsWith(deps.principalPrefix)) {
     try {
-      await deps.eraseStreamPrincipalFootprint(row.erasureRequest.userId);
+      await deps.eraseStreamPrincipalFootprint(row.userId);
       return null;
     } catch (error_) {
       return errMsg(error_);
@@ -443,7 +504,7 @@ async function executeErasureRevocationRow(
   try {
     return await deps.driveCollaboratorRevocation(
       { planType, planId: row.planId },
-      row.erasureRequest.userId,
+      row.userId,
       Number.POSITIVE_INFINITY,
     );
   } catch (error_) {
@@ -451,88 +512,131 @@ async function executeErasureRevocationRow(
   }
 }
 
-async function recordErasureOutboxOutcome(params: {
-  delegate: {
-    update: (args: {
-      where: { id: string };
-      data: Record<string, unknown>;
-    }) => Promise<unknown>;
-  };
-  row: { id: string; attempts: number; erasureRequestId: string | null };
-  error: string | null;
+/** How one attempt at an owed Stream revocation or vendor step was recorded. */
+type RecordedAttempt = {
+  rowId: string;
+  erasureRequestId: string | null;
   errorLabel: string;
-  now: Date;
-  result: ModerationRetryResult;
-  settledRequestIds: Set<string>;
-  recovered?: "erasureRevocationsRecovered" | "accessRevocationsRecovered";
-  /** Access rows only: the `nextRetryAt` read with the row, which every re-arm replaces. */
-  generation?: { nextRetryAt: Date | null };
-  /** Past the cap the row retries daily instead of giving up. */
-  uncapped?: boolean;
-}): Promise<void> {
-  const { delegate, row, error, errorLabel, now, result, settledRequestIds } =
-    params;
-  const recovered = params.recovered ?? "erasureRevocationsRecovered";
-  const attempts = row.attempts + 1;
+  error: string | null;
+  attempts: number;
+  gaveUp: boolean;
+  recovered: "erasureRevocationsRecovered" | "accessRevocationsRecovered";
+};
+
+/** Counts a recorded attempt into the run's result and its give-up reports. */
+function countRecordedAttempt(
+  attempt: RecordedAttempt,
+  result: ModerationRetryResult,
+  settledRequestIds: Set<string>,
+): void {
+  const { rowId, error, errorLabel, attempts } = attempt;
+  if (!error) {
+    result[attempt.recovered]++;
+    if (attempt.erasureRequestId) {
+      settledRequestIds.add(attempt.erasureRequestId);
+    }
+    return;
+  }
+  if (attempt.gaveUp) {
+    result.gaveUp++;
+    runFailures.add(
+      "erasure-retry-gave-up",
+      new Error(`${errorLabel} retry gave up`),
+      { rowId, attempts, lastError: error },
+      { level: "error" },
+    );
+  } else {
+    result.stillFailing++;
+    if (attempts === MAX_ATTEMPTS) {
+      runFailures.add(
+        "revocation-past-cap",
+        new Error(`${errorLabel} retry past its attempt cap; retrying daily`),
+        { rowId, attempts, lastError: error },
+        { level: "error" },
+      );
+    }
+  }
+  result.errors.push(`${errorLabel} ${rowId}: ${error}`);
+}
+
+/** The state a revocation attempt leaves, computed from the attempt count it read. */
+function revocationWrite(
+  seenAttempts: number,
+  error: string | null,
+  uncapped: boolean,
+  now: Date,
+) {
+  const attempts = seenAttempts + 1;
+  if (!error) {
+    return { status: "SENT" as const, attempts, completedAt: now };
+  }
   const pastCap = attempts >= MAX_ATTEMPTS;
-  const gaveUp = Boolean(error) && pastCap && !params.uncapped;
+  const gaveUp = pastCap && !uncapped;
   const retryAt = pastCap
     ? new Date(now.getTime() + PAST_CAP_RETRY_MS)
     : nextRetryAt(attempts, now);
-  const data = error
-    ? {
-        status: "FAILED" as const,
-        attempts,
-        lastError: error,
-        nextRetryAt: gaveUp ? null : retryAt,
-      }
-    : { status: "SUCCEEDED" as const, attempts, completedAt: now };
-  if (params.generation) {
-    const { count } = await prisma.streamRevocationRetry.updateMany({
-      where: {
-        id: row.id,
-        attempts: row.attempts,
-        nextRetryAt: params.generation.nextRetryAt,
-      },
-      data,
-    });
-    if (count === 0) {
-      // A writer re-armed the row during this attempt; its new revocation stays owed.
-      console.warn(
-        JSON.stringify({ event: "access_revocation_rearmed", rowId: row.id }),
-      );
-      return;
-    }
-  } else {
-    await delegate.update({ where: { id: row.id }, data });
+  return {
+    status: gaveUp ? ("DEAD_LETTER" as const) : ("RETRY" as const),
+    attempts,
+    lastError: error,
+    nextRetryAt: gaveUp ? null : retryAt,
+  };
+}
+
+async function recordRevocationOutcome(params: {
+  row: {
+    id: string;
+    kind: StreamRevocationKind;
+    attempts: number;
+    nextRetryAt: Date | null;
+    erasureRequestId: string | null;
+  };
+  error: string | null;
+  now: Date;
+  result: ModerationRetryResult;
+  settledRequestIds: Set<string>;
+}): Promise<void> {
+  const { row, error, now, result, settledRequestIds } = params;
+  const isErasure = row.kind === "ERASURE_REVOKE";
+  // Written only over the state this attempt read. The inline drive settles SENT without moving
+  // the generation (`attempts`, `nextRetryAt`), so the status fences it too.
+  const data = revocationWrite(
+    row.attempts,
+    error,
+    isUncappedRevocationKind(row.kind),
+    now,
+  );
+  const { count } = await prisma.streamRevocationOutbox.updateMany({
+    where: {
+      id: row.id,
+      status: { in: [...OUTBOX_DRAINABLE] },
+      attempts: row.attempts,
+      nextRetryAt: row.nextRetryAt,
+    },
+    data,
+  });
+  if (count === 0) {
+    // Re-armed or settled by another writer during this attempt; nothing here to record.
+    console.warn(
+      JSON.stringify({ event: "access_revocation_rearmed", rowId: row.id }),
+    );
+    return;
   }
-  if (error) {
-    if (gaveUp) {
-      result.gaveUp++;
-      runFailures.add(
-        "erasure-retry-gave-up",
-        new Error(`${errorLabel} retry gave up`),
-        { rowId: row.id, attempts, lastError: error },
-        { level: "error" },
-      );
-    } else {
-      result.stillFailing++;
-      if (attempts === MAX_ATTEMPTS) {
-        runFailures.add(
-          "revocation-past-cap",
-          new Error(`${errorLabel} retry past its attempt cap; retrying daily`),
-          { rowId: row.id, attempts, lastError: error },
-          { level: "error" },
-        );
-      }
-    }
-    result.errors.push(`${errorLabel} ${row.id}: ${error}`);
-  } else {
-    result[recovered]++;
-    if (row.erasureRequestId) {
-      settledRequestIds.add(row.erasureRequestId);
-    }
-  }
+  countRecordedAttempt(
+    {
+      rowId: row.id,
+      erasureRequestId: row.erasureRequestId,
+      errorLabel: isErasure ? "erasure-revoke" : "access-revoke",
+      error,
+      attempts: data.attempts,
+      gaveUp: data.status === "DEAD_LETTER",
+      recovered: isErasure
+        ? "erasureRevocationsRecovered"
+        : "accessRevocationsRecovered",
+    },
+    result,
+    settledRequestIds,
+  );
 }
 
 function canStartRevocationRow(
@@ -556,7 +660,7 @@ type RevocationDrainRow = {
   userId: string | null;
   counterpartUserId: string | null;
   createdAt: Date;
-  erasureRequest: { userId: string } | null;
+  erasureRequest: { userId: string | null } | null;
 };
 
 type RevocationDrainDeps = Parameters<typeof executeErasureRevocationRow>[1] & {
@@ -573,12 +677,12 @@ async function redriveRevocationRow(
 ): Promise<string | null> {
   const { kind } = row;
   if (kind === "ERASURE_REVOKE") {
-    return row.erasureRequest
+    return row.erasureRequest?.userId
       ? executeErasureRevocationRow(
-          { ...row, erasureRequest: row.erasureRequest },
+          { ...row, userId: row.erasureRequest.userId },
           deps,
         )
-      : "Erasure retry has no erasure request";
+      : "Erasure retry has no user";
   }
   if (!row.userId) return `${kind} retry has no user`;
   return deps
@@ -590,20 +694,21 @@ async function redriveRevocationRow(
 }
 
 /**
- * Stops starting rows at `runDeadlineMs`, and before a seat, refund or block row once
- * less than its minimum slice is left; an unstarted row stays due for the next run.
+ * Stops starting rows at `startUntilMs` or `runDeadlineMs`, and before a seat, refund or block
+ * row once less than its minimum slice is left; an unstarted row stays due for the next run.
  */
 async function drainErasureRevocations(
   result: ModerationRetryResult,
   limit: number,
   settledRequestIds: Set<string>,
   runDeadlineMs: number,
+  startUntilMs: number,
 ): Promise<void> {
-  if (!prisma.streamRevocationRetry?.findMany) return;
+  if (!prisma.streamRevocationOutbox?.findMany) return;
   const now = new Date();
-  // #1593 — the outbox `scrubUser` writes inside its own transaction; a row
-  // is owed until SUCCEEDED, and FAILED rows wait out their backoff slot.
-  const rows = await prisma.streamRevocationRetry.findMany({
+  // The outbox `scrubUser` writes inside its own transaction; a row is owed
+  // until SENT, and RETRY rows wait out their backoff slot.
+  const rows = await prisma.streamRevocationOutbox.findMany({
     where: streamRevocationDueWhere(now),
     select: {
       id: true,
@@ -636,21 +741,14 @@ async function drainErasureRevocations(
     redriveAccessRevocation,
   };
   for (const row of rows) {
+    if (Date.now() >= startUntilMs) return;
     if (!canStartRevocationRow(row.kind, runDeadlineMs)) return;
-    const isErasure = row.kind === "ERASURE_REVOKE";
-    await recordErasureOutboxOutcome({
-      delegate: prisma.streamRevocationRetry,
+    await recordRevocationOutcome({
       row,
       error: await redriveRevocationRow(row, deps, runDeadlineMs),
-      errorLabel: isErasure ? "erasure-revoke" : "access-revoke",
       now,
       result,
       settledRequestIds,
-      recovered: isErasure
-        ? "erasureRevocationsRecovered"
-        : "accessRevocationsRecovered",
-      ...(isErasure ? {} : { generation: { nextRetryAt: row.nextRetryAt } }),
-      uncapped: isUncappedRevocationKind(row.kind),
     });
   }
 }
@@ -663,21 +761,21 @@ type RazorpayRetryPayload = {
   }[];
 };
 
-async function drainVendorErasureRetries(
+/** The vendor steps due now, oldest first, counting the STREAM ones left unattempted. */
+async function dueVendorErasureSteps(
   result: ModerationRetryResult,
   limit: number,
-  settledRequestIds: Set<string>,
   streamReady: boolean,
-): Promise<void> {
-  if (!prisma.vendorErasureRetry?.findMany) return;
+) {
+  if (!prisma.vendorErasureOutbox?.findMany) return [];
   const now = new Date();
   // Unattemptable STREAM rows are counted, not fetched, so they cannot fill the page ahead of other vendors.
   if (!streamReady) {
-    result.streamUnconfigured += await prisma.vendorErasureRetry.count({
+    result.streamUnconfigured += await prisma.vendorErasureOutbox.count({
       where: { ...vendorErasureDueWhere(now), vendor: "STREAM" },
     });
   }
-  const rows = await prisma.vendorErasureRetry.findMany({
+  return prisma.vendorErasureOutbox.findMany({
     where: streamReady
       ? vendorErasureDueWhere(now)
       : { ...vendorErasureDueWhere(now), vendor: { not: "STREAM" } },
@@ -687,76 +785,127 @@ async function drainVendorErasureRetries(
       vendor: true,
       vendorRef: true,
       payload: true,
+      status: true,
       attempts: true,
-      erasureRequest: { select: { userId: true } },
+      nextRetryAt: true,
     },
-    orderBy: { createdAt: "asc" },
+    // A claim moves a step behind the others, so one whose pass never ends cannot hold them up.
+    orderBy: [
+      { nextRetryAt: { sort: "asc", nulls: "first" } },
+      { createdAt: "asc" },
+      // ACCOUNT is declared last, so a request's account row is reached after its other steps.
+      { vendor: "asc" },
+    ],
     take: limit,
   });
+}
+
+/** Claims and re-drives each step, stopping before one that would start past `runDeadlineMs`. */
+async function drainVendorErasureRetries(
+  rows: Awaited<ReturnType<typeof dueVendorErasureSteps>>,
+  result: ModerationRetryResult,
+  settledRequestIds: Set<string>,
+  runDeadlineMs: number,
+): Promise<void> {
   if (rows.length === 0) return;
+  const now = new Date();
 
   const {
     eraseStreamPrincipalFootprint,
     offboardNotificationVendor,
     offboardPaymentVendors,
+    redriveErasedUserStoredFiles,
   } = await import("@/lib/compliance/erasure/scrub-user");
 
   for (const row of rows) {
-    const targetUserId = row.vendorRef || row.erasureRequest.userId;
-    let error: string | null = null;
+    if (Date.now() >= runDeadlineMs) return;
+    const { id, status, attempts, nextRetryAt: dueAt } = row;
+    const claimed = await prisma.vendorErasureOutbox.updateMany({
+      where: { id, status, attempts, nextRetryAt: dueAt },
+      data: { nextRetryAt: new Date(Date.now() + VENDOR_CLAIM_MS) },
+    });
+    if (claimed.count === 0) continue;
+    const targetUserId = row.vendorRef;
+    let outcome: VendorStepOutcome;
     try {
+      let failures: string[] = [];
       if (row.vendor === "NOVU") {
-        const failures = await offboardNotificationVendor(targetUserId);
-        if (failures.length > 0) error = failures.join("; ");
+        failures = await offboardNotificationVendor(targetUserId);
       } else if (row.vendor === "STREAM") {
         await eraseStreamPrincipalFootprint(targetUserId);
       } else if (row.vendor === "RAZORPAY") {
         const payload = (row.payload ?? {}) as RazorpayRetryPayload;
-        const failures = await offboardPaymentVendors(prisma, {
+        failures = await offboardPaymentVendors(prisma, {
           userId: targetUserId,
           razorpayCustomerId: payload.customerId ?? null,
           payoutAccounts: payload.payoutAccounts ?? [],
         });
-        if (failures.length > 0) error = failures.join("; ");
+      }
+      if (row.vendor === "STORAGE") {
+        outcome = await redriveErasedUserStoredFiles(prisma, targetUserId);
+      } else if (row.vendor === "ACCOUNT") {
+        outcome = await removeErasedAccount(
+          prisma,
+          row.erasureRequestId,
+          targetUserId,
+          now,
+        );
+      } else if (failures.length > 0) {
+        outcome = { kind: "failed", error: failures.join("; ") };
+      } else {
+        outcome = { kind: "sent" };
       }
     } catch (error_) {
-      error = errMsg(error_);
+      outcome = { kind: "failed", error: errMsg(error_) };
     }
 
-    await recordErasureOutboxOutcome({
-      delegate: prisma.vendorErasureRetry,
-      row,
-      error,
-      errorLabel: `vendor-erasure ${row.vendor.toLowerCase()}`,
+    const recorded = await recordVendorStep(
+      prisma,
+      {
+        erasureRequestId: row.erasureRequestId,
+        vendor: row.vendor,
+        vendorRef: row.vendorRef,
+      },
+      outcome,
       now,
+    );
+    // A held step waits for its own due time; it neither failed nor recovered.
+    if (!recorded || outcome.kind === "held") continue;
+    countRecordedAttempt(
+      {
+        rowId: row.id,
+        erasureRequestId: row.erasureRequestId,
+        errorLabel: `vendor-erasure ${row.vendor.toLowerCase()}`,
+        error: outcome.kind === "failed" ? outcome.error : null,
+        attempts: recorded.attempts,
+        gaveUp: recorded.status === "DEAD_LETTER",
+        recovered: "erasureRevocationsRecovered",
+      },
       result,
       settledRequestIds,
-    });
+    );
   }
 }
 
 async function finalizeCompletedErasureRequests(
   settledRequestIds: Set<string>,
+  limit: number,
 ): Promise<void> {
-  if (settledRequestIds.size === 0 || !prisma.erasureRequest) return;
+  if (!prisma.erasureRequest) return;
   const now = new Date();
-  for (const erasureRequestId of settledRequestIds) {
-    const pendingFilter = {
-      where: {
-        erasureRequestId,
-        status: { in: ["PENDING" as const, "FAILED" as const] },
-      },
-    };
-    const pendingStream =
-      (await prisma.streamRevocationRetry?.count?.(pendingFilter)) ?? 0;
-    const pendingVendor =
-      (await prisma.vendorErasureRetry?.count?.(pendingFilter)) ?? 0;
-    if (pendingStream > 0 || pendingVendor > 0) continue;
-
-    await prisma.erasureRequest.updateMany?.({
-      where: { id: erasureRequestId, status: "IN_PROGRESS" },
-      data: { status: "COMPLETED", completedAt: now },
-    });
+  // Read from the rows too: an earlier run may have stopped before its own completions.
+  const left = await prisma.erasureRequest.findMany({
+    where: SETTLED_ERASURE_WHERE,
+    select: { id: true },
+    orderBy: { requestedAt: "asc" },
+    take: limit,
+  });
+  for (const erasureRequestId of new Set([
+    ...settledRequestIds,
+    ...left.map(({ id }) => id),
+  ])) {
+    // A dead-lettered leg is still owed: the vendor never confirmed the erasure.
+    await completeErasureRequestIfSettled(prisma, erasureRequestId, now);
   }
 }
 
@@ -934,7 +1083,7 @@ async function retryUnpaidSalesEnding(
 
   let profile;
   try {
-    profile = await prisma.consultantProfile.findUnique({
+    profile = await prisma.expertProfile.findUnique({
       where: { id: consultantProfileId },
       select: publicProfileFacts,
     });
@@ -963,7 +1112,7 @@ async function retryUnpaidSalesEnding(
       await import("@/lib/booking/unverified-expert-notices");
     // The learner notices are staged in their outboxes; the drain delivers them.
     const outcome = await endUnverifiedExpertSales({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       actorUserId: row.takenById ?? row.report.targetUserId,
       outOfTime: budget.outOfTime,
     });

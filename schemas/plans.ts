@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Currency, OfferingPlanStatus, PlanLevel } from "@prisma/client";
+import { OfferingPlanStatus, PlanLevel } from "@prisma/client";
 import {
   hasDuplicates,
   isMeaningfulText,
@@ -47,7 +47,6 @@ const optionalBulletList = (label: string) =>
   z
     .array(z.string().min(1, `${label} entry cannot be empty`))
     .max(12, `At most 12 ${label.toLowerCase()} entries`)
-    .default([])
     .refine(noDuplicatesRefinement, `Duplicate ${label.toLowerCase()} entries`)
     .refine(
       meaningfulArrayContentRefinement,
@@ -56,7 +55,8 @@ const optionalBulletList = (label: string) =>
     .refine(
       profanityFreeArrayRefinement,
       `${label} contains inappropriate language`,
-    );
+    )
+    .default([]);
 
 // ── Shared plan-field builders ─────────────────────────────────────────────
 // The four plan schemas are parallel by design; these builders keep them from
@@ -89,13 +89,21 @@ const requiredDescriptionSchema = z
     "Description contains inappropriate language",
   );
 
-// Optional free text (prerequisites, materials). Empty/absent is fine; what
-// IS present must be meaningful and profanity-free.
+/** Trimmed blank text, or a plain "None", is the absence the column stores as null. */
+const NOTHING_TO_SAY = /^(none\.?)?$/i;
+
+// Optional free text (prerequisites, materials). Blank or "none" is stored as null;
+// absent stays absent so an edit leaves the column alone; text must be meaningful and clean.
 const optionalFreeText = (label: string) =>
   z
     .string()
     .optional()
     .nullable()
+    .transform((val) =>
+      val === undefined || !NOTHING_TO_SAY.test((val ?? "").trim())
+        ? val
+        : null,
+    )
     .refine(
       (val) => !val || meaningfulContentRefinement(val),
       `${label} contain nonsensical text or gibberish`,
@@ -297,7 +305,7 @@ export const ClassContentSchema = z.object({
 export const SubscriptionContentSchema = ClassContentSchema.omit({
   classPlanId: true,
 }).extend({
-  subscriptionPlanId: z.string().optional(),
+  mentorshipPlanId: z.string().optional(),
 });
 
 /** One sitting (a 1:1 call or a webinar) on the 30-minute booking grid, 30 min to 8 h. */
@@ -314,13 +322,6 @@ export const sittingDurationInHoursSchema = z
 // clients keep publishing exactly as before.
 const offeringPlanStatusSchema = z.nativeEnum(OfferingPlanStatus).optional();
 
-/** Plans are priced in INR, the only currency checkout charges. */
-const inrPriceCurrencySchema = z
-  .literal(Currency.INR, {
-    errorMap: () => ({ message: "Prices are in INR." }),
-  })
-  .default(Currency.INR);
-
 export const ConsultationPlanSchema = z.object({
   id: z.string().optional(),
   title: planTitleSchema,
@@ -329,7 +330,6 @@ export const ConsultationPlanSchema = z.object({
   description: requiredDescriptionSchema,
   durationInHours: sittingDurationInHoursSchema,
   price: priceSchema,
-  priceCurrency: inrPriceCurrencySchema,
   language: z.string().min(1, "Language is required"),
   level: planLevelSchema,
   prerequisites: optionalFreeText("Prerequisites"),
@@ -385,7 +385,6 @@ export const SubscriptionPlanSchema = z.object({
     .nullable()
     .optional(),
   price: priceSchema,
-  priceCurrency: inrPriceCurrencySchema,
   trialEnabled: z.boolean().optional(),
   // Checked on write only: a stored length outside the two keeps booking as it is.
   trialDurationMinutes: z
@@ -410,13 +409,13 @@ export const SubscriptionPlanSchema = z.object({
   // The session roadmap the editor's roadmap slot authors. Absent here, the
   // resolver stripped it and every save sent an empty list, which the PUT
   // treats as "replace with nothing" — wiping the roadmap.
-  subscriptionContents: z
+  mentorshipContents: z
     .array(SubscriptionContentSchema)
-    .default([])
     .refine((contents: z.infer<typeof SubscriptionContentSchema>[]) => {
       const titles = contents.map((c) => c.title.trim().toLowerCase());
       return new Set(titles).size === titles.length;
-    }, "Roadmap sessions must have unique titles"),
+    }, "Roadmap sessions must have unique titles")
+    .default([]),
   status: offeringPlanStatusSchema,
   ...recordingShape,
   ...planPositioningShape,
@@ -438,20 +437,16 @@ const BaseEventPlanSchema = z.object({
   title: planTitleSchema,
   description: requiredDescriptionSchema,
   price: priceSchema,
-  priceCurrency: inrPriceCurrencySchema,
   maxParticipants: maxParticipantsSchema,
   language: z
     .string()
     .min(1, "Language is required")
-    .default("English")
     .refine(
       meaningfulContentRefinement,
       "Language contains nonsensical text or gibberish",
     )
-    .refine(
-      profanityFreeRefinement,
-      "Language contains inappropriate language",
-    ),
+    .refine(profanityFreeRefinement, "Language contains inappropriate language")
+    .default("English"),
   level: planLevelSchema,
   prerequisites: optionalFreeText("Prerequisites"),
   materialProvided: optionalFreeText("Materials"),
@@ -459,8 +454,8 @@ const BaseEventPlanSchema = z.object({
   topics: topicsSchema,
 
   // Make consultant fields optional and nullable
-  consultantProfileId: z.string().optional().nullable(),
-  consultantProfile: z.any().optional().nullable(),
+  expertProfileId: z.string().optional().nullable(),
+  expertProfile: z.any().optional().nullable(),
 
   ...planPositioningShape,
 });
@@ -527,13 +522,14 @@ export const ClassPlanSchema = BaseEventPlanSchema.extend({
   classContents: z
     .array(ClassContentSchema)
     .min(1, "At least one class content item is required")
-    .default([])
     .refine((contents: z.infer<typeof ClassContentSchema>[]) => {
       const titles = contents.map((c: z.infer<typeof ClassContentSchema>) =>
         c.title.trim().toLowerCase(),
       );
       return new Set(titles).size === titles.length;
-    }, "Class contents must have unique titles"),
+    }, "Class contents must have unique titles")
+    // An absent list is read as empty, so it is refused like one.
+    .prefault([]),
   // Named for the manifest field that authors it. It was `startDate` here and
   // `schedulingStartDate` on the form, so the resolver stripped the value and
   // no class ever sent a start date to the API.
@@ -572,7 +568,7 @@ export const ClassPlanBodySchema = ClassPlanSchema.omit({
 // Add ConsultantPlans schema
 export const ConsultantPlansSchema = z.object({
   consultationPlans: z.array(ConsultationPlanSchema),
-  subscriptionPlans: z.array(SubscriptionPlanSchema),
+  mentorshipPlans: z.array(SubscriptionPlanSchema),
   webinarPlans: z.array(WebinarPlanSchema),
   classPlans: z.array(ClassPlanSchema),
 });

@@ -5,9 +5,11 @@
 
 import { StreamChat, type UserResponse } from "stream-chat";
 import prisma from "../../lib/prisma";
+import { UNSETTLED_ERASURE_WHERE } from "@/lib/compliance/erasure/request-completion";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { SUPPORT_STREAM_USER_ID } from "@/lib/stream/support-user";
 import { staleContactFields } from "@/lib/stream/user-payload";
+import { isId } from "@/schemas/common/id";
 
 export interface FailedDeletionEntry {
   id: string;
@@ -142,12 +144,13 @@ export async function performStreamUserSync(
       failMode: "closed",
       ttlMs: SYNC_LOCK_TTL,
     },
-    () => performStreamUserSyncUnlocked(options),
+    ({ signal }) => performStreamUserSyncUnlocked(options, signal),
   );
 }
 
 async function performStreamUserSyncUnlocked(
-  options: SyncOptions = {},
+  options: SyncOptions,
+  signal: AbortSignal,
 ): Promise<SyncSummary> {
   const {
     pageLimit = 100,
@@ -189,6 +192,7 @@ async function performStreamUserSyncUnlocked(
       if (deleteCallsIssued > 0 && batchDelayMs > 0) {
         await sleep(batchDelayMs);
       }
+      if (signal.aborted) return;
       deleteCallsIssued++;
       try {
         const deleteResponse = await serverStreamClient.deleteUsers(batch, {
@@ -213,6 +217,10 @@ async function performStreamUserSyncUnlocked(
   try {
     // Paginate through all Stream users (including deactivated/soft-deleted)
     for (let page = 0; page < MAX_PAGES_PER_RUN; page++) {
+      if (signal.aborted) {
+        hasMore = true;
+        break;
+      }
       console.log(
         `   Fetching users (after: ${lastStreamUserId || "start"})...`,
       );
@@ -247,10 +255,25 @@ async function performStreamUserSyncUnlocked(
       const streamUserIds = currentPageUsers.map((user) => user.id);
 
       const dbUsers = await prisma.user.findMany({
-        where: { id: { in: streamUserIds } },
-        select: { id: true, erasedAt: true },
+        // Stream's own users and the support user have no uuid, and no row.
+        where: { id: { in: streamUserIds.filter(isId) } },
+        select: {
+          id: true,
+          erasedAt: true,
+          erasureRequests: {
+            where: UNSETTLED_ERASURE_WHERE,
+            select: { id: true },
+            take: 1,
+          },
+        },
       });
 
+      // An unsettled erasure freezes the person's chats through their Stream user, then deletes it itself.
+      const keptUserIdSet = new Set(
+        dbUsers
+          .filter((u) => !u.erasedAt || u.erasureRequests.length > 0)
+          .map((u) => u.id),
+      );
       const activeUserIdSet = new Set(
         dbUsers.filter((u) => !u.erasedAt).map((u) => u.id),
       );
@@ -267,7 +290,7 @@ async function performStreamUserSyncUnlocked(
 
       for (const streamUser of currentPageUsers) {
         const userId = streamUser.id;
-        if (activeUserIdSet.has(userId)) continue;
+        if (keptUserIdSet.has(userId)) continue;
         if (shouldExcludeUser(userId, excludedSet, excludeUserIds)) continue;
 
         const isAlreadyDeactivatedOrSoftDeleted = Boolean(
@@ -295,7 +318,7 @@ async function performStreamUserSyncUnlocked(
       });
       if (scrubs.length > 0) {
         totalContactFieldsScrubbed += scrubs.length;
-        if (!dryRun) {
+        if (!dryRun && !signal.aborted) {
           try {
             await serverStreamClient.partialUpdateUsers(scrubs);
           } catch (error) {

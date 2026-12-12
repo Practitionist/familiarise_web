@@ -106,7 +106,7 @@ it("stages one bell per recording and deadline, however often the sweep passes i
       where: expect.objectContaining({
         appointmentId: "apt_1",
         userId: { in: ["host_1", "learner_1"] },
-        role: "CONSULTANT",
+        role: "EXPERT",
       }),
     }),
   );

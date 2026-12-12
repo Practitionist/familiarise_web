@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { personasOf } from "@/lib/auth/personas";
 import { reportSentryError } from "@/lib/observability/report";
 import { useToast } from "@/components/ui/use-toast";
 import {
@@ -36,12 +37,12 @@ export type TTrialWithPlan = {
   pendingPaymentUrl: string | null;
   /** Deadline for that pay-link — 24h from acceptance, or the session start. */
   paymentDueAt: string | null;
-  subscriptionPlan: {
+  mentorshipPlan: {
     id: string;
     title: string;
     trialDurationMinutes: number;
     trialPricePaise: number;
-    consultantProfile: {
+    expertProfile: {
       id: string;
       user: {
         id: string;
@@ -68,6 +69,25 @@ interface IEventsResult {
   classes: TClassWithPlan[];
   isLoading: boolean;
   error: Error | null;
+}
+
+/** The bookings query for a user's first persona (expert first), or null with none. */
+export function eventsQueryForUser(user: {
+  expertProfile?: { id: string } | null;
+  learnerProfile?: { id: string } | null;
+}): string | null {
+  const source = {
+    expertProfileId: user.expertProfile?.id,
+    learnerProfileId: user.learnerProfile?.id,
+  };
+  const [persona] = personasOf(source);
+  if (persona === "EXPERT") {
+    return `expertProfileId=${source.expertProfileId}`;
+  }
+  if (persona === "LEARNER") {
+    return `learnerProfileId=${source.learnerProfileId}`;
+  }
+  return null;
 }
 
 // --- Single internal implementation ---
@@ -106,7 +126,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
         let queryParam: string;
 
         if (modeType === "user") {
-          // Fetch user details first to determine role
+          // Fetch the user first: the persona decides which profile to query.
           const response = await fetch(`/api/user/${identifier}`);
           if (!response.ok) {
             throw new Error("Failed to fetch user details");
@@ -118,18 +138,11 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
             throw new Error("User details not found");
           }
 
-          if (
-            userDetails.role === "CONSULTANT" &&
-            userDetails.consultantProfile?.id
-          ) {
-            queryParam = `consultantProfileId=${userDetails.consultantProfile.id}`;
-          } else if (
-            userDetails.role === "CONSULTEE" &&
-            userDetails.consulteeProfile?.id
-          ) {
-            queryParam = `consulteeProfileId=${userDetails.consulteeProfile.id}`;
+          const userQuery = eventsQueryForUser(userDetails);
+          if (userQuery) {
+            queryParam = userQuery;
           } else {
-            // If role or profile is not found, use empty arrays
+            // No persona yet: nothing to list.
             if (cancelled) return;
             setConsultations([]);
             setSubscriptions([]);
@@ -139,9 +152,9 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
             return;
           }
         } else if (modeType === "consultant") {
-          queryParam = `consultantProfileId=${identifier}`;
+          queryParam = `expertProfileId=${identifier}`;
         } else {
-          queryParam = `consulteeProfileId=${identifier}`;
+          queryParam = `learnerProfileId=${identifier}`;
         }
 
         const [consultationsRes, subscriptionsRes, webinarsRes, classesRes] =
@@ -203,16 +216,16 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
 // --- Public API (signatures unchanged) ---
 
 /** Fetch events for a consultee profile */
-export const useEvents = (consulteeProfileId: string) =>
-  useEventsInternal({ type: "consultee", profileId: consulteeProfileId });
+export const useEvents = (learnerProfileId: string) =>
+  useEventsInternal({ type: "consultee", profileId: learnerProfileId });
 
 /** Fetch events for a consultee profile */
-export const useEventsByConsultee = (consulteeProfileId: string) =>
-  useEventsInternal({ type: "consultee", profileId: consulteeProfileId });
+export const useEventsByConsultee = (learnerProfileId: string) =>
+  useEventsInternal({ type: "consultee", profileId: learnerProfileId });
 
 /** Fetch events for a consultant profile */
-export const useEventsByConsultant = (consultantProfileId: string) =>
-  useEventsInternal({ type: "consultant", profileId: consultantProfileId });
+export const useEventsByConsultant = (expertProfileId: string) =>
+  useEventsInternal({ type: "consultant", profileId: expertProfileId });
 
 /** Fetch events for a user (auto-detects role) */
 export const useEventsByUser = (userId: string) =>

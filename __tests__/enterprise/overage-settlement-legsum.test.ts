@@ -557,34 +557,6 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
     expect(sum(state.legs) + state.children[0].amount).toBe(100_000);
   });
 
-  it("OverageEvent + side-Payment mirror the booking currency (no hardcoded INR)", async () => {
-    const { tx } = makeTx({
-      price: 100_000,
-      cap: 5,
-      used: 5,
-      overageBehavior: "CHARGE_MEMBER",
-    });
-    await recordOverageAtCheckout({
-      tx: txDouble(tx),
-      ...callArgs(100_000),
-      currency: "USD" as const,
-    });
-
-    expect(tx.payment.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ currency: "USD" }),
-      }),
-    );
-    expect(tx.overageEvent.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          currency: "USD",
-          overageBehavior: "CHARGE_MEMBER",
-        }),
-      }),
-    );
-  });
-
   it("lazy allocation (#1895): leaves an already-invoiced parent untouched under CHARGE_MEMBER and creates the side payment", async () => {
     const { state, tx } = makeTx({
       price: 100_000,
@@ -639,6 +611,12 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
       { source: "INVOICE_ACCRUAL", amountPaise: 100_000 },
     ]);
     expect(state.children).toEqual([{ amount: 29_500 }]);
+    // Invoiced to the org: no instrument; the OVERAGE_INVOICE_ACCRUAL leg is the rail.
+    expect(tx.payment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ paymentMethod: "NONE" }),
+      }),
+    );
     expect(tx.overageEvent.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -786,7 +764,7 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
       id: "ce_wallet_1",
       paymentId: "parent_wallet_1",
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     });
     const paymentUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
     const legUpdate = jest.fn().mockResolvedValue({});

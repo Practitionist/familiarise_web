@@ -6,32 +6,14 @@
  * The gates that decide real money on a consumer supply, every one of which
  * was open.
  *
- * 1. INR-only settlement. The platform settles in INR end to end — Razorpay
- *    always settles INR, and the double-entry ledger is INR-denominated (#783).
- *    `validatePlanCurrency` enforces that, and it had exactly one call site:
- *    the direct-checkout path. The request→approve path never called it, so a
- *    consultant who priced a plan in GBP (the planner's currency dropdown
- *    offered INR/USD/EUR/GBP) took a real GBP charge through Stripe. Every
- *    stage below then read that pence figure as INR paise: the earnings row
- *    hardcodes "INR", the journal posts into an INR account, and the payout is
- *    sized off it. It balances, and it reconciles clean, because nothing
- *    compares an amount against its own currency.
- *
- * 2. Buyer country, which decides GST. `Accept-Language` used to be a tax
- *    signal, and in this deployment it was THE tax signal: `User.country` is
- *    free text that can never satisfy the `.length === 2` check, and
- *    `cf-ipcountry` never arrives because production is Netlify with no
- *    Cloudflare. So `en-US` — a common browser default in India — zero-rated
- *    domestic sales as exports.
+ * 1. INR-only settlement. No row stores a currency: every amount is INR paise,
+ *    so the gate is at the vendor boundary. A gateway order and a vendor code
+ *    that is not INR are refused.
  */
 
-import fs from "node:fs";
-import path from "node:path";
-
-import { detectBuyerCountry } from "../../lib/payments/tax/buyer-country";
 import {
   assertInrSettlement,
-  validatePlanCurrency,
+  toSettlementCurrency,
 } from "../../lib/payments/validation/currency-guards";
 
 // #1396 — the Razorpay SDK is replaced wholesale so `createRazorpayOrder` can be
@@ -79,80 +61,18 @@ jest.mock("../../lib/observability/report", () => ({
 }));
 import { reportSentryMessage } from "../../lib/observability/report";
 
-const readRepoFile = (relativePath: string): string =>
-  fs.readFileSync(path.join(process.cwd(), relativePath), "utf8");
-
-describe("buyer country never zero-rates on a browser locale", () => {
-  it("ignores Accept-Language entirely, even when it names a country", () => {
-    // The exact production shape: no usable profile country, no Cloudflare.
-    expect(
-      detectBuyerCountry({
-        userCountry: null,
-        cfIpCountry: null,
-        acceptLanguage: "en-US,en;q=0.9",
-      }),
-    ).toBe("IN");
+describe("a vendor currency code is checked against INR", () => {
+  it("reads a missing code as INR and normalises case and padding", () => {
+    expect(toSettlementCurrency(undefined)).toBe("INR");
+    expect(toSettlementCurrency(" inr ")).toBe("INR");
   });
 
-  it("does not let a free-text country name through either", () => {
-    // Onboarding collects "e.g., United States" as plain text. It must not be
-    // mistaken for an ISO code, and must not silently zero-rate.
-    expect(
-      detectBuyerCountry({
-        userCountry: "United States",
-        cfIpCountry: null,
-        acceptLanguage: "en-US",
-      }),
-    ).toBe("IN");
-  });
-
-  it("still honours an explicit two-letter profile country", () => {
-    // The one signal a person actually asserted.
-    expect(
-      detectBuyerCountry({ userCountry: "gb", acceptLanguage: "en-IN" }),
-    ).toBe("GB");
-  });
-
-  it("still honours a real geo-IP header if one is ever put in front", () => {
-    expect(
-      detectBuyerCountry({ cfIpCountry: "DE", acceptLanguage: "en-US" }),
-    ).toBe("DE");
-  });
-
-  it("defaults to IN when nothing is known", () => {
-    // Over-collecting GST is recoverable; under-collecting is a liability.
-    expect(detectBuyerCountry({})).toBe("IN");
-  });
-});
-
-describe("only INR plans can reach a charge", () => {
-  it("accepts INR", () => {
-    expect(() => validatePlanCurrency("INR")).not.toThrow();
-  });
-
-  it.each(["USD", "EUR", "GBP"])("rejects %s", (ccy) => {
-    expect(() => validatePlanCurrency(ccy as never)).toThrow();
-  });
-
-  it("is called by the approval-payment path, not only by direct checkout", () => {
-    // A behavioural test would need the whole booking graph; this asserts the
-    // call site exists, which is the thing that regressed. Both branches of
-    // calculateAmount (CONSULTATION and SUBSCRIPTION) must be covered.
-    const src = readRepoFile("lib/payments/operations/approval-payment.ts");
-    const calls = src.match(/validatePlanCurrency\(/g) ?? [];
-    expect(calls.length).toBeGreaterThanOrEqual(2);
-  });
-});
-
-describe("the planner cannot create an unsettleable plan", () => {
-  it("offers INR only", () => {
-    const src = readRepoFile(
-      "components/planner/components/form-fields/PriceField.tsx",
-    );
-    const match = src.match(/const DEFAULT_CURRENCIES = (\[[^\]]*\])/);
-    expect(match).not.toBeNull();
-    expect(JSON.parse(match![1].replace(/'/g, '"'))).toEqual(["INR"]);
-  });
+  it.each(["USD", "GBP", "", "XYZ"])(
+    "refuses %p so the webhook dead-letters",
+    (code) => {
+      expect(() => toSettlementCurrency(code)).toThrow(/Unsupported currency/);
+    },
+  );
 });
 
 describe("settlement is INR at the gateway boundary (#1396)", () => {
@@ -222,7 +142,7 @@ describe("a gateway with no implementation is refused", () => {
 });
 
 /**
- * 3. Place of supply for a consumer invoice (#1365). Sec 12(2)(b) IGST Act
+ * 2. Place of supply for a consumer invoice. Sec 12(2)(b) IGST Act
  *    puts a B2C supply at the SUPPLIER's location when the recipient's
  *    address is not on record — the opposite of the B2B fallback, which
  *    reports IGST on an unknown buyer state as an audit signal. Getting that
@@ -237,7 +157,6 @@ describe("B2C place of supply (s.12(2)(b))", () => {
       ...CHARGED,
       buyerStateCode: "29",
       supplierStateCode: "KA",
-      buyerCountry: "IN",
     });
     expect(tax.igstPaise).toBe(0);
     expect(tax.cgstPaise + tax.sgstPaise).toBe(CHARGED.taxAmountPaise);
@@ -253,7 +172,6 @@ describe("B2C place of supply (s.12(2)(b))", () => {
       ...CHARGED,
       buyerStateCode: "27",
       supplierStateCode: "KA",
-      buyerCountry: "IN",
     });
     expect(tax.igstPaise).toBe(CHARGED.taxAmountPaise);
     expect(tax.cgstPaise).toBe(0);
@@ -268,7 +186,6 @@ describe("B2C place of supply (s.12(2)(b))", () => {
       ...CHARGED,
       buyerStateCode: null,
       supplierStateCode: "KA",
-      buyerCountry: "IN",
     });
     expect(tax.placeOfSupplySource).toBe("SUPPLIER_DEFAULT_12_2_B");
     expect(tax.igstPaise).toBe(0);
@@ -289,7 +206,6 @@ describe("B2C place of supply (s.12(2)(b))", () => {
       taxAmountPaise: 18_001,
       buyerStateCode: "29",
       supplierStateCode: "KA",
-      buyerCountry: "IN",
     });
     expect(tax.cgstPaise).toBe(9_000);
     expect(tax.sgstPaise).toBe(9_001);
@@ -298,7 +214,7 @@ describe("B2C place of supply (s.12(2)(b))", () => {
 });
 
 /**
- * 4. The platform's own state. The first two digits of a GSTIN are the state
+ * 3. The platform's own state. The first two digits of a GSTIN are the state
  *    of registration by law, so the GSTIN is authoritative and the registered
  *    office in lib/company.ts is only the fallback; a disagreement refuses.
  */
@@ -319,7 +235,6 @@ describe("the supplier's own state", () => {
       taxAmountPaise: 18_000,
       buyerStateCode: "06",
       supplierStateCode: stateCode,
-      buyerCountry: "IN",
     });
     expect(tax.igstPaise).toBe(0);
     expect(tax.cgstPaise + tax.sgstPaise).toBe(18_000);
@@ -361,7 +276,6 @@ describe("a payment with no declared state", () => {
           currency: "INR",
           paymentStatus: "SUCCEEDED",
           deletedAt: null,
-          buyerCountry: "IN",
           gstRegime: "REGISTERED",
           consumerStateCode: null,
           billableToOrgInvoiceId: null,
@@ -376,7 +290,7 @@ describe("a payment with no declared state", () => {
             email: "buyer@example.com",
             address: null,
             city: null,
-            consulteeProfile: { billingStateCode: "27" },
+            learnerProfile: { billingStateCode: "27" },
           },
         })),
       },
@@ -453,7 +367,6 @@ describe("the mint gate stays out of Sentry", () => {
       currency: "INR",
       paymentStatus: "SUCCEEDED",
       deletedAt: null,
-      buyerCountry: "IN",
       gstRegime: "REGISTERED",
       consumerStateCode: "29",
       billableToOrgInvoiceId: null,
@@ -468,7 +381,7 @@ describe("the mint gate stays out of Sentry", () => {
         email: "buyer@example.com",
         address: null,
         city: null,
-        consulteeProfile: { billingStateCode: "29" },
+        learnerProfile: { billingStateCode: "29" },
       },
     };
     const tx = {
@@ -494,7 +407,7 @@ describe("the mint gate stays out of Sentry", () => {
 });
 
 /**
- * 5. Credit notes (#1370). A partial refund and a later lost chargeback are
+ * 4. Credit notes. A partial refund and a later lost chargeback are
  *    two idempotency keys against one invoice, so a per-note cap let them
  *    credit past 100% and understate the period's output tax. And flooring
  *    each head independently left the row short of its own total, which the

@@ -90,16 +90,16 @@ async function seat() {
   const host = await seedHost();
   const cls = await seedClassUnderWay(host, CLASS);
   const bought = await seatClassBuyer(cls, CLASS);
-  await prisma.consultantEarnings.create({
+  await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: bought.paymentId,
-      grossAmount: BigInt(CLASS.price),
+      grossAmountPaise: BigInt(CLASS.price),
       platformFeePaise: BigInt(160_000),
-      consultantSharePaise: BigInt(640_000),
+      expertSharePaise: BigInt(640_000),
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   return { cls, ...bought };
@@ -314,7 +314,7 @@ describe("a released seat whose payment carries a refund that records no purpose
     const { cls, userId, paymentId } = await stuckAndHeld();
     expect((await plainRefund(paymentId, 200_000)).status).toBe(200);
     const host = await prisma.appointmentParticipant.findFirstOrThrow({
-      where: { appointmentId: cls.appointmentId, role: "CONSULTANT" },
+      where: { appointmentId: cls.appointmentId, role: "EXPERT" },
       select: { userId: true },
     });
 

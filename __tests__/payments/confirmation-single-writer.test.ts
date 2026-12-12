@@ -193,6 +193,8 @@ describe("verify-signature drives the canonical pipeline", () => {
       orderId: ORDER_ID,
       notes: { appointmentType: "CONSULTATION" },
       amountPaise: 250000,
+      // Read fresh here, so the booking rail does not read the refunds again.
+      refundedAtGatewayPaise: 0,
       currency: "INR",
       gatewayPaymentId: PAY_ID,
       captureTime: {
@@ -312,6 +314,25 @@ describe("capture state is verified, not assumed", () => {
 
     expect(routeCapturedPayment).not.toHaveBeenCalled();
     expect(updateMany).not.toHaveBeenCalled();
+    expect(body.pendingConfirmation).toBe(true);
+  });
+
+  it("leaves a capture already refunded in part at Razorpay to the reconcile job, unconfirmed", async () => {
+    paymentsFetch.mockResolvedValue({
+      id: PAY_ID,
+      order_id: ORDER_ID,
+      amount: 250000,
+      amount_refunded: 100000,
+      currency: "INR",
+      status: "captured",
+      notes: { appointmentType: "CONSULTATION" },
+    });
+    findUnique.mockResolvedValue(pendingPayment());
+
+    const body = await (await POST(signedRequest())).json();
+    await flushAfter();
+
+    expect(routeCapturedPayment).not.toHaveBeenCalled();
     expect(body.pendingConfirmation).toBe(true);
   });
 });
@@ -460,6 +481,7 @@ describe("GET /api/checkout/verify?sync=true is budgeted and time-boxed", () => 
       orderId: ORDER_ID,
       notes: { appointmentType: "CONSULTATION", userId: USER_ID },
       amountPaise: 50000,
+      refundedAtGatewayPaise: 0,
       gatewayPaymentId: PAY_ID,
       // The fetched payment carries only when it started.
       captureTime: {
@@ -468,6 +490,34 @@ describe("GET /api/checkout/verify?sync=true is budgeted and time-boxed", () => 
       },
     });
   });
+
+  it.each([
+    [
+      "a capture refunded in part",
+      { status: "captured", amount_refunded: 20000 },
+    ],
+    [
+      "a capture refunded in full",
+      { status: "refunded", captured: true, amount_refunded: 50000 },
+    ],
+  ])(
+    "leaves %s at Razorpay to the reconcile job, answering keep-waiting",
+    async (_case, refunded) => {
+      ordersFetch.mockResolvedValue({
+        status: "paid",
+        notes: { appointmentType: "CONSULTATION", userId: USER_ID },
+      });
+      ordersFetchPayments.mockResolvedValue({
+        items: [{ id: PAY_ID, amount: 50000, notes: [], ...refunded }],
+      });
+
+      const res = await verifyGet(verifyRequest());
+
+      expect(routeCapturedPayment).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect((await res.json()).status).toBe("PENDING");
+    },
+  );
 });
 
 // #1775 C-2 — the 48 h allocate-or-refund clock is stamped by the single

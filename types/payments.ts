@@ -61,7 +61,10 @@ export interface PaymentDetail {
   description: string | null;
   receiptUrl: string | null;
   paymentMethod: string;
+  /** The gateway order id (`order_…`). */
   paymentIntent: string;
+  /** The gateway payment id (`pay_…`); null until a capture exists. */
+  gatewayPaymentId: string | null;
   paymentGateway: string;
   paymentStatus: string;
   isMockPayment?: boolean;
@@ -81,7 +84,8 @@ export interface PaymentDetail {
   discountCode: {
     code: string;
     discountType: string;
-    discountValue: number;
+    percentBps: number | null;
+    amountPaise: number | null;
   } | null;
   refunds: PaymentDetailRefund[];
   disputes: PaymentDetailDispute[];
@@ -143,13 +147,13 @@ export interface AdminDashboardStats {
 // ─── Earnings (admin/payouts) ──────────────────────────────────────
 export interface Earning {
   id: string;
-  consultantProfile: {
+  expertProfile: {
     user: { name: string; email: string };
   };
-  grossAmount: number;
+  grossAmountPaise: number;
   platformFeePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   status: string;
-  holdUntil: string;
+  holdUntilAt: string;
   createdAt: string;
 }

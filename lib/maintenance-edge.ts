@@ -8,7 +8,11 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
-import { REDIS_KEYS } from "./maintenance-keys";
+import {
+  MAINTENANCE_CACHE_MS,
+  REDIS_KEYS,
+  mirrorBehindIntent,
+} from "./maintenance-keys";
 
 const EXEMPT_PREFIXES = [
   "/api/webhooks/",
@@ -29,9 +33,13 @@ export interface MaintenanceState {
   reason: string | null;
   estimatedEnd: string | null;
   bypassSecret: string | null;
-  /** The Redis read failed; the DEGRADED money and booking writes fail closed on this. */
+  /** The state is not confirmed; the DEGRADED money and booking writes fail closed on this. */
   unreadable?: true;
+  unreadableCause?: UnreadableCause;
 }
+
+/** Redis gave no usable answer, holds no phase, or is behind a committed transition. */
+type UnreadableCause = "unreachable" | "absent" | "behind";
 
 const OFF_STATE: MaintenanceState = {
   phase: "OFF",
@@ -40,45 +48,72 @@ const OFF_STATE: MaintenanceState = {
   bypassSecret: null,
 };
 
-const UNREADABLE_STATE: MaintenanceState = { ...OFF_STATE, unreadable: true };
+function unreadable(
+  state: MaintenanceState,
+  unreadableCause: UnreadableCause,
+): MaintenanceState {
+  return { ...state, unreadable: true, unreadableCause };
+}
 
 let cachedState: MaintenanceState | null = null;
 let cacheTimestamp = 0;
-const CACHE_TTL_MS = 180_000;
-const FAILURE_CACHE_MS = 30_000;
-// Retain the last confirmed page presentation; failed refreshes still deny mutations.
+const CACHE_TTL_MS = MAINTENANCE_CACHE_MS;
+const FAILURE_CACHE_MS = MAINTENANCE_CACHE_MS;
+// For a minute after the last confirmed read a failed refresh changes nothing; a blip refuses no payment.
+const CONFIRMED_FOR_MS = 60_000;
+// From then to 15 minutes pages keep the last confirmed presentation, but money and booking writes are denied.
 const STALE_IF_ERROR_MS = 15 * 60_000;
 let lastGoodState: MaintenanceState | null = null;
 let lastGoodAt = 0;
 
-const REDIS_FETCH_TIMEOUT_MS = 500;
+// The first attempt outlasts a distant or cold Redis; the one retry is quick, so a hung one costs 1.5 s.
+const READ_TIMEOUT_MS = 1_000;
+const RETRY_TIMEOUT_MS = 500;
 
-async function redisGet(key: string): Promise<string | null> {
+// Phase and config in one command, so a refresh never pairs one write's phase with another's config.
+async function redisMget(
+  keys: string[],
+  timeoutMs: number,
+): Promise<(string | null)[]> {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error("Maintenance Redis is not configured");
 
-  const res = await fetch(`${url}/get/${encodeURIComponent(key)}`, {
+  const path = keys.map((key) => encodeURIComponent(key)).join("/");
+  const res = await fetch(`${url}/mget/${path}`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
-    signal: AbortSignal.timeout(REDIS_FETCH_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 
-  if (!res.ok) throw new Error(`Upstash GET ${res.status}`);
+  if (!res.ok) throw new Error(`Upstash MGET ${res.status}`);
   const data = z
-    .object({ result: z.string().nullable() })
+    .object({ result: z.array(z.string().nullable()).length(keys.length) })
     .parse(await res.json());
   return data.result;
 }
 
-async function readMaintenanceState(): Promise<MaintenanceState> {
-  const [phase, configRaw] = await Promise.all([
-    redisGet(REDIS_KEYS.PHASE),
-    redisGet(REDIS_KEYS.CONFIG),
-  ]);
+/** Null when Redis holds no phase: only the Postgres window knows whether that is OFF or a lost OFFLINE. */
+async function readMaintenanceState(
+  timeoutMs: number,
+): Promise<MaintenanceState | null> {
+  const [phase, configRaw, revision, intent] = await redisMget(
+    [
+      REDIS_KEYS.PHASE,
+      REDIS_KEYS.CONFIG,
+      REDIS_KEYS.REVISION,
+      REDIS_KEYS.INTENT,
+    ],
+    timeoutMs,
+  );
+  if (phase === null) return null;
 
   const parsedPhase = z.enum(["OFF", "DEGRADED", "OFFLINE"]).parse(phase);
-  if (parsedPhase === "OFF") return OFF_STATE;
+  // A transition committed but its publish has not landed: the phase shown may be stale,
+  // so money and booking writes stay closed until a publish catches the mirror up.
+  const behind = mirrorBehindIntent(revision, intent);
+  if (parsedPhase === "OFF")
+    return behind ? unreadable(OFF_STATE, "behind") : OFF_STATE;
 
   const config = configRaw
     ? z
@@ -90,12 +125,13 @@ async function readMaintenanceState(): Promise<MaintenanceState> {
         .parse(JSON.parse(configRaw))
     : {};
 
-  return {
+  const state: MaintenanceState = {
     phase: parsedPhase,
     reason: config.reason ?? null,
     estimatedEnd: config.estimatedEnd ?? null,
     bypassSecret: config.bypassSecret ?? null,
   };
+  return behind ? unreadable(state, "behind") : state;
 }
 
 export async function getMaintenanceState(): Promise<MaintenanceState> {
@@ -104,23 +140,35 @@ export async function getMaintenanceState(): Promise<MaintenanceState> {
     return cachedState;
   }
 
-  let state: MaintenanceState;
+  let state: MaintenanceState | null = null;
+  let cause: UnreadableCause = "absent";
   try {
-    state = await readMaintenanceState().catch(() => readMaintenanceState());
+    state = await readMaintenanceState(READ_TIMEOUT_MS).catch(() =>
+      readMaintenanceState(RETRY_TIMEOUT_MS),
+    );
   } catch {
-    // Serve the last confirmed state while it is fresh enough, and retry soon.
-    const staleLeft = lastGoodState ? lastGoodAt + STALE_IF_ERROR_MS - now : 0;
-    const fallback =
-      staleLeft > 0 && lastGoodState
-        ? { ...lastGoodState, unreadable: true as const }
-        : UNREADABLE_STATE;
-    // The fallback is cached no longer than the stale window it was served under.
-    const holdMs =
-      fallback === UNREADABLE_STATE
-        ? FAILURE_CACHE_MS
-        : Math.min(FAILURE_CACHE_MS, staleLeft);
+    cause = "unreachable";
+  }
+
+  if (!state) {
+    const confirmedAgo = now - lastGoodAt;
+    let fallback = unreadable(OFF_STATE, cause);
+    let holdMs = FAILURE_CACHE_MS;
+    // Only an unanswered read keeps the confirmed state; a missing key is a state, so writes close at once.
+    if (
+      lastGoodState &&
+      cause === "unreachable" &&
+      confirmedAgo < CONFIRMED_FOR_MS
+    ) {
+      fallback = lastGoodState;
+      holdMs = CONFIRMED_FOR_MS - confirmedAgo;
+    } else if (lastGoodState && confirmedAgo < STALE_IF_ERROR_MS) {
+      fallback = unreadable(lastGoodState, cause);
+      holdMs = STALE_IF_ERROR_MS - confirmedAgo;
+    }
+    // A fallback is cached no longer than the window it was served under.
     cachedState = fallback;
-    cacheTimestamp = now - CACHE_TTL_MS + holdMs;
+    cacheTimestamp = now - CACHE_TTL_MS + Math.min(FAILURE_CACHE_MS, holdMs);
     return fallback;
   }
 

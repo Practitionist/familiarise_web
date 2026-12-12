@@ -69,7 +69,7 @@ type ProgramConsultantProfile = {
 };
 
 type ProgramCollaborator = {
-  consultantProfile?: ProgramConsultantProfile | null;
+  expertProfile?: ProgramConsultantProfile | null;
 };
 
 // pricePaise reaches here as number (extended-client read → JSON), never bigint
@@ -79,7 +79,7 @@ export type ClassPlanProgram = Omit<PrismaClassPlan, "pricePaise"> & {
   type: "class";
   imageUrl: string;
   isRegistered?: boolean;
-  consultantProfile?: ProgramConsultantProfile | null;
+  expertProfile?: ProgramConsultantProfile | null;
   collaborators?: ProgramCollaborator[];
 };
 
@@ -89,7 +89,7 @@ export type WebinarPlanProgram = Omit<PrismaWebinarPlan, "pricePaise"> & {
   type: "webinar";
   imageUrl: string;
   isRegistered?: boolean;
-  consultantProfile?: ProgramConsultantProfile | null;
+  expertProfile?: ProgramConsultantProfile | null;
   collaborators?: ProgramCollaborator[];
 };
 

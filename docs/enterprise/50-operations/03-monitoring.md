@@ -101,18 +101,18 @@ their idempotency stamps as the observability surface (you alert on the
 _absence_ of progress, or on a backlog of un-stamped rows, not on a
 per-row log). Know what each prints so you can build the alert:
 
-| Subsystem                  | Job                               | Summary fields                                                              | Audit / SystemEvent signal                                                                   |
-| -------------------------- | --------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Cycle engine               | `advance-program-cycles`          | `scanned / rolled / closed / skipped`                                       | `PROGRAM_ASSIGNMENT_ROLLED` audit row per ROLL/CLOSE                                         |
-| Contract auto-renew        | `auto-renew-contracts`            | `scanned / renewed / skipped`                                               | `CONTRACT_AUTO_RENEWED` audit row                                                            |
-| Contract expiry            | `expire-contracts`                | (expired count)                                                             | `CONTRACT_EXPIRED` audit row                                                                 |
-| Dunning                    | `dunning`                         | `scannedStage1 / markedOverdue / scannedStage2 / remindersSent / suspended` | `INVOICE_OVERDUE` (stage 1), `INVOICE_DUNNING_SUSPENDED` (stage 3, `ENABLE_DUNNING_SUSPEND`) |
-| Overage timeout            | `timeout-member-overages`         | `scanned / timedOut`                                                        | — (member notify)                                                                            |
-| Overage abandon sweep      | `sweep-abandoned-overage-charges` | `scanned / failed` + `::notice::`                                           | — (silent)                                                                                   |
-| Wallet floor (notify-only) | `wallet-low-balance`              | `scanned / notified`                                                        | — (finance notify)                                                                           |
-| Stuck-webhook re-drive     | `sweep-stuck-webhook-events`      | `scanned / recovered / stillFailing` + `::warning::`                        | —                                                                                            |
-| Orphaned top-up captures   | `sweep-orphaned-topup-captures`   | `scanned / recredited / stillFailing / parked`                              | —                                                                                            |
-| Outbound webhook dispatch  | `dispatch-outbound-webhooks`      | `scanned / succeeded / retried / failed`                                    | `WEBHOOK`/WARN `SystemEvent` when backlog > 200                                              |
+| Subsystem                  | Job                               | Summary fields                                                                 | Audit / SystemEvent signal                                                                   |
+| -------------------------- | --------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Cycle engine               | `advance-program-cycles`          | `scanned / rolled / closed / skipped`                                          | `PROGRAM_ASSIGNMENT_ROLLED` audit row per ROLL/CLOSE                                         |
+| Contract auto-renew        | `auto-renew-contracts`            | `scanned / renewed / skipped`                                                  | `CONTRACT_AUTO_RENEWED` audit row                                                            |
+| Contract expiry            | `expire-contracts`                | (expired count)                                                                | `CONTRACT_EXPIRED` audit row                                                                 |
+| Dunning                    | `dunning`                         | `scannedStage1 / markedOverdue / scannedStage2 / remindersSent / suspended`    | `INVOICE_OVERDUE` (stage 1), `INVOICE_DUNNING_SUSPENDED` (stage 3, `ENABLE_DUNNING_SUSPEND`) |
+| Overage timeout            | `timeout-member-overages`         | `scanned / timedOut`                                                           | — (member notify)                                                                            |
+| Overage abandon sweep      | `sweep-abandoned-overage-charges` | `scanned / failed` + `::notice::`                                              | — (silent)                                                                                   |
+| Wallet floor (notify-only) | `wallet-low-balance`              | `scanned / notified`                                                           | — (finance notify)                                                                           |
+| Stuck-webhook re-drive     | `sweep-stuck-webhook-events`      | `scanned / redriven / recovered / stillFailing / newFailures / repeatFailures` | —                                                                                            |
+| Orphaned top-up captures   | `sweep-orphaned-topup-captures`   | `scanned / recredited / stillFailing`                                          | —                                                                                            |
+| Outbound webhook dispatch  | `drain-webhook-outbox`            | `scanned / succeeded / retried / failed`                                       | `WEBHOOK`/WARN `SystemEvent` when backlog > 200                                              |
 
 One failure surface the v2 crons share does not print a distinct
 `event:` line:
@@ -164,9 +164,9 @@ The money alerts (webhook backlog, ledger reconciler and wallet drift, signature
 
 Every row here represents a condition where money integrity, subscription continuity, or cycle correctness is at risk; each cell links to the runbook section that contains the remediation steps.
 
-| Alert                   | Condition                                                                                                                     | Runbook                                                             |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Subscription cron crash | `subs.invoice.created` count = 0 for 2 consecutive days while `BillingSubscription` rows with `nextInvoiceDate < now()` exist | [money runbook 7](../../finance/70-operations/05-money-runbooks.md) |
+| Alert                   | Condition                                                                                                                   | Runbook                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Subscription cron crash | `subs.invoice.created` count = 0 for 2 consecutive days while `BillingSubscription` rows with `nextInvoiceAt < now()` exist | [money runbook 7](../../finance/70-operations/05-money-runbooks.md) |
 
 ### Warning (Slack, no page)
 
@@ -269,7 +269,7 @@ between "rots in a table" and "wakes someone".
 
 ```mermaid
 flowchart TD
-  CS["emitter callsites:<br/>scripts/reconcile/ledger-drift-response.ts<br/>scripts/payouts/handle-stuck-payouts.ts<br/>jobs/cleanup/dispatch-outbound-webhooks.ts<br/>app/api/webhooks/razorpay/route.ts<br/>+ refund / reversal / earnings services"]
+  CS["emitter callsites:<br/>scripts/reconcile/ledger-drift-response.ts<br/>scripts/payouts/handle-stuck-payouts.ts<br/>scripts/cleanup/dispatch-outbound-webhooks.ts<br/>app/api/webhooks/razorpay/route.ts<br/>+ refund / reversal / earnings services"]
   CS --> REC["recordSystemEvent /<br/>recordSystemError<br/>(lib/enterprise/system-events.ts)"]
   REC --> DB[("SystemEvent row<br/>(source of truth,<br/>always written)")]
   REC --> GATE{ENABLE_BETTERSTACK_<br/>TELEMETRY === true<br/>+ token & URL set?}
@@ -299,7 +299,7 @@ ingest outage never blocks the caller.
 Wired page-worthy callsites: failed/crashed ledger reconcile
 (`scripts/reconcile/ledger-drift-response.ts`, called by the `reconcile-ledgers` twin), permanently-failed payouts
 (`scripts/payouts/handle-stuck-payouts.ts`), outbound webhook queue backlog
-(`jobs/cleanup/dispatch-outbound-webhooks.ts`), and inbound HMAC verification
+(`scripts/cleanup/dispatch-outbound-webhooks.ts`), and inbound HMAC verification
 failures (`app/api/webhooks/razorpay/route.ts`). This is distinct from
 `lib/betterstack.ts`, which drives the Uptime/Incident-Management API for
 maintenance windows.

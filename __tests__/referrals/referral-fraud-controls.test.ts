@@ -45,7 +45,7 @@ const tx = {
   },
   user: { findUnique: jest.fn() },
   payment: { count: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn() },
-  consultantFeeWaiver: { updateMany: jest.fn() },
+  expertFeeWaiver: { updateMany: jest.fn() },
   referralCreditUsage: { findMany: jest.fn(), delete: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
@@ -78,7 +78,7 @@ beforeAll(async () => {
 const config = (over: Record<string, unknown> = {}) => ({
   id: "singleton",
   isActive: true,
-  paused: false,
+  isPaused: false,
   monthlyBudgetPaise: 100_000,
   currentPeriod: "2026-11",
   currentMonthSpentPaise: 0,
@@ -113,8 +113,8 @@ const qualifying = (over: Record<string, unknown> = {}) => ({
   ipHash: "ip-a",
   userAgent: "UA",
   reviewReleasedAt: null,
-  referralCode: { userId: "referrer", user: { consultantProfile: null } },
-  referredUser: { name: "Friend", consultantProfile: null },
+  referralCode: { userId: "referrer", user: { expertProfile: null } },
+  referredUser: { name: "Friend", expertProfile: null },
   qualifyingPayment: {
     id: "pay-1",
     userId: "buyer",
@@ -124,7 +124,7 @@ const qualifying = (over: Record<string, unknown> = {}) => ({
     appointment: { appointmentType: "CONSULTATION" },
     refunds: [],
     disputes: [],
-    earnings: [{ consultantProfile: { userId: "expert" } }],
+    earnings: [{ expertProfile: { userId: "expert" } }],
   },
   qualifyingOccurrence: {
     id: "occ-1",
@@ -148,7 +148,7 @@ beforeEach(() => {
   });
   tx.referralCredit.updateMany.mockResolvedValue({ count: 1 });
   tx.payment.findFirst.mockResolvedValue(null);
-  tx.consultantFeeWaiver.updateMany.mockResolvedValue({ count: 0 });
+  tx.expertFeeWaiver.updateMany.mockResolvedValue({ count: 0 });
 });
 
 describe("apply-time email checks", () => {
@@ -447,7 +447,7 @@ describe("lost chargeback after vest", () => {
     tx.referral.findMany.mockResolvedValue([]);
     expect(await settle()).toEqual({ reversedPaise: 0, waiversRevoked: 0 });
     expect(tx.referralCredit.findMany).not.toHaveBeenCalled();
-    expect(tx.consultantFeeWaiver.updateMany).not.toHaveBeenCalled();
+    expect(tx.expertFeeWaiver.updateMany).not.toHaveBeenCalled();
     expect(mockPostLedgerTxn).not.toHaveBeenCalled();
   });
 
@@ -457,13 +457,13 @@ describe("lost chargeback after vest", () => {
       { id: "ref-1", referralCode: { userId: "referrer" } },
       { id: "ref-x", referralCode: { userId: "expert-a" } },
     ]);
-    tx.consultantFeeWaiver.updateMany.mockResolvedValue({ count: 2 });
+    tx.expertFeeWaiver.updateMany.mockResolvedValue({ count: 2 });
     expect(await settle()).toEqual({
       reversedPaise: 30_000,
       waiversRevoked: 2,
     });
     expect(row.state).toBe("VOID");
-    expect(tx.consultantFeeWaiver.updateMany).toHaveBeenCalledWith({
+    expect(tx.expertFeeWaiver.updateMany).toHaveBeenCalledWith({
       where: {
         referralId: { in: ["ref-1", "ref-x"] },
         sessionsRemaining: { gt: 0 },

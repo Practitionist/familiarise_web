@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { istCalendarDay } from "@/lib/compliance/ist-period";
+
 /**
  * Age gate: Familiarise is for adults. Anyone under 18 (the DPDP s.2(f) "child")
  * is refused at every path that stores a date of birth or completes onboarding,
@@ -31,11 +33,13 @@ export function ageInYears(
   const d = dob;
   if (Number.isNaN(d.getTime())) return null;
 
-  let age = asOf.getUTCFullYear() - d.getUTCFullYear();
-  const monthDelta = asOf.getUTCMonth() - d.getUTCMonth();
+  // Birthdays count in India: compare the stored day with today's IST date.
+  const today = istCalendarDay(asOf);
+  let age = today.getUTCFullYear() - d.getUTCFullYear();
+  const monthDelta = today.getUTCMonth() - d.getUTCMonth();
   if (
     monthDelta < 0 ||
-    (monthDelta === 0 && asOf.getUTCDate() < d.getUTCDate())
+    (monthDelta === 0 && today.getUTCDate() < d.getUTCDate())
   ) {
     age -= 1;
   }
@@ -77,7 +81,7 @@ const INVALID_DOB = "Enter a valid date of birth";
 export const DateOfBirthSchema = z
   .union(
     [
-      z.date({ invalid_type_error: INVALID_DOB }),
+      z.date({ error: INVALID_DOB }),
       // A string branch rather than `z.coerce.date()`. Coercing first
       // destroys the evidence: `new Date("2001-02-29")` does not throw, it
       // rolls forward to 2001-03-01, so the schema would end up validating a
@@ -90,10 +94,13 @@ export const DateOfBirthSchema = z
       // round-trip between steps.
       z
         .union([z.string().date(), z.string().datetime()], {
-          errorMap: () => ({ message: INVALID_DOB }),
+          error: INVALID_DOB,
         })
         .transform((s) => new Date(s)),
     ],
-    { required_error: "Date of birth is required" },
+    {
+      error: (issue) =>
+        issue.input === undefined ? "Date of birth is required" : undefined,
+    },
   )
   .refine((d) => isAdult(d), { message: UNDER_AGE_MESSAGE });

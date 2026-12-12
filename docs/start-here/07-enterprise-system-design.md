@@ -357,7 +357,7 @@ enterprise band gives the deeper implementation references for
 ```mermaid
 erDiagram
   User ||--o| ConsultantProfile : "personal expert facet"
-  User ||--o| ConsulteeProfile : "personal learner facet"
+  User ||--o| LearnerProfile : "personal learner facet"
   User ||--o| OrgWorkspaceProfile : "operator portfolio facet"
   User ||--o{ Membership : "one row per organization"
   Organization ||--o{ Membership : "org roles and profile links"
@@ -380,18 +380,18 @@ The models and exact relations in this diagram are defined in [`prisma/schema.pr
 
 | Name                           | Meaning                                                                                                                                                        | Stored on                                                |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `UserRole`                     | Platform account/dashboard facet such as `CONSULTANT`, `CONSULTEE`, `ORG_WORKSPACE`, `STAFF`, or `ADMIN`.                                                      | `User.role`                                              |
-| `MemberRole`                   | Authority and function inside one organization: `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `EXPERT`, `LEARNER`, or `SUPPORT`.                          | `Membership.role`                                        |
+| `PlatformRole`                 | Platform authority: `USER`, `ORG_OPERATOR`, `STAFF` or `ADMIN`; personas come from the profile rows.                                                           | `User.role`                                              |
+| `OrgRole`                      | Authority and function inside one organization: `OWNER`, `MAINTAINER`, `BILLING_ADMIN`, `MANAGER`, `EXPERT`, `LEARNER`, or `SUPPORT`.                          | `Membership.role`                                        |
 | `canSponsor` / `canHost`       | Commercial capabilities of the organization. Sponsoring funds members' sessions; hosting owns expert supply and org earnings.                                  | `Organization`                                           |
 | `OrgKind` / `OrgDirectoryType` | Market taxonomy. `OrgKind` is host classification; `OrgDirectoryType` is visitor-facing directory classification. Neither grants authority or enables funding. | `Organization.kind` / `OrgBrandingProfile.directoryType` |
 
 A person's platform role does not determine their org role. One account may have both personal profiles, be an EXPERT in one organization, a
-LEARNER in another, and an OWNER in a third. `UserRole` helps choose a personal landing and backoffice reach; `Membership` plus permission keys
+LEARNER in another, and an OWNER in a third. `PlatformRole` helps choose a personal landing and backoffice reach; `Membership` plus permission keys
 determines org access.
 
 The `Membership` unique key `(userId, organizationId)` allows one role in one organization. The same user can still have a different role in
 another. Because LEARNER and EXPERT are disjoint within one membership, changing between them requires removal and a fresh invitation. That keeps
-`consulteeProfileId` and `consultantProfileId` consistent with the role and avoids self-dealing against an org's funded program.
+`learnerProfileId` and `expertProfileId` consistent with the role and avoids self-dealing against an org's funded program.
 
 `OrgWorkspaceProfile` is not a membership or a row per org. It is one optional profile per user (`userId @unique`) holding default landing
 organization, locale and currency display (notification channels are the operator's personal switches). Its ID keys the cross-org portfolio route. `OrgBrandingProfile` is an optional
@@ -510,13 +510,13 @@ The dashboard's Add People and bulk import tools create invitations; the recipie
 direct creation endpoint returns HTTP 405 `USE_INVITATIONS`. It must not be described as a current onboarding option. SSO JIT is the other
 creation channel because the approved organization IdP is an explicit identity-provisioning authority.
 
-A new LEARNER acceptance may ensure the user's lightweight ConsulteeProfile in the acceptance transaction. An EXPERT invitation requires the
+A new LEARNER acceptance may ensure the user's lightweight LearnerProfile in the acceptance transaction. An EXPERT invitation requires the
 user's existing ConsultantProfile: org invitation cannot create the person's global expert identity or complete its verification. SSO JIT has a
 separate `provisionUser` path and may provision that profile with a placeholder domain while platform verification remains pending. The org
 membership can be active while the ConsultantProfile is not yet public-marketplace verified.
 
 `lib/api/organizations/membership-transitions.ts` centralizes role-side profile references and payout defaults. LEARNER links the
-ConsulteeProfile and clears consultant reference; EXPERT links ConsultantProfile and clears learner reference; operator roles carry neither.
+LearnerProfile and clears consultant reference; EXPERT links ConsultantProfile and clears learner reference; operator roles carry neither.
 Payout recipient defaults to SELF. The Membership's `payoutRecipient` is per organization: a consultant can receive personal payout in one
 organization and route earnings to the host org in another. Changing it affects future booking splits; prior booking rows retain their snapshots.
 
@@ -548,7 +548,7 @@ its consumers. Avoid adding a second role matrix in a separate service.
 
 Authorization combines two independent checks:
 
-1. **Membership permission:** Does this MemberRole have the named action key?
+1. **Membership permission:** Does this OrgRole have the named action key?
 2. **Organization shape/scope:** Is this capability, status and organization ID valid for the requested operation?
 
 For example, OWNER may hold `catalog.manage`, yet a sponsor-only org has no host catalog to manage. `canSponsor`, `canHost`, `requiresPO`, and
@@ -630,7 +630,7 @@ The insert is Serializable. If the org is still pending verification, it counts 
 request having joined; other provisioning failures reject the callback so the user is not left with a successful SSO login that promised org
 access but failed to create it.
 
-`OrganizationSSOSettings.defaultRoleForAutoJoin` exists in the schema as a MemberRole but the Zod boundary narrows writes to LEARNER. The field
+`OrganizationSSOSettings.defaultPersonaForAutoJoin` exists in the schema as a OrgRole but the Zod boundary narrows writes to LEARNER. The field
 remains useful for expressing tenant policy while preserving the least-privilege floor.
 
 Enforced-domain sessions have a 24-hour absolute lifetime. Manual member suspension/removal for a verified-domain org revokes the user's
@@ -827,14 +827,14 @@ A null engagement cap is unlimited. Since no cap can be exceeded, surcharge and 
 
 #### 3.3.2. CREDIT_POOL config
 
-| Field                      | Type and unit    | Meaning                                                          |
-| -------------------------- | ---------------- | ---------------------------------------------------------------- |
-| creditBudgetPerCycle       | Int whole rupees | Cycle money allowance; multiplied by 100 for paise               |
-| cycle                      | BillingCycle     | Budget reset period                                              |
-| priceCapPerEngagementPaise | BigInt nullable  | Maximum value an individual engagement can consume from the pool |
-| overageBehavior            | OverageBehavior  | Route beyond budget or block                                     |
-| overageSurchargeBps        | Int nullable     | Markup on the pass-through over-cap portion                      |
-| maxOveragePerCyclePaise    | BigInt nullable  | Tax-exclusive maximum accepted overage                           |
+| Field                      | Type and unit   | Meaning                                                          |
+| -------------------------- | --------------- | ---------------------------------------------------------------- |
+| creditBudgetPaise          | BigInt paise    | Cycle money allowance                                            |
+| cycle                      | BillingCycle    | Budget reset period                                              |
+| priceCapPerEngagementPaise | BigInt nullable | Maximum value an individual engagement can consume from the pool |
+| overageBehavior            | OverageBehavior | Route beyond budget or block                                     |
+| overageSurchargeBps        | Int nullable    | Markup on the pass-through over-cap portion                      |
+| maxOveragePerCyclePaise    | BigInt nullable | Tax-exclusive maximum accepted overage                           |
 
 The unit mapping is fixed: one credit equals ₹1 equals 100 paise. There is no premiumMultiplier or per-pool credit value. Program rate cards and payout RateCards are separate concepts; the credit pool does not hide pricing in JSON.
 
@@ -937,7 +937,7 @@ These examples use a single assignment. If members each have a distinct ProgramA
 | ProgramType                | LICENSED_SEAT or CREDIT_POOL                                         | No PROJECT or RETAINER subtype in schema        |
 | FundingSource              | PERSONAL, WALLET, INVOICE, LICENSE                                   | HOST capability cannot select a buyer program   |
 | coveredEngagementsPerCycle | Null or nonnegative seat count                                       | Null makes LICENSED_SEAT unmetered              |
-| creditBudgetPerCycle       | Positive whole-rupee Int                                             | Stored consumption is paise                     |
+| creditBudgetPaise          | Positive BigInt paise                                                | Same unit as stored consumption                 |
 | priceCapPerEngagementPaise | Optional positive paise amount                                       | Caps eligible price slice                       |
 | overageSurchargeBps        | Null or integer from 0 through 10000                                 | Surcharge under BLOCK is dead and refused       |
 | maxOveragePerCyclePaise    | Optional BigInt; required positive for charge behavior               | Cycle-wide tax-exclusive circuit breaker        |
@@ -969,7 +969,7 @@ The cycle engine in `lib/enterprise/cycle-engine.ts` supplies the decision; the 
 
 1. FundingSource selects the source of money; ProgramType selects the entitlement meter.
 2. A ProgramAssignment is cycle-scoped and unique for program, membership, and period start.
-3. The money values are BigInt paise in persistence; creditBudgetPerCycle is the special whole-rupee Int.
+3. The money values are BigInt paise in persistence; every money value, `creditBudgetPaise` included, is paise.
 4. A valid charging configuration has a positive cycle ceiling.
 5. The API rechecks organization status, membership, assignment, and funding source at checkout; the client preview is advisory.
 6. Program fields lock after first assignment; new commercial terms go on a successor program.
@@ -1114,7 +1114,7 @@ For a CREDIT_POOL, let P be booking price, B be cycle budget, U be pre-booking c
     covered = min(P, remaining, E × C when C is configured)
     basePaise = P - covered
 
-Without a per-engagement cap, omit E × C from the min. One credit is one rupee; convert the configured whole-rupee budget to paise before applying this formula.
+Without a per-engagement cap, omit E × C from the min. The configured budget is already paise (`creditBudgetPaise`).
 
 For a LICENSED_SEAT, let N be engagements in this booking, K be the number of remaining covered engagements, and q be the integer-floored price per engagement:
 
@@ -1280,7 +1280,7 @@ The side Payment's marker key is `overage-credit-back:<parentPaymentId>:<sidePay
 
 ### 4.11. Schema and database checks
 
-The authoritative money values are BigInt paise. The credit pool's cycle budget is Int whole rupees, and its conversion boundary is ×100. Currency is captured on Payment and OverageEvent; currently all settlement rails are INR.
+The authoritative money values are BigInt paise. The credit pool's cycle budget is `creditBudgetPaise`, also paise; the dashboard divides by 100 to show credits. Currency is captured on Payment and OverageEvent; currently all settlement rails are INR.
 
 `prisma/sql/payment-legs-triggers.sql` has deferrable commit-time triggers for PaymentLeg writes and Payment.amountPaise updates. Non-reversal funding legs, excluding REFERRAL_CREDIT and LICENSE, sum to Payment.amountPaise. An all-zero LICENSE-only payment is exempt from that equality, but reversal pair validation still applies. A reversal must be negative and no larger than its source sibling.
 
@@ -1335,7 +1335,7 @@ The journal is money truth. Caches and snapshots must agree with the journal but
 
 Money is persisted as BigInt paise in the database and mapped to JavaScript numbers by `moneyResultExtensions` in `lib/prisma-extensions.ts`, installed through `base.$extends({ result: ... })` in `lib/prisma.ts`. Standard unextended Prisma results retain `bigint`; aggregate/groupBy results bypass these result extensions and require the explicit money conversion helpers. INR is the only settlement currency today. A displayed foreign currency may be captured for checkout, but it does not imply that the wallet, invoice, or payout settles in that currency.
 
-Ledger accounts include CASH, PLATFORM_FEE, GST_PAYABLE, ORG_RECEIVABLE scoped by buyer org, ORG_PAYABLE scoped by host org, WALLET scoped by wallet owner, and CONSULTANT_PAYABLE scoped by expert. The exact account family and posting helpers are in `docs/finance/20-ledger/02-chart-of-accounts.md` and lib/payments/ledger.
+Ledger accounts include CASH, PLATFORM_FEE, GST_PAYABLE, ORG_RECEIVABLE scoped by buyer org, ORG_PAYABLE scoped by host org, WALLET scoped by wallet owner, and EXPERT_PAYABLE scoped by expert. The exact account family and posting helpers are in `docs/finance/20-ledger/02-chart-of-accounts.md` and lib/payments/ledger.
 
 ### 5.2. Funding-leg identity
 
@@ -1460,7 +1460,7 @@ The rate-card resolver tries plan/contract scope where that resolution is enable
 The split uses integer paise calculations:
 
     platformFee = floor(gross × platformBps / 10000)
-    consultantShare = floor(gross × consultantBps / 10000)
+    consultantShare = floor(gross × expertBps / 10000)
     orgShare = gross - platformFee - consultantShare
 
 RateCard bps sum to 10,000. Giving the residual paise to the org makes the three output shares sum exactly to gross after independent floor operations. SQL enforces the bps sum and prevents an invalid card from reaching settlement.
@@ -1486,9 +1486,9 @@ A webinar or class can divide gross across a primary expert and collaborators. E
 
 OrganizationEarnings is uniquely keyed by paymentId, organizationId, consultantProfileId, role, and cycleOrdinal. The five-field uniqueness is implemented in `prisma/sql/check-constraints.sql` with NULLS NOT DISTINCT, including legacy rows where optional keys are null. It allows two experts in the same organization to produce separate rows for one payment.
 
-A subscription is paid up front but releases consultant earnings by delivered cycle. The payment is partitioned into ConsultantEarnings tranches with cycleOrdinal 0..n-1; per-tranche integer floors are reconciled by assigning residual paise to tranche zero. Tranches start with holdUntil null. Completion of the cycle's final delivered occurrence stamps the hold based on the last occurrence end plus the subscription hold window.
+A subscription is paid up front but releases consultant earnings by delivered cycle. The payment is partitioned into ConsultantEarnings tranches with cycleOrdinal 0..n-1; per-tranche integer floors are reconciled by assigning residual paise to tranche zero. Tranches start with holdUntilAt null. Completion of the cycle's final delivered occurrence stamps the hold based on the last occurrence end plus the subscription hold window.
 
-OrganizationEarnings can also carry cycleOrdinal and holdUntil. Organization slices are held until the appropriate subscription delivery milestone, preserving parity between host-org earnings and individual consultant earnings.
+OrganizationEarnings can also carry cycleOrdinal and holdUntilAt. Organization slices are held until the appropriate subscription delivery milestone, preserving parity between host-org earnings and individual consultant earnings.
 
 Refund clawback is not uniformly spread over already-paid and not-yet-delivered cycles. allocateCycleClawback() in `lib/payments/payouts/earnings-reversal.ts` consumes value from newest undelivered tranche first, then in-flight/released rows, then BATCHED, then PAID. Each row absorbs no more than consultant share minus already-refunded share. Refund service applies cumulative refund caps before allocation.
 
@@ -1552,7 +1552,7 @@ A failure before completion is different: it does not reverse an ORG_PAYOUT jour
 
 OrganizationPayout stores the withholding section, rate bps, financial year and amount used at batch construction. TDSRecord is written only when payout completes, because a planned deduction on a payout that never settled is not a deduction made.
 
-Current enterprise reference describes organization TDS defaulting to 194-O, with overrides for 194J/194C and lower-rate certificate handling. The finance skill states that canonical `lib/compliance/tds.ts` is the organization-and-consultant path, with resident 194-O rate and no-PAN fallback, while an older consultant path remains CA-gated. Verify the active tax-engine configuration before changing this rule.
+Organization TDS is withheld under 194-O, with no section override and no lower-rate certificate. The finance skill states that canonical `lib/compliance/tds.ts` is the organization-and-consultant path, with resident 194-O rate and no-PAN fallback, while an older consultant path remains CA-gated. Verify the active tax-engine configuration before changing this rule.
 
 The organization payout tests pin valid encrypted PAN to the expected resident rate and missing or malformed PAN to the no-PAN rate. TDS applies to the pre-withholding net organization payout, not to net cash after the withholding was removed.
 
@@ -1638,7 +1638,7 @@ flowchart TD
   P --> L["/dashboard/consultee · /dashboard/consultant"]
   W --> X["/dashboard/org-workspace/:workspaceId"]
   M --> O["/dashboard/organization/:orgId"]
-  ADMIN["UserRole ADMIN / STAFF"] --> B["/dashboard/admin or /dashboard/staff"]
+  ADMIN["PlatformRole ADMIN / STAFF"] --> B["/dashboard/admin or /dashboard/staff"]
   O --> API["/api/organizations/:orgId/**"]
   X --> XAPI["/api/org-workspace/:workspaceId/**"]
   B --> AAPI["/api/admin/**"]
@@ -1791,14 +1791,14 @@ who receives sponsored sessions sees those in the org's My Program and org appoi
 context.
 
 The context switcher lists the facets the user has: personal expert, personal learner, cross-org workspace, and active org memberships.
-`resolvePersonalDashboardHref` chooses the preferred fallback. `UserRole` helps pick a default, but does not remove other profile facets. A deep
+`resolvePersonalDashboardHref` chooses the preferred fallback. `PlatformRole` helps pick a default, but does not remove other profile facets. A deep
 link to an organization still checks active or suspended membership before rendering.
 
 #### 6.4.1. Worked personas
 
 The following names and situations are illustrative, not claims about seeded accounts.
 
-**Riya, Wipro learner.** Riya has a global `User` and ConsulteeProfile plus an ACTIVE LEARNER Membership at a sponsor org. The org route lands
+**Riya, Wipro learner.** Riya has a global `User` and LearnerProfile plus an ACTIVE LEARNER Membership at a sponsor org. The org route lands
 her on My Program; `/my-program` reads assignments and utilization through org-scoped membership. She can see own appointments and messages, not
 the Everyone feed or other members' session content. Wipro's operations manager sees a broader appointments feed only with `operations.read`.
 
@@ -1963,7 +1963,7 @@ flowchart LR
   Person[Data principal / org member] --> Consent[ConsentArtifact]
   Person --> Rights[ErasureRequest / export request / grievance]
   Rights --> Local[Postgres state + OrgAuditLog]
-  Local --> VendorOutbox[VendorErasureRetry / StreamRevocationRetry]
+  Local --> VendorOutbox[VendorErasureOutbox / StreamRevocationOutbox]
   VendorOutbox --> Vendors[Stream / Novu / Razorpay / Storage]
   Local --> Export[OrgDataExportJob]
   Export --> Storage[Private Supabase Storage + signed URL]
@@ -1980,17 +1980,17 @@ flowchart LR
 
 #### 7.1.1. Current and intended data separation
 
-| Plane                      | Durable record                                | Main writer                      | Main reader or worker          | What the record proves                                          |
-| -------------------------- | --------------------------------------------- | -------------------------------- | ------------------------------ | --------------------------------------------------------------- |
-| Consent                    | `ConsentArtifact`                             | signup and consent routes        | `checkConsent` and exports     | A purpose-scoped grant or withdrawal was recorded               |
-| Erasure                    | `ErasureRequest`                              | user intake and admin processing | admin queue and retry sweep    | A request was filed and local/vendor steps are tracked          |
-| Processor work             | `VendorErasureRetry`, `StreamRevocationRetry` | `scrubUser` transaction          | `retry-moderation-enforcement` | A remote delete/revocation is owed, retried, or completed       |
-| Organization access export | `OrgDataExportJob`                            | org export route                 | `processDataExports` worker    | An authorized bundle request and generated artifact lifecycle   |
-| Breach                     | `DataBreach`                                  | admin intake                     | hourly deadline alert          | An incident was registered and its internal deadline is visible |
-| Grievance                  | `DpdpGrievance`                               | authenticated intake route       | SystemEvent and manual ops     | A grievance was durably received                                |
-| Tenant audit               | `OrgAuditLog`                                 | business mutation paths          | org role-gated UI/export       | Tenant-facing evidence of business/admin changes                |
-| Engineering operations     | `SystemEvent`, `SystemJobExecution`           | runtime helpers and jobs         | admin/observability surfaces   | Technical failures and job-run outcomes                         |
-| Tax identity               | tax satellites and payout/invoice rows        | payout/invoice flows             | finance jobs and operators     | Tax facts captured for downstream filing or reconciliation      |
+| Plane                      | Durable record                                  | Main writer                      | Main reader or worker        | What the record proves                                          |
+| -------------------------- | ----------------------------------------------- | -------------------------------- | ---------------------------- | --------------------------------------------------------------- |
+| Consent                    | `ConsentArtifact`                               | signup and consent routes        | `checkConsent` and exports   | A purpose-scoped grant or withdrawal was recorded               |
+| Erasure                    | `ErasureRequest`                                | user intake and admin processing | admin queue and retry sweep  | A request was filed and local/vendor steps are tracked          |
+| Processor work             | `VendorErasureOutbox`, `StreamRevocationOutbox` | `scrubUser` transaction          | `drain-vendor-revocations`   | A remote delete/revocation is owed, retried, or completed       |
+| Organization access export | `OrgDataExportJob`                              | org export route                 | `processDataExports` worker  | An authorized bundle request and generated artifact lifecycle   |
+| Breach                     | `DataBreach`                                    | admin intake                     | hourly deadline alert        | An incident was registered and its internal deadline is visible |
+| Grievance                  | `DpdpGrievance`                                 | authenticated intake route       | SystemEvent and manual ops   | A grievance was durably received                                |
+| Tenant audit               | `OrgAuditLog`                                   | business mutation paths          | org role-gated UI/export     | Tenant-facing evidence of business/admin changes                |
+| Engineering operations     | `SystemEvent`, `SystemJobExecution`             | runtime helpers and jobs         | admin/observability surfaces | Technical failures and job-run outcomes                         |
+| Tax identity               | tax satellites and payout/invoice rows          | payout/invoice flows             | finance jobs and operators   | Tax facts captured for downstream filing or reconciliation      |
 
 These records have different readers and retention needs. A user-visible audit trail must not contain raw stack traces; an operational alert must not be presented as a statutory notice; and a processor retry must remain identifiable long enough to prove whether the vendor copy was removed.
 
@@ -2077,7 +2077,7 @@ sequenceDiagram
   participant DB as Local transaction
   participant Outbox as Vendor / Stream retry rows
   participant Vendors as Stream, Novu, Razorpay
-  participant Ticker as retry-moderation-enforcement
+  participant Ticker as drain-vendor-revocations
 
   User->>Intake: POST reason
   Intake->>Queue: create PENDING (partial unique guard)
@@ -2102,14 +2102,14 @@ sequenceDiagram
 
 #### 7.4.2. External legs and recovery
 
-`VendorErasureRetry` records NOVU, STREAM, or RAZORPAY work; `StreamRevocationRetry` records the Stream principal and collaborator-plan revocations. The transaction inserts these rows before external calls. Immediate attempts run after local commit. Failed rows carry attempts, next retry time, last error, and completion time.
+`VendorErasureOutbox` records NOVU, STREAM, RAZORPAY, or STORAGE work; `StreamRevocationOutbox` records the Stream principal and collaborator-plan revocations. The transaction inserts these rows before external calls. Immediate attempts run after local commit. Failed rows carry attempts, next retry time, last error, and completion time.
 
-The retry implementation is `scripts/cleanup/retry-moderation-enforcement.ts`. Although its job name is shared with moderation enforcement, it drains the erasure retry tables as well. `netlify/functions/cron-tick.mts` schedules `retry-moderation-enforcement` every thirty minutes; `lib/cron/cleanup-registry.ts` maps its HTTP twin to the same core function. When all open retry rows for an erasure request have succeeded, the sweep advances the request from `IN_PROGRESS` to `COMPLETED`. Errors and capped/old retries must remain visible to operators rather than silently changing the request to complete.
+The retry implementation is `scripts/cleanup/retry-moderation-enforcement.ts`. Although its job name is shared with moderation enforcement, it drains the erasure retry tables as well. `netlify/functions/cron-tick.mts` schedules `drain-vendor-revocations` every thirty minutes; `lib/cron/cleanup-registry.ts` maps its HTTP twin to the same core function. When all open retry rows for an erasure request have succeeded, the sweep advances the request from `IN_PROGRESS` to `COMPLETED`. Errors and capped/old retries must remain visible to operators rather than silently changing the request to complete.
 
 | Local state                 | Vendor state                    | Erasure request             | Recovery                                                           |
 | --------------------------- | ------------------------------- | --------------------------- | ------------------------------------------------------------------ |
 | Not scrubbed                | N/A                             | PENDING                     | Retry admin action after gates are cleared                         |
-| Scrub transaction committed | Immediate call succeeds         | COMPLETED                   | No further action                                                  |
+| Scrub transaction committed | Immediate calls succeed         | IN_PROGRESS for about 3 h   | Sweep takes the closing stored-file check, then completes it       |
 | Scrub transaction committed | Vendor fails or is unconfigured | IN_PROGRESS                 | Retry sweep after backoff; investigate missing credentials         |
 | User already pseudonymized  | Prior vendor state uncertain    | IN_PROGRESS/open obligation | Idempotent re-run retries processor operations                     |
 | Retry limit/age reached     | Vendor still uncertain          | Needs operator attention    | Review vendor logs and reconcile by reference; never infer success |
@@ -2118,7 +2118,7 @@ The retry implementation is `scripts/cleanup/retry-moderation-enforcement.ts`. A
 
 The scrub preserves immutable payment, ledger, invoice, payout, refund, and tax rows; it clears user-facing identity and bank fields, but keeps processor IDs required to revoke or deactivate remote objects. It also withdraws live consent artifacts and stores a pseudonymous subject reference. A privacy response should explain what remains and the retention basis in plain language.
 
-A complete data inventory must cover more than `User` and `ConsentArtifact`. `FailedEmail` stores recipient and rendered body for retry; `NotificationOutbox` stores recipients and payload; `EmailEvent`, `EmailSuppression`, `DpdpGrievance`, `DataBreach`, export jobs/objects, audit logs, and error telemetry may also contain personal data. `scrubUser` does not directly remove every such row. The separate privacy posture in `docs/compliance/02-dpdp-and-privacy.md` identifies Sentry as a live processor with an unresolved inventory/transfer/erasure assessment; this design does not treat its event store as erased when a local account is scrubbed. Each class needs a purpose, recipient, retention period, and erase/retain action; some should be cancelled or redacted during erasure, while others may need a documented legal or security basis to survive.
+A complete data inventory must cover more than `User` and `ConsentArtifact`. `EmailOutbox` stores recipient and rendered body for retry; `NotificationOutbox` stores recipients and payload; `EmailEvent`, `EmailSuppression`, `DpdpGrievance`, `DataBreach`, export jobs/objects, audit logs, and error telemetry may also contain personal data. `scrubUser` does not directly remove every such row. The separate privacy posture in `docs/compliance/02-dpdp-and-privacy.md` identifies Sentry as a live processor with an unresolved inventory/transfer/erasure assessment; this design does not treat its event store as erased when a local account is scrubbed. Each class needs a purpose, recipient, retention period, and erase/retain action; some should be cancelled or redacted during erasure, while others may need a documented legal or security basis to survive.
 
 **Concurrency recommendation:** the admin process route reads a request and later changes its status to `IN_PROGRESS` with a normal update. A conditional `updateMany` claim on `status=PENDING`, checking that exactly one row changed, would prevent two admins from simultaneously processing one request. Evaluate the ordering of the money gate and claim so a concurrent retry cannot bypass either check. Keep the data gate and claim in one appropriately scoped transaction if the final design requires it.
 
@@ -2204,7 +2204,7 @@ The CBDT's [official FAQ](https://www.incometax.gov.in/iec/foportal/help/all-top
 
 #### 7.7.3. MSME
 
-`OrganizationMsmeInfo` and consultant tax fields classify the supplier and written-agreement state; `mustPayByDate` is stored on payout rows. `lib/compliance/msme.ts` computes the system deadline, and `jobs/compliance/msme-payment-alerts.ts` alerts on payouts within five days. The alert is a warning, not settlement. Current implementation does not accrue statutory interest and uses stored classification/evidence rather than live registry verification. The [MSME Samadhaan portal](https://ramp.msme.gov.in/ramp/RAMP-initiative/msme-samadhaan/msme-samadhaan) is the official reference for operational guidance.
+`OrganizationMsmeInfo` and consultant tax fields classify the supplier and written-agreement state; `mustPayByAt` is stored on payout rows. `lib/compliance/msme.ts` computes the system deadline, and `jobs/compliance/msme-payment-alerts.ts` alerts on payouts within five days. The alert is a warning, not settlement. Current implementation does not accrue statutory interest and uses stored classification/evidence rather than live registry verification. The [MSME Samadhaan portal](https://ramp.msme.gov.in/ramp/RAMP-initiative/msme-samadhaan/msme-samadhaan) is the official reference for operational guidance.
 
 Before relying on a calculated date, preserve evidence for supplier category, written agreement, and the underlying acceptance/service date used by the legally approved rule. The implementation uses invoice/payout dates; legal/finance owners should confirm that this start event is correct for each supplier workflow. Surface at-risk items early enough to clear them before settlement deadlines.
 
@@ -2348,7 +2348,7 @@ Avoid an undocumented “run this script directly” recovery step where the cor
 
 #### 8.4.1. Transactional email and Resend
 
-All transactional sends flow through `lib/email/deliver.ts`, honoring the pre-launch delivery guard, suppressions, sender policy, and failure persistence. `FailedEmail` stores the already-rendered subject/body and recipient so retry is a verbatim resend; single-use credentials are stored redacted and are not replayed. `FailedEmailBatch` stores a serialized batch with an idempotency key. `EmailEvent.svixId` is unique for Resend event replay, while `EmailSuppression` records hard bounce, complaint, or manual suppressions.
+All transactional sends flow through `lib/email/deliver.ts`, honoring the pre-launch delivery guard, suppressions, sender policy, and failure persistence. `EmailOutbox` stores the already-rendered subject/body and recipient so retry is a verbatim resend; single-use credentials are stored redacted and are not replayed. `EmailBatchOutbox` stores a serialized batch with an idempotency key. `EmailEvent.svixId` is unique for Resend event replay, while `EmailSuppression` records hard bounce, complaint, or manual suppressions.
 
 The email retry worker is invoked by the shared ticker. It moves rows through pending/retry/sent/dead-letter behavior and emits counts for operations. Dead letters require operator review/replay rather than endless retries. The root email invariant requires every recipient to pass through `deliver()` or the explicit newsletter batch guard.
 
@@ -2356,7 +2356,7 @@ Privacy consequence: retry rows contain contact and message content. Include the
 
 #### 8.4.2. Novu notifications
 
-Novu is a hosted notification service, backed locally by `NotificationOutbox`. `lib/novu/outbox.ts:stageTrigger` creates an outbox record in the business transaction where possible, derives a stable transaction ID, and attempts delivery inline after the commit. A ticker relay retries due rows through the same trigger path. The unique transaction ID plus vendor idempotency avoids duplicate notification effects after an ambiguous timeout. `notBefore` is set only by a producer that schedules a notification (there are no in-app quiet hours); terminal errors dead-letter. `jobs/notifications/drain-notification-outbox.ts` tracks pending, retried, dead-lettered, and lag metrics.
+Novu is a hosted notification service, backed locally by `NotificationOutbox`. `lib/novu/outbox.ts:stageTrigger` creates an outbox record in the business transaction where possible, derives a stable transaction ID, and attempts delivery inline after the commit. A ticker relay retries due rows through the same trigger path. The unique transaction ID plus vendor idempotency avoids duplicate notification effects after an ambiguous timeout. `notBeforeAt` is set only by a producer that schedules a notification (there are no in-app quiet hours); terminal errors dead-letter. `jobs/notifications/drain-notification-outbox.ts` tracks pending, retried, dead-lettered, and lag metrics.
 
 Notification targets and payloads are allowlisted by workflow/template code. The row itself contains recipient IDs and payload, so keep it private and within a declared retention window. A Novu trigger failing must not roll back a completed invoice, membership, or payout transition; the outbox retains the notification obligation for later recovery.
 
@@ -2370,20 +2370,20 @@ Stream webhooks are inbound; validate signature and retain the event receipt/ide
 
 #### 8.4.4. Enterprise outbound webhooks
 
-The `OutboundWebhookDelivery` row is the durable queue. `lib/enterprise/outbound-webhooks/dispatch.ts` writes pending deliveries in the same transaction as the org mutation; `lib/enterprise/outbound-webhooks/worker.ts` claims due rows atomically and sends a signed POST. Current events include membership, invoice, payout, contract, and program lifecycle changes. A delivery ID remains stable across attempts so receivers can deduplicate.
+The `WebhookOutbox` row is the durable queue. `lib/enterprise/outbound-webhooks/dispatch.ts` writes pending deliveries in the same transaction as the org mutation; `lib/enterprise/outbound-webhooks/worker.ts` claims due rows atomically and sends a signed POST. Current events include membership, invoice, payout, contract, and program lifecycle changes. A delivery ID remains stable across attempts so receivers can deduplicate.
 
 ```mermaid
 sequenceDiagram
   participant Route as Business route
   participant DB as Postgres + delivery row
-  participant Worker as dispatch-outbound-webhooks
+  participant Worker as drain-webhook-outbox
   participant Receiver as Customer endpoint
   Route->>DB: business mutation + PENDING delivery in same transaction
   Worker->>DB: read due row, CAS claim IN_FLIGHT
   Worker->>Worker: resolve public HTTPS address + sign exact body
   Worker->>Receiver: POST, no redirects, bounded timeout
   alt 2xx
-    Worker->>DB: SUCCESS + deliveredAt, reset endpoint failure count
+    Worker->>DB: SENT + deliveredAt, reset endpoint failure count
   else permanent 4xx
     Worker->>DB: FAILED, audit delivery failure
   else timeout / network / 5xx / 408 / 429
@@ -2396,7 +2396,7 @@ Security controls are layered. Endpoint creation and each delivery validate the 
 
 `lib/enterprise/outbound-webhooks/signing.ts` uses HMAC-SHA256 over the timestamp and exact JSON body. Each attempt is signed with a fresh timestamp and the receiver's replay window is five minutes. Secret rotation dual-signs with old and new values for 24 hours. Transient retry backoff is jittered; permanent 4xx is terminal FAILED; exhausted transient attempts are DEAD_LETTER. A worker recovers stale `IN_FLIGHT` rows and uses a guarded claim so overlapping ticks do not double-send.
 
-**Documentation drift:** `docs/enterprise/40-compliance-and-data/04-outbound-webhooks.md` still says 9-hour replay tolerance, 10-second timeout, and describes exhausted retries as FAILED. Code uses five minutes, 4.5 seconds, and DEAD_LETTER for exhausted transient attempts. Reconcile the contract and operational tables to source. Endpoint and prior rotation secrets are stored in schema string fields; evaluate field-level protection and ensure event/audit logs do not expose the stored secret. Current worker events include endpoint URLs in some diagnostics, so ensure query strings cannot carry bearer data before logging them.
+**Open risk:** endpoint and prior rotation secrets are stored in schema string fields; evaluate field-level protection and ensure event/audit logs do not expose the stored secret. Current worker events include endpoint URLs in some diagnostics, so ensure query strings cannot carry bearer data before logging them.
 
 The signed body includes an event type, creation time, delivery identifier, and event-specific data. Secret rotation is an operator action gated to OWNER and returns the new secret once. Receivers must accept either signature during the grace interval and deduplicate the delivery identifier. Redelivery should retain the original logical event identity or clearly create a new attempt identity according to the receiver contract. Pausing or disabling the endpoint stops queued work; document that the row fails and requires explicit re-delivery after reactivation.
 
@@ -2687,7 +2687,7 @@ Marketing can describe an organization-funded pool, but the current allowance co
 
 ### 9.17. Decision 16: Preserve and observe the existing erasure retry machinery
 
-**Current design.** `scripts/cleanup/retry-moderation-enforcement.ts` drains `StreamRevocationRetry` and `VendorErasureRetry`, then finalizes eligible requests. The registry exposes the job and the Netlify ticker includes its 30-minute schedule. The scrub pipeline creates durable vendor work alongside local changes.
+**Current design.** `scripts/cleanup/retry-moderation-enforcement.ts` drains `StreamRevocationOutbox` and `VendorErasureOutbox`, then finalizes eligible requests. The registry exposes the job and the Netlify ticker includes its 30-minute schedule. The scrub pipeline creates durable vendor work alongside local changes.
 
 **Recommended option.** Retain that worker and make oldest pending age, failed attempts and completion blockers visible in existing operational views. Follow the current worker from producer through registry to scheduler before claiming a missing component.
 
@@ -2904,7 +2904,7 @@ Each would be new evidence for a new design. None should be implemented from a s
 - **Mine / Everyone:** appointment scopes for member-owned rows versus permission-gated organization operations rows.
 - **Org workspace:** cross-org portfolio keyed by `OrgWorkspaceProfile.id`.
 - **Per-org dashboard:** tenant view keyed by `organizationId` and an active or allowed suspended membership.
-- **Structural gate:** organization state/capability requirement composed with a MemberRole permission grant.
+- **Structural gate:** organization state/capability requirement composed with a OrgRole permission grant.
 - **Safe projection:** public or role-specific select that excludes secret or unauthorized fields even when the caller can query the owning
   organization.
 

@@ -39,22 +39,22 @@ const ReplySchema = z.object({
 
 /** The reviewed consultant, or platform staff. Nobody else. */
 async function authorizeReply(reviewId: string, userId: string, role?: string) {
-  const review = await prisma.consultantReview.findUnique({
+  const review = await prisma.expertReview.findUnique({
     where: { id: reviewId },
     select: {
       id: true,
       deletedAt: true,
       replyDeletedAt: true,
       replyRemovedBy: true,
-      consultantProfileId: true,
-      consultantProfile: { select: { userId: true } },
+      expertProfileId: true,
+      expertProfile: { select: { userId: true } },
     },
   });
   if (!review) return { ok: false as const, status: 404 };
   // A review moderation has removed is not answerable. Replying to it would
   // publish nothing and imply the review is still there.
   if (review.deletedAt) return { ok: false as const, status: 404 };
-  const isSubject = review.consultantProfile.userId === userId;
+  const isSubject = review.expertProfile.userId === userId;
   if (!isSubject && !isPrivileged(role)) {
     return { ok: false as const, status: 403 };
   }
@@ -133,7 +133,7 @@ export async function PUT(
     // authorization read: a staff removal landing between the two must not be
     // overwritten, nor its attribution nulled.
     const repliedAt = new Date();
-    const written = await prisma.consultantReview.updateMany({
+    const written = await prisma.expertReview.updateMany({
       where: {
         id,
         deletedAt: null,
@@ -149,7 +149,7 @@ export async function PUT(
     // Zero rows: the review stopped being live, or staff removed the reply,
     // between the two statements. Re-read to answer with the right one.
     if (written.count === 0) {
-      const now = await prisma.consultantReview.findUnique({
+      const now = await prisma.expertReview.findUnique({
         where: { id },
         select: { deletedAt: true, replyDeletedAt: true },
       });
@@ -167,7 +167,7 @@ export async function PUT(
 
     // The reply renders inside the review card on the profile and the landing
     // page, both cached — an unpurged reply is invisible for up to an hour.
-    purgeReviewSurfaces(auth.review.consultantProfileId);
+    purgeReviewSurfaces(auth.review.expertProfileId);
 
     return NextResponse.json(
       { data: { replyBody: parsed.data.body, repliedAt } },
@@ -216,7 +216,7 @@ export async function DELETE(
     // also writes the audit row (#1562) in the same transaction.
     const actor = auth.isSubject ? "AUTHOR" : "MODERATION";
     const removed = await prisma.$transaction(async (tx) => {
-      const result = await tx.consultantReview.updateMany({
+      const result = await tx.expertReview.updateMany({
         where: { id, replyDeletedAt: null, replyBody: { not: null } },
         data: { replyDeletedAt: new Date(), replyRemovedBy: actor },
       });
@@ -232,7 +232,7 @@ export async function DELETE(
       return result;
     });
     if (removed.count > 0) {
-      purgeReviewSurfaces(auth.review.consultantProfileId);
+      purgeReviewSurfaces(auth.review.expertProfileId);
     }
 
     return NextResponse.json({ data: { removed: removed.count > 0 } });

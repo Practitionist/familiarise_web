@@ -138,7 +138,7 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
     ],
     [
       "subscription list",
-      "subscriptionPlan",
+      "mentorshipPlan",
       "findMany",
       () => subscriptionList(req("/api/plans/subscriptions")),
     ],
@@ -152,33 +152,38 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
     ],
     [
       "subscription detail",
-      "subscriptionPlan",
+      "mentorshipPlan",
       "findUniqueOrThrow",
       () => subscriptionDetail(req("/x"), planParams("subscriptionPlanId")),
       () =>
-        (rows["subscriptionPlan.findUniqueOrThrow"] = { id: "p1", topics: [] }),
+        (rows["mentorshipPlan.findUniqueOrThrow"] = { id: "p1", topics: [] }),
     ],
     [
       "consultant detail",
-      "consultantProfile",
+      "expertProfile",
       "findUnique",
-      () => getConsultantDetail("c1"),
+      () => getConsultantDetail("0190a000-0000-7000-8000-000000000001"),
     ],
     [
       "consultant reviews",
-      "consultantReview",
+      "expertReview",
       "findMany",
-      () => getConsultantReviews("c1"),
+      () => getConsultantReviews("0190a000-0000-7000-8000-000000000001"),
     ],
-    ["home experts", "consultantProfile", "findMany", () => getHomeExperts()],
-    ["home reviews", "consultantReview", "findMany", () => getHomeReviews()],
+    ["home experts", "expertProfile", "findMany", () => getHomeExperts()],
+    ["home reviews", "expertReview", "findMany", () => getHomeReviews()],
     [
       "featured reviews",
-      "consultantReview",
+      "expertReview",
       "findMany",
       () => getFeaturedReviews(),
     ],
-    ["home stats by domain", "domain", "findMany", () => getHomeStats()],
+    [
+      "home stats by domain",
+      "expertiseDomain",
+      "findMany",
+      () => getHomeStats(),
+    ],
     [
       "organisation page",
       "organization",
@@ -196,14 +201,10 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
       "product cards",
       "digitalProduct",
       "findMany",
-      () => getConsultantDigitalProducts("c1"),
+      () =>
+        getConsultantDigitalProducts("0190a000-0000-7000-8000-000000000001"),
     ],
-    [
-      "product topics",
-      "consultantProfile",
-      "findMany",
-      () => listProductTopics(),
-    ],
+    ["product topics", "expertProfile", "findMany", () => listProductTopics()],
     [
       "organisations directory",
       "organization",
@@ -252,21 +253,21 @@ it.each(
 const tieBreak = { id: "asc" };
 
 it("orders each list a consumer reads first or truncates", async () => {
-  await getConsultantDetail("c1");
-  const detail = calls.find((c) => c.model === "consultantProfile")!.args as {
+  await getConsultantDetail("0190a000-0000-7000-8000-000000000001");
+  const detail = calls.find((c) => c.model === "expertProfile")!.args as {
     select: Record<string, { orderBy?: unknown }>;
   };
   expect(detail.select.consultationPlans.orderBy).toEqual([
     { durationInHours: "asc" },
     tieBreak,
   ]);
-  expect(detail.select.subscriptionPlans.orderBy).toEqual([
+  expect(detail.select.mentorshipPlans.orderBy).toEqual([
     { durationInMonths: "asc" },
     tieBreak,
   ]);
 
   calls.length = 0;
-  await getConsultantReviews("c1");
+  await getConsultantReviews("0190a000-0000-7000-8000-000000000001");
   await getHomeReviews();
   for (const call of calls) {
     expect(call.args).toEqual(
@@ -282,7 +283,7 @@ it("orders each list a consumer reads first or truncates", async () => {
     select: Record<string, { orderBy?: unknown }>;
   };
   expect(home.select.reviews.orderBy).toEqual({ createdAt: "desc" });
-  expect(home.select.subscriptionPlans.orderBy).toEqual({ pricePaise: "asc" });
+  expect(home.select.mentorshipPlans.orderBy).toEqual({ pricePaise: "asc" });
 
   calls.length = 0;
   await fetchOrgBySlug("acme");
@@ -291,7 +292,7 @@ it("orders each list a consumer reads first or truncates", async () => {
   };
   for (const list of [
     "consultationPlans",
-    "subscriptionPlans",
+    "mentorshipPlans",
     "webinarPlans",
     "classPlans",
     "memberships",

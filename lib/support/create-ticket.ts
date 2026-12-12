@@ -18,12 +18,12 @@ import { createOrReuseSupportCase } from "./case-service";
  */
 export const SESSION_SCOPED_ISSUE_TYPES: ReadonlySet<SupportIssueType> =
   new Set([
-    "CONSULTANT_NO_SHOW",
-    "CONSULTANT_LATE",
+    "EXPERT_NO_SHOW",
+    "EXPERT_LATE",
     "SESSION_ENDED_EARLY",
     "SESSION_QUALITY_POOR",
     "COMMUNICATION_ISSUE",
-    "WRONG_CONSULTANT",
+    "WRONG_EXPERT",
     "ACCESS_ISSUE",
     "TIMEZONE_CONFUSION",
     "RESCHEDULING_HELP",

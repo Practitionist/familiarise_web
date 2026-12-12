@@ -17,14 +17,14 @@ jest.mock("../../lib/email/senders/booking", () => ({
 type Row = {
   id: string;
   userId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   windowStart: Date;
   windowEnd: Date;
   status: string;
   notifiedAt: Date | null;
   planKind: string;
   planId: string | null;
-  consultantProfile: { user: { name: string } };
+  expertProfile: { user: { name: string } };
 };
 const rows: Row[] = [];
 type Where = Record<string, unknown>;
@@ -55,7 +55,7 @@ jest.mock("../../lib/prisma", () => {
         rows.find(
           (r) =>
             r.userId === k.userId &&
-            r.consultantProfileId === k.consultantProfileId &&
+            r.expertProfileId === k.expertProfileId &&
             r.windowStart.getTime() === (k.windowStart as Date).getTime(),
         ) ?? null
       );
@@ -65,14 +65,14 @@ jest.mock("../../lib/prisma", () => {
     upsert: async ({
       create,
     }: {
-      create: Omit<Row, "id" | "status" | "consultantProfile">;
+      create: Omit<Row, "id" | "status" | "expertProfile">;
     }) => {
       const row = {
         ...create,
         id: `bi-${rows.length + 1}`,
         status: "WAITING",
         notifiedAt: null,
-        consultantProfile: { user: { name: "Expert" } },
+        expertProfile: { user: { name: "Expert" } },
       } as Row;
       rows.push(row);
       return row;
@@ -130,7 +130,7 @@ const at = (h: number) => new Date(Date.UTC(2030, 0, 1, h));
 const register = (userId: string, h: number) =>
   registerBackupInterest({
     userId,
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     windowStart: at(h),
     windowEnd: at(h + 1),
     planKind: "CONSULTATION",
@@ -157,7 +157,7 @@ it("a release notifies two waiting learners once; a booking marks only the booke
   await register("u-1", 9);
   await register("u-2", 9);
   const window = {
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     windowStart: at(9),
     windowEnd: at(10),
   };
@@ -182,7 +182,7 @@ it("the sweep arm expires only open rows whose window has passed", async () => {
 it("a notified row hears again only after the cooldown, once per bucket", async () => {
   await register("u-1", 9);
   const window = {
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     windowStart: at(9),
     windowEnd: at(10),
   };

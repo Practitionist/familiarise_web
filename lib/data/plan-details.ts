@@ -61,14 +61,11 @@ export async function fetchWebinarPlanDetail(webinarPlanId: string) {
       id: webinarPlanId,
       // #781 §B — soft-deleted profiles leave public surfaces; owner relation
       // is nullable, so only plans with a soft-deleted owner become not-found.
-      OR: [
-        { consultantProfile: null },
-        { consultantProfile: { deletedAt: null } },
-      ],
+      OR: [{ expertProfile: null }, { expertProfile: { deletedAt: null } }],
     },
     include: {
       materials: publicMaterialsInclude,
-      consultantProfile: {
+      expertProfile: {
         select: {
           ...consultantPublicScalars,
           // The detail gate hides an unverified expert's plan from all but its author.
@@ -96,11 +93,11 @@ export async function fetchWebinarPlanDetail(webinarPlanId: string) {
         // if its row somehow stayed ACCEPTED (#1580).
         where: {
           status: "ACCEPTED" as const,
-          consultantProfile: { deletedAt: null },
+          expertProfile: { deletedAt: null },
         },
         select: {
           ...planCollaboratorScalars,
-          consultantProfile: {
+          expertProfile: {
             select: {
               ...consultantPublicScalars,
               // `planTeamForViewer` lists a member to the public only when this is public.
@@ -135,14 +132,11 @@ export async function fetchClassPlanDetail(classPlanId: string) {
       id: classPlanId,
       // #781 §B — soft-deleted profiles leave public surfaces; owner relation
       // is nullable, so only plans with a soft-deleted owner become not-found.
-      OR: [
-        { consultantProfile: null },
-        { consultantProfile: { deletedAt: null } },
-      ],
+      OR: [{ expertProfile: null }, { expertProfile: { deletedAt: null } }],
     },
     include: {
       materials: publicMaterialsInclude,
-      consultantProfile: {
+      expertProfile: {
         select: {
           ...consultantPublicScalars,
           // The detail gate hides an unverified expert's plan from all but its author.
@@ -173,11 +167,11 @@ export async function fetchClassPlanDetail(classPlanId: string) {
         // if its row somehow stayed ACCEPTED (#1580).
         where: {
           status: "ACCEPTED" as const,
-          consultantProfile: { deletedAt: null },
+          expertProfile: { deletedAt: null },
         },
         select: {
           ...planCollaboratorScalars,
-          consultantProfile: {
+          expertProfile: {
             select: {
               ...consultantPublicScalars,
               // `planTeamForViewer` lists a member to the public only when this is public.
@@ -234,18 +228,18 @@ const planOwnerSelect = {
 /** Raw function — importable by API routes (no React.cache). */
 export async function fetchSubscriptionPlanDetail(subscriptionPlanId: string) {
   if (!isEventIdFormat(subscriptionPlanId)) return null;
-  const plan = await prisma.subscriptionPlan.findUnique({
+  const plan = await prisma.mentorshipPlan.findUnique({
     relationLoadStrategy: "join",
     where: {
       id: subscriptionPlanId,
       // #781 §B — a soft-deleted owner takes the plan off public surfaces.
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     include: {
-      consultantProfile: planOwnerSelect,
+      expertProfile: planOwnerSelect,
       topics: true,
       faqs: { orderBy: { order: "asc" } },
-      subscriptionContents: { orderBy: { order: "asc" } },
+      mentorshipContents: { orderBy: { order: "asc" } },
       materials: publicMaterialsInclude,
     },
   });
@@ -276,10 +270,10 @@ export async function fetchConsultationPlanDetail(consultationPlanId: string) {
     relationLoadStrategy: "join",
     where: {
       id: consultationPlanId,
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     include: {
-      consultantProfile: planOwnerSelect,
+      expertProfile: planOwnerSelect,
       topics: true,
       faqs: { orderBy: { order: "asc" } },
       materials: publicMaterialsInclude,

@@ -22,6 +22,7 @@ import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
+import { isId } from "@/schemas/common/id";
 export const retentionProgressSchema = z.object({
   due: z.string().nullable(),
   lapsed: z.string().nullable(),
@@ -106,7 +107,7 @@ const retainableWhere = {
 type RetentionSession =
   | { kind: "CONSULTATION"; sessionEndedAt: Date }
   | { kind: "TRIAL"; sessionEndedAt: Date }
-  | { kind: "SUBSCRIPTION"; subscriptionEndsAt: Date }
+  | { kind: "MENTORSHIP"; subscriptionEndsAt: Date }
   | { kind: "WEBINAR"; sessionEndedAt: Date }
   | { kind: "CLASS"; lastSessionEndsAt: Date };
 
@@ -129,7 +130,7 @@ function platformDeadline(input: RetentionInput): Date | null {
     case "CONSULTATION":
     case "TRIAL":
       return addDays(session.sessionEndedAt, ONE_TO_ONE_RETENTION_DAYS);
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return session.subscriptionEndsAt > now
         ? null
         : addDays(session.subscriptionEndsAt, SUBSCRIPTION_RETENTION_DAYS);
@@ -158,11 +159,11 @@ const subscriptionEndSelect = {
   planEndsAt: true,
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
-  subscriptionPlan: { select: { durationInMonths: true } },
+  mentorshipPlan: { select: { durationInMonths: true } },
   cancelledAt: true,
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
-type SubscriptionEnd = Prisma.SubscriptionGetPayload<{
+type SubscriptionEnd = Prisma.MentorshipGetPayload<{
   select: typeof subscriptionEndSelect;
 }>;
 
@@ -183,8 +184,8 @@ async function subscriptionChainEnd(
   for (let hop = 0; hop < 60; hop++) {
     if (Date.now() >= deadline)
       throw new Error("Retention resolution time budget exhausted");
-    const next = await db.subscription.findUnique({
-      where: { renewedFromSubscriptionId: current.id },
+    const next = await db.mentorship.findUnique({
+      where: { renewedFromMentorshipId: current.id },
       select: subscriptionEndSelect,
     });
     if (!next) return endOf(current);
@@ -217,7 +218,7 @@ const candidateSelect = {
               consultationId: true,
               webinarId: true,
               classId: true,
-              subscription: { select: subscriptionEndSelect },
+              mentorship: { select: subscriptionEndSelect },
               trial: { select: { id: true } },
               occurrences: {
                 where: liveOccurrenceWhere,
@@ -267,11 +268,11 @@ async function resolveSession(
       lastSessionEndsAt: appointment.occurrences[0]?.endsAt ?? sessionEndedAt,
     };
   }
-  if (appointment.subscription) {
+  if (appointment.mentorship) {
     return {
-      kind: "SUBSCRIPTION",
+      kind: "MENTORSHIP",
       subscriptionEndsAt: await cachedChainEnd(
-        appointment.subscription,
+        appointment.mentorship,
         chainEnds,
         deadline,
         db,
@@ -494,7 +495,7 @@ async function expireLapsedCopies(
     where: { ...lapsedWhere, id: { in: absentIds } },
     data: {
       status: RecordingStatus.EXPIRED,
-      recordingUrl: "",
+      recordingUrl: null,
       removedAt: now,
       removalReason: "COPY_LAPSED",
     },
@@ -739,7 +740,7 @@ async function expireGroup(
   };
   const data = {
     status: RecordingStatus.EXPIRED,
-    recordingUrl: "",
+    recordingUrl: null,
     removedAt: new Date(),
     removalReason: "RETENTION" as const,
   };
@@ -882,7 +883,7 @@ async function deleteTransferredStreamCopies(
         },
         streamCallId: { not: null },
         streamRecordingId: { not: null },
-        recordingUrl: { not: "" },
+        recordingUrl: { not: null },
       },
       orderBy: { id: "asc" },
       take: Math.min(limit, STREAM_COPY_DELETE_LIMIT),
@@ -912,7 +913,7 @@ async function deleteTransferredStreamCopies(
             status: RecordingStatus.AVAILABLE,
             recordingUrl: row.recordingUrl,
           },
-          data: { recordingUrl: "" },
+          data: { recordingUrl: null },
         });
         return { marked: marked.count };
       } catch (error) {
@@ -1112,7 +1113,9 @@ async function deleteSettledUploads(run: StorageRun): Promise<void> {
  */
 export async function namedRecordingKeys(keys: string[]): Promise<Set<string>> {
   const attemptIds = [
-    ...new Set(keys.flatMap((key) => ATTEMPT_KEY.exec(key)?.[1] ?? [])),
+    ...new Set(
+      keys.flatMap((key) => ATTEMPT_KEY.exec(key)?.[1] ?? []).filter(isId),
+    ),
   ];
   const [recordings, uploads, transferring] = await prisma.$transaction(
     async (tx) => {

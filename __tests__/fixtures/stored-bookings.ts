@@ -34,7 +34,6 @@ export const payment = (pay: Pay) => ({
   organizationId: null,
   expiresAt: pay === "lapsed" ? later(-60_000) : later(15 * 60_000),
   amountPaise: 50_000,
-  currency: "INR",
   createdAt: later(-60_000),
   deletedAt: null,
   refunds: [],
@@ -55,7 +54,7 @@ export const wrapper = (over: Row) => ({
   id: "appt-1",
   organizationId: null,
   consultationId: null,
-  subscriptionId: null,
+  mentorshipId: null,
   webinarId: null,
   classId: null,
   deletedAt: null,
@@ -63,7 +62,7 @@ export const wrapper = (over: Row) => ({
   rescheduleRequests: [],
   participants: [],
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   trial: null,
@@ -73,10 +72,9 @@ export const plan = {
   id: "plan-1",
   title: "Strategy call",
   pricePaise: 50_000,
-  priceCurrency: "INR",
   durationInHours: 1,
-  consultantProfileId: "cp-1",
-  consultantProfile: expert,
+  expertProfileId: "cp-1",
+  expertProfile: expert,
 };
 export const request = (status: string) => ({
   status,
@@ -100,7 +98,7 @@ export function storedConsultation(status: string, pay: Pay, moving = false) {
     appointmentType: "CONSULTATION",
     consultationId: "c-1",
     occurrences: [occurrence(pay !== "paid")],
-    payment: [payment(pay)],
+    payments: [payment(pay)],
     rescheduleRequests: moving
       ? [
           {
@@ -109,7 +107,7 @@ export function storedConsultation(status: string, pay: Pay, moving = false) {
             reason: null,
             round: 1,
             expiresAt: later(86_400_000),
-            initiatorRole: "CONSULTANT",
+            initiatorRole: "EXPERT",
             initiatedById: "u-e",
             createdAt: later(-60_000),
             proposedTimes: [],
@@ -126,16 +124,16 @@ export function storedPaidPlanAwaitingTimes() {
     id: "s-1",
     ...request("PENDING"),
     deletedAt: null,
-    subscriptionPlanId: "plan-1",
-    subscriptionPlan: { ...plan, totalSessions: 4, sessionsPerWeek: 1 },
+    mentorshipPlanId: "plan-1",
+    mentorshipPlan: { ...plan, totalSessions: 4, sessionsPerWeek: 1 },
   };
   const appointment = wrapper({
-    appointmentType: "SUBSCRIPTION",
-    subscriptionId: "s-1",
+    appointmentType: "MENTORSHIP",
+    mentorshipId: "s-1",
     occurrences: [],
-    payment: [payment("paid")],
+    payments: [payment("paid")],
   });
-  return { subscription, appointment };
+  return { mentorship: subscription, appointment };
 }
 
 /** A webinar seat the learner holds, paid or not. */
@@ -149,11 +147,11 @@ export function storedSeat(pay: Pay) {
       appointmentType: "WEBINAR",
       webinarId: "w-1",
       occurrences: [occurrence(false)],
-      payment: [payment(pay)],
+      payments: [payment(pay)],
       participants: [
         {
           userId: "u-l",
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: pay === "paid" ? "CONFIRMED" : "HELD",
           updatedAt: later(-60_000),
         },
@@ -172,20 +170,20 @@ export function storedTrial(open: boolean) {
     completedAt: null,
     pendingPaymentUrl: null,
     paymentDueAt: open ? later(15 * 60_000) : later(-60_000),
-    consultantProfileId: "cp-1",
-    consulteeProfileId: "cee-1",
-    subscriptionPlan: {
+    expertProfileId: "cp-1",
+    learnerProfileId: "cee-1",
+    mentorshipPlan: {
       id: "plan-1",
       title: "Mentorship",
       trialDurationMinutes: 30,
       trialPricePaise: 10_000,
-      consultantProfile: expert,
+      expertProfile: expert,
     },
-    consulteeProfile: learner,
+    learnerProfile: learner,
     appointment: wrapper({
       appointmentType: "TRIAL",
       occurrences: [occurrence(true)],
-      payment: [{ ...payment(open ? "live" : "lapsed") }],
+      payments: [{ ...payment(open ? "live" : "lapsed") }],
     }),
   };
 }
@@ -208,7 +206,7 @@ export function storedLapsedMove() {
     occurrences: [
       { ...occurrence(true), completionStatus: "RESCHEDULED", movedAt: null },
     ],
-    payment: [payment("paid")],
+    payments: [payment("paid")],
     rescheduleRequests: [
       {
         id: "rr-1",
@@ -217,7 +215,7 @@ export function storedLapsedMove() {
         round: 1,
         expiresAt: later(-60_000),
         originStatus: "APPROVED",
-        initiatorRole: "CONSULTEE",
+        initiatorRole: "LEARNER",
         initiatedById: "u-l",
         createdAt: later(-3_600_000),
         preferredTimeOfDay: null,

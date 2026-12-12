@@ -41,11 +41,11 @@ jest.mock("@/lib/prisma", () => ({
       findMany: (...args: unknown[]) => classPlanFindMany(...args),
       count: jest.fn().mockResolvedValue(0),
     },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: jest.fn().mockResolvedValue({ userId: "user_learner" }),
     },
     consultation: { findMany: jest.fn().mockResolvedValue([]) },
-    subscription: { findMany: jest.fn().mockResolvedValue([]) },
+    mentorship: { findMany: jest.fn().mockResolvedValue([]) },
     trial: { findMany: jest.fn().mockResolvedValue([]) },
     webinar: {
       findMany: (...args: unknown[]) => webinarFindMany(...args),
@@ -84,7 +84,7 @@ import { GET as listClassPlans } from "@/app/api/plans/classes/route";
  */
 const ALLOWLISTED = {
   usesInclude: false,
-  fields: ["consultantProfile", "id", "role"],
+  fields: ["expertProfile", "id", "role"],
 };
 
 type CollaboratorRelation = {
@@ -138,14 +138,14 @@ beforeEach(() => {
 
 describe("public plan reads select an allowlist of collaborator fields", () => {
   it("the webinar plan detail reader", async () => {
-    await fetchWebinarPlanDetail("cwebinarplan0000000000001");
+    await fetchWebinarPlanDetail("01a25518-8500-7000-8000-00000000b001");
     expect(collaboratorProjectionOf(webinarPlanFindUnique)).toEqual(
       ALLOWLISTED,
     );
   });
 
   it("the class plan detail reader", async () => {
-    await fetchClassPlanDetail("cclassplan000000000000001");
+    await fetchClassPlanDetail("01a25518-8500-7000-8000-00000000c001");
     expect(collaboratorProjectionOf(classPlanFindUnique)).toEqual(ALLOWLISTED);
   });
 

@@ -24,12 +24,14 @@ jest.mock("../../lib/auth-helpers", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consulteeProfile: { findUnique: jest.fn() },
+    learnerProfile: { findUnique: jest.fn() },
     membership: { findMany: jest.fn() },
   },
 }));
 jest.mock("../../lib/data/consultee-payments", () => ({
   __esModule: true,
+  PAYMENT_HISTORY_FILTERS: ["paid", "refunded", "failed"],
+  PAYMENT_HISTORY_RANGES: ["30d", "90d", "year"],
   readConsulteePayments: jest.fn(),
 }));
 
@@ -57,7 +59,7 @@ const expiredRow = (
   type: "consultation",
   title: "Career chat",
   consultantName: "Asha Rao",
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   expertPublic: true,
   history: [{ fromStatus, toStatus: "EXPIRED", createdAt }],
 });
@@ -113,7 +115,7 @@ describe("X-1 — the payments route keeps its ownership guard", () => {
   it("answers 403 for a foreign consulteeId without reading anything", async () => {
     (requireApiAuth as jest.Mock).mockResolvedValue({
       session: {
-        user: { id: "user-1", role: "USER", consulteeProfileId: "mine" },
+        user: { id: "user-1", role: "USER", learnerProfileId: "mine" },
       },
     });
     const res = await getPayments(new Request("http://localhost/api"), {

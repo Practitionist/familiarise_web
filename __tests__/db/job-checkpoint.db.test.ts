@@ -18,6 +18,8 @@ function run(
       status: extra.status ?? "COMPLETED",
       startedAt: minutesAgo(minutes),
       endedAt: minutesAgo(minutes),
+      trigger: "CRON",
+      outcome: extra.status === "RUNNING" ? null : "COMPLETED",
       ...(extra.result && { result: extra.result }),
     },
   });
@@ -26,10 +28,10 @@ function run(
 it("finds the cursor behind six newer finished runs that recorded no checkpoint", async () => {
   const jobName = `checkpoint-skip-${randomUUID()}`;
   await run(jobName, 60, {
-    result: { outcome: "completed", checkpoint: "c1" },
+    result: { checkpoint: "c1" },
   });
   for (let i = 0; i < 6; i++) {
-    await run(jobName, 50 - i, { result: { outcome: "completed" } });
+    await run(jobName, 50 - i, { result: {} });
   }
   // A running row's checkpoint is not a finished run's.
   await run(jobName, 1, { status: "RUNNING", result: { checkpoint: "live" } });
@@ -40,12 +42,12 @@ it("finds the cursor behind six newer finished runs that recorded no checkpoint"
 it("answers null when the newest run that recorded one wrote the JSON-null wrap marker", async () => {
   const jobName = `checkpoint-wrap-${randomUUID()}`;
   await run(jobName, 60, {
-    result: { outcome: "completed", checkpoint: "c1" },
+    result: { checkpoint: "c1" },
   });
   await run(jobName, 30, {
-    result: { outcome: "completed", checkpoint: null },
+    result: { checkpoint: null },
   });
-  await run(jobName, 10, { result: { outcome: "completed" } });
+  await run(jobName, 10, { result: {} });
 
   await expect(readJobCheckpoint(jobName)).resolves.toBeNull();
 });

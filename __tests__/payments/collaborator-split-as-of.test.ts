@@ -33,8 +33,7 @@ jest.mock("../../lib/db/serializable-retry", () => ({
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (_name: string, _opts: unknown, fn: () => Promise<unknown>) =>
-    fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 const mockPostLedgerTxn = jest.fn(async (_tx: unknown, _input: unknown) => ({
   id: "journal-1",
@@ -48,10 +47,7 @@ jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
   withNewExpertHold: jest.fn(
     async (_db: unknown, _id: unknown, at: unknown) => at,
   ),
-  resolveEarningsAnchor: jest.fn(async () => ({
-    lastOccurrenceEndsAt: null,
-    appointmentOccurrenceId: null,
-  })),
+  lastLiveOccurrenceEnd: jest.fn(async () => null),
 }));
 jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
   mintConsumerInvoiceBestEffort: jest.fn(),
@@ -80,10 +76,10 @@ const REMOVED = new Date("2026-03-20T09:00:00Z");
 
 function collaborator(over: Row): Row {
   const endedAt = (over.endedAt as Date | undefined) ?? null;
-  const consultantProfileId = String(over.consultantProfileId ?? "cp-collab");
+  const consultantProfileId = String(over.expertProfileId ?? "cp-collab");
   return {
     id: `collab-${consultantProfileId}`,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     classPlanId: "plan-1",
     webinarPlanId: null,
     role: "CO_INSTRUCTOR",
@@ -91,7 +87,7 @@ function collaborator(over: Row): Row {
     revenueShareBps: 2000,
     acceptedAt: ACCEPTED,
     status: endedAt ? "REMOVED" : "ACCEPTED",
-    consultantProfile: { userId: `u-${consultantProfileId}`, deletedAt: null },
+    expertProfile: { userId: `u-${consultantProfileId}`, deletedAt: null },
     ...over,
     endedAt,
   };
@@ -125,7 +121,7 @@ function seatPayment(over: Row = {}): Row {
       appointmentType: "CLASS",
       organizationId: null,
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       trial: null,
       class: {
@@ -133,9 +129,9 @@ function seatPayment(over: Row = {}): Row {
         classPlanId: "plan-1",
         classPlan: {
           id: "plan-1",
-          consultantProfileId: "cp-host",
+          expertProfileId: "cp-host",
           organizationId: null,
-          consultantProfile: { id: "cp-host" },
+          expertProfile: { id: "cp-host" },
         },
       },
     },
@@ -153,7 +149,7 @@ function makeDb(
 ) {
   const plans = memTable(
     seed.plans ?? [
-      { id: "plan-1", consultantProfileId: "cp-host", organizationId: null },
+      { id: "plan-1", expertProfileId: "cp-host", organizationId: null },
     ],
   );
   const payments = memTable(seed.payments ?? [], "pay");
@@ -161,7 +157,7 @@ function makeDb(
     collaborator: memTable(seed.collaborators ?? []),
     classPlan: plans,
     webinarPlan: plans,
-    consultantEarnings: memTable([], "ce"),
+    expertEarnings: memTable([], "ce"),
     organizationEarnings: memTable([], "oe"),
     payment: {
       ...payments,
@@ -188,7 +184,7 @@ function makeDb(
     overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
     expertCustomerRelationship: memTable([]),
     platformFeeSchedule: memTable([]),
-    consultantFeeWaiver: memTable([]),
+    expertFeeWaiver: memTable([]),
     systemEvent: memTable([]),
     contract: { findFirst: jest.fn(async () => null) },
     rateCard: { findFirst: jest.fn(async () => seed.rateCard ?? null) },
@@ -229,10 +225,7 @@ async function settleSeat(
 /** Net paise each expert was credited, by profile. */
 function netByExpert(db: Db): Record<string, number> {
   return Object.fromEntries(
-    db.consultantEarnings.rows.map((r) => [
-      r.consultantProfileId,
-      r.consultantSharePaise,
-    ]),
+    db.expertEarnings.rows.map((r) => [r.expertProfileId, r.expertSharePaise]),
   );
 }
 
@@ -321,7 +314,7 @@ describe("a seat is split among the team as of its capture", () => {
     const db = makeDb({
       collaborators: [
         collaborator({
-          consultantProfile: { userId: "u-cp-collab", deletedAt: REMOVED },
+          expertProfile: { userId: "u-cp-collab", deletedAt: REMOVED },
         }),
       ],
       payments: [seatPayment()],
@@ -439,7 +432,7 @@ describe("the earnings sweep settles what the first attempt would have", () => {
 
   const ORG_PLAN = {
     id: "plan-org",
-    consultantProfileId: null,
+    expertProfileId: null,
     organizationId: "org-1",
   };
   const orgSeat = (over: Row = {}) =>
@@ -449,13 +442,13 @@ describe("the earnings sweep settles what the first attempt would have", () => {
         appointmentType: "WEBINAR",
         organizationId: null,
         consultation: null,
-        subscription: null,
+        mentorship: null,
         class: null,
         trial: null,
         webinar: {
           id: "webinar-1",
           webinarPlanId: "plan-org",
-          webinarPlan: { ...ORG_PLAN, consultantProfile: null },
+          webinarPlan: { ...ORG_PLAN, expertProfile: null },
         },
       },
       ...over,
@@ -469,7 +462,7 @@ describe("the earnings sweep settles what the first attempt would have", () => {
         id: "rc-1",
         platformBps: 1000,
         orgBps: 9000,
-        consultantBps: 0,
+        expertBps: 0,
       },
     });
     useAsGlobalClient(db);

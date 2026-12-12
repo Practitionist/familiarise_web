@@ -36,7 +36,11 @@ import {
 import { reportAuthLogToSentry } from "@/lib/auth/auth-logger";
 import { corePolicy } from "@/lib/auth/core-policy";
 import {
-  isOperatorRole,
+  SESSION_PROFILES_AND_MEMBERSHIPS_SELECT,
+  sessionProfilesAndMemberships,
+} from "@/lib/auth/session-profiles";
+import {
+  isBackofficeRole,
   refusesOperatorAccount,
   refusesOperatorSession,
 } from "@/lib/auth/operator-session-policy";
@@ -254,7 +258,7 @@ export const auth = betterAuth({
         name: user.name || "User",
         token,
         userId: user.id,
-        invite: isOperatorRole(role) && twoFactorEnabled !== true,
+        invite: isBackofficeRole(role) && twoFactorEnabled !== true,
       });
     },
     resetPasswordTokenExpiresIn: 1800, // 30 minutes
@@ -277,7 +281,7 @@ export const auth = betterAuth({
     autoSignInAfterVerification: true,
     // Credential sign-ups get consent and the welcome mail only now.
     afterEmailVerification: async (user) => {
-      if (isOperatorRole(userFlags(user).role)) return;
+      if (isBackofficeRole(userFlags(user).role)) return;
       await welcomeVerifiedUser(user, { stampConsent: true });
     },
   },
@@ -317,6 +321,9 @@ export const auth = betterAuth({
     // because `lib/auth-session-lookup.ts` hardcodes both names when it has to
     // clear a stale cookie, and a prefix change would silently desync the two.
     cookiePrefix: "better-auth",
+    // Better Auth omits every id and Prisma's @default(uuid(7)) fills it. Only "uuid" also formats
+    // the reserved verification ids as uuids, which the uuid `verifications.id` column requires.
+    database: { generateId: "uuid" },
     defaultCookieAttributes: {
       // `lax` still sends the cookie on a top-level GET navigation, which is
       // what the OAuth and SSO callbacks are. `strict` would drop the session
@@ -357,7 +364,7 @@ export const auth = betterAuth({
       role: {
         type: "string",
         required: false,
-        defaultValue: "CONSULTEE",
+        defaultValue: "USER",
         input: false,
       },
       onboardingCompleted: {
@@ -379,31 +386,6 @@ export const auth = betterAuth({
         input: false,
       },
       address: {
-        type: "string",
-        required: false,
-        input: false,
-      },
-      consultantProfileId: {
-        type: "string",
-        required: false,
-        input: false,
-      },
-      consulteeProfileId: {
-        type: "string",
-        required: false,
-        input: false,
-      },
-      staffProfileId: {
-        type: "string",
-        required: false,
-        input: false,
-      },
-      adminProfileId: {
-        type: "string",
-        required: false,
-        input: false,
-      },
-      orgWorkspaceProfileId: {
         type: "string",
         required: false,
         input: false,
@@ -674,14 +656,21 @@ export const auth = betterAuth({
     // Moderation: provides User.banned/banReason/banExpires, blocks sign-in
     // for banned users and auto-unbans once banExpires passes. Ban writes go
     // through lib/moderation via Prisma, not auth.api.banUser.
-    // defaultRole must be a valid UserRole enum value — the plugin's
+    // defaultRole must be a valid PlatformRole enum value — the plugin's
     // user.create.before hook otherwise writes "user" and breaks signup.
     admin({
-      defaultRole: "CONSULTEE",
+      defaultRole: "USER",
       adminRoles: ["ADMIN", "STAFF"],
       // adminRoles must map to keys in `roles` or the plugin throws at
       // module load. STAFF = moderator: a subset of full admin capability.
-      roles: { ADMIN: adminAc, STAFF: staffAc, user: userAc },
+      // USER and ORG_OPERATOR are keys so a permission lookup never meets an
+      // unknown role.
+      roles: {
+        ADMIN: adminAc,
+        STAFF: staffAc,
+        USER: userAc,
+        ORG_OPERATOR: userAc,
+      },
       bannedUserMessage:
         "Your account has been suspended. If you believe this is a mistake, please contact support.",
     }),
@@ -700,11 +689,6 @@ export const auth = betterAuth({
         phone?: string | null;
         address?: string | null;
         timezone?: string | null;
-        consultantProfileId?: string | null;
-        consulteeProfileId?: string | null;
-        staffProfileId?: string | null;
-        adminProfileId?: string | null;
-        orgWorkspaceProfileId?: string | null;
         twoFactorEnabled?: boolean | null;
         banned?: boolean | null;
         banExpires?: Date | null;
@@ -718,55 +702,16 @@ export const auth = betterAuth({
         user.banned === true &&
         (!user.banExpires || new Date(user.banExpires) > new Date());
 
-      // Load active org memberships so OrgSwitcher + checkout can render
-      // without an extra roundtrip. One joined statement on every session read.
-      const memberships = await prisma.membership.findMany({
-        where: { status: "ACTIVE", userId: user.id },
-        select: {
-          role: true,
-          organizationId: true,
-          departmentLabel: true,
-          organization: {
-            select: {
-              id: true,
-              name: true,
-              slug: true,
-              brandingProfile: { select: { logo: true } },
-              status: true,
-              canSponsor: true,
-              canHost: true,
-              billingAccount: {
-                select: {
-                  id: true,
-                  fundingSource: true,
-                  walletBalancePaise: true,
-                },
-              },
-            },
-          },
-        },
+      // The profile ids (the personas) and the active org memberships, so
+      // OrgSwitcher and checkout render without another round trip. One
+      // joined statement on every session read.
+      const row = await prisma.user.findUnique({
+        where: { id: user.id },
+        select: SESSION_PROFILES_AND_MEMBERSHIPS_SELECT,
         relationLoadStrategy: "join",
       });
-
-      // Shape returned on every session. The session is hot — every
-      // authenticated request reads it — so we keep the payload flat
-      // and small, and resolve labels at render time via
-      // lib/labels/org-labels.ts instead of precomputing them here.
-      const organizationMemberships = memberships
-        .filter((m) => m.organization.status === "ACTIVE")
-        .map((m) => ({
-          organizationId: m.organization.id,
-          organizationName: m.organization.name,
-          organizationSlug: m.organization.slug,
-          organizationLogo: m.organization.brandingProfile?.logo ?? null,
-          role: m.role,
-          departmentLabel: m.departmentLabel,
-          canSponsor: m.organization.canSponsor,
-          canHost: m.organization.canHost,
-          fundingSource: m.organization.billingAccount?.fundingSource ?? null,
-          walletBalancePaise:
-            m.organization.billingAccount?.walletBalancePaise ?? null,
-        }));
+      const { profiles, personas, organizationMemberships } =
+        sessionProfilesAndMemberships(row);
 
       // SSO enforcement is decided once, in `session.create.before`; this
       // hot read does not re-check it. Add a read-time check only together
@@ -778,16 +723,17 @@ export const auth = betterAuth({
           sentryUserId: isSentryIdentityEnabled()
             ? resolveSentryUserId(user.id)
             : undefined,
-          role: user.role ?? "CONSULTEE",
+          role: user.role ?? "USER",
           onboardingCompleted: user.onboardingCompleted ?? false,
           phone: user.phone ?? undefined,
           address: user.address ?? undefined,
           timezone: user.timezone ?? undefined,
-          consultantProfileId: user.consultantProfileId ?? undefined,
-          consulteeProfileId: user.consulteeProfileId ?? undefined,
-          staffProfileId: user.staffProfileId ?? undefined,
-          adminProfileId: user.adminProfileId ?? undefined,
-          orgWorkspaceProfileId: user.orgWorkspaceProfileId ?? undefined,
+          expertProfileId: profiles.expertProfileId ?? undefined,
+          learnerProfileId: profiles.learnerProfileId ?? undefined,
+          staffProfileId: profiles.staffProfileId ?? undefined,
+          adminProfileId: profiles.adminProfileId ?? undefined,
+          orgWorkspaceProfileId: profiles.orgWorkspaceProfileId ?? undefined,
+          personas,
           banned: effectivelyBanned,
           // Read by the operator 2FA gates (lib/auth-helpers.ts,
           // lib/auth-guard.ts). Fresh per request: the cookie cache is off,

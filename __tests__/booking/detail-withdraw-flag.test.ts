@@ -17,8 +17,8 @@ jest.mock("../../utils/appointmentlock", () => ({
 }));
 jest.mock("../../lib/auth-helpers", () => ({
   resolveEventHostActor: jest.fn(
-    async (session: { user: { consultantProfileId: string | null } }) =>
-      session.user.consultantProfileId === "cp-1" ? "consultant" : null,
+    async (session: { user: { expertProfileId: string | null } }) =>
+      session.user.expertProfileId === "cp-1" ? "consultant" : null,
   ),
 }));
 jest.mock("../../lib/booking/org-actor", () => ({
@@ -41,7 +41,7 @@ import {
 
 const sessionOf = (id: string, consultantProfileId: string | null = null) =>
   ({
-    user: { id, role: "CONSULTEE", consultantProfileId },
+    user: { id, role: "LEARNER", expertProfileId: consultantProfileId },
   }) as unknown as Session;
 
 const LEARNER = sessionOf("u-buyer");
@@ -55,18 +55,18 @@ function detailWith(
     appointment: {
       id: "apt-1",
       consultationId: "con-1",
-      subscriptionId: null,
+      mentorshipId: null,
       webinarId: null,
       classId: null,
       organizationId: "org-1",
       consultation: {
         requestedBy: { userId: "u-buyer" },
-        consultationPlan: { consultantProfile: { userId: "u-expert" } },
+        consultationPlan: { expertProfile: { userId: "u-expert" } },
       },
-      subscription: null,
+      mentorship: null,
       trial: null,
       participants: [],
-      payment: [],
+      payments: [],
       rescheduleRequests: open ? [{ id: "rr-1", ...open }] : [],
     },
   } as unknown as TAppointmentDetail;
@@ -74,7 +74,7 @@ function detailWith(
 
 const sponsorMove = () => {
   mockSponsorAdmins.add("u-sponsor");
-  return detailWith({ initiatedById: "u-sponsor", initiatorRole: "CONSULTEE" });
+  return detailWith({ initiatedById: "u-sponsor", initiatorRole: "LEARNER" });
 };
 
 beforeEach(() => {
@@ -105,7 +105,7 @@ describe("viewerMayWithdrawReschedule", () => {
   it("says yes to the initiator, and no to the sponsor's admin for the learner's own move", async () => {
     const own = detailWith({
       initiatedById: "u-buyer",
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
     });
     mockSponsorAdmins.add("u-sponsor");
     expect(await viewerMayWithdrawReschedule(own, LEARNER)).toBe(true);

@@ -64,7 +64,7 @@ function ExtraBadge({ badge }: { badge: ProgramBadge }) {
 }
 
 function getProgramRating(program: Program): number | null {
-  const profile = program.consultantProfile;
+  const profile = program.expertProfile;
   if (!profile) return null;
   return displayedScore(
     {
@@ -76,7 +76,7 @@ function getProgramRating(program: Program): number | null {
 }
 
 function getProgramRatingCount(program: Program): number {
-  const profile = program.consultantProfile;
+  const profile = program.expertProfile;
   if (!profile) return 0;
   return displayedScoreCount(
     {
@@ -89,7 +89,7 @@ function getProgramRatingCount(program: Program): number {
 
 /** Extract consultant headline from plan data if available. */
 function getProgramInstructor(program: Program): { headline: string } | null {
-  const headline = program.consultantProfile?.headline;
+  const headline = program.expertProfile?.headline;
   if (headline) return { headline };
   return null;
 }
@@ -100,7 +100,7 @@ function getInstructorWorkExperiences(program: Program): Array<{
   companyDomain: string | null;
   isCurrent: boolean;
 }> {
-  const primaryExps = program.consultantProfile?.user?.workExperiences ?? [];
+  const primaryExps = program.expertProfile?.user?.workExperiences ?? [];
 
   // Merge collaborator work experiences
   const collaborators = program.collaborators;
@@ -109,7 +109,7 @@ function getInstructorWorkExperiences(program: Program): Array<{
   const seen = new Set(primaryExps.map((e) => e.company.toLowerCase()));
   const merged = [...primaryExps];
   for (const collab of collaborators) {
-    for (const exp of collab.consultantProfile?.user?.workExperiences ?? []) {
+    for (const exp of collab.expertProfile?.user?.workExperiences ?? []) {
       const key = exp.company.toLowerCase();
       if (!seen.has(key)) {
         seen.add(key);

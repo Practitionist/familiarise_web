@@ -5,7 +5,7 @@ import {
   type SupportCase,
   type SupportCaseDecision,
   type SupportCaseEventKind,
-  type UserRole,
+  type PlatformRole,
 } from "@prisma/client";
 import { z } from "zod";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
@@ -126,13 +126,13 @@ export const CaseActionSchema = z.discriminatedUnion("action", [
     /** An admin correction names the decision in force; omitted for the first decision. */
     supersedesDecisionId: id.optional(),
   }),
-  base.extend({
+  base.strict().extend({
     action: z.literal("RECOMMEND_REFUND"),
     paymentId: id,
     amountPaise: z.number().int().nonnegative().safe(),
     reason,
     /** Cancels the remaining service when executed; by default the seat stays. */
-    releaseSeat: z.boolean().default(false),
+    releasesSeat: z.boolean().default(false),
     /**
      * Plan sessions this remedy removes; the amount must then be their share
      * of the price, floor(paid × sessions / sessions sold).
@@ -158,7 +158,7 @@ export const CaseActionRequestSchema = CaseActionSchema.superRefine(
 export type CaseAction = z.infer<typeof CaseActionSchema>;
 export type CaseActor = {
   userId: string;
-  role: UserRole | null;
+  role: PlatformRole | null;
   /** Re-authenticated within the step-up window; a decision that releases payout holds needs it. */
   freshSession?: boolean;
 };
@@ -230,7 +230,9 @@ function financialPaymentScope(
 ): Prisma.PaymentWhereInput {
   if (supportCase.ownershipScope === "PERSONAL")
     return { userId: supportCase.requesterUserId };
-  const organizationId = supportCase.organizationId ?? "";
+  const organizationId = supportCase.organizationId;
+  // An organisation case with no organisation matches no payment.
+  if (!organizationId) return { OR: [] };
   if (supportCase.ownershipScope === "ORG_BILLING")
     return { billingAccount: { ownerOrgId: organizationId } };
   return {
@@ -257,16 +259,20 @@ async function linkedPayment(tx: Tx, caseId: string, paymentId: string) {
     select: { id: true },
   });
   const financialScope = financialPaymentScope(supportCase);
-  const payment = await tx.payment.findFirst({
-    relationLoadStrategy: "join",
-    where: {
-      ...financialScope,
-      id: paymentId,
-      deletedAt: null,
-      ...(!subject ? { appointmentId: supportCase.appointmentId ?? "" } : {}),
-    },
-    select: { id: true, ...REFUND_DOOR_SELECT },
-  });
+  // A payment is linked by a PAYMENT subject or by the case's own booking.
+  const payment =
+    subject || supportCase.appointmentId
+      ? await tx.payment.findFirst({
+          relationLoadStrategy: "join",
+          where: {
+            ...financialScope,
+            id: paymentId,
+            deletedAt: null,
+            ...(!subject ? { appointmentId: supportCase.appointmentId } : {}),
+          },
+          select: { id: true, ...REFUND_DOOR_SELECT },
+        })
+      : null;
   if (!payment)
     throw new CaseActionError(
       "PAYMENT_NOT_LINKED",
@@ -278,7 +284,7 @@ async function linkedPayment(tx: Tx, caseId: string, paymentId: string) {
 
 type EvidenceRecipientDb = Pick<
   Tx,
-  "appointment" | "consultantProfile" | "membership" | "user"
+  "appointment" | "expertProfile" | "membership" | "user"
 >;
 
 /**
@@ -367,14 +373,14 @@ async function readCaseHolds(tx: Tx, caseId: string): Promise<HoldSummary[]> {
   const rows = await tx.earningsHold.findMany({
     where: { reason: "SUPPORT_CASE", sourceRef: caseId, releasedAt: null },
     select: {
-      consultantEarnings: { select: { paymentId: true } },
+      expertEarnings: { select: { paymentId: true } },
       organizationEarnings: { select: { paymentId: true } },
     },
   });
   const heldByPayment = new Map<string, number>();
   for (const row of rows) {
     const paymentId =
-      row.consultantEarnings?.paymentId ?? row.organizationEarnings?.paymentId;
+      row.expertEarnings?.paymentId ?? row.organizationEarnings?.paymentId;
     if (paymentId)
       heldByPayment.set(paymentId, (heldByPayment.get(paymentId) ?? 0) + 1);
   }
@@ -421,7 +427,7 @@ async function casePlanRefund(
       appointmentId,
       paymentStatus: "SUCCEEDED",
       deletedAt: null,
-      appointment: { subscriptionId: { not: null } },
+      appointment: { mentorshipId: { not: null } },
     },
     select: { id: true, amountPaise: true, paymentIntent: true },
   });
@@ -429,7 +435,7 @@ async function casePlanRefund(
   const basis = await planRefundBasis(prisma, payment.id);
   if (!basis) return null;
   const quote = await prisma.$transaction((tx) =>
-    quoteCaseRefund(tx, supportCase.id, { id: "", paymentId: payment.id }),
+    quoteCaseRefund(tx, supportCase.id, { paymentId: payment.id }),
   );
   return {
     paymentId: payment.id,
@@ -618,7 +624,8 @@ async function assertRemovalOrder(
 export async function quoteCaseRefund(
   tx: Tx,
   caseId: string,
-  recommendation: { id: string; paymentId: string },
+  /** No id: a quote for a remedy not yet recommended, so none is left out. */
+  recommendation: { id?: string; paymentId: string },
 ) {
   const payment = await linkedPayment(tx, caseId, recommendation.paymentId);
   const committed = await committedSupportPaiseByPayment(
@@ -630,8 +637,8 @@ export async function quoteCaseRefund(
   const others = await tx.supportFinancialRecommendation.findMany({
     where: {
       paymentId: recommendation.paymentId,
-      approved: true,
-      id: { not: recommendation.id },
+      isApproved: true,
+      ...(recommendation.id ? { id: { not: recommendation.id } } : {}),
     },
     select: { amountPaise: true, refund: { select: { status: true } } },
   });
@@ -733,7 +740,7 @@ export async function priceCaseRefundReview(
     throw new CaseActionError("NOT_FOUND", "Recommendation not found.", 404);
   if (
     recommendation.decidedAt &&
-    (recommendation.approved !== input.approve || recommendation.voidedAt)
+    (recommendation.isApproved !== input.approve || recommendation.voidedAt)
   )
     throw new CaseActionError(
       "ALREADY_DECIDED",
@@ -805,7 +812,7 @@ async function replayCaseActionTx(
       recommendation?.paymentId !== input.paymentId ||
       Number(recommendation.amountPaise) !== input.amountPaise ||
       recommendation.reason !== input.reason ||
-      recommendation.releaseSeat !== input.releaseSeat ||
+      recommendation.releasesSeat !== input.releasesSeat ||
       recommendation.sessionsRemoved !== (input.sessions ?? null) ||
       recommendation.proposedById !== actor.userId
     )
@@ -901,7 +908,7 @@ async function assertDecisionMatchesMoney(
     const live = await tx.supportFinancialRecommendation.findFirst({
       where: {
         caseId,
-        approved: true,
+        isApproved: true,
         refund: { status: { in: ["PENDING", "SUCCEEDED"] } },
       },
       select: { id: true },
@@ -914,7 +921,7 @@ async function assertDecisionMatchesMoney(
   }
   if (outcome === "REFUND_DECLINED") {
     const approved = await tx.supportFinancialRecommendation.findFirst({
-      where: { caseId, approved: true },
+      where: { caseId, isApproved: true },
       select: { id: true },
     });
     if (approved)
@@ -1030,7 +1037,7 @@ async function reverseModerationIfOverturned(
   );
   if (!reversal.ok)
     throw new CaseActionError("COMPENSATING_ACTION_REQUIRED", reversal.error);
-  return reversal.consultantProfileId;
+  return reversal.expertProfileId;
 }
 
 async function recordCaseDecisionTx(
@@ -1129,7 +1136,7 @@ async function assertSupersedeKeepsEffects(
   const live = await tx.supportFinancialRecommendation.findFirst({
     where: {
       caseId: supportCase.id,
-      approved: true,
+      isApproved: true,
       refund: { status: { in: ["PENDING", "SUCCEEDED"] } },
     },
     select: { id: true },
@@ -1316,7 +1323,7 @@ async function recommendRefundTx(
   if (blocker) throw new CaseActionError(blocker.code, blocker.message);
   const creditFunded = linked.paymentIntent.startsWith("free_");
   // The credits rail returns a booking whole, so approving it always ends the seat.
-  if (creditFunded && !input.releaseSeat)
+  if (creditFunded && !input.releasesSeat)
     throw new CaseActionError(
       "SEAT_RELEASE_REQUIRED",
       "A booking paid with credits is returned whole, so approving this refund ends the booking. Tick release seat to continue.",
@@ -1354,7 +1361,7 @@ async function recommendRefundTx(
       clientActionId: input.clientActionId,
       amountPaise: input.amountPaise,
       reason: input.reason,
-      releaseSeat: input.releaseSeat,
+      releasesSeat: input.releasesSeat,
       sessionsRemoved: input.sessions ?? null,
     },
   });
@@ -1399,7 +1406,6 @@ async function assertSessionShare(
       `Only ${basis.removable} session${basis.removable === 1 ? "" : "s"} on this plan ${basis.removable === 1 ? "is" : "are"} not booked or delivered yet. Cancel booked sessions first to remove more.`,
     );
   const quote = await quoteCaseRefund(tx, caseId, {
-    id: "",
     paymentId: payment.id,
   });
   const share = Math.min(
@@ -1487,7 +1493,7 @@ async function reviewRefundTx(
   if (!recommendation)
     throw new CaseActionError("NOT_FOUND", "Recommendation not found.", 404);
   if (recommendation.decidedAt) {
-    if (recommendation.approved !== input.approve || recommendation.voidedAt)
+    if (recommendation.isApproved !== input.approve || recommendation.voidedAt)
       throw new CaseActionError(
         "ALREADY_DECIDED",
         "This recommendation already has a decision.",
@@ -1520,7 +1526,7 @@ async function reviewRefundTx(
     data: {
       decidedAt,
       decidedById: actor.userId,
-      approved: input.approve,
+      isApproved: input.approve,
       decisionReason: input.reason,
     },
   });
@@ -1542,7 +1548,7 @@ async function reviewRefundTx(
     ...recommendation,
     decidedAt,
     decidedById: actor.userId,
-    approved: input.approve,
+    isApproved: input.approve,
     decisionReason: input.reason,
   };
 }
@@ -1572,7 +1578,7 @@ async function claimRefundRetry(
     input.expectedRefundablePaise,
   );
   const claimed = await tx.supportFinancialRecommendation.updateMany({
-    where: { id: recommendation.id, approved: true, voidedAt: null },
+    where: { id: recommendation.id, isApproved: true, voidedAt: null },
     data: { decisionReason: input.reason },
   });
   if (!claimed.count)
@@ -1609,14 +1615,14 @@ async function voidRecommendationTx(
     where: {
       id: input.recommendationId,
       caseId,
-      approved: true,
+      isApproved: true,
       voidedAt: null,
       OR: [
         { refundId: null, decidedAt: { lte: graceStart } },
         { refund: { status: { in: ["FAILED", "CANCELLED"] } } },
       ],
     },
-    data: { approved: false, voidedAt, voidedById: actor.userId },
+    data: { isApproved: false, voidedAt, voidedById: actor.userId },
   });
   if (voided.count) {
     const sending = await tx.refund.findFirst({
@@ -1915,11 +1921,11 @@ async function executeApprovedRefund(
 ) {
   const recommendation =
     await prisma.supportFinancialRecommendation.findFirstOrThrow({
-      where: { id: input.recommendationId, caseId, approved: true },
+      where: { id: input.recommendationId, caseId, isApproved: true },
       include: {
         refund: { select: { status: true } },
         payment: { select: { paymentIntent: true } },
-        supportCase: { select: { referenceNumber: true } },
+        case: { select: { referenceNumber: true } },
       },
     });
   const wasLive = isLiveRefund(recommendation.refund);
@@ -1937,12 +1943,12 @@ async function executeApprovedRefund(
   const refund = await refundBookingPayment({
     paymentId: recommendation.paymentId,
     ...(amountPaise === undefined ? {} : { amountPaise }),
-    reason: `Support remedy ${recommendation.supportCase.referenceNumber}`,
+    reason: `Support remedy ${recommendation.case.referenceNumber}`,
     initiatedByUserId: actor.userId,
     dedupeKey,
     supportRecommendationId: recommendation.id,
     // The credits rail returns the whole booking, so it ends the seat whatever an older approval recorded.
-    keepSeat: rail !== "CREDITS" && !recommendation.releaseSeat,
+    keepSeat: rail !== "CREDITS" && !recommendation.releasesSeat,
     settlesOwedByHand: true,
   }).catch((error: unknown) =>
     refundInFlightOr(error, dedupeKey, {

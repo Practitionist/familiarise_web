@@ -78,7 +78,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(async () => null),
     },
     // A dual-role buyer's own profile and the event's sessions (self atoms).
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => mockBuyer.profile),
     },
     appointmentOccurrence: {
@@ -107,7 +107,7 @@ jest.mock("../../utils/appointmentlock", () => ({
   SlotLockError: class extends Error {},
   CHECKOUT_LOCK_TTL_MS: {
     CONSULTATION: 60_000,
-    SUBSCRIPTION: 120_000,
+    MENTORSHIP: 120_000,
     WEBINAR: 120_000,
     CLASS: 600_000,
   },
@@ -317,7 +317,7 @@ function webinarRow() {
       // production, so the fixture carries them too.
       archivedAt: null,
       visibility: "PUBLIC",
-      consultantProfile: {
+      expertProfile: {
         id: "cp-1",
         userId: "consultant-u1",
         verificationStatus: "VERIFIED",
@@ -391,7 +391,7 @@ beforeEach(() => {
     membership: { findFirst: jest.fn(async () => null) },
     webinarPlan: {
       findUnique: jest.fn(async () => ({
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         organizationId: null,
       })),
     },
@@ -415,7 +415,7 @@ beforeEach(() => {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     bookingStatusHistory: { createMany: jest.fn(async () => ({ count: 1 })) },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: jest.fn(async () => ({ userId: "user_1" })),
     },
     payment: {
@@ -446,8 +446,8 @@ beforeEach(() => {
 function userRow() {
   return {
     id: "user-1",
-    consulteeProfile: { id: "cprof-1", billingStateCode: "29" },
-    consultantProfile: null,
+    learnerProfile: { id: "cprof-1", billingStateCode: "29" },
+    expertProfile: null,
   };
 }
 
@@ -775,17 +775,17 @@ describe("#1220-triage — reuse gates", () => {
     expect(supersede).toEqual([{ id: "pay-open", reason: "amount-mismatch" }]);
   });
 
-  test("SUBSCRIPTION: a live order for another period is left alone; both-null matches both-null only", async () => {
+  test("MENTORSHIP: a live order for another period is left alone; both-null matches both-null only", async () => {
     const withPeriod = openSibling({
       id: "pay-period",
       appointment: {
-        subscriptionId: "sub_1",
+        mentorshipId: "sub_1",
         occurrences: [SLOT],
       },
     });
     const withoutPeriod = openSibling({
       id: "pay-noperiod",
-      appointment: { subscriptionId: "sub_2", occurrences: [] },
+      appointment: { mentorshipId: "sub_2", occurrences: [] },
     });
 
     // Request WITH a period must not resume a period-less hold.
@@ -793,7 +793,7 @@ describe("#1220-triage — reuse gates", () => {
       gateDb([withoutPeriod, withPeriod]) as never,
       {
         userId: "user-1",
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         planId: "plan-1",
         organizationId: null,
         paymentGateway: "RAZORPAY" as never,
@@ -810,7 +810,7 @@ describe("#1220-triage — reuse gates", () => {
       gateDb([withPeriod]) as never,
       {
         userId: "user-1",
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         planId: "plan-1",
         organizationId: null,
         paymentGateway: "RAZORPAY" as never,
@@ -837,7 +837,7 @@ describe("a dual-role seat buyer's own calendar", () => {
     expect(locks.lockSlotBatch).toHaveBeenCalledWith(
       [
         expect.objectContaining({
-          consultantProfileId: "cp-buyer",
+          expertProfileId: "cp-buyer",
           startsAt: new Date("2031-01-01T10:00:00.000Z"),
         }),
       ],
@@ -925,7 +925,7 @@ describe("synchronous rails settle earnings in Phase 1", () => {
     const resolved = {
       paymentForEarnings: { id: "pay-new" },
       earningsAppointmentType: "WEBINAR",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     };
     (resolvePaymentForEarnings as jest.Mock).mockResolvedValueOnce(resolved);
 

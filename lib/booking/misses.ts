@@ -3,6 +3,7 @@
  * The make-up machine that owes each miss lives in class-sessions.ts.
  */
 
+import { MeetingEndReason } from "@prisma/client";
 import type { OccurrenceOutcome, Prisma } from "@prisma/client";
 
 import { classifiedReasons, REPORT_EFFECT } from "./outcome-reports";
@@ -35,7 +36,7 @@ export const UNSETTLED_MISS = {
  */
 export const EARNINGS_HOLDING_MISS = {
   ...UNSETTLED_MISS,
-  appointment: { subscriptionId: null },
+  appointment: { mentorshipId: null },
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 /** When the session was lost: the host's cancellation or the void. */
@@ -61,12 +62,12 @@ export const AWAITING_HUMAN = {
   deletedAt: null,
   OR: [
     { outcome: { in: [...PARKED_OUTCOMES] } },
-    { outcome: null, meeting: { endedReason: "maintenance" } },
+    { outcome: null, meeting: { endedReason: MeetingEndReason.MAINTENANCE } },
     // Nobody joined or no room, on a paid booking; a free one has no money to hold and completes.
     {
       outcome: { in: ["NOBODY_JOINED", "OFFLINE"] },
       appointment: {
-        payment: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+        payments: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
       },
     },
   ],

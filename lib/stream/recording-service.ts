@@ -22,8 +22,8 @@ import {
   type AppointmentWithOwnership,
 } from "@/lib/stream/recording-utils";
 import {
-  discardDeclinedRecording,
-  wasDeclinedDuringRecording,
+  discardRecording,
+  recordingDiscardReason,
 } from "@/lib/stream/recording-decline";
 import {
   absorbIntoErasedRecording,
@@ -99,8 +99,8 @@ const syncMeetingInclude = {
       appointment: {
         include: {
           consultation: { include: { consultationPlan: true } },
-          subscription: { include: { subscriptionPlan: true } },
-          trial: { include: { subscriptionPlan: true } },
+          mentorship: { include: { mentorshipPlan: true } },
+          trial: { include: { mentorshipPlan: true } },
           webinar: { include: { webinarPlan: true } },
           class: { include: { classPlan: true } },
         },
@@ -277,8 +277,8 @@ export class RecordingService {
                       ...recordingWithAccessControlInclude.meeting.include
                         .occurrence.include.appointment.include,
                       consultation: { include: { consultationPlan: true } },
-                      subscription: { include: { subscriptionPlan: true } },
-                      trial: { include: { subscriptionPlan: true } },
+                      mentorship: { include: { mentorshipPlan: true } },
+                      trial: { include: { mentorshipPlan: true } },
                       participants: {
                         where: liveParticipant(),
                         select: { userId: true, role: true },
@@ -356,9 +356,9 @@ export class RecordingService {
               },
             },
           },
-          subscription: {
+          mentorship: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   recordingEnabled: true,
                 },
@@ -367,7 +367,7 @@ export class RecordingService {
           },
           trial: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   recordingEnabled: true,
                 },
@@ -403,8 +403,8 @@ export class RecordingService {
         appointment.webinar?.webinarPlan?.recordingEnabled ||
         appointment.class?.classPlan?.recordingEnabled ||
         appointment.consultation?.consultationPlan?.recordingEnabled ||
-        appointment.subscription?.subscriptionPlan?.recordingEnabled ||
-        appointment.trial?.subscriptionPlan?.recordingEnabled,
+        appointment.mentorship?.mentorshipPlan?.recordingEnabled ||
+        appointment.trial?.mentorshipPlan?.recordingEnabled,
       );
     } catch (error) {
       streamLogger.error("Failed to check recording enabled", error, {
@@ -435,17 +435,17 @@ export class RecordingService {
       notify,
     } = params;
 
-    if (
-      await wasDeclinedDuringRecording(
-        sessionId,
-        appointment,
-        new Date(streamRec.end_time),
-      )
-    ) {
-      await discardDeclinedRecording({
+    const discard = await recordingDiscardReason(
+      sessionId,
+      appointment,
+      new Date(streamRec.end_time),
+    );
+    if (discard) {
+      await discardRecording({
         meetingId: sessionId,
         streamCallId,
         filename: streamRec.filename,
+        reason: discard,
       });
       return;
     }
@@ -572,7 +572,10 @@ export class RecordingService {
     opts: { cursor?: string } = {},
   ): Promise<UserSyncResult> {
     const accepted = {
-      some: { consultantProfileId, status: "ACCEPTED" as const },
+      some: {
+        expertProfileId: consultantProfileId,
+        status: "ACCEPTED" as const,
+      },
     };
     const rows = await prisma.meeting.findMany({
       where: {
@@ -581,13 +584,31 @@ export class RecordingService {
         occurrence: {
           appointment: {
             OR: [
-              { webinar: { webinarPlan: { consultantProfileId } } },
+              {
+                webinar: {
+                  webinarPlan: { expertProfileId: consultantProfileId },
+                },
+              },
               { webinar: { webinarPlan: { collaborators: accepted } } },
-              { class: { classPlan: { consultantProfileId } } },
+              {
+                class: { classPlan: { expertProfileId: consultantProfileId } },
+              },
               { class: { classPlan: { collaborators: accepted } } },
-              { consultation: { consultationPlan: { consultantProfileId } } },
-              { subscription: { subscriptionPlan: { consultantProfileId } } },
-              { trial: { subscriptionPlan: { consultantProfileId } } },
+              {
+                consultation: {
+                  consultationPlan: { expertProfileId: consultantProfileId },
+                },
+              },
+              {
+                mentorship: {
+                  mentorshipPlan: { expertProfileId: consultantProfileId },
+                },
+              },
+              {
+                trial: {
+                  mentorshipPlan: { expertProfileId: consultantProfileId },
+                },
+              },
             ],
           },
         },
@@ -623,7 +644,7 @@ export class RecordingService {
       where: {
         streamCallId: { not: "" },
         createdAt: { gte: syncWindowStart() },
-        occurrence: { appointment: { payment: { some: paidByUser } } },
+        occurrence: { appointment: { payments: { some: paidByUser } } },
       },
       include: {
         occurrence: {
@@ -631,7 +652,7 @@ export class RecordingService {
             appointment: {
               include: {
                 ...syncMeetingInclude.occurrence.include.appointment.include,
-                payment: {
+                payments: {
                   where: paidByUser,
                   select: {
                     amountPaise: true,
@@ -648,7 +669,7 @@ export class RecordingService {
     const { page, nextCursor } = splitSyncPage(rows);
     // A fully refunded enrollment no longer reaches its recordings.
     const entitled = page.filter((meeting) =>
-      meeting.occurrence.appointment.payment.some(isPaymentEntitled),
+      meeting.occurrence.appointment.payments.some(isPaymentEntitled),
     );
     const { recordings, failed } = await this.syncMeetingPage(entitled);
     streamLogger.info("Recording sync completed for consultee", {

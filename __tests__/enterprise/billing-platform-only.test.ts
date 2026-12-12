@@ -19,7 +19,12 @@ const tx = {
     findUniqueOrThrow: jest.fn(),
   },
   ledgerEntry: { findMany: jest.fn() },
-  overageEvent: { count: jest.fn() },
+  creditNote: { findMany: jest.fn(async () => []) },
+  overageEvent: {
+    count: jest.fn(),
+    updateMany: jest.fn(async () => ({ count: 0 })),
+  },
+  payment: { updateMany: jest.fn(async () => ({ count: 0 })) },
   organizationInvoice: {
     count: jest.fn(),
     findFirst: jest.fn(),
@@ -137,6 +142,18 @@ describe("tenant billing-account PATCH", () => {
       data: { creditLimitPaise: 50_000 },
     });
   });
+
+  it("accepts a body's INR currency and writes no currency column", async () => {
+    const res = await patchAccount(
+      req({ currency: "INR", billingEmail: "ap@acme.test" }),
+      orgParams,
+    );
+    expect(res.status).toBe(200);
+    expect(tx.billingAccount.updateMany).toHaveBeenCalledWith({
+      where: { id: "ba-1" },
+      data: { billingEmail: "ap@acme.test" },
+    });
+  });
 });
 
 describe("tenant invoice PATCH", () => {
@@ -225,6 +242,7 @@ describe("admin billing-account door, approving a proposal stored under the old 
         },
         routeParams: { orgId: "org-1" },
         proposedById: "admin_1",
+        amountPaise: null,
       },
       actor: { userId: "admin_2", role: "ADMIN" },
     });

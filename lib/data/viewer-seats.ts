@@ -16,7 +16,7 @@ export async function viewerSeatAppointmentIds(
   const seats = await prisma.appointmentParticipant.findMany({
     where: {
       userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       appointmentId: { in: [...appointmentIds] },
       ...liveParticipant(),
     },

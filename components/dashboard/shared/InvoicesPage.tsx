@@ -91,7 +91,6 @@ interface OrgInvoiceItem {
   id: string;
   invoiceNumber: string;
   status: string;
-  displayCurrency: string;
   subtotalPaise: number;
   igstPaise: number;
   cgstPaise: number;
@@ -535,7 +534,7 @@ function OrganizationInvoicesTab({
             <InvoiceAmountAndPdfAction
               totalPaise={inv.totalPaise}
               taxPaise={taxPaise}
-              currency={inv.displayCurrency}
+              currency="INR"
               invoiceNumber={inv.invoiceNumber}
               pdfHref={pdfDownloadHref}
             />

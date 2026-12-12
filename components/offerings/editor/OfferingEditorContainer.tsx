@@ -411,7 +411,7 @@ export function OfferingEditorContainer({
     <WaitingCountProvider
       value={{ plan: planWaiting, instance: instanceWaiting }}
     >
-      <SessionHostProvider consultantProfileId={consultantId} event={ownEvent}>
+      <SessionHostProvider expertProfileId={consultantId} event={ownEvent}>
         {publishRefusal && (
           <Alert variant="destructive" className="mb-4">
             <AlertTitle>
@@ -476,7 +476,7 @@ export function OfferingEditorContainer({
             roadmap: (
               <ContentItemsEditor
                 control={form.control}
-                name="subscriptionContents"
+                name="mentorshipContents"
                 itemNoun="sessions"
               />
             ),

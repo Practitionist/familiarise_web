@@ -34,11 +34,11 @@ export async function createOrgCatalog() {
       name: true,
       memberships: {
         where: {
-          role: "EXPERT",
+          persona: "EXPERT",
           status: "ACTIVE",
-          consultantProfileId: { not: null },
+          expertProfileId: { not: null },
         },
-        select: { consultantProfileId: true },
+        select: { expertProfileId: true },
         take: 1,
       },
     },
@@ -52,7 +52,7 @@ export async function createOrgCatalog() {
 
   let created = 0;
   for (const [orgIndex, org] of hostOrgs.entries()) {
-    const consultantProfileId = org.memberships[0]?.consultantProfileId;
+    const consultantProfileId = org.memberships[0]?.expertProfileId;
     if (!consultantProfileId) {
       console.warn(`Org ${org.name} has no expert to deliver — skipping.`);
       continue;
@@ -60,8 +60,7 @@ export async function createOrgCatalog() {
 
     const common = {
       organizationId: org.id,
-      consultantProfileId,
-      priceCurrency: "INR" as const,
+      expertProfileId: consultantProfileId,
       language: "English",
       targetAudience: pick(TARGET_AUDIENCE_POOL, orgIndex),
       whatsIncluded: pick(WHATS_INCLUDED_POOL, orgIndex),
@@ -110,7 +109,6 @@ export async function createOrgCatalog() {
         sessionsPerWeek: 2,
         sessionDurationInHours: 1.5,
         totalSessions: 16,
-        totalHours: 24,
         maxParticipants: 20,
         certificateProvided: true,
         classContents: {
@@ -138,7 +136,6 @@ export async function createOrgCatalog() {
         sessionsPerWeek: 1,
         sessionDurationInHours: 1,
         totalSessions: 4,
-        totalHours: 4,
         maxParticipants: 15,
         archivedAt: new Date(),
       },

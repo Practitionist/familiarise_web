@@ -46,9 +46,9 @@ async function seedPaid(
   });
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
-    consultantProfileId: null,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
+    expertProfileId: null,
     name: "Buyer",
   };
   return { host, buyer, booking, payment: booking.payment! };
@@ -241,8 +241,8 @@ describe("a voided session whose verdict is not yet confirmed", () => {
     sessionUser.current = {
       id: host.userId,
       role: "CONSULTANT",
-      consulteeProfileId: null,
-      consultantProfileId: host.consultantProfileId,
+      learnerProfileId: null,
+      expertProfileId: host.expertProfileId,
       name: "Host",
     };
     const expert = await cancelRequest(booking.appointmentId);
@@ -296,9 +296,9 @@ describe("a plan with a voided session whose verdict is not yet confirmed", () =
     );
     sessionUser.current = {
       id: buyer.userId,
-      role: "CONSULTEE",
-      consulteeProfileId: buyer.consulteeProfileId,
-      consultantProfileId: null,
+      role: "LEARNER",
+      learnerProfileId: buyer.learnerProfileId,
+      expertProfileId: null,
       name: "Buyer",
     };
     const verdictAt = new Date(Date.now() - HOUR_MS);
@@ -313,8 +313,8 @@ describe("a plan with a voided session whose verdict is not yet confirmed", () =
     });
     const planStatus = async () =>
       (
-        await prisma.subscription.findUniqueOrThrow({
-          where: { id: plan.subscriptionId! },
+        await prisma.mentorship.findUniqueOrThrow({
+          where: { id: plan.mentorshipId! },
           select: { status: true },
         })
       ).status;
@@ -368,7 +368,7 @@ describe("discount use on an unpaid end", () => {
         code: `DBTIER-${randomUUID().slice(0, 8)}`,
         description: "db tier",
         discountType: "PERCENTAGE",
-        discountValue: 10,
+        percentBps: 1000,
         maxUses: 5,
         currentUses: 1,
       },
@@ -379,9 +379,9 @@ describe("discount use on an unpaid end", () => {
     });
     sessionUser.current = {
       id: buyer.userId,
-      role: "CONSULTEE",
-      consulteeProfileId: buyer.consulteeProfileId,
-      consultantProfileId: null,
+      role: "LEARNER",
+      learnerProfileId: buyer.learnerProfileId,
+      expertProfileId: null,
       name: "Buyer",
     };
     return { booking, code, payment: booking.payment! };

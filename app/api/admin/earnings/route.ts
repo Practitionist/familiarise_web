@@ -39,23 +39,23 @@ export async function GET(req: NextRequest) {
     const { limit, offset } = readOffsetParams(searchParams);
 
     // #1771 K-3 — the Earnings tab filters by consultant and payment too.
-    const consultantProfileId = searchParams.get("consultantProfileId");
+    const consultantProfileId = searchParams.get("expertProfileId");
     const paymentId = searchParams.get("paymentId");
     const where = {
       ...(status ? { status } : {}),
-      ...(consultantProfileId ? { consultantProfileId } : {}),
+      ...(consultantProfileId ? { expertProfileId: consultantProfileId } : {}),
       ...(paymentId ? { paymentId } : {}),
     };
 
     // Get earnings
     const [rows, total] = await Promise.all([
-      prisma.consultantEarnings.findMany({
+      prisma.expertEarnings.findMany({
         relationLoadStrategy: "join",
         where,
         include: {
           // An allowlist: STAFF hold `payouts.read`, so a bare `include:` would
-          // hand them the consultant's panNumber and ibanOrAccount.
-          consultantProfile: {
+          // hand them the consultant's statutory fields (udyamNumber, MSME status).
+          expertProfile: {
             select: {
               ...consultantPublicScalars,
               user: { select: { name: true, email: true } },
@@ -65,7 +65,6 @@ export async function GET(req: NextRequest) {
             select: {
               id: true,
               amountPaise: true,
-              currency: true,
               user: { select: { id: true, name: true, email: true } },
               appointment: { select: BOOKING_TITLE_SELECT },
             },
@@ -81,21 +80,21 @@ export async function GET(req: NextRequest) {
         take: limit,
         skip: offset,
       }),
-      prisma.consultantEarnings.count({ where }),
+      prisma.expertEarnings.count({ where }),
     ]);
     // Field by field, so the body is what the Earnings tab reads whatever the row carries.
     const earnings = rows.map((r) => ({
       id: r.id,
       paymentId: r.paymentId,
-      consultantProfileId: r.consultantProfileId,
-      consultantSharePaise: r.consultantSharePaise,
+      expertProfileId: r.expertProfileId,
+      expertSharePaise: r.expertSharePaise,
       status: r.status,
-      holdUntil: r.holdUntil,
-      consultantProfile: {
-        userId: r.consultantProfile.userId,
+      holdUntilAt: r.holdUntilAt,
+      expertProfile: {
+        userId: r.expertProfile.userId,
         user: {
-          name: r.consultantProfile.user.name,
-          email: r.consultantProfile.user.email,
+          name: r.expertProfile.user.name,
+          email: r.expertProfile.user.email,
         },
       },
       payment: {

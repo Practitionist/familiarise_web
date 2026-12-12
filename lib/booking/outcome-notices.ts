@@ -56,11 +56,13 @@ import {
   sessionRefundSpent,
 } from "./seat-session";
 import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 const TITLED_PLAN = {
   title: true,
   recordingEnabled: true,
-  consultantProfile: { select: { userId: true } },
+  expertProfile: { select: { userId: true } },
 } satisfies Prisma.ConsultationPlanSelect;
 
 /** A payment's refundable balance and the funding legs its refund reverses. */
@@ -69,7 +71,6 @@ const SEAT_PAYMENT = {
   userId: true,
   createdAt: true,
   amountPaise: true,
-  currency: true,
   ...REFUNDABLE_BALANCE_SELECT,
   refunds: { select: { amountPaise: true, status: true, dedupeKey: true } },
   legs: { select: { source: true, amountPaise: true } },
@@ -79,8 +80,8 @@ const SEAT_PAYMENT = {
 const PARTIES_SELECT = {
   organizationId: true,
   consultation: { select: { consultationPlan: { select: TITLED_PLAN } } },
-  subscription: { select: { subscriptionPlan: { select: TITLED_PLAN } } },
-  trial: { select: { subscriptionPlan: { select: TITLED_PLAN } } },
+  mentorship: { select: { mentorshipPlan: { select: TITLED_PLAN } } },
+  trial: { select: { mentorshipPlan: { select: TITLED_PLAN } } },
   webinar: {
     select: {
       webinarPlan: {
@@ -114,7 +115,7 @@ const PARTIES_SELECT = {
       ...SEAT_HELD_SESSION_SELECT,
     },
   },
-  payment: {
+  payments: {
     where: { paymentStatus: "SUCCEEDED", deletedAt: null },
     select: SEAT_PAYMENT,
   },
@@ -139,14 +140,14 @@ function bookingOf(row: OutcomePartiesRow) {
     ["class", row.class?.classPlan],
     ["webinar", row.webinar?.webinarPlan],
     ["consultation", row.consultation?.consultationPlan],
-    ["subscription", row.subscription?.subscriptionPlan],
-    ["trial", row.trial?.subscriptionPlan],
+    ["subscription", row.mentorship?.mentorshipPlan],
+    ["trial", row.trial?.mentorshipPlan],
   ];
   const found = shapes.find(([, plan]) => plan !== undefined);
   return found?.[1] ? { booking: found[0], plan: found[1] } : null;
 }
 
-type SeatPayment = OutcomePartiesRow["payment"][number];
+type SeatPayment = OutcomePartiesRow["payments"][number];
 
 /** Legs an organisation funded; the refund cascade returns each to the organisation, never to the learner's card. */
 const ORGANISATION_LEGS = new Set<string>([
@@ -192,7 +193,7 @@ function seatRefundOf(
   ) {
     return { refund: null, priorRefund: null };
   }
-  const claimed = row.payment.filter(
+  const claimed = row.payments.filter(
     (p) =>
       p.userId === seat.userId &&
       (seat.paymentId === null || seat.paymentId === p.id) &&
@@ -212,7 +213,7 @@ function seatRefundOf(
     (sum, p) => sum + refundableBalancePaise(Number(p.amountPaise), p),
     0,
   );
-  const currency = owed[0]?.currency;
+  const currency = SETTLEMENT_CURRENCY;
   if (paise <= 0 || !currency) return { refund: null, priorRefund };
   return {
     refund: {
@@ -229,8 +230,8 @@ function seatRefundOf(
 interface Party {
   userId: string;
   side: NoticeSide;
-  consultantProfileId: string | null;
-  consulteeProfileId: string | null;
+  expertProfileId: string | null;
+  learnerProfileId: string | null;
   /** The scope the notice belongs to: a class or webinar seat's own organisation, otherwise the booking's. */
   organizationId: string | null;
   /** A learner's refund, if their seat's verdict voids it. */
@@ -254,10 +255,13 @@ async function readParties(
   );
   const learners = heldSeats.map((p) => p.userId);
   const ids = [...new Set([...hosts, ...learners])];
-  const users = await prisma.user.findMany({
-    where: { id: { in: ids } },
-    select: { id: true, consultantProfileId: true, consulteeProfileId: true },
-  });
+  const users = await prisma.user
+    .findMany({
+      where: { id: { in: ids } },
+      select: { id: true, ...PERSONA_PROFILE_SELECT },
+      relationLoadStrategy: "join",
+    })
+    .then((rows) => rows.map((row) => ({ ...row, ...personaProfileIds(row) })));
   const byId = new Map(users.map((u) => [u.id, u]));
   const seats = new Map(heldSeats.map((p) => [p.userId, p]));
   const isGroup = shape.booking === "class" || shape.booking === "webinar";
@@ -269,8 +273,8 @@ async function readParties(
     return {
       userId,
       side: seat ? "learner" : "host",
-      consultantProfileId: byId.get(userId)?.consultantProfileId ?? null,
-      consulteeProfileId: byId.get(userId)?.consulteeProfileId ?? null,
+      expertProfileId: byId.get(userId)?.expertProfileId ?? null,
+      learnerProfileId: byId.get(userId)?.learnerProfileId ?? null,
       organizationId:
         seat && isGroup ? seat.organizationId : row.organizationId,
       ...owed,
@@ -281,17 +285,17 @@ async function readParties(
 
 /** The recipient's own support request page for this booking, opened on a no-show report about this session. */
 export function reportHref(
-  party: Pick<Party, "side" | "consultantProfileId" | "consulteeProfileId">,
+  party: Pick<Party, "side" | "expertProfileId" | "learnerProfileId">,
   appointmentId: string,
   occurrenceId: string,
 ): string {
   const page = `support/requests/${caseKeyOf({ kind: "booking", id: appointmentId })}`;
   const query = `?intent=NO_SHOW&occurrence=${encodeURIComponent(occurrenceId)}`;
   let base: string;
-  if (party.side === "host" && party.consultantProfileId) {
-    base = `/dashboard/consultant/${party.consultantProfileId}/${page}`;
-  } else if (party.side === "learner" && party.consulteeProfileId) {
-    base = `/dashboard/consultee/${party.consulteeProfileId}/${page}`;
+  if (party.side === "host" && party.expertProfileId) {
+    base = `/dashboard/consultant/${party.expertProfileId}/${page}`;
+  } else if (party.side === "learner" && party.learnerProfileId) {
+    base = `/dashboard/consultee/${party.learnerProfileId}/${page}`;
   } else {
     base = goHref("auto", page);
   }
@@ -479,7 +483,7 @@ export async function prepareReviewedOutcomeNotices(
 
 /** Stages prepared notices on the writing transaction: one insert for the bells, one per email. */
 export async function stageOutcomeNotices(
-  tx: Pick<Tx, "notificationOutbox" | "failedEmail">,
+  tx: Pick<Tx, "notificationOutbox" | "emailOutbox">,
   prepared: PreparedOutcomeNotices,
 ): Promise<StagedOutcomeNotices> {
   const bells = await stagePreparedBells(tx, prepared.bells);

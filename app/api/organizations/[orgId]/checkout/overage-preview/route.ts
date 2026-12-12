@@ -9,6 +9,7 @@ import {
   type CheckoutPreviewResponse,
 } from "@/schemas/organizations";
 import type { CoveredPlanType } from "@prisma/client";
+import { isId, NO_ROW_ID } from "@/schemas/common/id";
 
 /** List price of a plan this org's members can book: live, and public or this org's own. */
 async function planListPricePaise(
@@ -35,10 +36,10 @@ async function planListPricePaise(
           })
         )?.pricePaise ?? null
       );
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return (
         (
-          await prisma.subscriptionPlan.findFirst({
+          await prisma.mentorshipPlan.findFirst({
             where: { ...bookable, status: "PUBLISHED" },
             select,
           })
@@ -98,16 +99,18 @@ export async function GET(
     return NextResponse.json({ error: "Plan not found" }, { status: 404 });
   }
 
+  // A platform admin reads through a stub membership whose id names no row.
+  const membershipId = isId(access.member.id) ? access.member.id : NO_ROW_ID;
   const result = await previewOverageForBooking({
     organizationId: orgId,
-    membershipId: access.member.id,
+    membershipId,
     coveredPlanType: parsed.data.planType,
     bookingPricePaise: pricePaise,
     engagementsConsumed: parsed.data.sessions,
   });
   const fundingRefusal = await orgFundingRefusal(
     orgId,
-    access.member.id,
+    membershipId,
     parsed.data.planType,
   );
 

@@ -9,9 +9,9 @@ export interface CatalogRow {
   pricePaise: string;
   visibility: "PUBLIC" | "ORG_ONLY" | "ORG_AND_PUBLIC";
   maxParticipants: number;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   consultantName?: string | null;
-  consultantProfile?: {
+  expertProfile?: {
     id: string;
     userId?: string;
     user?: { name?: string | null; email?: string | null } | null;

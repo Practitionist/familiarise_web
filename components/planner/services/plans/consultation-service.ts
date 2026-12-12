@@ -33,7 +33,7 @@ export class ConsultationService {
     try {
       const params = new URLSearchParams({
         title,
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -119,7 +119,6 @@ export class ConsultationService {
         durationInHours: plan.durationInHours,
         // The form edits rupees; the API takes paise.
         pricePaise: priceToPaise(plan.price),
-        priceCurrency: plan.priceCurrency,
         language: plan.language,
         level: plan.level,
         prerequisites: plan.prerequisites,
@@ -130,7 +129,7 @@ export class ConsultationService {
         ...recordingPayload(plan),
         // #1527 Q4 — absent keeps the stored status (PUBLISHED on create).
         ...(plan.status ? { status: plan.status } : {}),
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         ...(isUpdate && plan.id ? { id: plan.id } : {}),
       };
 

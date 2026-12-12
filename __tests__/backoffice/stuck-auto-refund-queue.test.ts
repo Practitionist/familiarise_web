@@ -48,15 +48,14 @@ const mockDb = strict("prisma", {
     findMany: mockPaymentFindMany,
     count: jest.fn(async () => 0),
   }),
-  consultantPayout: mockEmpty("consultantPayout"),
+  expertPayout: mockEmpty("consultantPayout"),
   organizationPayout: mockEmpty("organizationPayout"),
   organizationInvoice: mockEmpty("organizationInvoice"),
   dispute: mockEmpty("dispute"),
   webhookEvent: mockEmpty("webhookEvent"),
-  failedEmail: mockEmpty("failedEmail"),
+  emailOutbox: mockEmpty("emailOutbox"),
   notificationOutbox: mockEmpty("notificationOutbox"),
   parkedCapture: mockEmpty("parkedCapture"),
-  walletTopUp: mockEmpty("walletTopUp"),
   $queryRaw: jest.fn(async () => []),
 });
 jest.mock("@/lib/prisma", () => ({

@@ -25,7 +25,7 @@ export {
 };
 
 export type Paise = number | bigint;
-export type StagingTx = Pick<Tx, "failedEmail" | "emailSuppression" | "user">;
+export type StagingTx = Pick<Tx, "emailOutbox" | "emailSuppression" | "user">;
 
 export interface RecipientEmailSpec {
   emailType: string;
@@ -277,7 +277,7 @@ async function stageOncePerRecipient(
  * their pre-rendered email only where the claim is new, so a re-run stages nothing.
  */
 export async function claimAndStagePrepared(
-  tx: Pick<Tx, "idempotencyRecord" | "failedEmail" | "emailSuppression">,
+  tx: Pick<Tx, "idempotencyRecord" | "emailOutbox" | "emailSuppression">,
   claim: RecipientClaim,
   prepared: { userId: string; prepared: PreparedRecipientEmails }[],
 ): Promise<StagedRecipientEmail[]> {
@@ -340,7 +340,7 @@ function isPrismaLike(val: unknown): val is StagingTx {
   return (
     typeof val === "object" &&
     val !== null &&
-    ("$transaction" in val || "failedEmail" in val || "user" in val)
+    ("$transaction" in val || "emailOutbox" in val || "user" in val)
   );
 }
 

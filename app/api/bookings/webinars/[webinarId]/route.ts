@@ -7,6 +7,7 @@ import {
   isPrivileged,
   authorizeEventAccess,
 } from "@/lib/auth-helpers";
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { WebinarInstanceUpdateSchema } from "@/schemas/event-instance";
 import { PROFILE_WITH_USER_SELECT } from "@/lib/booking/list-selects";
 import {
@@ -15,6 +16,7 @@ import {
   OfferingInUseError,
   UNTOUCHED_EVENT,
 } from "@/lib/booking/offering-delete";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 export async function GET(
   request: Request,
@@ -41,14 +43,14 @@ export async function GET(
         webinarPlan: {
           include: {
             topics: true,
-            consultantProfile: PROFILE_WITH_USER_SELECT,
+            expertProfile: PROFILE_WITH_USER_SELECT,
           },
         },
         appointment: {
           include: {
             occurrences: {
               include: {
-                // Changed from consulteeProfile to user
+                // Changed from learnerProfile to user
               },
             },
           },
@@ -56,7 +58,10 @@ export async function GET(
       },
     });
 
-    return NextResponse.json({ data: webinarData }, { status: 200 });
+    return NextResponse.json(
+      { data: withPlanCurrency(webinarData) },
+      { status: 200 },
+    );
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -114,8 +119,7 @@ export async function PUT(
           ? {}
           : {
               webinarPlan: {
-                consultantProfileId:
-                  session.user.consultantProfileId ?? "__none__",
+                expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
               },
             }),
       },
@@ -124,14 +128,14 @@ export async function PUT(
         webinarPlan: {
           include: {
             topics: true,
-            consultantProfile: PROFILE_WITH_USER_SELECT,
+            expertProfile: PROFILE_WITH_USER_SELECT,
           },
         },
         appointment: {
           include: {
             occurrences: {
               include: {
-                // Changed from consulteeProfile to user
+                // Changed from learnerProfile to user
               },
             },
           },
@@ -139,7 +143,10 @@ export async function PUT(
       },
     });
 
-    return NextResponse.json({ data: webinarData }, { status: 200 });
+    return NextResponse.json(
+      { data: withPlanCurrency(webinarData) },
+      { status: 200 },
+    );
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -179,8 +186,7 @@ export async function DELETE(
         ? {}
         : {
             webinarPlan: {
-              consultantProfileId:
-                session.user.consultantProfileId ?? "__none__",
+              expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
             },
           }),
     };
@@ -212,7 +218,7 @@ export async function DELETE(
             webinarPlan: {
               include: {
                 topics: true,
-                consultantProfile: PROFILE_WITH_USER_SELECT,
+                expertProfile: PROFILE_WITH_USER_SELECT,
               },
             },
             appointment: { include: { occurrences: true } },
@@ -230,7 +236,10 @@ export async function DELETE(
       return NextResponse.json({ error: "Webinar not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ data: webinarData }, { status: 200 });
+    return NextResponse.json(
+      { data: withPlanCurrency(webinarData) },
+      { status: 200 },
+    );
   } catch (error) {
     const refusal = offeringDeleteRefusal(error);
     if (refusal) {

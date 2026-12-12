@@ -75,7 +75,7 @@ jest.mock("../../lib/prisma", () => ({
       deleteMany: (args: { where: { AND: Where[] } }) => deleteMany(args),
       count: () => count(),
     },
-    consultantProfileVerification: {
+    expertProfileVerification: {
       findMany: () => verificationFindMany(),
     },
   },

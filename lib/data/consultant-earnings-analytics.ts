@@ -1,6 +1,10 @@
 import "server-only";
 
-import { format, startOfMonth, subMonths } from "date-fns";
+import {
+  istMonthKey,
+  istMonthKeys,
+  istMonthStart,
+} from "@/lib/compliance/ist-period";
 import type { EarningStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import {
@@ -13,14 +17,19 @@ import {
   type ConsultantPayoutRow,
 } from "@/lib/payments/payouts/payout-service";
 import { isSponsoredPayment } from "@/lib/appointments/payment-display";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import {
   payoutNet,
   sanitizePayoutFailure,
   sumEarningBuckets,
   type BucketSums,
+  shownToExpert,
 } from "@/lib/dashboard/earnings-state";
 import { sumPaise } from "@/lib/payments/utils/money";
-import { clawbackRecoveredByPayout } from "@/lib/payments/payouts/clawback-recovery";
+import {
+  clawbackRecoveredByPayout,
+  RECOVERY_RELEASING_STATUSES,
+} from "@/lib/payments/payouts/clawback-recovery";
 
 export interface MonthlyEarning {
   /** Calendar month bucket, "YYYY-MM". */
@@ -47,34 +56,27 @@ export async function getConsultantMonthlyEarnings(
   months = 6,
   organizationId?: string | null,
 ): Promise<MonthlyEarning[]> {
-  // One clock read for the whole computation — repeated new Date() calls
-  // could straddle a month rollover and misalign the buckets vs the query
-  // window.
-  const now = new Date();
-  const since = startOfMonth(subMonths(now, months - 1));
-  const rows = await prisma.consultantEarnings.findMany({
+  // IST calendar months from one clock read, so the buckets and the query window agree.
+  const monthKeys = istMonthKeys(new Date(), months);
+  const since = istMonthStart(monthKeys[0]);
+  const rows = await prisma.expertEarnings.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       createdAt: { gte: since },
       ...(organizationId !== undefined ? { payment: { organizationId } } : {}),
     },
-    select: { createdAt: true, consultantSharePaise: true },
+    select: { createdAt: true, expertSharePaise: true },
   });
 
   const buckets = new Map<string, { totalPaise: number; count: number }>();
-  for (let i = months - 1; i >= 0; i--) {
-    buckets.set(format(subMonths(now, i), "yyyy-MM"), {
-      totalPaise: 0,
-      count: 0,
-    });
-  }
+  for (const key of monthKeys) buckets.set(key, { totalPaise: 0, count: 0 });
   for (const row of rows) {
-    const bucket = buckets.get(format(row.createdAt, "yyyy-MM"));
+    const bucket = buckets.get(istMonthKey(row.createdAt));
     if (!bucket) continue;
     // consultantSharePaise is BigInt — convert before JSON serialization.
     // BigInt fallback keeps the ?? branch type-consistent (0n literal needs
     // ES2020 target, which this tsconfig doesn't set).
-    bucket.totalPaise += Number(row.consultantSharePaise ?? BigInt(0));
+    bucket.totalPaise += Number(row.expertSharePaise ?? BigInt(0));
     bucket.count += 1;
   }
 
@@ -128,13 +130,13 @@ export interface ConsultantTdsRecordRow {
   id: string;
   financialYear: string;
   quarter: number;
-  cumulativeAmountCredited: number;
-  tdsDeducted: number;
+  cumulativeAmountCreditedPaise: number;
+  tdsAmountPaise: number;
   tdsRateBps: number;
   tdsSection: string | null;
   payoutId: string | null;
   isReversal: boolean;
-  reportedInForm26Q: boolean;
+  isReportedInForm26Q: boolean;
   form26QFilingDate: Date | null;
   challanNumber: string | null;
   certificateNumber: string | null;
@@ -164,8 +166,8 @@ export type ConsultantEarningsPayload = Awaited<
 function planTitle(a: EarningRecord["payment"]["appointment"]): string | null {
   return (
     a?.consultation?.consultationPlan.title ??
-    a?.subscription?.subscriptionPlan.title ??
-    a?.trial?.subscriptionPlan.title ??
+    a?.mentorship?.mentorshipPlan.title ??
+    a?.trial?.mentorshipPlan.title ??
     a?.webinar?.webinarPlan.title ??
     a?.class?.classPlan.title ??
     null
@@ -174,7 +176,8 @@ function planTitle(a: EarningRecord["payment"]["appointment"]): string | null {
 
 function toEarningRow(e: EarningRecord): ConsultantEarningRow {
   return {
-    ...e,
+    ...withSettlementCurrency(e),
+    payment: withSettlementCurrency(e.payment),
     title: planTitle(e.payment.appointment),
     sponsorOrgName: isSponsoredPayment(e.payment)
       ? (e.payment.organization?.name ?? null)
@@ -188,8 +191,11 @@ function toPayoutRow(
   recoveredPaise: number,
 ): ConsultantPayoutRow & { recoveredPaise: number } {
   return {
-    ...p,
-    recoveredPaise,
+    ...shownToExpert(p),
+    // As on the detail page: a released recovery shows none, even if a late completion retook it between the reads.
+    recoveredPaise: RECOVERY_RELEASING_STATUSES.includes(p.status)
+      ? 0
+      : recoveredPaise,
     failureReason: p.failureReason
       ? sanitizePayoutFailure(p.failureReason)
       : null,
@@ -200,9 +206,9 @@ async function readActiveFeeWaiver(
   consultantProfileId: string,
 ): Promise<ConsultantFeeWaiverStatus | null> {
   const now = new Date();
-  const waivers = await prisma.consultantFeeWaiver.findMany({
+  const waivers = await prisma.expertFeeWaiver.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       sessionsRemaining: { gt: 0 },
       expiresAt: { gt: now },
     },
@@ -225,7 +231,7 @@ async function readConsultantTdsRecords(
   consultantProfileId: string,
 ): Promise<ConsultantTdsRecordRow[]> {
   const rows = await prisma.tDSRecord.findMany({
-    where: { consultantProfileId },
+    where: { expertProfileId: consultantProfileId },
     orderBy: [
       { financialYear: "desc" },
       { quarter: "desc" },
@@ -235,13 +241,13 @@ async function readConsultantTdsRecords(
       id: true,
       financialYear: true,
       quarter: true,
-      cumulativeAmountCredited: true,
-      tdsDeducted: true,
+      cumulativeAmountCreditedPaise: true,
+      tdsAmountPaise: true,
       tdsRateBps: true,
       tdsSection: true,
       payoutId: true,
       isReversal: true,
-      reportedInForm26Q: true,
+      isReportedInForm26Q: true,
       form26QFilingDate: true,
       challanNumber: true,
       certificateNumber: true,
@@ -251,8 +257,8 @@ async function readConsultantTdsRecords(
   });
   return rows.map((r) => ({
     ...r,
-    cumulativeAmountCredited: sumPaise(r.cumulativeAmountCredited),
-    tdsDeducted: sumPaise(r.tdsDeducted),
+    cumulativeAmountCreditedPaise: sumPaise(r.cumulativeAmountCreditedPaise),
+    tdsAmountPaise: sumPaise(r.tdsAmountPaise),
   }));
 }
 
@@ -263,9 +269,9 @@ async function readAttributionAndRepeatStats(
   attributionBreakdown: AttributionBreakdown;
   repeatLearnerStats: RepeatLearnerStats;
 }> {
-  const rows = await prisma.consultantEarnings.findMany({
+  const rows = await prisma.expertEarnings.findMany({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: { not: "REFUNDED" },
       ...(organizationId !== undefined ? { payment: { organizationId } } : {}),
     },
@@ -273,8 +279,8 @@ async function readAttributionAndRepeatStats(
     take: 1000,
     select: {
       paymentId: true,
-      consultantSharePaise: true,
-      refundedShareAmount: true,
+      expertSharePaise: true,
+      refundedSharePaise: true,
       payment: {
         select: {
           userId: true,
@@ -295,7 +301,7 @@ async function readAttributionAndRepeatStats(
   for (const row of rows) {
     const netShare = Math.max(
       0,
-      sumPaise(row.consultantSharePaise) - sumPaise(row.refundedShareAmount),
+      sumPaise(row.expertSharePaise) - sumPaise(row.refundedSharePaise),
     );
     const isB2C = !row.payment.organizationId;
     if (row.payment.attributionSource === "OWN_LINK") {
@@ -348,23 +354,27 @@ async function getConsultantBucketTotals(
   organizationId: string | null | undefined,
 ): Promise<BucketSums> {
   const [byStatus, paid] = await Promise.all([
-    prisma.consultantEarnings.groupBy({
+    prisma.expertEarnings.groupBy({
       by: ["status"],
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         ...(organizationId !== undefined
           ? { payment: { organizationId } }
           : {}),
       },
-      _sum: { consultantSharePaise: true, refundedShareAmount: true },
+      _sum: { expertSharePaise: true, refundedSharePaise: true },
     }),
-    // Not `_sum: { netAmount }`: a payout completed after a failed attempt can
-    // carry netAmount null (payout-service nulls it on failure/reversal), and
-    // the row shows amount − tdsDeducted for it, so the tile must too. Payout
+    // Not `_sum: { netAmountPaise }`: an old completed payout can carry it null, and
+    // the row shows amount − tdsAmountPaise for it, so the tile must too. Payout
     // counts are small (one batch a week at most), so the rows are reduced here.
-    prisma.consultantPayout.findMany({
-      where: { consultantProfileId, status: "COMPLETED" },
-      select: { id: true, amount: true, tdsDeducted: true, netAmount: true },
+    prisma.expertPayout.findMany({
+      where: { expertProfileId: consultantProfileId, status: "COMPLETED" },
+      select: {
+        id: true,
+        amountPaise: true,
+        tdsAmountPaise: true,
+        netAmountPaise: true,
+      },
     }),
   ]);
   const recovered = await clawbackRecoveredByPayout(
@@ -374,9 +384,9 @@ async function getConsultantBucketTotals(
   const sums = sumEarningBuckets(
     byStatus.map((g) => ({
       status: g.status,
-      holdUntil: null,
-      consultantSharePaise: sumPaise(g._sum.consultantSharePaise),
-      refundedShareAmount: sumPaise(g._sum.refundedShareAmount),
+      holdUntilAt: null,
+      expertSharePaise: sumPaise(g._sum.expertSharePaise),
+      refundedSharePaise: sumPaise(g._sum.refundedSharePaise),
     })),
     [],
   );
@@ -384,9 +394,10 @@ async function getConsultantBucketTotals(
     (acc, p) =>
       acc +
       payoutNet({
-        amount: sumPaise(p.amount),
-        tdsDeducted: sumPaise(p.tdsDeducted),
-        netAmount: p.netAmount === null ? null : sumPaise(p.netAmount),
+        amountPaise: sumPaise(p.amountPaise),
+        tdsAmountPaise: sumPaise(p.tdsAmountPaise),
+        netAmountPaise:
+          p.netAmountPaise === null ? null : sumPaise(p.netAmountPaise),
         recoveredPaise: recovered.get(p.id) ?? 0,
       }),
     0,

@@ -15,6 +15,7 @@ import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { createRazorpayRefund } from "@/lib/payments/core/razorpay";
 import { isDefinitiveRefundRefusal } from "@/lib/payments/core/types";
 import { recordGatewayRefunds } from "@/lib/payments/webhooks/gateway-refund-import";
+import { GatewayCurrencyError } from "@/lib/payments/validation/currency-guards";
 import { consoleRefundStep } from "@/lib/payments/parked-capture-retry";
 import {
   BOOKING_CAPTURE_CURRENCY,
@@ -33,7 +34,7 @@ export const parkedCaptureRefundBody = {
 export const PARKED_REFUND_OPS_NOTE = "parked_capture_ops_action";
 export const PARKED_REFUND_ATTEMPT_NOTE = "parked_capture_attempt";
 
-const notesRecord = z.record(z.unknown());
+const notesRecord = z.record(z.string(), z.unknown());
 const opsActionNote = z.string().uuid();
 const attemptNote = z.coerce.number().int().positive();
 
@@ -539,11 +540,20 @@ export async function refundParkedCaptureToSource(input: {
 
   let refunded: Awaited<ReturnType<typeof createRazorpayRefund>>;
   try {
-    refunded = await createRazorpayRefund(
-      parkedRefundRequest(gatewayPaymentId, reserved),
-    );
+    refunded = await createRazorpayRefund({
+      ...parkedRefundRequest(gatewayPaymentId, reserved),
+      expectedCurrency: capture.currency,
+    });
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
+    if (err instanceof GatewayCurrencyError) {
+      // The gateway made a refund the books cannot take, so the reservation holds and no second one is sent.
+      throw new OpsRefusal(
+        "REFUND_CURRENCY_MISMATCH",
+        `The gateway answered the refund in another currency than the capture's (${detail}), so it was not recorded. Check it at Razorpay.`,
+        502,
+      );
+    }
     if (isDefinitiveRefundRefusal(err)) {
       await releaseConsoleAttempt(gatewayPaymentId, reserved);
       throw new OpsRefusal(

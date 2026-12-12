@@ -111,7 +111,7 @@ import { OUTCOME_UNKNOWN_MESSAGE } from "@/lib/fetch-helpers";
 const future = (hours: number) =>
   new Date(Date.now() + hours * 3_600_000).toISOString();
 
-const consultantProfile = {
+const expertProfile = {
   id: "cp1",
   headline: "Career coach",
   domain: null,
@@ -121,7 +121,7 @@ const basePlan = {
   id: "plan1",
   title: "Plan title",
   pricePaise: 99950,
-  consultantProfile,
+  expertProfile,
   language: "English",
   level: "ALL_LEVELS",
   durationInHours: 1,
@@ -152,7 +152,7 @@ const PLANS: Record<string, unknown> = {
   },
   "/api/plans/consultations/plan1": { data: basePlan },
   "/api/plans/subscriptions/plan1": {
-    data: { ...basePlan, totalSessions: 8, totalHours: 8 },
+    data: { ...basePlan, totalSessions: 8 },
   },
 };
 
@@ -165,9 +165,6 @@ beforeEach(() => {
     const body =
       url === "/api/checkout/context"
         ? {
-            buyerCountry: "IN",
-            isInternational: false,
-            exportZeroRated: false,
             gstRegistered: true,
             billingStateCode: "06",
             referralCreditsPaise: 0,
@@ -525,7 +522,8 @@ describe("a discount code that changed before the order was created", () => {
       valid: true,
       code: "SAVE10",
       discountType: "PERCENTAGE",
-      discountValue: 10,
+      percentBps: 1000,
+      amountPaise: null,
       discountAmount,
     };
   };

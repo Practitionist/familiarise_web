@@ -16,12 +16,11 @@ import {
   seedOneToOne,
 } from "./harness";
 import { seedCardPayment } from "./harness-plans";
+import { banLearner } from "./harness-ban";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
 import { seedHeldSeat, seedSeatBuyer, seedWebinar } from "./harness-seats";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
-
-import { cancelFutureEngagementsForUser } from "../../../lib/moderation/cancel-user-engagements";
 
 const DAY_MS = 24 * HOUR_MS;
 /** ₹36,000 for 24 sessions at 2 a week: ₹1,500 a session, 12 tranches of ₹2,400 share. */
@@ -41,20 +40,20 @@ async function seedPlan(shape: {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const now = Date.now();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Twelve weeks",
       pricePaise: BigInt(PRICE),
       totalSessions: SESSIONS,
       sessionsPerWeek: 2,
       durationInMonths: 3,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
-  const subscription = await prisma.subscription.create({
+  const subscription = await prisma.mentorship.create({
     data: {
-      subscriptionPlanId: plan.id,
-      requestedById: buyer.consulteeProfileId,
+      mentorshipPlanId: plan.id,
+      requestedById: buyer.learnerProfileId,
       status: "APPROVED",
       bookingSource: "DIRECT_CHECKOUT",
       sessionsTotal: SESSIONS,
@@ -68,7 +67,7 @@ async function seedPlan(shape: {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", subscriptionId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   for (let i = 0; i < shape.delivered + shape.placedAhead; i += 1) {
     const held = i < shape.delivered;
@@ -83,7 +82,7 @@ async function seedPlan(shape: {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: held ? "COMPLETED" : "SCHEDULED",
         ...(held ? { completedAt: startsAt } : {}),
       },
@@ -94,13 +93,13 @@ async function seedPlan(shape: {
       {
         appointmentId: appointment.id,
         userId: host.userId,
-        role: "CONSULTANT",
+        role: "EXPERT",
         status: "CONFIRMED",
       },
       {
         appointmentId: appointment.id,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
       },
     ],
@@ -108,16 +107,16 @@ async function seedPlan(shape: {
   const payment = await seedCardPayment(buyer.userId, appointment.id, PRICE);
   const deliveredTranches = Math.floor(shape.delivered / 2);
   for (let cycleOrdinal = 0; cycleOrdinal < 12; cycleOrdinal += 1) {
-    await prisma.consultantEarnings.create({
+    await prisma.expertEarnings.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         paymentId: payment.id,
-        grossAmount: BigInt(PRICE / 12),
+        grossAmountPaise: BigInt(PRICE / 12),
         platformFeePaise: BigInt(60_000),
-        consultantSharePaise: BigInt(240_000),
+        expertSharePaise: BigInt(240_000),
         cycleOrdinal,
         status: "PENDING",
-        holdUntil:
+        holdUntilAt:
           cycleOrdinal < deliveredTranches ? new Date(now + 7 * DAY_MS) : null,
       },
     });
@@ -138,46 +137,21 @@ async function seedPlan(shape: {
   return {
     host,
     buyer,
-    subscriptionId: subscription.id,
+    mentorshipId: subscription.id,
     appointmentId: appointment.id,
     paymentId: payment.id,
   };
 }
 
-/** The ban reads the profile ids off the user row, where sign-up writes them. */
-async function linkProfiles(userId: string) {
-  const consultant = await prisma.consultantProfile.findFirst({
-    where: { userId },
-    select: { id: true },
-  });
-  const consultee = await prisma.consulteeProfile.findFirst({
-    where: { userId },
-    select: { id: true },
-  });
-  await prisma.user.update({
-    where: { id: userId },
-    data: {
-      consultantProfileId: consultant?.id ?? null,
-      consulteeProfileId: consultee?.id ?? null,
-    },
-  });
-}
-
-const ban = async (userId: string) => {
-  await linkProfiles(userId);
-  const admin = await seedHost();
-  return cancelFutureEngagementsForUser(userId, {
-    initiatedByUserId: admin.userId,
-  });
-};
+const ban = banLearner;
 
 async function expectPlanEnded(plan: {
-  subscriptionId: string;
+  mentorshipId: string;
   appointmentId: string;
   paymentId: string;
 }) {
-  const sub = await prisma.subscription.findUniqueOrThrow({
-    where: { id: plan.subscriptionId },
+  const sub = await prisma.mentorship.findUniqueOrThrow({
+    where: { id: plan.mentorshipId },
     select: { status: true, cancellationReason: true },
   });
   expect(sub).toMatchObject({
@@ -201,8 +175,8 @@ async function expectPlanEnded(plan: {
   expect(payment.refundOwedKey).toBeNull();
   // Every tranche the refund left has its hold started, so none is stranded.
   expect(
-    await prisma.consultantEarnings.count({
-      where: { paymentId: plan.paymentId, holdUntil: null },
+    await prisma.expertEarnings.count({
+      where: { paymentId: plan.paymentId, holdUntilAt: null },
     }),
   ).toBe(0);
 }
@@ -277,8 +251,8 @@ describe("a ban refunds a plan for what was not delivered", () => {
 
     expect(summary.engagementsCancelled).toBe(0);
     expect(await refundedPaise(plan.paymentId)).toBe(0);
-    const sub = await prisma.subscription.findUniqueOrThrow({
-      where: { id: plan.subscriptionId },
+    const sub = await prisma.mentorship.findUniqueOrThrow({
+      where: { id: plan.mentorshipId },
       select: { status: true },
     });
     expect(sub.status).toBe("APPROVED");
@@ -370,7 +344,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
       data: {
         amountPaise: BigInt(100_000),
         originalAmountPaise: BigInt(100_000),
-        paymentMethod: "card",
+        paymentMethod: "CARD",
         paymentIntent: `order_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",
@@ -385,7 +359,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
       data: {
         appointmentId: over.appointmentId,
         userId: liveSeat.buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
         paymentId: overPayment.id,
       },
@@ -406,7 +380,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
       data: {
         amountPaise: BigInt(0),
         originalAmountPaise: BigInt(100_000),
-        paymentMethod: "credits",
+        paymentMethod: "NONE",
         paymentIntent: `free_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",
@@ -420,7 +394,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
       data: {
         appointmentId: webinar.appointmentId,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
         paymentId: payment.id,
       },

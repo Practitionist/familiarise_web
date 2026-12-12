@@ -37,6 +37,7 @@ import {
   endCollaborationsForUser,
 } from "@/lib/collaborators/ending";
 import { apiError } from "@/lib/errors";
+import { isForeignKeyViolation } from "@/lib/db/pg-errors";
 import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { dateToMinuteUtc } from "@/utils/scheduling-engine/slotTimeUtils";
 import {
@@ -59,13 +60,17 @@ import {
   weeklyLocalColumnsForSave,
 } from "@/lib/scheduling/weeklyUtcOffset";
 import { partitionWeeklyRows } from "@/utils/schedule/weekly-projection";
-import { readJsonBody } from "@/lib/api/parse";
+import { malformedIdResponse, readJsonBody } from "@/lib/api/parse";
+import {
+  isMembershipRestrictError,
+  profileInMembershipResponse,
+} from "@/lib/profiles/profile-in-membership";
 // The Booking requests settings; null clears the cap. Only the PATCH writes
 // them, so a whole-profile save can never carry a stale copy back.
 const bookingRequestFields = z
   .object({
     bookingMode: z.nativeEnum(BookingMode).optional(),
-    acceptingRequests: z.boolean().optional(),
+    isAcceptingRequests: z.boolean().optional(),
     maxOpenRequests: z.number().int().min(1).max(50).nullable().optional(),
     maxActivePlanClients: maxActivePlanClientsSchema.optional(),
   })
@@ -88,7 +93,7 @@ const bookingRequestSettingsSchema = z
 
 const BOOKING_SETTINGS_SELECT = {
   bookingMode: true,
-  acceptingRequests: true,
+  isAcceptingRequests: true,
   maxOpenRequests: true,
   maxActivePlanClients: true,
 } as const;
@@ -101,7 +106,7 @@ async function authorizeOwner(
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const owner = await prisma.consultantProfile.findUnique({
+  const owner = await prisma.expertProfile.findUnique({
     where: { id },
     select: { userId: true },
   });
@@ -147,18 +152,14 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    if (!id) {
-      return NextResponse.json(
-        { error: "Consultant ID is required" },
-        { status: 400 },
-      );
-    }
+    const malformed = malformedIdResponse(id);
+    if (malformed) return malformed;
 
     // Check if user is authenticated (for own profile access)
     const session = await getSession();
 
     // First, get basic consultant info to check access
-    const basicConsultant = await prisma.consultantProfile.findUnique({
+    const basicConsultant = await prisma.expertProfile.findUnique({
       where: { id },
       select: {
         userId: true,
@@ -205,7 +206,7 @@ export async function GET(
       : oneOnOnePlanDiscoverableWhere();
 
     // Fetch consultant with appropriate user data
-    const consultant = await prisma.consultantProfile.findUnique({
+    const consultant = await prisma.expertProfile.findUnique({
       where: { id },
       select: {
         ...consultantPublicScalars,
@@ -222,7 +223,7 @@ export async function GET(
                 workExperiences: {
                   orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
                 },
-                education: {
+                educations: {
                   orderBy: { endYear: "desc" },
                 },
                 certifications: {
@@ -240,10 +241,10 @@ export async function GET(
           ...(oneOnOnePlanFilter && { where: oneOnOnePlanFilter }),
           include: { faqs: { orderBy: { order: "asc" } } },
         },
-        subscriptionPlans: {
+        mentorshipPlans: {
           ...(oneOnOnePlanFilter && { where: oneOnOnePlanFilter }),
           include: {
-            subscriptionContents: {
+            mentorshipContents: {
               orderBy: { order: "asc" },
             },
             faqs: { orderBy: { order: "asc" } },
@@ -336,7 +337,7 @@ export async function PUT(
     } = data;
 
     const writeProfile = async (tx: Tx) => {
-      await tx.consultantProfile.update({
+      await tx.expertProfile.update({
         where: { id },
         data: {
           description,
@@ -395,7 +396,7 @@ export async function PUT(
       // scheduleType flipped with the other type's rows still present (both
       // tables are replaced, as the onboarding sync does).
       // ----------------------------------------------------------------
-      const existingConsultant = await prisma.consultantProfile.findUnique({
+      const existingConsultant = await prisma.expertProfile.findUnique({
         where: { id },
         select: { scheduleType: true, user: { select: { timezone: true } } },
       });
@@ -480,7 +481,7 @@ export async function PUT(
           availability.availabilityWindowsWeekly ?? []
         ).map((slot) => {
           const row = {
-            consultantProfileId: id,
+            expertProfileId: id,
             startDay: slot.dayOfWeekforStartTimeInUTC,
             endDay: slot.dayOfWeekforEndTimeInUTC,
             startTimeUtc: dateToMinuteUtc(new Date(slot.startsAt)),
@@ -506,12 +507,12 @@ export async function PUT(
         // An unchanged window that has already ended is dropped, not refused
         // as PAST; a new past window still is.
         const existingCustom = await prisma.availabilityWindowCustom.findMany({
-          where: { consultantProfileId: id },
+          where: { expertProfileId: id },
           select: { startsAt: true, endsAt: true },
         });
         const customSlotData = dropUnchangedPastWindows(
           (availability.availabilityWindowsCustom ?? []).map((slot) => ({
-            consultantProfileId: id,
+            expertProfileId: id,
             startsAt: new Date(slot.startsAt),
             endsAt: new Date(slot.endsAt),
           })),
@@ -575,7 +576,7 @@ export async function PUT(
               const current = await readAvailabilityDigest(tx, id);
               // Every save, same-type too: the rows below replace the type this
               // request read, so a type changed since then must refuse, not erase.
-              const typeHeld = await tx.consultantProfile.updateMany({
+              const typeHeld = await tx.expertProfile.updateMany({
                 where: { id, scheduleType: previousScheduleType },
                 data: { scheduleType },
               });
@@ -589,10 +590,10 @@ export async function PUT(
 
               // Replace BOTH tables — the dormant arm must not keep stale rows.
               await tx.availabilityWindowWeekly.deleteMany({
-                where: { consultantProfileId: id },
+                where: { expertProfileId: id },
               });
               await tx.availabilityWindowCustom.deleteMany({
-                where: { consultantProfileId: id },
+                where: { expertProfileId: id },
               });
               if (scheduleType === ScheduleType.WEEKLY) {
                 await tx.availabilityWindowWeekly.createMany({
@@ -684,8 +685,8 @@ export async function PATCH(
     const { set, expect } = parsed.data;
     const expected = {
       ...("bookingMode" in set && { bookingMode: expect.bookingMode }),
-      ...("acceptingRequests" in set && {
-        acceptingRequests: expect.acceptingRequests,
+      ...("isAcceptingRequests" in set && {
+        isAcceptingRequests: expect.isAcceptingRequests,
       }),
       ...("maxOpenRequests" in set && {
         maxOpenRequests: expect.maxOpenRequests,
@@ -694,11 +695,11 @@ export async function PATCH(
         maxActivePlanClients: expect.maxActivePlanClients,
       }),
     };
-    const written = await prisma.consultantProfile.updateMany({
+    const written = await prisma.expertProfile.updateMany({
       where: { id, ...expected },
       data: set,
     });
-    const data = await prisma.consultantProfile.findUnique({
+    const data = await prisma.expertProfile.findUnique({
       where: { id },
       select: BOOKING_SETTINGS_SELECT,
     });
@@ -738,7 +739,7 @@ export async function DELETE(
     const { id } = await params;
 
     // Verify the caller owns this consultant profile
-    const ownerCheck = await prisma.consultantProfile.findUnique({
+    const ownerCheck = await prisma.expertProfile.findUnique({
       where: { id },
       select: {
         userId: true,
@@ -775,11 +776,23 @@ export async function DELETE(
       );
     }
 
+    // A booking on any plan keeps the plan (Restrict), paid or not.
+    const bookingCounts = await Promise.all([
+      prisma.consultation.count({
+        where: { consultationPlan: { expertProfileId: id } },
+      }),
+      prisma.mentorship.count({
+        where: { mentorshipPlan: { expertProfileId: id } },
+      }),
+      prisma.webinar.count({ where: { webinarPlan: { expertProfileId: id } } }),
+      prisma.class.count({ where: { classPlan: { expertProfileId: id } } }),
+    ]);
     const hasMoneyHistory =
       ownerCheck._count.earnings +
         (ownerCheck._count.organizationEarnings ?? 0) +
         ownerCheck._count.payouts +
-        ownerCheck._count.tdsRecords >
+        ownerCheck._count.tdsRecords +
+        bookingCounts.reduce((sum, n) => sum + n, 0) >
       0;
 
     if (hasMoneyHistory) {
@@ -791,12 +804,12 @@ export async function DELETE(
       // consultant must not keep a share on every future settlement.
       const collaborationsRemoved = await prisma.$transaction(async (tx) => {
         await tx.availabilityWindowWeekly.deleteMany({
-          where: { consultantProfileId: id },
+          where: { expertProfileId: id },
         });
         await tx.availabilityWindowCustom.deleteMany({
-          where: { consultantProfileId: id },
+          where: { expertProfileId: id },
         });
-        await tx.consultantProfile.update({
+        await tx.expertProfile.update({
           where: { id },
           data: { deletedAt: new Date() },
         });
@@ -817,42 +830,67 @@ export async function DELETE(
       });
     }
 
+    const membershipLinks = await prisma.membership.count({
+      where: { expertProfileId: id },
+    });
+    if (membershipLinks > 0) return profileInMembershipResponse();
+
     // No money ever moved — full hard delete is safe. The collaborator rows
     // cascade with the profile, so their plans are captured in the same
     // transaction as the deletes, before the profile goes (#1580).
-    const hardRemoved = await prisma.$transaction(async (tx) => {
-      const removed = await endCollaborationsForUser(tx, session.user.id, {
-        endedByUserId: session.user.id,
-      });
-      await tx.availabilityWindowWeekly.deleteMany({
-        where: { consultantProfileId: id },
-      });
-      await tx.availabilityWindowCustom.deleteMany({
-        where: { consultantProfileId: id },
-      });
-      await tx.consultationPlan.deleteMany({
-        where: { consultantProfileId: id },
-      });
-      await tx.subscriptionPlan.deleteMany({
-        where: { consultantProfileId: id },
-      });
-      await tx.webinarPlan.deleteMany({ where: { consultantProfileId: id } });
-      await tx.classPlan.deleteMany({ where: { consultantProfileId: id } });
-      await tx.consultantReview.deleteMany({
-        where: { consultantProfileId: id },
-      });
-      if (typeof tx.payoutAccount?.deleteMany === "function") {
-        await tx.payoutAccount.deleteMany({
-          where: { consultantProfileId: id },
+    const hardRemoved = await prisma
+      .$transaction(async (tx) => {
+        const removed = await endCollaborationsForUser(tx, session.user.id, {
+          endedByUserId: session.user.id,
         });
-      }
-      await tx.consultantProfile.delete({ where: { id } });
-      return removed;
-    });
+        await tx.availabilityWindowWeekly.deleteMany({
+          where: { expertProfileId: id },
+        });
+        await tx.availabilityWindowCustom.deleteMany({
+          where: { expertProfileId: id },
+        });
+        await tx.consultationPlan.deleteMany({
+          where: { expertProfileId: id },
+        });
+        await tx.mentorshipPlan.deleteMany({
+          where: { expertProfileId: id },
+        });
+        await tx.webinarPlan.deleteMany({ where: { expertProfileId: id } });
+        await tx.classPlan.deleteMany({ where: { expertProfileId: id } });
+        await tx.expertReview.deleteMany({
+          where: { expertProfileId: id },
+        });
+        if (typeof tx.payoutAccount?.deleteMany === "function") {
+          await tx.payoutAccount.deleteMany({
+            where: { expertProfileId: id },
+          });
+        }
+        await tx.expertProfile.delete({ where: { id } });
+        return removed;
+      })
+      .catch((error: unknown) => {
+        // A booking made since the count keeps its plan; nothing was deleted.
+        // A membership key refusal is not a booking: the outer catch names it.
+        if (isForeignKeyViolation(error) && !isMembershipRestrictError(error)) {
+          return null;
+        }
+        throw error;
+      });
+    if (hardRemoved === null) {
+      return NextResponse.json(
+        {
+          error:
+            "A booking arrived while your profile was being deleted, so nothing was deleted. Try again, and the profile will be deactivated instead.",
+          code: "BOOKING_HISTORY_BLOCKS_DELETE",
+        },
+        { status: 409 },
+      );
+    }
     await afterCollaborationEnded(hardRemoved, "consultant.delete");
     purgeExpertSurfaces(id);
     return NextResponse.json({ message: "Consultant deleted successfully" });
   } catch (error) {
+    if (isMembershipRestrictError(error)) return profileInMembershipResponse();
     return apiError({ tag: "[Consultant.DELETE]", error, subsystem: "auth" });
   }
 }

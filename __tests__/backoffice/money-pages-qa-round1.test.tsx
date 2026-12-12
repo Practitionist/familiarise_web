@@ -97,7 +97,7 @@ it("Subscriptions opens the booking on Appointments, never the missing /bookings
         endDate: null,
         status: "active",
         createdAt: "2026-10-01T00:00:00Z",
-        subscriptionId: "sub-1",
+        mentorshipId: "sub-1",
         appointmentId: APPT,
       },
     ],
@@ -125,7 +125,7 @@ function disputeDetail(overrides: Record<string, unknown> = {}) {
     reason: "fraudulent",
     paymentGateway: "RAZORPAY",
     paymentId: "pay-1",
-    dueBy: null,
+    dueAt: null,
     isChargeRefundable: false,
     evidenceSubmittedAt: null,
     assignedToUserId: null,
@@ -183,7 +183,7 @@ it.each([
   serve(() =>
     disputeDetail({
       status: "NEEDS_RESPONSE",
-      dueBy: new Date(Date.now() + dueInDays * 86_400_000).toISOString(),
+      dueAt: new Date(Date.now() + dueInDays * 86_400_000).toISOString(),
     }),
   );
   withQuery(<DisputeDetailPage disputeId="d1" />);
@@ -315,22 +315,22 @@ it("pending payouts count one earning in the singular", async () => {
     payouts: [
       {
         id: "cm9pendpayout3344ccdd",
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         consultantUserId: "user-2",
         consultantName: "Aarav Anderson",
         consultantEmail: "aarav@example.test",
-        amount: 75_000,
+        amountPaise: 75_000,
         currency: "INR",
         status: "PENDING",
         method: "BANK_TRANSFER",
         provider: "RAZORPAY",
-        kind: null,
+        isInstant: false,
         earningsCount: 1,
         approvedAt: null,
         processedAt: null,
         failureReason: null,
         createdAt: "2026-11-01T00:00:00.000Z",
-        mustPayByDate: null,
+        mustPayByAt: null,
       },
     ],
     pagination: { total: 1, limit: 20, offset: 0, hasMore: false },

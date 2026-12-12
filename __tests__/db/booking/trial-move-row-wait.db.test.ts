@@ -68,8 +68,8 @@ async function trialWithOpenProposal(newStart: Date) {
   sessionUser.current = {
     id: host.userId,
     role: "CONSULTANT",
-    consulteeProfileId: null,
-    consultantProfileId: host.consultantProfileId,
+    learnerProfileId: null,
+    expertProfileId: host.expertProfileId,
     name: "Expert",
   };
   const proposed = await post(reschedule, "/reschedule", trial.appointmentId, {
@@ -85,9 +85,9 @@ async function trialWithOpenProposal(newStart: Date) {
   });
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
-    consultantProfileId: null,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
+    expertProfileId: null,
     name: "Learner",
   };
   return {

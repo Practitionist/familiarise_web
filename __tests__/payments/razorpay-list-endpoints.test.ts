@@ -198,6 +198,32 @@ describe("listRazorpayDisputes", () => {
     ]);
   });
 
+  it("reads a page with no items key as an empty list", async () => {
+    rzp.disputesAll.mockResolvedValue({
+      entity: "collection",
+      has_more: false,
+    });
+    await expect(listRazorpayDisputes(100, 0)).resolves.toEqual([]);
+
+    rzp.disputesAll.mockResolvedValue({
+      entity: "collection",
+      count: 0,
+      items: [],
+    });
+    await expect(listRazorpayDisputes(100, 0)).resolves.toEqual([]);
+  });
+
+  it.each([
+    ["items is null", { entity: "collection", items: null }],
+    ["items is an object", { entity: "collection", items: {} }],
+    ["items is a string", { entity: "collection", items: "none" }],
+    ["the entity is not a collection", { entity: "dispute", items: [] }],
+    ["the body is not an object", null],
+  ])("still rejects a malformed page: %s", async (_name, body) => {
+    rzp.disputesAll.mockResolvedValue(body);
+    await expect(listRazorpayDisputes(100, 0)).rejects.toThrow();
+  });
+
   it("rejects a page holding an item without a status", async () => {
     rzp.disputesAll.mockResolvedValue({
       items: [{ ...listedDispute, status: undefined }],

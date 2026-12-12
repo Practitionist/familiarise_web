@@ -155,8 +155,10 @@ export async function runAutoRenewContracts(opts: {
   limit?: number;
   windowStart?: Date;
 }): Promise<RenewStats> {
-  return withCronLock("auto-renew-contracts", { failMode: "closed" }, () =>
-    autoRenewContracts(opts),
+  return withCronLock(
+    "auto-renew-contracts",
+    { failMode: "closed" },
+    ({ signal }) => autoRenewContracts({ ...opts, signal }),
   );
 }
 
@@ -164,6 +166,7 @@ export async function runAutoRenewContracts(opts: {
 async function autoRenewContracts(opts: {
   limit?: number;
   windowStart?: Date;
+  signal: AbortSignal;
 }): Promise<RenewStats> {
   const failures = createRunFailureReporter("jobs");
   const stats: RenewStats = { scanned: 0, renewed: 0, skipped: 0, failed: 0 };
@@ -190,6 +193,7 @@ async function autoRenewContracts(opts: {
   stats.scanned = due.length;
 
   for (const c of due) {
+    if (opts.signal.aborted) break;
     // effectiveTo is guaranteed non-null by the query filter.
     const oldFrom = c.effectiveFrom;
     const oldTo = c.effectiveTo as Date;
@@ -251,7 +255,7 @@ async function autoRenewContracts(opts: {
                   contractId: successor.id,
                   currentCycleStart: oldTo,
                   currentCycleEnd: subCycleEnd,
-                  nextInvoiceDate: subCycleEnd,
+                  nextInvoiceAt: subCycleEnd,
                   startsAt: oldTo,
                   endsAt: newTo,
                   renewalReminderSentAt: null,

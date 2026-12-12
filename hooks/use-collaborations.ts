@@ -97,10 +97,7 @@ async function call(url: string, init?: RequestInit): Promise<unknown> {
 }
 
 /** Reads an answer through its schema; an answer of another shape is a failed load, not an empty one. */
-async function read<T>(
-  url: string,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
-): Promise<T> {
+async function read<T>(url: string, schema: z.ZodType<T>): Promise<T> {
   const parsed = schema.safeParse(await call(url));
   if (!parsed.success) throw new CollaborationRefusal("UNKNOWN", UNREADABLE, 0);
   return parsed.data;
@@ -164,16 +161,14 @@ const personSchema = z.object({
 });
 
 /** One live row of a plan's team. The caps and the running total are computed from these. */
-const teamMemberSchema: z.ZodType<TeamMember, z.ZodTypeDef, unknown> = z.object(
-  {
-    id: z.string(),
-    role: z.nativeEnum(CollaboratorRole),
-    status: z.enum(["PENDING", "ACCEPTED"]),
-    revenueShareBps: z.number().int().nullable(),
-    expiresAt: z.string().nullable().optional(),
-    consultantProfile: z.object({ id: z.string(), user: personSchema }),
-  },
-);
+const teamMemberSchema: z.ZodType<TeamMember> = z.object({
+  id: z.string(),
+  role: z.nativeEnum(CollaboratorRole),
+  status: z.enum(["PENDING", "ACCEPTED"]),
+  revenueShareBps: z.number().int().nullable(),
+  expiresAt: z.string().nullable().optional(),
+  expertProfile: z.object({ id: z.string(), user: personSchema }),
+});
 
 const planTeamSchema = z.object({
   data: z.array(teamMemberSchema),
@@ -232,7 +227,7 @@ function useCollaborationWrite<TArgs>(
 }
 
 type InviteArgs = {
-  consultantProfileId: string;
+  expertProfileId: string;
   role: CollaboratorRole;
   sharePercent: number;
 };

@@ -23,18 +23,20 @@ jest.mock("../../lib/auth-helpers", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantPayout: {
+    expertPayout: {
       findMany: jest.fn(),
     },
   },
 }));
 
 const mockedAuth = requireBackofficeSurface as jest.Mock;
-const mockedFindMany = prisma.consultantPayout.findMany as jest.Mock;
+const mockedFindMany = prisma.expertPayout.findMany as jest.Mock;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockedAuth.mockResolvedValue({ session: { user: { id: "admin-1", role: "ADMIN" } } });
+  mockedAuth.mockResolvedValue({
+    session: { user: { id: "admin-1", role: "ADMIN" } },
+  });
 });
 
 describe("GET /api/admin/payouts/trend", () => {
@@ -43,7 +45,7 @@ describe("GET /api/admin/payouts/trend", () => {
     await GET();
 
     const call = mockedFindMany.mock.calls[0][0];
-    expect(call.select).toEqual({ createdAt: true, amount: true });
+    expect(call.select).toEqual({ createdAt: true, amountPaise: true });
     const since = call.where.createdAt.gte as Date;
     const daysAgo = (Date.now() - since.getTime()) / (1000 * 60 * 60 * 24);
     // 6 full days back from the start of today, so this should land between
@@ -58,8 +60,8 @@ describe("GET /api/admin/payouts/trend", () => {
       Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()),
     );
     mockedFindMany.mockResolvedValue([
-      { createdAt: todayUtc, amount: 10_000 },
-      { createdAt: todayUtc, amount: 5_000 },
+      { createdAt: todayUtc, amountPaise: 10_000 },
+      { createdAt: todayUtc, amountPaise: 5_000 },
     ]);
 
     const res = await GET();
@@ -82,7 +84,9 @@ describe("GET /api/admin/payouts/trend", () => {
 
   it("403s when the caller isn't privileged", async () => {
     mockedAuth.mockResolvedValue({
-      error: new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
+      error: new Response(JSON.stringify({ error: "Forbidden" }), {
+        status: 403,
+      }),
     });
     const res = await GET();
     expect(res.status).toBe(403);

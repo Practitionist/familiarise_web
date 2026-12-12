@@ -42,15 +42,14 @@ jest.mock("../../lib/auth-helpers", () => {
   // the real module (which transitively pulls in better-auth ESM and
   // breaks jest's CJS loader). Keep the rank list in sync with
   // lib/auth-helpers.ts — the ordering OWNER > MAINTAINER > MANAGER >
-  // SUPPORT > EXPERT = LEARNER is a documented invariant from
+  // SUPPORT > MEMBER is a documented invariant from
   // docs/enterprise/00-foundations/04-roles-and-permissions.md.
   const RANK: Record<string, number> = {
     OWNER: 5,
     MAINTAINER: 4,
     MANAGER: 3,
     SUPPORT: 2,
-    EXPERT: 1,
-    LEARNER: 1,
+    MEMBER: 1,
   };
   return {
     requireOrgAccess: jest.fn(),
@@ -173,6 +172,7 @@ describe("PATCH /api/organizations/[orgId]/members/[memberId] — anti-lockout",
       id: "m-target",
       organizationId: "org-1",
       role: "OWNER",
+      persona: null,
       status: "ACTIVE",
       userId: "u-victim",
     });
@@ -190,36 +190,28 @@ describe("PATCH /api/organizations/[orgId]/members/[memberId] — anti-lockout",
     )) as Response;
 
     expect(res.status).toBe(200);
-    // OWNER → MAINTAINER is an operator-role transition: the centralized
-    // applyMembershipRoleEffects helper clears any consulteeProfileId /
-    // consultantProfileId and resets payoutRecipient to SELF so a former
-    // consumer/provider role doesn't leave a stale profile FK behind.
+    // A rung change keeps the persona, so the profile links are untouched.
     expect(mockedPrisma.membership.update).toHaveBeenCalledWith({
       where: { id: "m-target" },
-      data: {
-        role: "MAINTAINER",
-        consulteeProfileId: null,
-        consultantProfileId: null,
-        payoutRecipient: "SELF",
-      },
+      data: { role: "MAINTAINER" },
     });
   });
 
-  it("blocks LEARNER → EXPERT role transition with 409", async () => {
+  it("blocks a LEARNER → EXPERT persona switch with 409", async () => {
     // Separate invariant (docs/enterprise/00-foundations/04-roles-and-permissions.md):
-    // disjoint LEARNER/EXPERT boundary forces remove + re-invite rather
-    // than in-place mutation, because the two roles imply different
-    // profile types.
+    // the two personas imply different profile types, so a switch is a
+    // remove + re-invite rather than an in-place mutation.
     mockedPrisma.membership.findFirst.mockResolvedValueOnce({
       id: "m-target",
       organizationId: "org-1",
-      role: "LEARNER",
+      role: "MEMBER",
+      persona: "LEARNER",
       status: "ACTIVE",
       userId: "u-target",
     });
 
     const res = (await PATCH(
-      makeRequest({ role: "EXPERT" }),
+      makeRequest({ persona: "EXPERT" }),
       makeParams(),
     )) as Response;
 

@@ -25,15 +25,14 @@ npx tsx -e "import p from '@/lib/prisma'; p.user.count().then(c => { console.log
 
 ### 1.2 Full reset + reseed (only if needed / agreed with the team)
 
-```bash
-npm run db:push          # sync schema + auto-apply ledger triggers and CHECK constraints (#847)
-npm run db:seed:medium   # or db:seed / db:seed:small / db:seed:large
-```
-
-`npm run db:push` now chains the sidecars (`db:triggers` then `db:constraints`)
-after the schema push, so the raw-SQL CHECK constraints and ledger triggers are
-applied automatically. Running `npm run db:constraints` separately afterwards is
-redundant, though harmless.
+The owner resets the dev project: first every application object in `public`
+and every storage file is removed by hand (`db-migrate.yml` only applies pending
+migrations and never empties a database), then `db-migrate.yml` from `dev`
+rebuilds it from the history, which carries every CHECK constraint and ledger
+trigger, then it is seeded with `npm run db:seed:medium` (or `db:seed`, `db:seed:small`,
+`db:seed:large`). An agent never runs either. For a throwaway local database,
+build it with `node_modules/.bin/prisma migrate deploy` against a localhost
+`DIRECT_URL`.
 
 ### 1.3 Credentials
 
@@ -56,7 +55,7 @@ Seeded org shapes (`prisma/seedFiles/14a-create-organizations.ts`):
 Find concrete emails per role:
 
 ```bash
-npx tsx -e "import p from '@/lib/prisma'; p.user.findMany({ where: { role: 'CONSULTEE' }, select: { email: true }, take: 5 }).then(r => { console.log(r); process.exit(0); })"
+npx tsx -e "import p from '@/lib/prisma'; p.user.findMany({ where: { role: 'LEARNER' }, select: { email: true }, take: 5 }).then(r => { console.log(r); process.exit(0); })"
 ```
 
 ### 1.4 Server & harness
@@ -138,7 +137,7 @@ scripts:process-payouts` locally with RazorpayX test creds).
 
 | #   | Scenario                                             | Assert                                                                                                                                                                                                                                                                                                                                                     |
 | --- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Run with ≥1 APPROVED payout                          | GH outputs `processed/succeeded/failed/success`; payout PROCESSING with `providerPayoutId`; **TDS fields** (`tdsDeducted`, `netAmount`, `tdsRateAppliedBps`, `tdsFinancialYear`) populated (0 below ₹50K cumulative unless `TDS_ENGINE=194O`)                                                                                                              |
+| 1   | Run with ≥1 APPROVED payout                          | GH outputs `processed/succeeded/failed/success`; payout PROCESSING with `providerPayoutId`; **TDS fields** (`tdsAmountPaise`, `netAmountPaise`, `tdsRateAppliedBps`, `tdsFinancialYear`) populated (0 below ₹50K cumulative unless `TDS_ENGINE=194O`)                                                                                                      |
 | 2   | Two concurrent runs (dispatch twice fast)            | each payout disbursed ONCE — loser's CAS claim skips (`skipped`, not failed); gateway sees one `X-Payout-Idempotency: payout_<id>`                                                                                                                                                                                                                         |
 | 3   | Redis down / lock held with APPROVED payouts waiting | run exits **1** with `::error::` (silent-skip guard) — never a green no-op                                                                                                                                                                                                                                                                                 |
 | 4   | Org payouts PENDING                                  | advanced→PROCESSING only when `ENABLE_LIVE_PAYOUTS=true`; errors reported but don't block consultant disbursement                                                                                                                                                                                                                                          |
@@ -187,13 +186,13 @@ npx tsx -e "
 import p from '@/lib/prisma';
 (async () => {
   const appt = await p.appointment.findFirst({
-    where: { consultation: { isNot: null }, appointmentOccurrences: { some: {} } },
+    where: { consultation: { isNot: null }, occurrences: { some: {} } },
     select: { id: true, consultation: { select: { id: true, requestedBy: { select: { user: { select: { id: true, email: true } } } } } } },
   });
   await p.consultation.update({ where: { id: appt!.consultation!.id }, data: { status: 'APPROVED_PENDING_PAYMENT' } });
   await p.appointmentOccurrence.updateMany({ where: { appointmentId: appt!.id }, data: { isTentative: true } });
   const pay = await p.payment.create({ data: {
-    amount: 10000, originalAmount: 10000, paymentMethod: 'card',
+    amountPaise: 10000, originalAmountPaise: 10000, paymentMethod: 'CARD',
     paymentIntent: 'order_manual_race_' + Date.now(), paymentGateway: 'RAZORPAY',
     paymentStatus: 'PENDING', isMockPayment: true,
     userId: appt!.consultation!.requestedBy.user.id, appointmentId: appt!.id,
@@ -268,16 +267,16 @@ Chaos category 07 now includes `test-cancel-pending-vs-webhook` (#849) and
 single free webinar seat).
 
 DB-level backstop (#440): the `occurrence_no_confirmed_overlap` exclusion
-constraint (applied automatically by `npm run db:push`, which now chains
-`db:constraints`) rejects two CONFIRMED overlapping occurrences for one
+constraint (in the migration history, so every database built by
+`migrate deploy` has it) rejects two CONFIRMED overlapping occurrences for one
 consultant at the database. Verify after any reset: a direct duplicate-window
-insert with `isTentative=false`, a set `consultantProfileId` and a null
+insert with `isTentative=false`, a set `expertProfileId` and a null
 `deletedAt` must fail with an exclusion violation. Three cases must succeed,
 and each is load-bearing: tentative inserts (the predicate requires
 `NOT isTentative`), back-to-back inserts (a half-open range does not overlap its
 neighbour), and soft-deleted inserts (#1694 exempts tombstones via
 `deletedAt IS NULL` so a cancelled time can be re-booked). A row with a **null**
-`consultantProfileId` is also outside the constraint entirely — that is the
+`expertProfileId` is also outside the constraint entirely — that is the
 reason the plan owner's profile is denormalized onto every webinar and class
 occurrence, and the reason a NULL there is a silent loss of protection rather
 than a neutral state.

@@ -10,18 +10,14 @@
  * - DB update failed after gateway processed payment
  * - Network timeout during payment confirmation
  *
- * This module exports the core reconciliation function.
- * It is imported by:
- * - jobs/reconcile-payment-status.ts (GitHub Actions)
- * - app/api/cleanup/reconcile-payment-status/route.ts (API endpoint)
- *
- * Schedule: Every 30 minutes
+ * Registered in lib/cron/cleanup-registry.ts and run by the ticker every 15 minutes.
  */
 
 import { PRE_MINT_INTENT_PREFIX } from "@/lib/payments/pre-mint-intent";
 import {
   startDeadline,
   SWEEP_START_DEADLINE_MS,
+  untilAborted,
 } from "@/lib/cron/run-deadline";
 import {
   compareLeastRecentlyReconciled,
@@ -38,13 +34,16 @@ import { retireOrphanPendingPayment } from "./cleanup-abandoned-payments";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
-import {
-  recordSystemErrorSafe,
-  recordSystemEvent,
-} from "@/lib/enterprise/system-events";
+import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { reportSentryMessage } from "@/lib/observability/report";
+import {
+  hasDueRowFailureReport,
+  reportNewRowFailures,
+  type RowFailure,
+} from "@/lib/observability/row-failures";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import {
+  gatewayCurrencySchema,
   gatewayPaymentTime,
   razorpayNotesSchema,
 } from "@/schemas/webhooks/razorpay";
@@ -52,8 +51,13 @@ import { isUnknownIdAnswer } from "@/lib/payments/core/razorpay-unknown-id";
 import {
   razorpayErrorDescription,
   razorpayGet,
-  recordGatewayRefunds,
 } from "@/lib/payments/webhooks/gateway-refund-import";
+import {
+  endGatewayRefundedCapture,
+  refundClosedOrderCapture,
+  reportHandRefundedCaptures,
+  type GatewayHeldCapture,
+} from "@/lib/payments/webhooks/gateway-refunded-capture";
 import { z } from "zod";
 
 // Only reconcile payments older than 5 minutes (give webhooks time)
@@ -69,8 +73,7 @@ const GATEWAY_READ_HEADROOM_MS = 3_000;
 // not re-reported every tick; younger ones may still be gateway lag.
 const DEFAULT_ORPHAN_PENDING_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-// A row no sweep can read or cancel is stamped with the marker the orphan sweeps
-// already exclude, so it leaves every cohort once instead of failing each run.
+// A row marked for manual recovery is excluded from every orphan sweep.
 const MANUAL_RECOVERY_PREFIX = "REQUIRES_MANUAL_RECOVERY:";
 const notManualRecoveryWhere = {
   OR: [
@@ -201,7 +204,7 @@ function orphanPendingCandidateWhere(
   };
 }
 
-/** True when either cohort the run reads holds a payment. */
+/** True when a cohort the run reads holds a payment, or a row-failure page Sentry has not accepted is due. */
 export async function hasPaymentStatusReconcileWork(
   db: PrismaLike,
   now: Date,
@@ -224,7 +227,8 @@ export async function hasPaymentStatusReconcileWork(
     },
     select: { id: true },
   });
-  return row !== null;
+  if (row !== null || outOfTime()) return true;
+  return hasDueRowFailureReport(db, "reconcile-payment-status", now);
 }
 
 export interface PaymentReconciliationResult {
@@ -241,12 +245,22 @@ export interface PaymentReconciliationResult {
   /** #1757 — unknown-id rows past the orphan age, retired PENDING → EXPIRED. */
   retiredCount: number;
   retired: string[];
-  /** Rows on a gateway no sweep can read, stamped for manual recovery; not a run failure. */
-  deadLettered: number;
   /** Closed orders read again at the gateway this run. */
   closedOrdersRead: number;
   /** Closed orders found captured and sent to the late-capture refund. */
   lateCaptures: string[];
+  /** PENDING rows past the reconcile window found captured, routed through late-capture handling and paged. */
+  capturedOutsideWindow: string[];
+  /** Captured PENDING side payments or non-booking orders Razorpay already refunded in part: left unconfirmed and paged. */
+  heldForRefund: string[];
+  /** Captures refunded at Razorpay before any door confirmed them, now recorded as refunded; alerted once per run. */
+  handRefunded: string[];
+  /** Rows paged this run for a failure not paged before. */
+  newFailures: number;
+  /** Rows failing as they failed before; counted, not paged. */
+  repeatFailures: number;
+  /** New row failures the error budget held; a later run pages them. */
+  heldFailures: number;
   errors: string[];
   timestamp: string;
 }
@@ -263,8 +277,12 @@ type GatewayLookup =
       notes?: Record<string, string>;
       /** Captured amount in paise, for the parity check. */
       amountPaise?: number;
+      /** Already refunded at the gateway, for example from the Razorpay dashboard. */
+      refundedPaise?: number;
       /** The captured payment's currency; the booking writer parks anything but INR. */
       currency?: string;
+      /** Razorpay's `method` for the captured payment; recorded as the instrument. */
+      method?: string;
       /** When the captured payment started; the gateway's payment record has no capture time. */
       paymentStartedAt?: Date;
     }
@@ -339,25 +357,48 @@ async function getRazorpayPaymentStatus(
       if (paymentsResponse.ok) {
         const payments = await paymentsResponse.json();
         const capturedPayment = payments.items?.find(
-          (p: { status: string }) => p.status === "captured",
+          (p: { status: string; captured?: unknown }) =>
+            wasCaptured(p.status, p.captured),
         );
+        // An authorisation Razorpay refunded uncaptured moved no money: the row is left alone.
+        if (
+          !capturedPayment &&
+          payments.items?.some(
+            (p: { status: string }) => p.status === "refunded",
+          )
+        ) {
+          return { kind: "status", status: "refunded" };
+        }
         if (capturedPayment) {
           // The app writes its notes on the order; a payment may carry none.
           const orderNotes = razorpayNotesSchema.parse(order.notes);
           return {
             kind: "status",
-            status: "captured",
+            status: capturedPayment.status,
             paymentId: capturedPayment.id,
             notes:
               Object.keys(orderNotes).length > 0
                 ? orderNotes
                 : razorpayNotesSchema.parse(capturedPayment.notes),
             amountPaise: Number(capturedPayment.amount),
-            currency: z
+            refundedPaise:
+              z
+                .number()
+                .int()
+                .nonnegative()
+                .optional()
+                .parse(capturedPayment.amount_refunded) ??
+              (capturedPayment.status === "refunded"
+                ? Number(capturedPayment.amount)
+                : undefined),
+            currency: gatewayCurrencySchema
+              .optional()
+              .parse(capturedPayment.currency),
+            method: z
               .string()
               .optional()
               .catch(undefined)
-              .parse(capturedPayment.currency),
+              .parse(capturedPayment.method),
             paymentStartedAt: gatewayPaymentTime(
               z
                 .number()
@@ -380,15 +421,21 @@ async function getRazorpayPaymentStatus(
   }
 }
 
+/** A payment Razorpay captured, refunds since included; a refunded authorisation was never captured. */
+function wasCaptured(status: string, captured: unknown): boolean {
+  return status === "captured" || (status === "refunded" && captured === true);
+}
+
 const orderPaymentsSchema = z.object({
   items: z.array(
     z
       .object({
         id: z.string(),
         status: z.string(),
+        captured: z.boolean().optional().catch(undefined),
         amount: z.number().int().positive(),
         // Absent on one listed attempt never fails the read; the capture handler counts none as INR.
-        currency: z.string().optional(),
+        currency: gatewayCurrencySchema.optional(),
         amount_refunded: z.number().int().nonnegative().optional(),
         notes: razorpayNotesSchema,
       })
@@ -398,15 +445,7 @@ const orderPaymentsSchema = z.object({
 
 /** What a closed order holds at the gateway; an authorisation alone is left to Razorpay's own auto-refund. */
 type ClosedOrderLookup =
-  | {
-      kind: "captured";
-      paymentId: string;
-      notes: Record<string, string>;
-      amountPaise: number;
-      currency: string | undefined;
-      /** Refunded at the gateway already, for example from the Razorpay dashboard. */
-      refundedPaise: number;
-    }
+  | ({ kind: "captured" } & GatewayHeldCapture)
   | { kind: "authorized" }
   | { kind: "nothing" }
   | { kind: "gateway_error"; detail: string };
@@ -423,7 +462,7 @@ async function readClosedOrder(
     );
     if (body === null) return { kind: "nothing" };
     const { items } = orderPaymentsSchema.parse(body);
-    const captured = items.find((p) => p.status === "captured");
+    const captured = items.find((p) => wasCaptured(p.status, p.captured));
     if (captured) {
       return {
         kind: "captured",
@@ -431,7 +470,9 @@ async function readClosedOrder(
         notes: captured.notes,
         amountPaise: captured.amount,
         currency: captured.currency,
-        refundedPaise: captured.amount_refunded ?? 0,
+        refundedPaise:
+          captured.amount_refunded ??
+          (captured.status === "refunded" ? captured.amount : 0),
       };
     }
     return items.some((p) => p.status === "authorized")
@@ -451,51 +492,6 @@ const NON_BOOKING_CAPTURE_TYPES: ReadonlySet<string> = new Set([
   "invoice_payment",
   "digital_product_purchase",
 ]);
-
-/**
- * Records a closed booking order's capture and refunds what the gateway still holds. Refunds already made at
- * the gateway are recorded first by provider id, so only the rest is refunded. Returns false when another door
- * recorded the capture first; throws when a gateway refund could not be recorded or the refund failed.
- */
-async function refundClosedOrderCapture(
-  payment: { id: string; paymentIntent: string },
-  held: Extract<ClosedOrderLookup, { kind: "captured" }>,
-  deadlineAt: number,
-): Promise<boolean> {
-  // Dynamic, as Request again's re-check imports them: the capture handlers reach back into booking.
-  const { handlePaymentSuccess, refundLateCapture, settleAutoRefundMarker } =
-    await import("@/lib/payments/webhooks/handlers");
-  const outcome = await handlePaymentSuccess(
-    payment.paymentIntent,
-    held.notes,
-    held.amountPaise,
-    held.paymentId,
-    { deferLateCaptureRefund: true, currency: held.currency },
-  );
-  if (outcome !== "captured_after_release") return false;
-  if (held.refundedPaise > 0) {
-    const { pendingAtGateway } = await recordGatewayRefunds(
-      payment.paymentIntent,
-      held.paymentId,
-      deadlineAt,
-    );
-    // A gateway refund still in flight may fail: the marker stays for retry-auto-refunds.
-    if (pendingAtGateway) return true;
-  }
-  const owedPaise = held.amountPaise - held.refundedPaise;
-  if (owedPaise > 0) {
-    await refundLateCapture({
-      paymentId: payment.id,
-      amountPaise: owedPaise,
-      releasedBy: `payment ${PaymentStatus.EXPIRED}`,
-      gatewayPaymentId: held.paymentId,
-      failureReportedByCaller: true,
-    });
-  } else {
-    await settleAutoRefundMarker(payment.id);
-  }
-  return true;
-}
 
 /**
  * Map gateway payment status to our PaymentStatus
@@ -535,15 +531,16 @@ export async function reconcilePaymentStatus(
   return withCronLock(
     "reconcile-payment-status",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => reconcilePaymentStatusUnlocked(opts),
+    ({ signal }) => reconcilePaymentStatusUnlocked(opts, signal),
   );
 }
 
 async function reconcilePaymentStatusUnlocked(
-  opts: ReconcilePaymentStatusOptions = {},
+  opts: ReconcilePaymentStatusOptions,
+  signal: AbortSignal,
 ): Promise<PaymentReconciliationResult> {
   const startedAt = opts.startedAt ?? Date.now();
-  const pastDeadline = startDeadline(startedAt);
+  const pastDeadline = untilAborted(startDeadline(startedAt), signal);
   const limit = opts.limit ?? 50;
   const errors: string[] = [];
   let reconciledCount = 0;
@@ -555,7 +552,6 @@ async function reconcilePaymentStatusUnlocked(
   const unresolvable: string[] = [];
   let retiredCount = 0;
   const retired: string[] = [];
-  const deadLetteredIds: string[] = [];
 
   const minAge = new Date(Date.now() - MIN_AGE_MINUTES * 60 * 1000);
   const maxAge = new Date(Date.now() - MAX_AGE_DAYS * 24 * 60 * 60 * 1000);
@@ -605,15 +601,20 @@ async function reconcilePaymentStatusUnlocked(
   );
   let closedOrdersRead = 0;
   const lateCaptures: string[] = [];
-  const lateCaptureRefundFailures: string[] = [];
+  const capturedOutsideWindow: string[] = [];
+  const heldForRefund: string[] = [];
+  const handRefunded: string[] = [];
+  const rowFailures: RowFailure[] = [];
   let totalProcessed = 0;
+  // Razorpay rows left unread for want of keys; any of them fails the run.
+  let credsSkipped = 0;
 
   const razorpayConfigured = !!(
     process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_SECRET
   );
   if (!razorpayConfigured) {
     console.warn(
-      "⚠️ Razorpay credentials not configured — Razorpay records will be skipped",
+      "Razorpay credentials not configured; Razorpay rows fail this run",
     );
   }
 
@@ -663,7 +664,7 @@ async function reconcilePaymentStatusUnlocked(
         closedOrderIds.has(payment.id)
       ) {
         if (!razorpayConfigured) {
-          skippedCount++;
+          credsSkipped++;
           continue;
         }
         closedOrdersRead++;
@@ -698,6 +699,7 @@ async function reconcilePaymentStatusUnlocked(
             await refundClosedOrderCapture(payment, held, gatewayDeadlineAt)
           ) {
             lateCaptures.push(payment.id);
+            if (held.refundedPaise > 0) handRefunded.push(payment.id);
             reconciledCount++;
           } else {
             skippedCount++;
@@ -714,7 +716,7 @@ async function reconcilePaymentStatusUnlocked(
           errors.push(
             `Payment ${payment.id}: late capture not refunded: ${msg}`,
           );
-          lateCaptureRefundFailures.push(payment.id);
+          rowFailures.push({ id: payment.id, error: err });
         }
         continue;
       }
@@ -726,32 +728,13 @@ async function reconcilePaymentStatusUnlocked(
 
       if (payment.paymentGateway === PaymentGateway.RAZORPAY) {
         if (!razorpayConfigured) {
-          console.log(`   Skipping - Razorpay credentials not configured`);
-          skippedCount++;
+          credsSkipped++;
           continue;
         }
         lookup = await getRazorpayPaymentStatus(
           payment.paymentIntent,
           gatewayDeadlineAt,
         );
-      } else if (payment.paymentGateway !== PaymentGateway.STRIPE) {
-        // Permanent: neither this sweep nor the retire path can read this gateway.
-        const stamped = await prisma.payment.updateMany({
-          where: {
-            id: payment.id,
-            paymentStatus: PaymentStatus.PENDING,
-            ...notManualRecoveryWhere,
-          },
-          data: {
-            description: `${MANUAL_RECOVERY_PREFIX} unsupported gateway ${payment.paymentGateway}; its state cannot be read or cancelled.${payment.description ? ` Was: ${payment.description}` : ""}`,
-          },
-        });
-        if (stamped.count === 1) {
-          deadLetteredIds.push(payment.id);
-        } else {
-          skippedCount++;
-        }
-        continue;
       } else if (payment.createdAt < orphanCutoff) {
         lookup = {
           kind: "unknown_id",
@@ -827,17 +810,81 @@ async function reconcilePaymentStatusUnlocked(
 
       const gatewayStatus = lookup;
 
-      // An orphan candidate the gateway does know is outside the reconcile
-      // window above; it is left for that window's rules, not acted on here.
+      // Refunded at the gateway before any door confirmed it: the order ends refunded and never confirms.
       if (
-        orphanCandidateIds.has(payment.id) &&
-        !stalePendingPayments.some((s) => s.id === payment.id)
+        gatewayStatus.refundedPaise &&
+        gatewayStatus.paymentId &&
+        gatewayStatus.amountPaise !== undefined
       ) {
-        console.log(
-          `   Gateway knows the id (${gatewayStatus.status}) - outside the reconcile window, skipping`,
-        );
-        skippedCount++;
+        const flow = gatewayStatus.notes?.type;
+        if (
+          payment.parentPaymentId ||
+          (flow && NON_BOOKING_CAPTURE_TYPES.has(flow))
+        ) {
+          heldForRefund.push(payment.id);
+          rowFailures.push({
+            id: payment.id,
+            error: `captured at the gateway but ${gatewayStatus.refundedPaise} of ${gatewayStatus.amountPaise} paise already refunded there; no handler closes a ${payment.parentPaymentId ? "side payment" : flow} here, refund the rest by hand`,
+          });
+          skippedCount++;
+          continue;
+        }
+        try {
+          // Once expired, the closed-order cohort finishes a step this run could not.
+          const ended = await endGatewayRefundedCapture(
+            payment,
+            {
+              paymentId: gatewayStatus.paymentId,
+              notes: gatewayStatus.notes ?? {},
+              amountPaise: gatewayStatus.amountPaise,
+              currency: gatewayStatus.currency,
+              refundedPaise: gatewayStatus.refundedPaise,
+            },
+            gatewayDeadlineAt,
+          );
+          if (!ended) {
+            console.log(`   Skipped: ${payment.id} moved on before its close`);
+            skippedCount++;
+            continue;
+          }
+          handRefunded.push(payment.id);
+          reconciledCount++;
+        } catch (err) {
+          if (isCaptureDeferred(err)) {
+            console.log(`   Skipped: another door is confirming ${payment.id}`);
+            skippedCount++;
+            keepPlace = true;
+            continue;
+          }
+          const msg = err instanceof Error ? err.message : String(err);
+          errors.push(
+            `Payment ${payment.id}: capture refunded at the gateway not closed: ${msg}`,
+          );
+          rowFailures.push({ id: payment.id, error: err });
+        }
         continue;
+      }
+
+      // Nothing ages a row out of the orphan cohort, so its routing failures page but never fail the run.
+      const outsideWindow =
+        orphanCandidateIds.has(payment.id) &&
+        !stalePendingPayments.some((s) => s.id === payment.id);
+      if (outsideWindow) {
+        // Only a captured payment past the window is acted on; any other answer is left alone.
+        if (gatewayStatus.status !== "captured") {
+          console.log(
+            `   Gateway knows the id (${gatewayStatus.status}) - outside the reconcile window, skipping`,
+          );
+          skippedCount++;
+          continue;
+        }
+        // Moves money: falls through to the in-window capture routing, which confirms the late capture or refunds it.
+        capturedOutsideWindow.push(payment.id);
+        rowFailures.push({
+          id: payment.id,
+          error:
+            "captured at the gateway but older than the reconcile window; routed through late-capture handling",
+        });
       }
 
       console.log(`   Gateway status: ${gatewayStatus.status}`);
@@ -907,7 +954,8 @@ async function reconcilePaymentStatusUnlocked(
                 },
               });
             }
-            errors.push(`Payment ${payment.id}: ${msg}`);
+            if (!outsideWindow) errors.push(`Payment ${payment.id}: ${msg}`);
+            rowFailures.push({ id: payment.id, error: msg });
             continue;
           }
           try {
@@ -915,8 +963,11 @@ async function reconcilePaymentStatusUnlocked(
               orderId: payment.paymentIntent,
               notes,
               amountPaise: gatewayStatus.amountPaise,
+              // A refunded capture took the arm above.
+              refundedAtGatewayPaise: 0,
               currency: gatewayStatus.currency,
               gatewayPaymentId: gatewayStatus.paymentId,
+              method: gatewayStatus.method,
               captureTime: {
                 kind: "payment_started",
                 at: gatewayStatus.paymentStartedAt,
@@ -946,7 +997,8 @@ async function reconcilePaymentStatusUnlocked(
             }
             const msg = err instanceof Error ? err.message : String(err);
             console.error(`   Pipeline failed for ${payment.id}: ${msg}`);
-            errors.push(`Payment ${payment.id}: ${msg}`);
+            if (!outsideWindow) errors.push(`Payment ${payment.id}: ${msg}`);
+            rowFailures.push({ id: payment.id, error: err });
           }
           continue;
         }
@@ -1038,33 +1090,15 @@ async function reconcilePaymentStatusUnlocked(
   );
   console.log(`   Retired (orphan past the age cutoff): ${retiredCount}`);
   console.log(
-    `   Dead-lettered (unsupported gateway): ${deadLetteredIds.length}`,
-  );
-  console.log(
     `   Closed orders re-read: ${closedOrdersRead}, late captures refunded: ${lateCaptures.length}`,
   );
 
-  if (deadLetteredIds.length > 0) {
-    await recordSystemErrorSafe({
-      category: "PAYMENT",
-      summary: `reconcile-payment-status: ${deadLetteredIds.length} PENDING payment(s) on an unsupported gateway stamped for manual recovery`,
-      err: new Error("UNSUPPORTED_GATEWAY_DEAD_LETTERED"),
-      context: { paymentIds: deadLetteredIds },
-    });
-  }
-
-  // One report per run for late captures left unrefunded; `retry-auto-refunds` drives each marker.
-  if (lateCaptureRefundFailures.length > 0) {
-    reportSentryMessage(
-      `reconcile-payment-status: ${lateCaptureRefundFailures.length} late capture(s) on closed orders not refunded`,
-      {
-        subsystem: "payments",
-        op: "reconcile-payment-status",
-        level: "error",
-        extra: { paymentIds: lateCaptureRefundFailures },
-      },
-    );
-  }
+  // Paged once per payment and failure kind, in one report per run; a failing row is read again every run.
+  const rowFailureReport = await reportNewRowFailures({
+    job: "reconcile-payment-status",
+    subsystem: "payments",
+    failures: rowFailures,
+  });
 
   // One expected warning per run listing the ids, never one per row (#1757).
   if (retiredCount > 0) {
@@ -1079,6 +1113,9 @@ async function reconcilePaymentStatusUnlocked(
       },
     );
   }
+
+  // A closed row leaves every cohort, so each payment is in one run's alert.
+  reportHandRefundedCaptures("reconcile-payment-status", handRefunded);
 
   // The stuck ids come from a moving cohort, so dedupe on ids already
   // reported inside the window, not on the exact set. `expected: "true"` is
@@ -1108,6 +1145,12 @@ async function reconcilePaymentStatusUnlocked(
     console.log("   These may need manual appointment creation.");
   }
 
+  if (credsSkipped > 0) {
+    errors.push(
+      `Razorpay credentials not configured: ${credsSkipped} Razorpay payment(s) not read`,
+    );
+  }
+
   return {
     success: errors.length === 0,
     totalProcessed,
@@ -1120,9 +1163,14 @@ async function reconcilePaymentStatusUnlocked(
     unresolvable,
     retiredCount,
     retired,
-    deadLettered: deadLetteredIds.length,
     closedOrdersRead,
     lateCaptures,
+    capturedOutsideWindow,
+    heldForRefund,
+    handRefunded,
+    newFailures: rowFailureReport.newFailures,
+    repeatFailures: rowFailureReport.repeatFailures,
+    heldFailures: rowFailureReport.heldFailures,
     errors,
     timestamp: new Date().toISOString(),
   };

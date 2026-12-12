@@ -5,6 +5,7 @@
  * detector, the rating gate and the ops re-read all call it; a snapshot is
  * immutable, so readiness is strict and anything short of a full read stores nothing.
  */
+import { MeetingEndReason } from "@prisma/client";
 import type { RunFailureReporter } from "@/lib/observability/run-failures";
 import prisma from "@/lib/prisma";
 import type { PresenceInterval } from "@/lib/booking/session-outcome";
@@ -26,7 +27,7 @@ export interface SettleTarget {
     extendedSeconds: number;
     attendanceSettledAt: Date | null;
     endedAt: Date | null;
-    endedReason: string | null;
+    endedReason: MeetingEndReason | null;
     lastJoinedAt: Date | null;
     streamReportReadySessionIds: string[];
     lastStreamSessionId: string | null;
@@ -96,7 +97,7 @@ export async function settleOccurrenceAttendance(
     readySessionIds: meeting.streamReportReadySessionIds,
     lastKnownSessionId: meeting.lastStreamSessionId,
     // A pre-start end reserves a replacement id that no join may have created yet.
-    currentCallReserved: meeting.endedReason === "ended_early",
+    currentCallReserved: meeting.endedReason === MeetingEndReason.ENDED_EARLY,
     failures: opts.failures,
     deadlineAt: opts.deadlineAt,
   });

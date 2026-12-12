@@ -22,7 +22,7 @@ Journeys are owned elsewhere (CO-01, SU-23, WE-19, CL-27, TR-04, CO-25). These c
 
 - `Payment`: one row, `paymentStatus = SUCCEEDED`, `isMockPayment = true`, `capturedAt` null (a mock, free or organisation-funded payment is `SUCCEEDED` at creation; null reads as `createdAt`), `clientIdempotencyKey` not null, `amount` = what the checkout page showed as the total, `originalAmount` = list price before discounts, `taxAmount` recorded (write down whether ₹500 is GST-inclusive or GST is added on top), `platformFeeBps` set (record; default fee is 20 %).
 - MQ-1: exactly one `PaymentLeg` (`CARD`), exactly one `LedgerTransaction` with `idempotencyKey = 'booking:<paymentId>'`, one `ConsumerInvoice` whose `totalPaise = amount` and whose CGST+SGST or IGST split matches B1's state code.
-- `ConsultantEarnings`: one row, `status = PENDING`, `grossAmount = originalAmount`, `platformFeePaise + consultantSharePaise = grossAmount`, `refundedShareAmount = 0`, `holdUntil = max(capturedAt or createdAt, session end) + 48 h` (+3 days if H1 counts as a new expert: first paid earning younger than 30 days or lifetime share under ₹10,000; record which).
+- `ConsultantEarnings`: one row, `status = PENDING`, `grossAmountPaise = originalAmount`, `platformFeePaise + consultantSharePaise = grossAmountPaise`, `refundedSharePaise = 0`, `holdUntil = max(capturedAt or createdAt, session end) + 48 h` (+3 days if H1 counts as a new expert: first paid earning younger than 30 days or lifetime share under ₹10,000; record which).
 - No `Refund` row; `refundOwedKey` null.
 
 **Cross-check:** B1 Payments page lists one charge of the same amount with "View receipt"; H1 Earnings shows the booking under the bucket described as "Clears after your sessions and the hold"; staff `/dashboard/staff/payments/[paymentId]` shows the same amount, status and legs. Convert every timestamp to IST for B1 and H1.
@@ -138,7 +138,7 @@ Journeys are owned elsewhere (CO-01, SU-23, WE-19, CL-27, TR-04, CO-25). These c
 
 **Why it matters:** a refund computed on the list price pays out money nobody paid.
 
-**Setup:** find an active code: `SELECT code, "discountType", "discountValue", "maxUses", "currentUses", "expiresAt", "maxDiscount" FROM "DiscountCode" WHERE "isActive" AND ("expiresAt" IS NULL OR "expiresAt" > now()) AND ("maxUses" IS NULL OR "currentUses" < "maxUses") LIMIT 3;`. Prefer a PERCENTAGE code. If none, BLOCKED (don't create one).
+**Setup:** find an active code: `SELECT code, "discountType", "percentBps", "amountPaise", "maxUses", "currentUses", "expiresAt", "maxDiscountPaise" FROM "DiscountCode" WHERE "isActive" AND ("expiresAt" IS NULL OR "expiresAt" > now()) AND ("maxUses" IS NULL OR "currentUses" < "maxUses") LIMIT 3;`. Prefer a PERCENTAGE code. If none, BLOCKED (don't create one).
 
 **Steps:**
 
@@ -166,9 +166,9 @@ Journeys are owned elsewhere (CO-01, SU-23, WE-19, CL-27, TR-04, CO-25). These c
 
 **Why it matters:** invoices and credit notes are statutory records; a wrong split can't be edited later.
 
-**Steps:** compare three bookings already made: B1 (IST, Indian state code), B4 (record state) and B2 (London). For each: R-04 `taxAmount`, `consumerStateCode`, `isInternational`, and that `displayCurrencyAtCheckout` is null; MQ-1 invoice split.
+**Steps:** compare three bookings already made: B1 (IST, Indian state code), B4 (record state) and B2 (London). For each: R-04 `taxAmount` and `consumerStateCode`; MQ-1 invoice split.
 
-**Expect:** a buyer in the supplier's state gets CGST + SGST; another Indian state gets IGST; B2 gets `isInternational = true` (record the tax treatment and whether a `ConsumerInvoice` exists with `needsBuyerAddress`). `cgst + sgst + igst + taxable = total` on every invoice.
+**Expect:** a buyer in the supplier's state gets CGST + SGST; another Indian state gets IGST; B2 is taxed as a buyer in India, by the state chosen at checkout. `cgst + sgst + igst + taxable = total` on every invoice.
 
 **Probe further:** B2 sees and pays INR; do the Payments page and refund lines show INR too?
 

@@ -32,6 +32,7 @@ jest.mock("../../../lib/payments/index", () => ({
 import { createPaymentIntent } from "../../../lib/payments/index";
 import { POST as requestTrial } from "../../../app/api/trials/route";
 import { POST as requestForApproval } from "../../../app/api/scheduling/request-for-approval/route";
+import { learnerSeat } from "../seed";
 
 /** Only the application's clock is moved; timers and the database's clock stay real. */
 const ONLY_DATE: Parameters<typeof jest.useFakeTimers>[0] = {
@@ -59,9 +60,9 @@ afterEach(() => {
 
 /** The rows a request touches: the expert, the plan it is for, the learner, and the organisation it is tagged with. */
 type Parties = {
-  consultantProfileId: string;
-  plan: { table: "ConsultationPlan" | "SubscriptionPlan"; id: string };
-  learner: { userId: string; consulteeProfileId: string };
+  expertProfileId: string;
+  plan: { table: "ConsultationPlan" | "MentorshipPlan"; id: string };
+  learner: { userId: string; learnerProfileId: string };
   organizationId: string | null;
 };
 
@@ -73,9 +74,7 @@ type Hold = {
   sponsored?: true;
 };
 
-const capKey = (parties: Parties) => [
-  `request-cap:${parties.consultantProfileId}`,
-];
+const capKey = (parties: Parties) => [`request-cap:${parties.expertProfileId}`];
 
 /** A row lock taken by `sql` in an open transaction, and let go by `end`. */
 const rowHold = (
@@ -115,8 +114,8 @@ const HOLDS: [string, Hold][] = [
   [
     "the expert's profile row",
     rowHold(
-      'SELECT "id" FROM "ConsultantProfile" WHERE "id" = $1 FOR UPDATE',
-      (parties) => parties.consultantProfileId,
+      'SELECT "id" FROM "ExpertProfile" WHERE "id" = $1 FOR UPDATE',
+      (parties) => parties.expertProfileId,
       "COMMIT",
     ),
   ],
@@ -136,15 +135,15 @@ const HOLDS: [string, Hold][] = [
   [
     "a learner profile delete that rolls back",
     rowHold(
-      'DELETE FROM "ConsulteeProfile" WHERE "id" = $1',
-      (parties) => parties.learner.consulteeProfileId,
+      'DELETE FROM "LearnerProfile" WHERE "id" = $1',
+      (parties) => parties.learner.learnerProfileId,
       "ROLLBACK",
     ),
   ],
   [
     "a learner account delete that rolls back",
     rowHold(
-      'DELETE FROM users WHERE "id" = $1',
+      'DELETE FROM "User" WHERE "id" = $1',
       (parties) => parties.learner.userId,
       "ROLLBACK",
     ),
@@ -153,7 +152,7 @@ const HOLDS: [string, Hold][] = [
     "its organisation's row while a settings save renames the slug",
     {
       ...rowHold(
-        `UPDATE organizations SET "slug" = "slug" || '-renamed' WHERE "id" = $1`,
+        `UPDATE "Organization" SET "slug" = "slug" || '-renamed' WHERE "id" = $1`,
         (parties) => parties.organizationId ?? "",
         "COMMIT",
       ),
@@ -172,7 +171,12 @@ async function seedSponsor(userId: string): Promise<string> {
     },
   });
   await prisma.membership.create({
-    data: { userId, organizationId: org.id, role: "LEARNER" },
+    data: {
+      userId,
+      organizationId: org.id,
+      role: "MEMBER",
+      ...(await learnerSeat(userId)),
+    },
   });
   return org.id;
 }
@@ -228,14 +232,14 @@ async function stagedNotices(userIds: string[]) {
     prisma.notificationOutbox.count({
       where: { recipients: { hasSome: userIds } },
     }),
-    prisma.failedEmail.count({ where: { deliveryUserId: { in: userIds } } }),
+    prisma.emailOutbox.count({ where: { deliveryUserId: { in: userIds } } }),
   ]);
   return bells + emails;
 }
 
 const heldOccurrences = (host: SeededHost) =>
   prisma.appointmentOccurrence.count({
-    where: { consultantProfileId: host.consultantProfileId },
+    where: { expertProfileId: host.expertProfileId },
   });
 
 describe("a priced 1:1 request that waits", () => {
@@ -244,20 +248,20 @@ describe("a priced 1:1 request that waits", () => {
     async (_lock, hold) => {
       const host = await seedHost();
       await publishEveryHour(host);
-      await prisma.consultantProfile.update({
-        where: { id: host.consultantProfileId },
-        data: { acceptingRequests: true, bookingMode: "REQUEST" },
+      await prisma.expertProfile.update({
+        where: { id: host.expertProfileId },
+        data: { isAcceptingRequests: true, bookingMode: "REQUEST" },
       });
       const plan = await prisma.consultationPlan.create({
         data: {
           title: "Noon consultation",
           pricePaise: BigInt(150_000),
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           durationInHours: 1,
         },
       });
       const row = await prisma.availabilityWindowCustom.findFirstOrThrow({
-        where: { consultantProfileId: host.consultantProfileId },
+        where: { expertProfileId: host.expertProfileId },
         select: { id: true },
       });
       const consultee: SeededConsultee = await seedConsultee();
@@ -271,7 +275,7 @@ describe("a priced 1:1 request that waits", () => {
       const res = await sendBehind(
         hold,
         {
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           plan: { table: "ConsultationPlan", id: plan.id },
           learner: consultee,
           organizationId,
@@ -288,7 +292,7 @@ describe("a priced 1:1 request that waits", () => {
                   "Idempotency-Key": randomUUID(),
                 },
                 body: JSON.stringify({
-                  consultantProfileId: host.consultantProfileId,
+                  expertProfileId: host.expertProfileId,
                   consultationPlanId: plan.id,
                   availabilityWindowCustomId: row.id,
                   startsAt: startsAt.toISOString(),
@@ -331,11 +335,11 @@ describe("a paid trial that waits", () => {
     async (_lock, hold) => {
       const host = await seedHost();
       await publishEveryHour(host);
-      const plan = await prisma.subscriptionPlan.create({
+      const plan = await prisma.mentorshipPlan.create({
         data: {
           title: "Trial plan",
           pricePaise: BigInt(400_000),
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           sessionsPerWeek: 1,
           durationInMonths: 1,
           sessionDurationInHours: 1,
@@ -348,9 +352,9 @@ describe("a paid trial that waits", () => {
       const buyer = await seedBuyer();
       sessionUser.current = {
         id: buyer.userId,
-        role: "CONSULTEE",
-        consulteeProfileId: buyer.consulteeProfileId,
-        consultantProfileId: null,
+        role: "LEARNER",
+        learnerProfileId: buyer.learnerProfileId,
+        expertProfileId: null,
         name: "Buyer",
       };
       jest.mocked(createPaymentIntent).mockClear();
@@ -363,8 +367,8 @@ describe("a paid trial that waits", () => {
       const res = await sendBehind(
         hold,
         {
-          consultantProfileId: host.consultantProfileId,
-          plan: { table: "SubscriptionPlan", id: plan.id },
+          expertProfileId: host.expertProfileId,
+          plan: { table: "MentorshipPlan", id: plan.id },
           learner: buyer,
           organizationId,
         },
@@ -375,9 +379,9 @@ describe("a paid trial that waits", () => {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
-                consulteeProfileId: buyer.consulteeProfileId,
-                consultantProfileId: host.consultantProfileId,
-                subscriptionPlanId: plan.id,
+                learnerProfileId: buyer.learnerProfileId,
+                expertProfileId: host.expertProfileId,
+                mentorshipPlanId: plan.id,
                 slot: {
                   startsAt: startsAt.toISOString(),
                   endsAt: new Date(
@@ -399,7 +403,7 @@ describe("a paid trial that waits", () => {
       expect({
         ...res,
         trials: await prisma.trial.count({
-          where: { subscriptionPlanId: plan.id },
+          where: { mentorshipPlanId: plan.id },
         }),
         held: await heldOccurrences(host),
         notices: await stagedNotices([host.userId, buyer.userId]),

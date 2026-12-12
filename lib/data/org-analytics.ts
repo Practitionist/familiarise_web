@@ -14,7 +14,7 @@
 
 import type {
   FundingSource,
-  MemberRole,
+  OrgRole,
   OrgStatus,
   OverageChargeStatus,
 } from "@prisma/client";
@@ -25,9 +25,15 @@ import {
   walletLedgerLineSelect,
 } from "@/lib/api/organizations/wallet";
 import { sumPaise } from "@/lib/payments/utils/money";
+import {
+  istMonthKey,
+  istMonthKeys,
+  istMonthStart,
+} from "@/lib/compliance/ist-period";
 import { resolveActivationSignals } from "@/lib/enterprise/org-activation-signals";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -45,12 +51,7 @@ function liveOveragePaise(
 ): number {
   if (u.overageEvents.length === 0) return u.wasOverage ? pricePaise : 0;
   return u.overageEvents
-    .filter(
-      (e) =>
-        !e.reversedAt &&
-        e.chargeStatus !== "REVERSED" &&
-        e.chargeStatus !== "BLOCKED",
-    )
+    .filter((e) => !e.reversedAt && e.chargeStatus !== "REVERSED")
     .reduce((sum, e) => sum + e.marginalPaise, 0);
 }
 
@@ -85,7 +86,7 @@ export interface OrgAnalyticsPayload {
   members: {
     total: number;
     active: number;
-    byRole: Array<{ role: MemberRole; count: number }>;
+    byRole: Array<{ role: OrgRole; count: number }>;
   };
   programs: {
     total: number;
@@ -140,7 +141,6 @@ export async function getOrgAnalytics(
           fundingSource: true,
           walletBalancePaise: true,
           minBalancePaise: true,
-          currency: true,
         },
       },
     },
@@ -149,18 +149,8 @@ export async function getOrgAnalytics(
 
   const now = new Date();
   const thirtyDaysAgo = new Date(now.getTime() - THIRTY_DAYS_MS);
-  const sixMonthsStart = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1),
-  );
-  const monthKeys: string[] = [];
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1),
-    );
-    monthKeys.push(
-      `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`,
-    );
-  }
+  const monthKeys = istMonthKeys(now, 6);
+  const sixMonthsStart = istMonthStart(monthKeys[0]);
 
   // Same row as the include above: BillingAccount.ownerOrgId is a @unique
   // 1:1 back-reference to Organization.billingAccountId, so this is the
@@ -209,7 +199,7 @@ export async function getOrgAnalytics(
     // Wallet tab shows; the window is bounded, so folding them in app code is fine.
     org.billingAccount?.fundingSource === "WALLET" &&
     baId &&
-    org.billingAccount.currency
+    SETTLEMENT_CURRENCY
       ? (async (): Promise<
           Array<{ reason: string; count: number; deltaPaise: number | null }>
         > => {
@@ -401,8 +391,7 @@ export async function getOrgAnalytics(
   for (const u of sixMonthUtilizations) {
     const dt =
       u.createdAt instanceof Date ? u.createdAt : new Date(u.createdAt);
-    const ym = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
-    const bucket = buckets.get(ym);
+    const bucket = buckets.get(istMonthKey(dt));
     if (!bucket) continue;
 
     const pricePaise = Number(u.priceAtBookingPaise ?? 0);
@@ -466,7 +455,7 @@ export async function getOrgAnalytics(
       canHost: org.canHost,
       fundingSource: org.billingAccount?.fundingSource ?? null,
       walletBalancePaise: org.billingAccount?.walletBalancePaise ?? null,
-      currency: org.billingAccount?.currency ?? null,
+      currency: SETTLEMENT_CURRENCY,
     },
     activation: activationSignals,
     members: {
@@ -542,9 +531,9 @@ export async function getOrgAnalytics(
  */
 export function orgAnalyticsForRole(
   payload: OrgAnalyticsPayload,
-  role: MemberRole,
+  role: OrgRole,
 ): OrgAnalyticsPayload {
-  if (!hasOrgPermission(role, "billing.read")) {
+  if (!hasOrgPermission({ role }, "billing.read")) {
     return {
       ...payload,
       capabilities: { ...payload.capabilities, walletBalancePaise: null },
@@ -568,7 +557,7 @@ export function orgAnalyticsForRole(
       earnings: null,
     };
   }
-  if (!hasOrgPermission(role, "payouts.read")) {
+  if (!hasOrgPermission({ role }, "payouts.read")) {
     return { ...payload, earnings: null };
   }
   return payload;

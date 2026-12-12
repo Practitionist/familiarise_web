@@ -1,8 +1,9 @@
 /**
  * Shared webhook idempotency ledger and connectivity health probe.
  */
-import { Prisma } from "@prisma/client";
+import { Prisma, type WebhookProvider } from "@prisma/client";
 
+import { failureKind } from "@/lib/observability/batch-kinds";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   reportSentryError,
@@ -18,6 +19,8 @@ export type WebhookReceipt = {
   claim?: WebhookClaim;
   /** When a reclaimed row was first stored; absent on the delivery that stores it. */
   receivedAt?: Date;
+  /** The reclaimed row's failure before this claim cleared it; null when it held none. */
+  priorError?: string | null;
 };
 
 export function toInputJson(value: unknown): Prisma.InputJsonValue {
@@ -69,10 +72,61 @@ export async function requeueTerminalWebhookEvent(
 ): Promise<boolean> {
   if (!isTerminalWebhookError(terminalError)) return false;
   const moved = await tx.webhookEvent.updateMany({
-    where: { id, processed: false, error: terminalError },
+    where: { id, isProcessed: false, error: terminalError },
     data: { error: null, claimedAt: null, processedAt: null },
   });
   return moved.count === 1;
+}
+
+/** What a re-drive tells its dispatch about how a failure reaches Sentry. */
+export type WebhookRedrive = {
+  /** The row's failure before this attempt's claim cleared it. */
+  priorError?: string | null;
+  /** The caller reports its run's new failures itself, once per run. */
+  callerReports?: boolean;
+};
+
+/** The prefix the stuck-event sweeper writes when a re-drive itself throws. */
+export const SWEEP_FAILED_PREFIX = "sweep-failed: ";
+
+/** Marks the failure a claimed row keeps while an attempt is in flight. */
+const IN_FLIGHT_PREFIX = "in flight after: ";
+
+/** The failure a claim keeps on its row, marked so a reader can tell it is mid-attempt. */
+export function inFlightFailure(error: string | null): string | null {
+  if (error === null || error.startsWith(IN_FLIGHT_PREFIX)) return error;
+  return `${IN_FLIGHT_PREFIX}${error}`.slice(0, 2000);
+}
+
+/** The row's last failure without the in-flight mark; null when it held none. */
+export function priorWebhookFailure(error: string | null): string | null {
+  if (error === null) return null;
+  return error.startsWith(IN_FLIGHT_PREFIX)
+    ? error.slice(IN_FLIGHT_PREFIX.length)
+    : error;
+}
+
+/** A failure's kind: its text without the in-flight and sweep prefixes, uuids, long hex ids and numbers. */
+export function webhookFailureKind(error: string): string {
+  const failure = priorWebhookFailure(error) ?? "";
+  return failureKind(
+    failure.startsWith(SWEEP_FAILED_PREFIX)
+      ? failure.slice(SWEEP_FAILED_PREFIX.length)
+      : failure,
+  );
+}
+
+/**
+ * True when an attempt's failure is news: the row held no failure before it,
+ * or a different kind. Numbers and ids inside the text do not change the kind.
+ */
+export function isNewWebhookFailure(
+  prior: string | null | undefined,
+  next: string | null | undefined,
+): boolean {
+  if (next === null || next === undefined) return false;
+  if (prior === null || prior === undefined) return true;
+  return webhookFailureKind(prior) !== webhookFailureKind(next);
 }
 
 /** Returns true when `error` carries a terminal prefix that must never be retried. */
@@ -101,7 +155,7 @@ export async function isDbHealthy(): Promise<boolean> {
 async function resolveExistingWebhookEvent(
   existing: {
     id: string;
-    processed: boolean;
+    isProcessed: boolean;
     error: string | null;
     claimedAt: Date | null;
     receivedAt: Date;
@@ -109,7 +163,7 @@ async function resolveExistingWebhookEvent(
   eventId: string,
   payload: unknown,
 ): Promise<WebhookReceipt> {
-  if (existing.processed && existing.error === null) {
+  if (existing.isProcessed && existing.error === null) {
     console.log(
       `⚠️ Webhook event ${eventId} already processed successfully, skipping`,
     );
@@ -120,22 +174,26 @@ async function resolveExistingWebhookEvent(
     return { isNew: false, eventRecordId: existing.id };
   }
 
-  if (existing.error !== null) {
+  // A finished failure is retried at once; a row whose failure is marked in flight waits out the lease.
+  if (
+    existing.error !== null &&
+    priorWebhookFailure(existing.error) === existing.error
+  ) {
     const claimedAt = new Date();
     const claimed = await prisma.webhookEvent.updateMany({
       where: {
         eventId,
         error: { not: null },
-        processed: false,
+        isProcessed: false,
         claimedAt: existing.claimedAt,
         NOT: TERMINAL_ERROR_PREFIXES.map((p) => ({
           error: { startsWith: p },
         })),
       },
       data: {
-        processed: false,
+        isProcessed: false,
         processedAt: null,
-        error: null,
+        error: inFlightFailure(existing.error),
         claimedAt,
         payload: toInputJson(payload),
       },
@@ -154,6 +212,7 @@ async function resolveExistingWebhookEvent(
       eventRecordId: existing.id,
       claim: { claimedAt },
       receivedAt: existing.receivedAt,
+      priorError: existing.error,
     };
   }
 
@@ -165,13 +224,12 @@ async function resolveExistingWebhookEvent(
     const claimed = await prisma.webhookEvent.updateMany({
       where: {
         eventId,
-        processed: false,
+        isProcessed: false,
         claimedAt: existing.claimedAt,
       },
       data: {
-        processed: false,
+        isProcessed: false,
         processedAt: null,
-        error: null,
         claimedAt,
         payload: toInputJson(payload),
       },
@@ -190,6 +248,7 @@ async function resolveExistingWebhookEvent(
       eventRecordId: existing.id,
       claim: { claimedAt },
       receivedAt: existing.receivedAt,
+      priorError: priorWebhookFailure(existing.error),
     };
   }
 
@@ -204,7 +263,7 @@ async function resolveExistingWebhookEvent(
  * Concurrent workers facing active leases (< 5m) or unique violations receive `isNew: false`.
  */
 export async function logWebhookEvent(
-  provider: string,
+  provider: WebhookProvider,
   eventId: string,
   eventType: string,
   payload: unknown,
@@ -226,7 +285,7 @@ export async function logWebhookEvent(
         eventType,
         payload: toInputJson(payload),
         signature,
-        processed: false,
+        isProcessed: false,
       },
     });
 
@@ -257,7 +316,7 @@ export async function markWebhookEventProcessed(
     Math.max(Date.now(), (claim?.claimedAt?.getTime() ?? 0) + 1),
   );
   const data = {
-    processed: !hasError,
+    isProcessed: !hasError,
     processedAt: hasError ? null : new Date(),
     claimedAt: nextClaimedAt,
     error: hasError ? error : null,

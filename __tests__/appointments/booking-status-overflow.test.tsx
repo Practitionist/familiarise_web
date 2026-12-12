@@ -63,9 +63,9 @@ jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findMany: (a: Row) => mockFind("appointment")(a) },
-    consulteeProfile: { findUnique: () => Promise.resolve({ userId: "u-l" }) },
+    learnerProfile: { findUnique: () => Promise.resolve({ userId: "u-l" }) },
     consultation: { findMany: (a: Row) => mockFind("consultation")(a) },
-    subscription: { findMany: () => Promise.resolve([]) },
+    mentorship: { findMany: () => Promise.resolve([]) },
     webinar: { findMany: (a: Row) => mockFind("webinar")(a) },
     class: { findMany: () => Promise.resolve([]) },
     trial: { findMany: (a: Row) => mockFind("trial")(a) },
@@ -126,7 +126,7 @@ async function expertRow(seed: () => { rows?: Row[]; trials?: Row[] }) {
   const { rows = [], trials = [] } = seed();
   mockRows.appointment = rows;
   const page = await readConsultantAppointmentsPage({
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     scope: { kind: "personal" },
     now: NOW,
   } as Parameters<typeof readConsultantAppointmentsPage>[0]);
@@ -204,7 +204,7 @@ describe("the roster is offered only to someone who may open it", () => {
       const { appointment, ...webinar } = storedSeat("paid");
       const webinarPlan = {
         ...webinar.webinarPlan,
-        consultantProfileId: ownerId,
+        expertProfileId: ownerId,
         collaborators,
       };
       return {
@@ -212,7 +212,7 @@ describe("the roster is offered only to someone who may open it", () => {
       };
     });
   const onTeamAs = (role: string) => [
-    { id: "collab-1", consultantProfileId: "cp-1", role, status: "ACCEPTED" },
+    { id: "collab-1", expertProfileId: "cp-1", role, status: "ACCEPTED" },
   ];
 
   it.each([

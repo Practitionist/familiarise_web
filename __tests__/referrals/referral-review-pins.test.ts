@@ -30,7 +30,7 @@ const db = {
   referralCreditUsage: { findMany: jest.fn(), delete: jest.fn() },
   refund: { findUnique: jest.fn() },
   payment: { count: jest.fn(), updateMany: jest.fn() },
-  consultantFeeWaiver: { findFirst: jest.fn() },
+  expertFeeWaiver: { findFirst: jest.fn() },
   appointmentOccurrence: { findFirst: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
@@ -72,7 +72,7 @@ beforeEach(() => {
   });
   db.referralProgramConfig.findUnique.mockResolvedValue({
     isActive: true,
-    paused: false,
+    isPaused: false,
     monthlyBudgetPaise: 100_000,
     currentPeriod: "2026-10",
     currentMonthSpentPaise: 0,
@@ -92,10 +92,10 @@ beforeEach(() => {
 });
 
 it("gives a waived order no welcome discount and no credit room", async () => {
-  db.consultantFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
+  db.expertFeeWaiver.findFirst.mockResolvedValue({ id: "w-1" });
   const a = await resolveCheckoutAttribution(await typedTx(), {
     buyerUserId: "buyer",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     consultantUserId: "expert",
     viaToken: null,
     orgFunded: false,
@@ -111,13 +111,13 @@ it("pauses new referees at 90% of budget but keeps an in-flight referee's welcom
     ...cfg,
     currentMonthSpentPaise: 95_000,
   });
-  db.consultantFeeWaiver.findFirst.mockResolvedValue(null);
+  db.expertFeeWaiver.findFirst.mockResolvedValue(null);
   expect(
     acceptsNewReferees(await readReferralProgramConfig(db as never), NOW),
   ).toBe(false);
   const a = await resolveCheckoutAttribution(await typedTx(), {
     buyerUserId: "buyer",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     consultantUserId: "expert",
     viaToken: null,
     orgFunded: false,
@@ -162,8 +162,8 @@ describe("a refunded referee order", () => {
     referredUserId: "buyer",
     qualifiedAt: NOW,
     referralCodeId: "code-1",
-    referralCode: { userId: "referrer", user: { consultantProfile: null } },
-    referredUser: { consultantProfile: null },
+    referralCode: { userId: "referrer", user: { expertProfile: null } },
+    referredUser: { expertProfile: null },
     qualifyingPayment: {
       id: "pay-1",
       userId: "buyer",

@@ -33,10 +33,7 @@ export default async function OrgSupportRequestPage({
   const base = `/dashboard/organization/${orgId}`;
   // The org Support page lists requests only for those who may triage them;
   // everyone else keeps theirs on their personal Support page.
-  const supportHref = hasOrgPermission(
-    access.member.role,
-    "supportRequests.org",
-  )
+  const supportHref = hasOrgPermission(access.member, "supportRequests.org")
     ? `${base}/support`
     : goHref("auto", "support");
   return (

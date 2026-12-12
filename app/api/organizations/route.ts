@@ -18,7 +18,6 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { randomUUID } from "crypto";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
@@ -43,18 +42,20 @@ import {
   recordOnboardingConsent,
 } from "@/utils/onboarding-completion";
 import { consentProvenance } from "@/lib/newsletter/consent-link";
+import { newId } from "@/lib/ids/new-id";
+import {
+  REGISTERED_ADDRESS_INCOMPLETE,
+  REGISTERED_ADDRESS_NOT_INDIAN_SHAPE,
+  REGISTERED_ADDRESS_PATCH_FIELDS,
+  registeredAddressFitsCountry,
+  registeredAddressIsWhole,
+} from "@/schemas/registered-address";
 
 // PROJECT is reserved in the Prisma enum for the v2 milestone workflow
 // (scoped project-billing engine), but not accepted at the API boundary
 // yet — callers that pick it would otherwise silently fall into the
 // TAG_ONLY path in checkout. Re-add here once checkout has a dedicated
 // PROJECT branch.
-// #1396 — the `Currency` enum stays on the column (ADR 15 keeps the type), but
-// this API refuses to write anything except INR. `BillingAccount.currency` is
-// forwarded verbatim into `createRazorpayOrder` by the wallet top-up route, and
-// every amount the platform stores is INR paise, so a USD account priced a
-// ₹1,000 top-up as a $1,000 order.
-const CurrencySchema = z.literal("INR");
 const DataRegionSchema = z.enum(["IN", "US", "EU"]);
 const SizeBucketSchema = z.enum([
   "SMALL_1_50",
@@ -98,8 +99,7 @@ const CreateBodySchema = z
     canSponsor: z.boolean().default(true),
     canHost: z.boolean().default(false),
     fundingSource: SelfServiceFundingSourceSchema.default("PERSONAL"),
-    billingEmail: z.string().email(),
-    currency: CurrencySchema.default("INR"),
+    billingEmail: z.string().email().max(320),
     paymentTermsDays: z.coerce.number().int().min(0).max(180).optional(),
     description: z.string().max(5000).nullable().optional(),
     industry: z.string().max(120).nullable().optional(),
@@ -129,13 +129,16 @@ const CreateBodySchema = z
       .refine((v) => v === null || v === undefined || isValidPan(v), {
         message: "INVALID_PAN_FORMAT",
       }),
+    ...REGISTERED_ADDRESS_PATCH_FIELDS,
     requiresPO: z.boolean().default(false),
     /** First-time owner: onboarding completes in the org-create transaction. */
     onboarding: OrgOnboardingSchema.optional(),
   })
   .refine((v) => v.canSponsor || v.canHost, {
     message: "At least one of canSponsor or canHost must be true",
-  });
+  })
+  .refine(registeredAddressIsWhole, REGISTERED_ADDRESS_INCOMPLETE)
+  .refine(registeredAddressFitsCountry, REGISTERED_ADDRESS_NOT_INDIAN_SHAPE);
 
 const ORG_SAVE_FAILED_COPY =
   "We couldn't save your organisation. Nothing was created. Please try again.";
@@ -177,18 +180,18 @@ export async function POST(req: NextRequest) {
   const body = parsed.data;
   const onboarding = body.onboarding;
 
-  // Only UserRole.ORG_WORKSPACE (or a platform ADMIN seeding fixtures) creates
-  // organizations. A not-yet-onboarded account becomes ORG_WORKSPACE only by
+  // Only PlatformRole.ORG_OPERATOR (or a platform ADMIN seeding fixtures) creates
+  // organizations. A not-yet-onboarded account becomes ORG_OPERATOR only by
   // sending `onboarding`, committed atomically below; consultants and
   // consultees join orgs by invitation.
   const creatorRole = auth.session.user.role;
   const firstTimeOwner =
     onboarding !== undefined &&
     auth.session.user.onboardingCompleted !== true &&
-    (creatorRole === "CONSULTEE" || creatorRole === "ORG_WORKSPACE");
+    (creatorRole === "USER" || creatorRole === "ORG_OPERATOR");
   if (
     !firstTimeOwner &&
-    creatorRole !== "ORG_WORKSPACE" &&
+    creatorRole !== "ORG_OPERATOR" &&
     creatorRole !== "ADMIN"
   ) {
     return NextResponse.json(
@@ -232,7 +235,7 @@ export async function POST(req: NextRequest) {
           tx,
           auth.session.user.id,
           {
-            role: "ORG_WORKSPACE",
+            role: "ORG_OPERATOR",
             name: onboarding.name,
             phone: onboarding.phone,
             timezone: onboarding.timezone,
@@ -269,7 +272,7 @@ export async function POST(req: NextRequest) {
       // Create the org first WITHOUT billingAccountId so we can then
       // create the BillingAccount (it needs ownerOrgId). Then patch
       // back the link.
-      const orgTmpId = randomUUID();
+      const orgTmpId = newId();
       // Why we hard-gate canHost here rather than via a WIP banner:
       // the reviewer's feedback on PR #655 was "WIP banners are not
       // production gates". The host-side settlement is gated by
@@ -293,8 +296,6 @@ export async function POST(req: NextRequest) {
           canSponsor: body.canSponsor,
           canHost: body.canHost,
           dataResidencyRegion: body.dataResidencyRegion,
-          contractCurrency: body.currency,
-          reportingCurrency: body.currency,
           billingEmail: body.billingEmail,
           paymentTermsDays: body.paymentTermsDays ?? 30,
           // #768 — branding fields live on OrgBrandingProfile. Upserted
@@ -319,6 +320,13 @@ export async function POST(req: NextRequest) {
             create: {
               gstin: body.gstin ?? null,
               gstStateCode,
+              // The refines above let the address arrive only whole or not at all.
+              registeredAddressLine1: body.registeredAddressLine1 ?? null,
+              registeredAddressLine2: body.registeredAddressLine2 ?? null,
+              registeredCity: body.registeredCity ?? null,
+              registeredRegion: body.registeredRegion ?? null,
+              registeredPostalCode: body.registeredPostalCode ?? null,
+              registeredCountryCode: body.registeredCountryCode ?? null,
               // #768 — PAN stored encrypted (parity with ConsultantTaxInfo).
               ...(body.pan
                 ? (() => {
@@ -339,7 +347,6 @@ export async function POST(req: NextRequest) {
           data: {
             ownerOrgId: org.id,
             billingEmail: body.billingEmail,
-            currency: body.currency,
             fundingSource: body.fundingSource,
             walletBalancePaise: body.fundingSource === "WALLET" ? 0 : null,
             // New WALLET accounts start enrolled in low-balance alerts
@@ -369,17 +376,12 @@ export async function POST(req: NextRequest) {
 
       // Lazy-create the operator-side profile for this user. Idempotent
       // across the creator's 2nd+ org — they already have one
-      // OrgWorkspaceProfile row pinned by `userId @unique`. The user.update
-      // via updateMany keeps the call cheap when the link is already set.
+      // OrgWorkspaceProfile row pinned by `userId @unique`.
       const orgWorkspace = await tx.orgWorkspaceProfile.upsert({
         where: { userId: auth.session.user.id },
         create: { userId: auth.session.user.id },
         update: {},
         select: { id: true },
-      });
-      await tx.user.updateMany({
-        where: { id: auth.session.user.id, orgWorkspaceProfileId: null },
-        data: { orgWorkspaceProfileId: orgWorkspace.id },
       });
 
       await tx.orgAuditLog.create({

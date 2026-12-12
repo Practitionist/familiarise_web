@@ -156,8 +156,8 @@ describe("#1689 — ScheduleValidationService checks ACCEPTED co-hosts", () => {
           webinarPlan: {
             collaborators: [
               {
-                consultantProfileId: "cohost-cp-1",
-                consultantProfile: {
+                expertProfileId: "cohost-cp-1",
+                expertProfile: {
                   user: {
                     id: "cohost-u-1",
                     name: "Dr. CoHost",
@@ -200,7 +200,7 @@ describe("#1689 — ScheduleValidationService checks ACCEPTED co-hosts", () => {
                 consultationPlan: { title: "1:1 Consultation" },
                 requestedBy: { user: { id: "u-9", name: "Alice" } },
               },
-              subscription: null,
+              mentorship: null,
               webinar: null,
               class: null,
               participants: [],
@@ -311,7 +311,7 @@ describe("#1690 — Cross-midnight session bucketing and timezone-aware countWee
         schedulingTimezone: "UTC",
         schedulingPeriodStartsAt: new Date("2025-01-05T00:00:00.000Z"),
         schedulingPeriodEndsAt: new Date("2025-02-02T00:00:00.000Z"),
-        subscriptionPlan: makeSubscriptionPlan({
+        mentorshipPlan: makeSubscriptionPlan({
           sessionsPerWeek: 1,
           sessionDurationInHours: 1,
         }),
@@ -382,7 +382,7 @@ describe("#1692 — Reschedule schema guard", () => {
 describe("#1743 — Subscription renewal schema and error classification", () => {
   it("accepts optional renewsSubscriptionId in checkoutSchema", () => {
     const parsed = checkoutSchema.safeParse({
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       planId: "plan-1",
       paymentGateway: "RAZORPAY",
       renewsSubscriptionId: "prior-sub-123",

@@ -4,6 +4,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server.js";
 import * as Sentry from "@sentry/core";
 import { z } from "zod";
+import { idSchema } from "@/schemas/common/id";
 import {
   hasItemFailures,
   jobOutcome,
@@ -249,29 +250,38 @@ type RunVerdict = Omit<RouteRunRecord, "jobName" | "httpStatus">;
 function verdictOfError(error: unknown): RunVerdict | null {
   if (error instanceof CronLockHeldError) {
     return {
-      outcome: "held",
+      outcome: "HELD",
       reason: "lock-held",
       holderRunId: error.holderRunId,
     };
   }
   if (error instanceof CronLockUnavailableError) return null;
   if (error instanceof MaintenanceActiveError) {
-    return { outcome: "refused", reason: `maintenance:${error.phase}` };
+    return { outcome: "REFUSED", reason: `maintenance:${error.phase}` };
   }
   if (error instanceof MaintenanceUnavailableError) {
-    return { outcome: "refused", reason: "maintenance-state-unreadable" };
+    return { outcome: "REFUSED", reason: "maintenance-state-unreadable" };
   }
   if (error instanceof ProductionOnlyRefusal) {
-    return { outcome: "refused", reason: error.reason };
+    return { outcome: "REFUSED", reason: error.reason };
   }
   return {
-    outcome: "failed",
+    outcome: "FAILED",
     reason: error instanceof Error ? error.name : "thrown",
   };
 }
 
 const tickIdSchema = z.string().uuid();
-const runTriggerSchema = z.string().regex(/^(cron|admin:[A-Za-z0-9_-]+)$/);
+const runTriggerSchema = z.discriminatedUnion("trigger", [
+  z.object({
+    trigger: z.literal("CRON"),
+    triggeredByUserId: z.undefined().optional(),
+  }),
+  z.object({
+    trigger: z.literal("ADMIN"),
+    triggeredByUserId: idSchema,
+  }),
+]);
 
 /** The ticker's per-tick id, when the caller is the ticker. */
 function tickIdOf(req: NextRequest): string | undefined {
@@ -377,6 +387,31 @@ function cleanupFailure(
   };
 }
 
+/** Tags every Sentry event of this request with the job name, so a failure before the lock still carries it. */
+function tagSentryJob(job: string): void {
+  try {
+    Sentry.getIsolationScope().setTag("job", job);
+  } catch {
+    // Sentry may be uninitialised in CLI runs.
+  }
+}
+
+/** True once a lock in this run saw its lease taken over; the core stopped early. */
+function leaseLostInRun(): boolean {
+  return (currentRun()?.counters.leaseLost ?? 0) > 0;
+}
+
+/** A run that lost its lease: the core stopped short, the taker owns the rest. */
+function leaseLostResult(body: unknown): CleanupExecutionResult {
+  return {
+    body,
+    status: 207,
+    ok: true,
+    outcome: "partial_failure",
+    runOutcome: "PARTIAL",
+  };
+}
+
 /** Null when the bearer is valid (naming the trigger on the active run); else the 401 result. */
 function refuseUnauthorized(
   req: NextRequest,
@@ -397,9 +432,15 @@ function refuseUnauthorized(
     };
   }
   // An authenticated dispatcher (the admin door's background hop) names the trigger.
-  const trigger = runTriggerSchema.safeParse(req.headers.get("x-run-trigger"));
+  const trigger = runTriggerSchema.safeParse({
+    trigger: req.headers.get("x-run-trigger") ?? undefined,
+    triggeredByUserId: req.headers.get("x-run-trigger-user") ?? undefined,
+  });
   const active = currentRun();
-  if (trigger.success && active) active.triggeredBy = trigger.data;
+  if (trigger.success && active) {
+    active.trigger = trigger.data.trigger;
+    active.triggeredByUserId = trigger.data.triggeredByUserId;
+  }
   return null;
 }
 
@@ -472,6 +513,7 @@ export function cleanupRoute<T extends object>(
     authorize: boolean,
   ): Promise<CleanupExecutionResult> {
     const startedAt = Date.now();
+    tagSentryJob(job);
     try {
       if (authorize) {
         const refused = refuseUnauthorized(req, job, unauthorizedMessage);
@@ -487,6 +529,11 @@ export function cleanupRoute<T extends object>(
 
       const result = await run(req, { startedAt });
       const summary = summarize?.(result) ?? result;
+      // The lock already noted the swept row; a route verdict would only mislabel the rest.
+      if (leaseLostInRun()) {
+        console.warn(`${job} stopped early: its lease was taken over`, summary);
+        return leaseLostResult(result);
+      }
 
       console.log(`${job} completed:`, summary);
       Sentry.logger.info(
@@ -519,13 +566,18 @@ export function cleanupRoute<T extends object>(
       };
     } catch (error) {
       if (isPoolExhaustion(error)) noteCounter("poolTimeout");
+      // Every CronLeaseLostError from withCronLock is counted on this run first.
+      if (leaseLostInRun()) {
+        console.warn(`${job} stopped early: its lease was taken over`);
+        return leaseLostResult({ error: "CRON_LEASE_LOST" });
+      }
       const failure = cleanupFailure(error, job, failureMessage);
       const verdict = verdictOfError(error);
       // A held row carries the lock's own name, which a route core may spell differently.
       const lockJob = error instanceof CronLockHeldError ? error.jobName : job;
       if (verdict)
         await record({ ...verdict, httpStatus: failure.status }, lockJob);
-      return { ...failure, runOutcome: verdict?.outcome ?? "failed" };
+      return { ...failure, runOutcome: verdict?.outcome ?? "FAILED" };
     }
   }
 
@@ -544,7 +596,8 @@ export function cleanupRoute<T extends object>(
     const outer = currentRun();
     return withRunContext(
       {
-        triggeredBy: outer?.triggeredBy ?? schedulerTrigger(),
+        trigger: outer?.trigger ?? schedulerTrigger(),
+        triggeredByUserId: outer?.triggeredByUserId,
         tickId: outer?.tickId ?? tickIdOf(req),
         opsActionLogId: outer?.opsActionLogId,
       },

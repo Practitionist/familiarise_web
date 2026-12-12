@@ -14,7 +14,7 @@ import {
   createRazorpayOrder,
 } from "@/lib/payments/core/razorpay";
 import { savedCardCustomerId } from "@/lib/payments/core/saved-card-customer";
-import { deriveDigitalProductChargeForBuyer } from "@/lib/payments/pricing/digital-product-price";
+import { deriveDigitalProductCharge } from "@/lib/payments/pricing/digital-product-price";
 import type { digitalProductChargeNotesSchema } from "@/lib/payments/webhooks/digital-product-purchase";
 import { ownProductNotice } from "@/lib/digital-products/constants";
 import {
@@ -79,25 +79,21 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const acknowledgedAt = new Date();
 
     // Resolved before the lock so a slow Customer call holds nothing.
-    const sellerProfileId = sale.product.consultantProfileId;
-    const [customerId, { buyerCountry, derived }, attributionSource] =
-      await Promise.all([
-        savedCardCustomerId(buyerId),
-        deriveDigitalProductChargeForBuyer({
-          pricePaise: sale.product.pricePaise,
-          buyerId,
-        }),
-        // An expert's product takes the own-link fee for a buyer the expert brought; an organisation's keeps its rate card.
-        sellerProfileId
-          ? resolveExpertSource(prisma, {
-              buyerUserId: buyerId,
-              consultantProfileId: sellerProfileId,
-              viaToken: parseViaToken(
-                request.cookies.get(EXPERT_VIA_COOKIE)?.value,
-              ),
-            }).then((source) => source ?? "MARKETPLACE")
-          : null,
-      ]);
+    const sellerProfileId = sale.product.expertProfileId;
+    const [customerId, derived, attributionSource] = await Promise.all([
+      savedCardCustomerId(buyerId),
+      deriveDigitalProductCharge(sale.product.pricePaise),
+      // An expert's product takes the own-link fee for a buyer the expert brought; an organisation's keeps its rate card.
+      sellerProfileId
+        ? resolveExpertSource(prisma, {
+            buyerUserId: buyerId,
+            expertProfileId: sellerProfileId,
+            viaToken: parseViaToken(
+              request.cookies.get(EXPERT_VIA_COOKIE)?.value,
+            ),
+          }).then((source) => source ?? "MARKETPLACE")
+        : null,
+    ]);
 
     // Read, mint and create under one lock so a second caller resumes, never re-mints.
     const outcome = await lockDigitalProductPurchase(
@@ -152,7 +148,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           userId: buyerId,
           originalAmountPaise: String(derived.originalAmount),
           taxAmountPaise: String(derived.taxAmount),
-          buyerCountry,
           gstRegime: derived.gstRegime,
         };
         const order = await createRazorpayOrder({

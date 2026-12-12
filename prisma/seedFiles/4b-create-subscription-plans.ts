@@ -17,7 +17,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
   );
   for (let i = 0; i < consultants.length; i++) {
     const consultant = consultants[i];
-    if (!consultant.consultantProfile) {
+    if (!consultant.expertProfile) {
       console.warn(`Skipping consultant ${consultant.id} - no profile found`);
       continue;
     }
@@ -28,20 +28,18 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
     const extendedTrialPriceInPaise =
       faker.number.int({ min: 150, max: 200 }) * 100;
     try {
-      await prisma.subscriptionPlan.createMany({
+      await prisma.mentorshipPlan.createMany({
         data: [
           {
-            consultantProfileId: consultant.consultantProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Basic Subscription",
             description:
               "Perfect for beginners. Get 1 call per week for 1 month to establish foundational knowledge and skills.",
             durationInMonths: 1,
             pricePaise: faker.number.int({ min: 990000, max: 1990000 }), // ₹9900-₹19900 in paise
-            priceCurrency: "INR",
             sessionsPerWeek: 1,
             sessionDurationInHours: 1.0,
             totalSessions: 4, // 1 × 1 × 4
-            totalHours: 4.0, // 4 × 1.0
             emailSupport: PlanEmailSupport.GENERAL,
             language: faker.helpers.arrayElement([
               "English",
@@ -54,7 +52,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
             subtitle: pick(PLAN_SUBTITLES, i),
             targetAudience: pick(TARGET_AUDIENCE_POOL, i),
             whatsIncluded: pick(WHATS_INCLUDED_POOL, i),
-            prerequisites: "None",
+            prerequisites: null,
             materialProvided: "Basic learning materials and resources",
             learningOutcomes: [
               "Understand basic concepts",
@@ -66,17 +64,15 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
             trialPricePaise: basicTrialPriceInPaise,
           },
           {
-            consultantProfileId: consultant.consultantProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Extended Subscription",
             description:
               "Comprehensive learning program with 2 calls per week for 6 months. Ideal for intermediate learners seeking deeper expertise.",
             durationInMonths: 6,
             pricePaise: faker.number.int({ min: 3990000, max: 7990000 }), // ₹39900-₹79900 in paise
-            priceCurrency: "INR",
             sessionsPerWeek: 2,
             sessionDurationInHours: 1.0,
             totalSessions: 48, // 2 × 6 × 4
-            totalHours: 48.0, // 48 × 1.0
             emailSupport: PlanEmailSupport.PRIORITY,
             language: faker.helpers.arrayElement([
               "English",
@@ -103,17 +99,15 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
             trialPricePaise: extendedTrialPriceInPaise,
           },
           {
-            consultantProfileId: consultant.consultantProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Comprehensive Subscription",
             description:
               "Intensive program with 3 calls per week for 12 months. Designed for advanced learners and professionals seeking mastery.",
             durationInMonths: 12,
             pricePaise: faker.number.int({ min: 5990000, max: 9990000 }), // ₹59900-₹99900 in paise
-            priceCurrency: "INR",
             sessionsPerWeek: 3,
             sessionDurationInHours: 1.0,
             totalSessions: 144, // 3 × 12 × 4
-            totalHours: 144.0, // 144 × 1.0
             emailSupport: PlanEmailSupport.DEDICATED,
             language: faker.helpers.arrayElement([
               "English",
@@ -146,8 +140,8 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
       // createMany cannot write nested relations, so the roadmap and FAQ are
       // attached in a second pass. Without this the week-by-week outline the
       // profile page already renders is empty in every local database.
-      const created = await prisma.subscriptionPlan.findMany({
-        where: { consultantProfileId: consultant.consultantProfile.id },
+      const created = await prisma.mentorshipPlan.findMany({
+        where: { expertProfileId: consultant.expertProfile.id },
         select: { id: true, durationInMonths: true },
       });
       for (const [planIndex, plan] of created.entries()) {
@@ -156,10 +150,10 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
           plan.durationInMonths * 4,
           SUBSCRIPTION_ROADMAP.length,
         );
-        await prisma.subscriptionPlan.update({
+        await prisma.mentorshipPlan.update({
           where: { id: plan.id },
           data: {
-            subscriptionContents: {
+            mentorshipContents: {
               create: SUBSCRIPTION_ROADMAP.slice(0, sessionCount).map(
                 (item, index) => ({
                   ...item,

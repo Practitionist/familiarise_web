@@ -26,7 +26,7 @@ export function PayExistingOrder({
   order: ExistingRazorpayOrder;
   description: string;
   needsBuyerState: boolean;
-  taxContext: { billingStateCode: string | null; isInternational: boolean };
+  taxContext: { billingStateCode: string | null };
 }>) {
   const router = useRouter();
   const { toast } = useToast();

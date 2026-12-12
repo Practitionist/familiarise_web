@@ -17,11 +17,16 @@ import { CreditSource, Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
+import { searchId } from "@/schemas/common/id";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 const CreditSourceSchema = z.nativeEnum(CreditSource);
 
@@ -41,6 +46,31 @@ const GetQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
+
+/** A credit matches a search on its whole id, its user's whole id, or the user's email, name or referral code. */
+function creditSearchWhere(q: string): Prisma.ReferralCreditWhereInput {
+  const qId = searchId(q);
+  return {
+    OR: [
+      ...(qId ? [{ id: qId }] : []),
+      ...(qId ? [{ userId: qId }] : []),
+      { user: { email: { contains: q, mode: "insensitive" } } },
+      { user: { name: { contains: q, mode: "insensitive" } } },
+      {
+        user: {
+          referralCode: {
+            is: {
+              OR: [
+                { code: { contains: q, mode: "insensitive" } },
+                { customCode: { contains: q, mode: "insensitive" } },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  };
+}
 
 export async function GET(req: NextRequest) {
   const auth = await requireBackofficeSurface("referrals.read");
@@ -76,26 +106,7 @@ export async function GET(req: NextRequest) {
     andConditions.push({ source });
   }
   if (q) {
-    andConditions.push({
-      OR: [
-        { id: { contains: q, mode: "insensitive" } },
-        { userId: { contains: q, mode: "insensitive" } },
-        { user: { email: { contains: q, mode: "insensitive" } } },
-        { user: { name: { contains: q, mode: "insensitive" } } },
-        {
-          user: {
-            referralCode: {
-              is: {
-                OR: [
-                  { code: { contains: q, mode: "insensitive" } },
-                  { customCode: { contains: q, mode: "insensitive" } },
-                ],
-              },
-            },
-          },
-        },
-      ],
-    });
+    andConditions.push(creditSearchWhere(q));
   }
 
   const now = new Date();
@@ -165,7 +176,7 @@ export async function GET(req: NextRequest) {
   ]);
 
   return NextResponse.json({
-    data: credits,
+    data: credits.map(withSettlementCurrency),
     total,
     page,
     limit,
@@ -194,7 +205,6 @@ function matchesIdempotentCreditReplay(
   existing: {
     userId: string;
     amountPaise: number | bigint;
-    currency: string;
     source: string;
     expiresAt?: Date | string | null;
     reason?: string | null;
@@ -202,7 +212,6 @@ function matchesIdempotentCreditReplay(
   userId: string,
   body: {
     amountPaise: number;
-    currency: string;
     source: string;
     expiresAt?: string | null;
     reason: string;
@@ -217,7 +226,6 @@ function matchesIdempotentCreditReplay(
   return (
     existing.userId === userId &&
     Number(existing.amountPaise) === body.amountPaise &&
-    existing.currency === body.currency &&
     existing.source === body.source &&
     existingExpiryMs === requestedExpiryMs &&
     (existing.reason ?? "") === body.reason
@@ -267,11 +275,14 @@ export const POST = withOpsAction(
           return {
             target: { kind: "ReferralCredit", id: existing.id },
             status: 200,
-            response: { credit: existing, replayed: true },
+            response: {
+              credit: withSettlementCurrency(existing),
+              replayed: true,
+            },
             after: {
               userId: existing.userId,
               amountPaise: Number(existing.amountPaise),
-              currency: existing.currency,
+              currency: SETTLEMENT_CURRENCY,
               source: existing.source,
               expiresAt: existing.expiresAt?.toISOString() ?? null,
               idempotencyKey,
@@ -306,7 +317,6 @@ export const POST = withOpsAction(
             amountPaise: body.amountPaise,
             usedAmountPaise: 0,
             remainingAmountPaise: body.amountPaise,
-            currency: body.currency,
             source: body.source,
             expiresAt: expiresAtDate,
             idempotencyKey,
@@ -349,11 +359,14 @@ export const POST = withOpsAction(
             return {
               target: { kind: "ReferralCredit", id: raced.id },
               status: 200,
-              response: { credit: raced, replayed: true },
+              response: {
+                credit: withSettlementCurrency(raced),
+                replayed: true,
+              },
               after: {
                 userId: raced.userId,
                 amountPaise: Number(raced.amountPaise),
-                currency: raced.currency,
+                currency: SETTLEMENT_CURRENCY,
                 source: raced.source,
                 expiresAt: raced.expiresAt?.toISOString() ?? null,
                 idempotencyKey,
@@ -391,11 +404,11 @@ export const POST = withOpsAction(
       return {
         target: { kind: "ReferralCredit", id: credit.id },
         status: 201,
-        response: { credit },
+        response: { credit: withSettlementCurrency(credit) },
         after: {
           userId: user.id,
           amountPaise: body.amountPaise,
-          currency: credit.currency,
+          currency: SETTLEMENT_CURRENCY,
           source: credit.source,
           idempotencyKey,
         },

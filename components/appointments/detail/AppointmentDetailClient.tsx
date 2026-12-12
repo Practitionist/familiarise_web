@@ -134,6 +134,7 @@ import {
 import { cn } from "@/utils/tailwind";
 import { SeatTrailNote } from "./SeatTrailNote";
 import { useAppointmentDetailQuery } from "./use-appointment-detail-query";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const PARTICIPANTS_PREVIEW = 5;
 
@@ -204,7 +205,6 @@ function Section({
 
 type MoneyRow = PaymentDisplayLike & {
   amountPaise: number | string;
-  currency: string | null;
   createdAt: string | Date;
 };
 
@@ -217,10 +217,7 @@ function MoneyLine({ payment }: { payment: MoneyRow }) {
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-muted px-3 py-2 text-sm">
       <CreditCard className="h-3.5 w-3.5 text-muted-foreground" />
       <span className="font-medium text-foreground tabular-nums">
-        {formatCurrencyAmount(
-          Number(payment.amountPaise),
-          payment.currency ?? "INR",
-        )}
+        {formatCurrencyAmount(Number(payment.amountPaise), SETTLEMENT_CURRENCY)}
       </span>
       <StatusBadge
         {...paymentStatusBadge(paymentDisplayStatus(payment))}
@@ -402,7 +399,7 @@ export function AppointmentDetailClient({
   const classActions = useClassSessionActions({
     appointmentId,
     classId: detail?.appointment.classId ?? null,
-    consultantProfileId: mapped?.vm.consultantProfileId ?? null,
+    expertProfileId: mapped?.vm.expertProfileId ?? null,
     sessions: detail?.appointment.class ? detail.appointment.occurrences : [],
     role,
     // A seat's unit depends on when it was bought; the copy says "one
@@ -413,16 +410,16 @@ export function AppointmentDetailClient({
   const returnActions = useSubscriptionReturnActions({
     appointmentId,
     sessions: detail?.appointment.occurrences ?? [],
-    sessionsReturned: detail?.appointment.subscription?.sessionsReturned ?? 0,
+    sessionsReturned: detail?.appointment.mentorship?.sessionsReturned ?? 0,
     rescheduleOpen: !!detail?.appointment.rescheduleRequests?.[0],
     onChanged: refreshDetail,
     enabled:
       role === "consultee" &&
-      detail?.appointment.subscription?.status === "APPROVED",
+      detail?.appointment.mentorship?.status === "APPROVED",
   });
 
   const moveControl = useRescheduleAnswer(appointmentId, role);
-  const payments = detail?.appointment.payment ?? [];
+  const payments = detail?.appointment.payments ?? [];
   // #1527 — one request page, two doors: "Get help" opens on the intent
   // options, "Problem with this charge" already on PAYMENT_STATUS.
   const supportHref = `${supportRequestsBase}/${caseKeyOf({ kind: "booking", id: appointmentId })}`;
@@ -484,7 +481,7 @@ export function AppointmentDetailClient({
     vm.bucket !== "past" &&
     (role === "consultee" ||
       !consultantId ||
-      vm.consultantProfileId === consultantId);
+      vm.expertProfileId === consultantId);
   const action = adapter.primaryAction(vm);
   const orgName =
     detail.appointment.organization?.name ??
@@ -519,7 +516,7 @@ export function AppointmentDetailClient({
       names,
       sponsorOrgName: paidRow ? sponsorOf(paidRow) : orgName,
     }),
-    role === "consultant" ? "CONSULTANT" : "CONSULTEE",
+    role === "consultant" ? "EXPERT" : "LEARNER",
     // Every deadline and time on the page reads in the viewer's profile zone.
     {
       joinWindowMs,
@@ -562,7 +559,7 @@ export function AppointmentDetailClient({
   // total. SonarCloud (PR #1767) flagged the inline nested ternary this
   // replaced.
   const usesSessionProgress =
-    (vm.kind === "SUBSCRIPTION" || vm.kind === "CLASS") &&
+    (vm.kind === "MENTORSHIP" || vm.kind === "CLASS") &&
     !!presentation.sessionProgress;
   const groupCountLine = usesSessionProgress
     ? presentation.sessionProgress
@@ -574,10 +571,10 @@ export function AppointmentDetailClient({
   // The consultant's answer to a request, through the Requests page's own
   // mutations (request-decision.ts); no times → the allocator sets them.
   const request =
-    detail.appointment.consultation ?? detail.appointment.subscription;
+    detail.appointment.consultation ?? detail.appointment.mentorship;
   const requestKind = detail.appointment.consultation
     ? AppointmentsType.CONSULTATION
-    : AppointmentsType.SUBSCRIPTION;
+    : AppointmentsType.MENTORSHIP;
   const decision =
     role === "consultant" && request && consultantId
       ? {
@@ -592,7 +589,7 @@ export function AppointmentDetailClient({
             request.bookingSource === "REQUEST_SUBMITTED" &&
             heldCount > 0 &&
             !detail.appointment.occurrences.some(isReleasedForReschedule),
-          allocateHref: `/dashboard/consultant/${consultantId}/requests/${request.id}/allocate?type=${requestKind.toLowerCase()}`,
+          allocateHref: `/dashboard/consultant/${consultantId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "subscription"}`,
           requestsHref: `/dashboard/consultant/${consultantId}/requests`,
           onDecided: () => {
             void queryClient.invalidateQueries({
@@ -605,7 +602,7 @@ export function AppointmentDetailClient({
   const participants = Array.from(
     new Map(
       detail.appointment.participants
-        .filter((seat) => seat.role === "CONSULTEE")
+        .filter((seat) => seat.role === "LEARNER")
         .map((seat) => [seat.user.id, seat.user]),
     ).values(),
   );
@@ -629,14 +626,7 @@ export function AppointmentDetailClient({
   if (operatorView) resourcesWithheld = "operator";
   else if (detail.appointment.deletedAt) resourcesWithheld = "closed";
   const seatPayments = seatPaymentsByUser(payments);
-  // The plan's settlement currency names the total, not whichever row came
-  // first.
-  const seatSummary = summarizeSeatPayments(
-    seatPayments,
-    detail.appointment.webinar?.webinarPlan?.priceCurrency ??
-      detail.appointment.class?.classPlan?.priceCurrency ??
-      "INR",
-  );
+  const seatSummary = summarizeSeatPayments(seatPayments);
   // #1163 — the read narrows to open statuses and takes one, so [0] is THE
   // live proposal; the card is the answer surface "Awaiting schedule
   // confirmation" never offered.
@@ -645,18 +635,16 @@ export function AppointmentDetailClient({
   // Which side of a 1:1 the viewer is a party to; an operator is neither.
   const requesterUserId =
     detail.appointment.consultation?.requestedBy?.userId ??
-    detail.appointment.subscription?.requestedBy?.userId ??
-    detail.appointment.trial?.consulteeProfile?.userId;
+    detail.appointment.mentorship?.requestedBy?.userId ??
+    detail.appointment.trial?.learnerProfile?.userId;
   const hostUserId =
-    detail.appointment.consultation?.consultationPlan?.consultantProfile
-      ?.userId ??
-    detail.appointment.subscription?.subscriptionPlan?.consultantProfile
-      ?.userId ??
-    detail.appointment.trial?.consultantProfile?.userId ??
-    detail.appointment.trial?.subscriptionPlan?.consultantProfile?.userId;
+    detail.appointment.consultation?.consultationPlan?.expertProfile?.userId ??
+    detail.appointment.mentorship?.mentorshipPlan?.expertProfile?.userId ??
+    detail.appointment.trial?.expertProfile?.userId ??
+    detail.appointment.trial?.mentorshipPlan?.expertProfile?.userId;
   let viewerSide: RescheduleSide | null = null;
-  if (viewerId && viewerId === requesterUserId) viewerSide = "CONSULTEE";
-  else if (viewerId && viewerId === hostUserId) viewerSide = "CONSULTANT";
+  if (viewerId && viewerId === requesterUserId) viewerSide = "LEARNER";
+  else if (viewerId && viewerId === hostUserId) viewerSide = "EXPERT";
   const moveAnswers = openProposal
     ? rescheduleAnswersFor({
         viewerId,
@@ -773,11 +761,11 @@ export function AppointmentDetailClient({
     }>;
     if (isGroup) {
       return role === "consultee"
-        ? (seats.find((s) => s.role === "CONSULTANT")?.user.timezone ?? null)
+        ? (seats.find((s) => s.role === "EXPERT")?.user.timezone ?? null)
         : null;
     }
     const other = seats.filter((s) =>
-      role === "consultee" ? s.role === "CONSULTANT" : s.role === "CONSULTEE",
+      role === "consultee" ? s.role === "EXPERT" : s.role === "LEARNER",
     );
     return other.length === 1 ? (other[0].user.timezone ?? null) : null;
   })();
@@ -854,8 +842,8 @@ export function AppointmentDetailClient({
   };
   // The plan's weekly count, so the schedule can call out a short week.
   const sessionsPerWeek =
-    detail.appointment.subscription?.sessionsPerWeek ??
-    detail.appointment.subscription?.subscriptionPlan?.sessionsPerWeek ??
+    detail.appointment.mentorship?.sessionsPerWeek ??
+    detail.appointment.mentorship?.mentorshipPlan?.sessionsPerWeek ??
     detail.appointment.class?.classPlan?.sessionsPerWeek ??
     null;
   // Move every session 24 h or more away to a new weekly pattern.
@@ -864,11 +852,11 @@ export function AppointmentDetailClient({
     classControls &&
     vm.kind === "CLASS" &&
     detail.appointment.class &&
-    vm.consultantProfileId ? (
+    vm.expertProfileId ? (
       <ClassSeriesRetimeButton
         appointmentId={appointmentId}
         classId={detail.appointment.class.id}
-        consultantProfileId={vm.consultantProfileId}
+        expertProfileId={vm.expertProfileId}
         schedulingTimezone={detail.appointment.class.schedulingTimezone}
         sessionsPerWeek={
           detail.appointment.class.classPlan?.sessionsPerWeek ?? 1
@@ -1091,7 +1079,6 @@ export function AppointmentDetailClient({
     ["Awaiting payment", seatSummary.pending],
     ["Lapsed", seatSummary.lapsed],
     ["Refunded", seatSummary.refunded],
-    ["In another currency", seatSummary.otherCurrency],
   ];
   const creditNotes = paidRow?.consumerInvoice?.creditNotes ?? [];
   const ownCoPays = payments
@@ -1200,7 +1187,7 @@ export function AppointmentDetailClient({
                       Paid with{" "}
                       {formatFundingBreakdown(
                         paidBreakdown,
-                        paidRow.currency ?? "INR",
+                        SETTLEMENT_CURRENCY,
                       )}
                     </p>
                   )}

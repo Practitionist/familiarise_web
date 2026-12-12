@@ -14,7 +14,7 @@ jest.mock("../../lib/rate-limit", () => ({
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { subscriptionPlan: { findUnique: jest.fn() } },
+  default: { mentorshipPlan: { findUnique: jest.fn() } },
 }));
 const mockPlanBuyBlockedFor = jest.fn(async () => false);
 jest.mock("../../lib/booking/plan-demand", () => ({
@@ -33,7 +33,7 @@ import { assessExpertFeasibility } from "@/lib/booking/feasibility";
 import { GET } from "@/app/api/plans/subscriptions/[subscriptionPlanId]/feasibility/route";
 
 const db = prisma as unknown as {
-  subscriptionPlan: { findUnique: jest.Mock };
+  mentorshipPlan: { findUnique: jest.Mock };
 };
 
 const read = (qs = "") =>
@@ -54,15 +54,15 @@ beforeEach(() => {
   jest.clearAllMocks();
   (getSession as jest.Mock).mockResolvedValue({ user: { id: "buyer" } });
   // The route's select: a published public plan of a verified expert.
-  db.subscriptionPlan.findUnique.mockResolvedValue({
+  db.mentorshipPlan.findUnique.mockResolvedValue({
     status: "PUBLISHED",
     visibility: "PUBLIC",
     organizationId: null,
     archivedAt: null,
-    consultantProfileId: "profile-1",
+    expertProfileId: "profile-1",
     sessionsPerWeek: 3,
     sessionDurationInHours: 1,
-    consultantProfile: {
+    expertProfile: {
       verificationStatus: "VERIFIED",
       deletedAt: null,
       user: { timezone: "Asia/Kolkata" },
@@ -97,7 +97,7 @@ it("tells the buyer about thin weeks, counting today's bookings", async () => {
   expect(assessExpertFeasibility).toHaveBeenCalledWith(
     expect.anything(),
     expect.objectContaining({
-      consultantProfileId: "profile-1",
+      expertProfileId: "profile-1",
       zone: "Asia/Kolkata",
       sessionMinutes: 60,
       perDayCap: 1,

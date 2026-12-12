@@ -137,7 +137,7 @@ describe("Open is a plain new-tab link to the viewer", () => {
           id: "doc-1",
           rootDocumentId: null,
           versionNo: 1,
-          uploadedByRole: "CONSULTEE",
+          uploadedByRole: "LEARNER",
           reviewStatus: "NEEDS_REVISION",
         },
         {
@@ -145,11 +145,11 @@ describe("Open is a plain new-tab link to the viewer", () => {
           id: "doc-2",
           rootDocumentId: "doc-1",
           versionNo: 2,
-          uploadedByRole: "CONSULTANT",
+          uploadedByRole: "EXPERT",
           reviewStatus: "APPROVED",
         },
       ],
-      { viewerRole: "learner", writable: true },
+      { viewerRole: "learner", writable: true, withdrawable: true },
     );
 
     await render(

@@ -27,7 +27,7 @@
  *     INVOICE_ACCRUAL negative sibling leg or clawback, LICENSE program
  *     restore, CARD/REFERRAL_CREDIT no-op).
  *   - BookingUtilization reversal via `reverseBookingUtilization`.
- *   - ConsultantEarnings.refundedShareAmount += proportional.
+ *   - ConsultantEarnings.refundedSharePaise += proportional.
  *   - OrganizationEarnings.refundedAmountPaise += proportional;
  *     OrganizationPayout clawback when already COMPLETED.
  *   - OrgAuditLog row in PAYOUT category.
@@ -53,7 +53,7 @@ import {
   PaymentStatus,
   Prisma,
   RefundStatus,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import {
   attemptTrigger,
@@ -105,7 +105,6 @@ import {
 import {
   seatIntentOf,
   settleRefundSeatTx,
-  storedSeatDecision,
   storedSeatIntent,
   type SeatDecision,
 } from "./refund-seat";
@@ -157,14 +156,18 @@ import {
   type OwedMarkerInput,
   type RefundOwedMarker,
 } from "./refund-owed";
-import { type HandSettledOwed } from "./owed-refund-failure";
 import { paysTopUpsTx } from "./top-up-attribution";
-import type { PaidTopUp } from "./top-up-record";
+import {
+  refundMetadataObject,
+  type HandSettledOwed,
+  type PaidTopUp,
+} from "@/schemas/refund-metadata";
 
 import {
   applyCappedEarningReversal,
   applyCappedOrgEarningReversal,
 } from "@/lib/payments/payouts/earning-reversal-cas";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // ============================================================================
 // Public types
@@ -261,6 +264,7 @@ export async function findDedupedRefund(
       amountPaise: true,
       status: true,
       metadata: true,
+      endsSeat: true,
     },
   });
   if (!row) return null;
@@ -275,7 +279,7 @@ export async function findDedupedRefund(
     return null;
   }
   assertRefundReplayMatches(row, request);
-  const endsSeat = storedSeatDecision(row.metadata);
+  const endsSeat = row.endsSeat ?? undefined;
   const legacySeat =
     row.status === RefundStatus.SUCCEEDED &&
     endsSeat === undefined &&
@@ -458,7 +462,6 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       id: true,
       userId: true,
       amountPaise: true,
-      currency: true,
       paymentStatus: true,
       paymentGateway: true,
       paymentIntent: true,
@@ -668,9 +671,9 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             data: {
               paymentId: input.paymentId,
               amountPaise: requested,
-              currency: payment.currency,
               reason: input.reason,
               status: RefundStatus.PENDING,
+              // Random v4, not newId(): a unique placeholder for the gateway reference.
               refundId: `pending_${globalThis.crypto.randomUUID()}`,
               dedupeKey: input.dedupeKey ?? null,
               ...(input.supportRecommendationId
@@ -714,7 +717,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
     // plus one queue per distinct staff profile — the same shape as
     // support-ticket opsRecipients.
     const ops = await prisma.user.findMany({
-      where: { role: { in: [UserRole.ADMIN, UserRole.STAFF] } },
+      where: { role: { in: [PlatformRole.ADMIN, PlatformRole.STAFF] } },
       select: { id: true, role: true },
     });
     const byQueue = new Map<string, string[]>();
@@ -723,7 +726,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       // refunds tab lives in the Money hub (the old refunds page 308s
       // there). Both roles hold refunds.read, so no one is skipped.
       const queue =
-        o.role === UserRole.ADMIN
+        o.role === PlatformRole.ADMIN
           ? "/dashboard/admin/money/refunds"
           : "/dashboard/staff/money/refunds";
       const bucket = byQueue.get(queue);
@@ -737,7 +740,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
           // A refund inherits the org-ness of the payment it reverses.
           ...notificationScope(payment.organizationId),
           amount: requested,
-          currency: payment.currency,
+          currency: SETTLEMENT_CURRENCY,
           ...(input.reason ? { reason: input.reason } : {}),
           dashboardUrl: `${getAppUrl()}${queue}`,
         },
@@ -902,12 +905,8 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
           ...(gateway.metadata
             ? {
                 metadata: {
-                  ...(reserved.metadata &&
-                  typeof reserved.metadata === "object" &&
-                  !Array.isArray(reserved.metadata)
-                    ? reserved.metadata
-                    : {}),
-                  ...(gateway.metadata as Record<string, unknown>),
+                  ...refundMetadataObject(reserved.metadata),
+                  ...refundMetadataObject(gateway.metadata),
                 } as Prisma.InputJsonValue,
               }
             : {}),
@@ -968,12 +967,8 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
           where: { id: reserved.id, status: RefundStatus.PENDING },
           data: {
             metadata: {
-              ...(reserved.metadata &&
-              typeof reserved.metadata === "object" &&
-              !Array.isArray(reserved.metadata)
-                ? reserved.metadata
-                : {}),
-              ...(gateway.metadata as Record<string, unknown>),
+              ...refundMetadataObject(reserved.metadata),
+              ...refundMetadataObject(gateway.metadata),
             } as Prisma.InputJsonValue,
           },
         })
@@ -1023,7 +1018,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
         userId: payment.userId,
         paymentId: payment.id,
         amountPaise: requested,
-        currency: payment.currency,
+        currency: SETTLEMENT_CURRENCY,
         required: refundNoticeKind(cause) !== null,
       }
     : null;
@@ -1096,7 +1091,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
                 {
                   ...notificationScope(payment.organizationId),
                   amount: requested,
-                  currency: payment.currency,
+                  currency: SETTLEMENT_CURRENCY,
                   ...(input.customerReason
                     ? { reason: input.customerReason }
                     : {}),
@@ -1112,7 +1107,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             }
             if (
               typeof tx.user?.findMany === "function" &&
-              typeof tx.failedEmail?.create === "function"
+              typeof tx.emailOutbox?.create === "function"
             ) {
               stagedEmails = await stageRefundProcessedEmail(
                 tx,
@@ -1264,8 +1259,8 @@ export async function applyRefundCascade(
           payout: {
             select: {
               status: true,
-              amount: true,
-              tdsDeducted: true,
+              amountPaise: true,
+              tdsAmountPaise: true,
               clawbackInitiatedAt: true,
             },
           },
@@ -1275,7 +1270,7 @@ export async function applyRefundCascade(
       bookingUtilization: true,
       appointment: {
         select: {
-          subscription: { select: { status: true } },
+          mentorship: { select: { status: true } },
           trial: { select: { status: true } },
         },
       },
@@ -1609,17 +1604,14 @@ export async function applyRefundCascade(
     allocateCycleClawback(
       trancheRows,
       shareReversal(
-        trancheRows.reduce((s, e) => s + e.consultantSharePaise, 0),
-        trancheRows.reduce((s, e) => s + e.refundedShareAmount, 0),
+        trancheRows.reduce((s, e) => s + e.expertSharePaise, 0),
+        trancheRows.reduce((s, e) => s + e.refundedSharePaise, 0),
       ),
     ).map((a) => [a.id, a.absorbPaise] as const),
   );
   const reversalOf = (earnings: (typeof payment.earnings)[number]): number =>
     typeof earnings.cycleOrdinal !== "number"
-      ? shareReversal(
-          earnings.consultantSharePaise,
-          earnings.refundedShareAmount,
-        )
+      ? shareReversal(earnings.expertSharePaise, earnings.refundedSharePaise)
       : (trancheAbsorb.get(earnings.id) ?? 0);
 
   let consultantEarningsReversed = 0;
@@ -1635,7 +1627,7 @@ export async function applyRefundCascade(
     // #785 — cap at the share (mirrors the credit-note Math.min + earnings-service):
     // a second reversal (e.g. app refund THEN a lost-dispute chargeback creates a
     // new Refund → new cascadedAt → Step 6 re-runs) would otherwise inflate
-    // refundedShareAmount past consultantSharePaise and corrupt readyAmount/over-refund math.
+    // refundedSharePaise past consultantSharePaise and corrupt readyAmount/over-refund math.
     // #CASC — the cap and status predicate live in the WHERE
     // (applyCappedEarningReversal), which also asserts the transition.
     const reversal = await applyCappedEarningReversal(
@@ -1651,7 +1643,7 @@ export async function applyRefundCascade(
       console.warn(
         `Earnings ${earnings.id}: refund cascade CAS lost, ` +
           `${reversal.reversedPaise} paise applied of ${shareReversal} ` +
-          `(${reversal.refundedShareAmount}/${earnings.consultantSharePaise}).`,
+          `(${reversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
       );
     }
     if (reversal.reversedPaise > 0) consultantEarningsReversed++;
@@ -1668,7 +1660,7 @@ export async function applyRefundCascade(
     if (earnings.payoutId && reversal.reversedPaise > 0) {
       await recordTdsReversal(tx, {
         payoutId: earnings.payoutId,
-        consultantProfileId: earnings.consultantProfileId,
+        expertProfileId: earnings.expertProfileId,
         earningsId: earnings.id,
         refundAmountPaise: input.amountPaise,
         paymentAmountPaise: payment.amountPaise,
@@ -1700,7 +1692,7 @@ export async function applyRefundCascade(
             paymentId: payment.id,
             refundId: input.refundId,
             consultantPayoutId,
-            consultantProfileId: claw.consultantProfileId,
+            consultantProfileId: claw.expertProfileId,
             clawbackPaise: claw.netAmountPaise,
           },
         });
@@ -1725,7 +1717,7 @@ export async function applyRefundCascade(
     // #776 — `refundedAmountPaise` tracks the ORG-SHARE portion only. The
     // org-payout readyAmount nets it against `orgSharePaise`
     // (org-payout-service.ts), and the consultant slice is tracked separately on
-    // `ConsultantEarnings.refundedShareAmount`. Incrementing by org+consultant
+    // `ConsultantEarnings.refundedSharePaise`. Incrementing by org+consultant
     // here double-counts the consultant slice and under-pays the org (or drives
     // readyAmount negative, blocking the whole batch) — and it diverged from the
     // gateway-refund path (`refundEarnings`), which already reverses org-share
@@ -2072,7 +2064,7 @@ export async function applyRefundCascade(
           });
         }
       }
-      // #812 — debit each collaborator's own CONSULTANT_PAYABLE by its reversed
+      // #812 — debit each collaborator's own EXPERT_PAYABLE by its reversed
       // share, mirroring the per-collaborator credits the booking journal posts
       // (earnings-service.ts). The old code summed every share into consRev and
       // debited it all to the OWNER's account, which balanced the transaction but
@@ -2085,8 +2077,8 @@ export async function applyRefundCascade(
         if (earningRev > 0) {
           debits.push({
             account: {
-              kind: "CONSULTANT_PAYABLE",
-              consultantProfileId: earning.consultantProfileId,
+              kind: "EXPERT_PAYABLE",
+              expertProfileId: earning.expertProfileId,
             },
             direction: "DEBIT",
             amountPaise: earningRev,
@@ -2180,7 +2172,7 @@ export async function applyRefundCascade(
     throw err;
   }
 
-  if (payment.appointment?.subscription?.status === "CANCELLED") {
+  if (payment.appointment?.mentorship?.status === "CANCELLED") {
     await stampTranchesOnCancel(tx, {
       paymentId: payment.id,
       now: new Date(),
@@ -2207,41 +2199,103 @@ export async function applyRefundCascade(
 
 export type OrgCreditNoteMintResult = {
   creditNoteId: string | null;
+  /** The note's total; absent when there is no note. */
+  totalPaise?: number;
   /** #1582 C-P0-01 — set when the cumulative cap refused a further note. */
   outcome?: "FULLY_CREDITED";
 };
 
-/**
- * #1582 C-P0-01 — how much of an org invoice is still creditable once every
- * note already issued against it is summed, mirroring the consumer minter.
- * Aggregations bypass the money extension, hence `sumPaise`.
- */
+/** What credit notes may still reverse of a supply or an invoice: the gross, and the tax inside it. */
+interface CreditRoom {
+  grossPaise: number;
+  taxPaise: number;
+}
+
+/** What is left of `billed` after the notes `where` selects. Aggregations bypass the money extension, hence `sumPaise`. */
+async function roomAfterNotes(
+  tx: Tx,
+  billed: CreditRoom,
+  where: Prisma.CreditNoteWhereInput,
+): Promise<CreditRoom> {
+  const notes = await tx.creditNote.aggregate({
+    where,
+    _sum: { totalPaise: true, subtotalPaise: true, unreversedTaxPaise: true },
+  });
+  const totalPaise = sumPaise(notes._sum.totalPaise);
+  const unreversedTaxPaise = sumPaise(notes._sum.unreversedTaxPaise);
+  const taxPaise =
+    totalPaise - sumPaise(notes._sum.subtotalPaise) + unreversedTaxPaise;
+  return {
+    grossPaise: billed.grossPaise - totalPaise - unreversedTaxPaise,
+    taxPaise: Math.max(0, billed.taxPaise - taxPaise),
+  };
+}
+
+/** Locks the invoice and reads what its credit notes leave of it, mirroring the consumer minter's cap. */
+async function invoiceCreditRoom(
+  tx: Tx,
+  invoice: { id: string; totalPaise: number; subtotalPaise: number },
+): Promise<CreditRoom> {
+  await tx.$executeRaw`SELECT id FROM "OrganizationInvoice" WHERE id = ${invoice.id} FOR UPDATE`;
+  return roomAfterNotes(
+    tx,
+    {
+      grossPaise: invoice.totalPaise,
+      taxPaise: invoice.totalPaise - invoice.subtotalPaise,
+    },
+    { invoiceId: invoice.id },
+  );
+}
+
+/** How much of an org invoice is still creditable once every note already issued against it is summed. */
 export async function remainingOrgInvoiceCreditPaise(
   tx: Tx,
   invoice: { id: string; totalPaise: number; subtotalPaise: number },
 ): Promise<number> {
-  await tx.$executeRaw`SELECT id FROM "OrganizationInvoice" WHERE id = ${invoice.id} FOR UPDATE`;
-  const taxNotes = await tx.creditNote.aggregate({
-    where: { invoiceId: invoice.id, isCommercial: false },
-    _sum: { totalPaise: true },
+  return (await invoiceCreditRoom(tx, invoice)).grossPaise;
+}
+
+/**
+ * What a note crediting one booking may reverse: what its own line leaves, at the
+ * line's own tax, and never more than the invoice leaves. A line with no tax of
+ * its own sits on an invoice of one rate, where the invoice's room is the answer.
+ */
+async function bookingCreditRoom(
+  tx: Tx,
+  invoice: { id: string; totalPaise: number; subtotalPaise: number },
+  paymentId: string,
+): Promise<CreditRoom> {
+  const left = await invoiceCreditRoom(tx, invoice);
+  const line = await tx.invoiceLineItem.findFirst({
+    where: { invoiceId: invoice.id, paymentId },
+    select: { quantity: true, unitPricePaise: true, taxPaise: true },
   });
-  const commercialNotes = await tx.creditNote.aggregate({
-    where: { invoiceId: invoice.id, isCommercial: true },
-    _sum: { subtotalPaise: true },
-  });
-  // A commercial note carries no tax, so it consumes its value grossed up at the invoice's rate.
-  const commercialGross =
-    invoice.subtotalPaise > 0
-      ? prorate(
-          sumPaise(commercialNotes._sum.subtotalPaise),
-          invoice.totalPaise,
-          invoice.subtotalPaise,
-          "round",
-        )
-      : 0;
-  return (
-    invoice.totalPaise - sumPaise(taxNotes._sum.totalPaise) - commercialGross
+  if (!line || line.taxPaise === null) return left;
+  const supply = await roomAfterNotes(
+    tx,
+    {
+      grossPaise: line.quantity * line.unitPricePaise + line.taxPaise,
+      taxPaise: line.taxPaise,
+    },
+    {
+      invoiceId: invoice.id,
+      OR: [
+        { refund: { paymentId } },
+        { dispute: { paymentId } },
+        { overageEvent: { payment: { parentPaymentId: paymentId } } },
+      ],
+    },
   );
+  if (supply.grossPaise <= left.grossPaise) {
+    return { ...supply, taxPaise: Math.min(supply.taxPaise, left.taxPaise) };
+  }
+  return {
+    grossPaise: left.grossPaise,
+    taxPaise: Math.min(
+      prorate(left.grossPaise, supply.taxPaise, supply.grossPaise, "round"),
+      left.taxPaise,
+    ),
+  };
 }
 
 /** Records the refused over-credit for ops; no money moved, so it is expected. */
@@ -2319,7 +2373,6 @@ export async function mintRefundCreditNote(
     select: {
       id: true,
       amountPaise: true,
-      taxAmountPaise: true,
       createdAt: true,
       organizationId: true,
       billableToOrgInvoiceId: true,
@@ -2388,38 +2441,25 @@ export async function mintRefundCreditNote(
     return { creditNoteId: null };
   }
 
-  // The accrual legs are tax-inclusive (they sum to Payment.amountPaise), so the
-  // reversed slice carries the payment's own tax share.
-  const taxShare = (paise: number): number =>
-    prorate(paise, payment.taxAmountPaise ?? 0, payment.amountPaise, "round");
-  let cnTotal = invoicedReverse;
-  let cnTax = taxShare(cnTotal);
-  let cnSubtotal = cnTotal - cnTax;
-
-  // #1582 C-P0-01 — the cap is cumulative across every note on this invoice,
-  // not per note, mirroring the consumer minter: two partial refunds plus a
-  // LOST dispute must never reverse more than the invoice.
-  const remaining = await remainingOrgInvoiceCreditPaise(tx, invoice);
-  if (remaining <= 0) {
+  // Two partial refunds and a LOST dispute never reverse more than the booking was billed.
+  const room = await bookingCreditRoom(tx, invoice, payment.id);
+  if (room.grossPaise <= 0) {
     await reportOrgCreditNoteFullyCredited(tx, {
       organizationId: org.id,
       invoiceId: invoice.id,
-      requestedPaise: cnTotal,
+      requestedPaise: invoicedReverse,
       refundId: params.refundId,
       disputeId: params.disputeId,
     });
     return { creditNoteId: null, outcome: "FULLY_CREDITED" };
   }
-  if (cnTotal > remaining) {
-    cnTotal = remaining;
-    cnTax = taxShare(cnTotal);
-    cnSubtotal = cnTotal - cnTax;
-  }
+  const grossPaise = Math.min(invoicedReverse, room.grossPaise);
+  const taxPaise = prorate(grossPaise, room.taxPaise, room.grossPaise, "round");
+  const cnSubtotal = grossPaise - taxPaise;
   const commercial = isPastGstCreditNoteCutoff(invoice.issuedAt, params.now);
-  if (commercial) {
-    cnTax = 0;
-    cnTotal = cnSubtotal;
-  }
+  const cnTax = commercial ? 0 : taxPaise;
+  const cnTotal = cnSubtotal + cnTax;
+  const unreversedTaxPaise = taxPaise - cnTax;
   const interState = invoice.igstPaise > 0;
   const cnIgst = interState ? cnTax : 0;
   const cnSgst = interState ? 0 : Math.floor(cnTax / 2);
@@ -2447,6 +2487,7 @@ export async function mintRefundCreditNote(
       cgstPaise: cnCgst,
       sgstPaise: cnSgst,
       totalPaise: cnTotal,
+      unreversedTaxPaise,
       status: "ISSUED",
       issuedAt: new Date(),
       // #738-B — chargeback-minted notes link the dispute for the audit trail.
@@ -2457,77 +2498,9 @@ export async function mintRefundCreditNote(
   // Retain the order until gateway inspection; its capture webhook may be missing.
   await restorePurchaseOrderForCredit(tx, {
     invoice,
-    credit: {
-      totalPaise: cnTotal,
-      subtotalPaise: cnSubtotal,
-      isCommercial: commercial,
-    },
+    freedPaise: cnTotal + unreversedTaxPaise,
   });
-  return { creditNoteId: cn.id };
-}
-
-async function computeCreditNoteAmounts(
-  tx: Tx,
-  invoice: {
-    id: string;
-    subtotalPaise: number | null;
-    totalPaise: number;
-    igstPaise: number;
-    cgstPaise: number;
-    sgstPaise: number;
-  },
-  remaining: number,
-  amountPaise: number,
-  exactSubtotalPaise?: number,
-): Promise<{
-  cnSubtotal: number;
-  cnIgst: number;
-  cnCgst: number;
-  cnSgst: number;
-  cnTotal: number;
-} | null> {
-  const invoiceTax = invoice.igstPaise + invoice.cgstPaise + invoice.sgstPaise;
-  const invoiceSubtotal =
-    invoice.subtotalPaise ?? Math.max(0, invoice.totalPaise - invoiceTax);
-  let cnSubtotal: number;
-  let cnTax: number;
-  let cnTotal: number;
-
-  if (exactSubtotalPaise !== undefined) {
-    // #1900: Compute credit note tax directly from exactSubtotalPaise to avoid
-    // 1-paisa rounding drift on cnSubtotal vs the overage ledger reversal.
-    const issuedSub = await tx.creditNote.aggregate({
-      where: { invoiceId: invoice.id },
-      _sum: { subtotalPaise: true },
-    });
-    const remainingSubtotalPaise = Math.max(
-      0,
-      invoiceSubtotal - sumPaise(issuedSub?._sum?.subtotalPaise),
-    );
-    cnSubtotal = Math.min(exactSubtotalPaise, remainingSubtotalPaise);
-    if (cnSubtotal <= 0) return null;
-    cnTax =
-      invoiceSubtotal > 0
-        ? prorate(cnSubtotal, invoiceTax, invoiceSubtotal, "round")
-        : 0;
-    cnTotal = cnSubtotal + cnTax;
-    if (cnTotal > remaining) {
-      cnTotal = remaining;
-      cnTax = prorate(cnTotal, invoiceTax, invoice.totalPaise, "round");
-      cnSubtotal = cnTotal - cnTax;
-    }
-  } else {
-    cnTotal = Math.min(amountPaise, invoice.totalPaise, remaining);
-    if (cnTotal <= 0) return null;
-    cnTax = prorate(cnTotal, invoiceTax, invoice.totalPaise, "round");
-    cnSubtotal = cnTotal - cnTax;
-  }
-
-  const interState = invoice.igstPaise > 0;
-  const cnIgst = interState ? cnTax : 0;
-  const cnSgst = interState ? 0 : Math.floor(cnTax / 2);
-  const cnCgst = interState ? 0 : cnTax - cnSgst;
-  return { cnSubtotal, cnIgst, cnCgst, cnSgst, cnTotal };
+  return { creditNoteId: cn.id, totalPaise: cnTotal };
 }
 
 /**
@@ -2535,25 +2508,41 @@ async function computeCreditNoteAmounts(
  * ORG INVOICE payment (the org paid an OrganizationInvoice via the gateway and
  * that payment was refunded). The booking-centric `mintRefundCreditNote` keys off
  * a Payment's invoice-accrual legs and doesn't cover this path. Idempotent on
- * `refundId` (CreditNote.refundId @unique); only issues against an ISSUED/PAID
- * invoice — never a DRAFT. Must run inside a tx.
+ * its one trigger (each a @unique CreditNote column); only issues against an
+ * ISSUED/PAID invoice — never a DRAFT. Must run inside a tx.
  */
 export async function mintInvoiceRefundCreditNote(
   tx: Tx,
   params: {
     invoiceId: string;
-    amountPaise: number;
-    exactSubtotalPaise?: number;
     reason: string;
   } & (
-    | { refundId: string; overageEventId?: never; voidedInvoiceId?: never }
-    | { overageEventId: string; refundId?: never; voidedInvoiceId?: never }
-    | { voidedInvoiceId: string; refundId?: never; overageEventId?: never }
+    | {
+        gatewayRefundId: string;
+        amountPaise: number;
+        overageEventId?: never;
+        voidedInvoiceId?: never;
+      }
+    | {
+        overageEventId: string;
+        /** The booking whose base is credited; the note is capped at that line. */
+        supplyPaymentId: string;
+        /** The base the member paid. Its tax stays due on the invoice, so the note reverses none. */
+        untaxedPaise: number;
+        gatewayRefundId?: never;
+        voidedInvoiceId?: never;
+      }
+    | {
+        voidedInvoiceId: string;
+        amountPaise: number;
+        gatewayRefundId?: never;
+        overageEventId?: never;
+      }
   ),
 ): Promise<OrgCreditNoteMintResult> {
   // Idempotent on whichever trigger raised it (each is @unique).
   let trigger: Prisma.CreditNoteWhereUniqueInput = {
-    refundId: params.refundId,
+    gatewayRefundId: params.gatewayRefundId,
   };
   if (params.overageEventId) {
     trigger = { overageEventId: params.overageEventId };
@@ -2562,9 +2551,11 @@ export async function mintInvoiceRefundCreditNote(
   }
   const existing = await tx.creditNote.findUnique({
     where: trigger,
-    select: { id: true },
+    select: { id: true, totalPaise: true },
   });
-  if (existing) return { creditNoteId: existing.id };
+  if (existing) {
+    return { creditNoteId: existing.id, totalPaise: existing.totalPaise };
+  }
 
   const invoice = await tx.organizationInvoice.findUnique({
     where: { id: params.invoiceId },
@@ -2597,41 +2588,49 @@ export async function mintInvoiceRefundCreditNote(
   });
   if (!org) return { creditNoteId: null };
 
-  // #1582 C-P0-01 — cumulative rather than per-note cap, mirroring the
-  // consumer minter; the clamp re-derives the tax heads from the clamped total.
-  const remaining = await remainingOrgInvoiceCreditPaise(tx, invoice);
-  if (remaining <= 0) {
+  // A whole-invoice note takes every supply in proportion, so it carries the tax still unreversed.
+  const room =
+    params.overageEventId === undefined
+      ? await invoiceCreditRoom(tx, invoice)
+      : await bookingCreditRoom(tx, invoice, params.supplyPaymentId);
+  if (room.grossPaise <= 0) {
     await reportOrgCreditNoteFullyCredited(tx, {
       organizationId: org.id,
       invoiceId: invoice.id,
-      requestedPaise: params.amountPaise,
+      requestedPaise:
+        params.overageEventId === undefined
+          ? params.amountPaise
+          : params.untaxedPaise,
       refundId:
-        params.refundId ?? params.overageEventId ?? params.voidedInvoiceId,
+        params.gatewayRefundId ??
+        params.overageEventId ??
+        params.voidedInvoiceId,
     });
     return { creditNoteId: null, outcome: "FULLY_CREDITED" };
   }
 
-  const amounts = await computeCreditNoteAmounts(
-    tx,
-    invoice,
-    remaining,
-    params.amountPaise,
-    params.exactSubtotalPaise,
-  );
-  if (!amounts) return { creditNoteId: null };
+  let cnSubtotal: number;
+  let taxPaise = 0;
   // A cycle invoice's earliest supply is its cycle start, so the cutoff runs from there.
-  const commercial = isPastGstCreditNoteCutoff(
+  const pastCutoff = isPastGstCreditNoteCutoff(
     invoice.billingCycleStart ?? invoice.issuedAt,
   );
-  const { cnSubtotal, cnIgst, cnCgst, cnSgst, cnTotal } = commercial
-    ? {
-        ...amounts,
-        cnIgst: 0,
-        cnCgst: 0,
-        cnSgst: 0,
-        cnTotal: amounts.cnSubtotal,
-      }
-    : amounts;
+  if (params.overageEventId === undefined) {
+    const grossPaise = Math.min(params.amountPaise, room.grossPaise);
+    taxPaise = prorate(grossPaise, room.taxPaise, room.grossPaise, "round");
+    cnSubtotal = grossPaise - taxPaise;
+  } else {
+    cnSubtotal = Math.min(params.untaxedPaise, room.grossPaise - room.taxPaise);
+  }
+  if (cnSubtotal + taxPaise <= 0) return { creditNoteId: null };
+  const commercial = pastCutoff || params.overageEventId !== undefined;
+  const cnTax = commercial ? 0 : taxPaise;
+  const cnTotal = cnSubtotal + cnTax;
+  const unreversedTaxPaise = taxPaise - cnTax;
+  const interState = invoice.igstPaise > 0;
+  const cnIgst = interState ? cnTax : 0;
+  const cnSgst = interState ? 0 : Math.floor(cnTax / 2);
+  const cnCgst = interState ? 0 : cnTax - cnSgst;
 
   const { creditNoteNumber, fiscalYear } = await generateOrgCreditNoteNumber(
     tx,
@@ -2645,10 +2644,10 @@ export async function mintInvoiceRefundCreditNote(
       fiscalYear,
       organizationId: org.id,
       invoiceId: invoice.id,
-      refundId: params.refundId ?? null,
+      gatewayRefundId: params.gatewayRefundId ?? null,
       overageEventId: params.overageEventId ?? null,
       voidedInvoiceId: params.voidedInvoiceId ?? null,
-      reason: commercial
+      reason: pastCutoff
         ? `${COMMERCIAL_CREDIT_NOTE_REASON_PREFIX}${params.reason}`
         : params.reason,
       isCommercial: commercial,
@@ -2657,6 +2656,7 @@ export async function mintInvoiceRefundCreditNote(
       cgstPaise: cnCgst,
       sgstPaise: cnSgst,
       totalPaise: cnTotal,
+      unreversedTaxPaise,
       status: "ISSUED",
       issuedAt: new Date(),
     },
@@ -2664,11 +2664,7 @@ export async function mintInvoiceRefundCreditNote(
   });
   await restorePurchaseOrderForCredit(tx, {
     invoice,
-    credit: {
-      totalPaise: cnTotal,
-      subtotalPaise: cnSubtotal,
-      isCommercial: commercial,
-    },
+    freedPaise: cnTotal + unreversedTaxPaise,
   });
-  return { creditNoteId: cn.id };
+  return { creditNoteId: cn.id, totalPaise: cnTotal };
 }

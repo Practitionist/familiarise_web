@@ -52,7 +52,7 @@ export async function GET() {
 
   const where = isPrivileged(auth.session.user.role)
     ? {} // admin sees everything
-    : { consultantProfileId: auth.session.user.consultantProfileId };
+    : { expertProfileId: auth.session.user.expertProfileId };
 
   const rows = await prisma.consultationPlan.findMany({ where });
   return NextResponse.json({ rows });
@@ -76,7 +76,7 @@ if (!plan) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
 const isOwner = checkOwnership(
   auth.session,
-  plan.consultantProfileId,
+  plan.expertProfileId,
   "consultant",
 );
 if (!isOwner && !isPrivileged(auth.session.user.role)) {

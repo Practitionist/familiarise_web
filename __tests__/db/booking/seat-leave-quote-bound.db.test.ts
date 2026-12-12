@@ -201,7 +201,7 @@ describe("a webinar seat", () => {
       data: {
         amountPaise: BigInt(0),
         originalAmountPaise: BigInt(0),
-        paymentMethod: "free",
+        paymentMethod: "NONE",
         paymentIntent: `free_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",
@@ -213,7 +213,7 @@ describe("a webinar seat", () => {
       data: {
         appointmentId: webinar.appointmentId,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
         paymentId: payment.id,
       },

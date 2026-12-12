@@ -94,7 +94,7 @@ export async function readConsultantExperience(
     },
   });
   const achievements = await prisma.achievement.findMany({
-    where: { consultantProfileId },
+    where: { expertProfileId: consultantProfileId },
     select: {
       id: true,
       title: true,

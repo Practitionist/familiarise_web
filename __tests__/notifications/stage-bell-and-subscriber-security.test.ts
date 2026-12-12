@@ -95,17 +95,17 @@ describe("1. stageBell(tx, ...) preference gating", () => {
         upsert: jest.fn(async ({ create }) => ({ id: "scheduled", ...create })),
       },
     };
-    const notBefore = new Date(Date.now() + 24 * 3_600_000);
+    const notBeforeAt = new Date(Date.now() + 24 * 3_600_000);
     await stageBell(tx as never, {
       workflowId: "support-ticket-update",
       recipients: ["recipient"],
       payload: { ticketId: "case", status: "Resolved" },
       dedupeKey: "survey",
-      notBefore,
+      notBeforeAt,
     });
     expect(tx.notificationOutbox.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        create: expect.objectContaining({ notBefore }),
+        create: expect.objectContaining({ notBeforeAt }),
       }),
     );
   });
@@ -176,7 +176,7 @@ describe("1. stageBell(tx, ...) preference gating", () => {
     expect(staged).not.toBeNull();
     expect(staged?.recipients).toEqual(["u_allowed"]);
     expect(staged?.kind).toBe("SINGLE");
-    expect(staged?.notBefore).toBeNull();
+    expect(staged?.notBeforeAt).toBeNull();
 
     // When all recipients opt out, stageBell returns null without writing to NotificationOutbox
     txUpsert.mockClear();
@@ -265,7 +265,7 @@ describe("3. flushNotificationsAfter concurrent bundle dispatch & inline fallbac
       transactionId: "appointment-booked:1",
       attempts: 0,
       status: "PENDING",
-      notBefore: null,
+      notBeforeAt: null,
     };
     const bellFail: StagedTrigger = {
       ...bellOk,
@@ -332,7 +332,7 @@ describe("3. flushNotificationsAfter concurrent bundle dispatch & inline fallbac
       transactionId: "appointment-booked:shared",
       attempts: 0,
       status: "PENDING",
-      notBefore: null,
+      notBeforeAt: null,
     };
     const other: StagedTrigger = {
       ...row,

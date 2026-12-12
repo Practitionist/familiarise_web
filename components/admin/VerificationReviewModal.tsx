@@ -52,6 +52,7 @@ import type { VerificationItem } from "@/lib/backoffice/people-list-schemas";
 import { verificationStatus } from "@/lib/labels/backoffice-labels";
 import { documentDownloadPath } from "@/lib/verification/documents";
 import { OperatorTime } from "@/lib/time/operator-time";
+import { calendarYear } from "@/utils/calendar-day";
 
 interface DocumentFeedback {
   documentId: string;
@@ -393,11 +394,11 @@ export function VerificationReviewModal({
                         <p className="font-medium">{exp.title}</p>
                         <p className="text-sm text-zinc-500">{exp.company}</p>
                         <p className="text-xs text-zinc-400">
-                          {new Date(exp.startDate).getFullYear()} -{" "}
+                          {calendarYear(exp.startDate)} -{" "}
                           {exp.current
                             ? "Present"
                             : exp.endDate
-                              ? new Date(exp.endDate).getFullYear()
+                              ? calendarYear(exp.endDate)
                               : ""}
                         </p>
                       </CardContent>

@@ -16,8 +16,8 @@ The canonical, code-level description is
 claim checks, secret encryption, callback URLs and failure handling. The wider
 sign-in stack is in the [authentication overview](../../authentication/README.md).
 
-Auth runs on `better-auth` 1.7.14 with the `@better-auth/sso` 1.7.14 and
-`@better-auth/passkey` 1.7.14 plugins. SSO is OIDC-only; SAML and SCIM are not
+Auth runs on `better-auth` 1.7.30 with the `@better-auth/sso` 1.7.30 and
+`@better-auth/passkey` 1.7.30 plugins. SSO is OIDC-only; SAML and SCIM are not
 supported.
 
 ## The path to an enforced SSO tenant
@@ -75,11 +75,11 @@ PATCH with `{ domains }` adds or removes covered domains.
 
 `OrganizationSSOSettings` has three policy columns:
 
-| Column                   | Meaning                                                                      |
-| ------------------------ | ---------------------------------------------------------------------------- |
-| `enforceSSO`             | Members on the enforced domains must sign in through a covering provider.    |
-| `defaultRoleForAutoJoin` | `MemberRole` given on a JIT join without an invitation. Locked to `LEARNER`. |
-| `version`                | Optimistic-lock counter; a stale write gets `409 VERSION_CONFLICT`.          |
+| Column                      | Meaning                                                                   |
+| --------------------------- | ------------------------------------------------------------------------- |
+| `enforceSSO`                | Members on the enforced domains must sign in through a covering provider. |
+| `defaultPersonaForAutoJoin` | `OrgRole` given on a JIT join without an invitation. Locked to `LEARNER`. |
+| `version`                   | Optimistic-lock counter; a stale write gets `409 VERSION_CONFLICT`.       |
 
 Enforcement is **per domain**. A verified domain is enforced only when an
 approved provider covers it and at least one covering provider is proven. A
@@ -127,7 +127,7 @@ typed `Membership` row in the provider's org.
 
 - **Role.** If the email has a pending invitation to that org, its role is used
   and the invitation is marked accepted in the same transaction. Otherwise the
-  role is `defaultRoleForAutoJoin`.
+  role is `defaultPersonaForAutoJoin`.
 - **Seats.** A join refused by the seat cap succeeds on a later login, once a
   seat frees up.
 - **Existing rows.** Any existing row, `REMOVED` and `SUSPENDED` included, is
@@ -213,7 +213,7 @@ its redirect URI at `${BETTER_AUTH_URL}/api/auth/sso/callback/<providerId>`.
 - [organization-lifecycle](../00-foundations/05-organization-lifecycle.md): org
   states and the verification resubmit loop.
 - [roles-and-permissions](../00-foundations/04-roles-and-permissions.md): the
-  `MemberRole` ladder and `identity.*` permissions.
+  `OrgRole` ladder and `identity.*` permissions.
 
 ## Deprecated & Superseded Approaches
 

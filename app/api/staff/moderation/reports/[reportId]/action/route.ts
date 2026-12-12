@@ -17,6 +17,7 @@ import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { assertMoneyEffectMayRun } from "@/lib/backoffice/maintenance-gate";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { ERASED_REPORT_TEXT } from "@/lib/support/erasure";
 import { UserRoleEnum } from "@/schemas/user";
 import {
   applyTransactionalEffects,
@@ -147,6 +148,11 @@ function applyModerationTransaction(
             "This report has already been resolved",
           );
         }
+        // An erased reporter's words were kept only for this decision.
+        await tx.moderationReport.updateMany({
+          where: { id: reportId, reportedBy: { erasedAt: { not: null } } },
+          data: ERASED_REPORT_TEXT,
+        });
 
         const action = await tx.moderationAction.create({
           data: {

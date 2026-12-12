@@ -165,18 +165,18 @@ The enum values are organized by who initiates the cancellation. This categoriza
 
 Defined in `schemas/enums.ts`:
 
-| Category             | Value                    | Typical Use Case                                 |
-| -------------------- | ------------------------ | ------------------------------------------------ |
-| User-initiated       | `SCHEDULE_CONFLICT`      | The consultee has a conflicting commitment       |
-| User-initiated       | `FOUND_ALTERNATIVE`      | The consultee found another consultant           |
-| User-initiated       | `FINANCIAL_REASONS`      | The consultee can no longer afford the session   |
-| User-initiated       | `PERSONAL_EMERGENCY`     | Unforeseen personal circumstances                |
-| User-initiated       | `NO_LONGER_NEEDED`       | The consultee's problem was resolved             |
-| Consultant-initiated | `CONSULTANT_UNAVAILABLE` | The consultant cannot make the scheduled time    |
-| Consultant-initiated | `CONSULTANT_EMERGENCY`   | The consultant has an emergency                  |
-| System-initiated     | `PAYMENT_FAILED`         | An automated cancellation due to payment failure |
-| System-initiated     | `EXPIRED`                | An automated cancellation due to expiration      |
-| Other                | `OTHER`                  | None of the above; use `notes` for details       |
+| Category             | Value                | Typical Use Case                                 |
+| -------------------- | -------------------- | ------------------------------------------------ |
+| User-initiated       | `SCHEDULE_CONFLICT`  | The consultee has a conflicting commitment       |
+| User-initiated       | `FOUND_ALTERNATIVE`  | The consultee found another consultant           |
+| User-initiated       | `FINANCIAL_REASONS`  | The consultee can no longer afford the session   |
+| User-initiated       | `PERSONAL_EMERGENCY` | Unforeseen personal circumstances                |
+| User-initiated       | `NO_LONGER_NEEDED`   | The consultee's problem was resolved             |
+| Consultant-initiated | `EXPERT_UNAVAILABLE` | The consultant cannot make the scheduled time    |
+| Consultant-initiated | `EXPERT_EMERGENCY`   | The consultant has an emergency                  |
+| System-initiated     | `PAYMENT_FAILED`     | An automated cancellation due to payment failure |
+| System-initiated     | `EXPIRED`            | An automated cancellation due to expiration      |
+| Other                | `OTHER`              | None of the above; use `notes` for details       |
 
 ### Body Parsing Logic
 
@@ -381,13 +381,13 @@ erDiagram
         string cancellationReason "null"
         string cancellationNotes "null"
         datetime cancelledAt "null"
-        string cancelledBy "null"
+        string cancelledById "null"
     }
 
     CONSULTATION_PLAN {
         string id "plan_456"
         string title "Career Strategy Session"
-        string consultantProfileId "profile_bob"
+        string expertProfileId "profile_bob"
     }
 
     SLOT_OF_APPOINTMENT {
@@ -464,20 +464,20 @@ The heavy query runs outside any transaction:
 SELECT appointment.*,
        consultation.*,
        consultation_plan.*,
-       consultant_profile.*,
-       consultant_user.id, consultant_user.name,
-       consultee_profile.*,
-       consultee_user.id, consultee_user.name,
+       expert_profile.*,
+       expert_user.id, expert_user.name,
+       learner_profile.*,
+       learner_user.id, learner_user.name,
        slots.*
 FROM "Appointment" appointment
 LEFT JOIN "Consultation" consultation ON ...
 LEFT JOIN "ConsultationPlan" consultation_plan ON ...
-LEFT JOIN "ConsultantProfile" consultant_profile ON ...
-LEFT JOIN "User" consultant_user ON ...
-LEFT JOIN "ConsulteeProfile" consultee_profile ON ...
-LEFT JOIN "User" consultee_user ON ...
+LEFT JOIN "ExpertProfile" expert_profile ON ...
+LEFT JOIN "User" expert_user ON ...
+LEFT JOIN "LearnerProfile" learner_profile ON ...
+LEFT JOIN "User" learner_user ON ...
 LEFT JOIN "AppointmentOccurrence" slots ON ... LIMIT 1
-WHERE appointment.id = 'appt_abc123'
+WHERE appointment.id = '0193a0c0-0000-7000-8000-00000000a99d'
 ```
 
 This query joins across 7 tables. It returns the full appointment tree.
@@ -508,7 +508,7 @@ const cancellationData = {
   cancellationReason: "SCHEDULE_CONFLICT", // from validatedData
   cancellationNotes: "Have a work meeting that day", // from validatedData
   cancelledAt: new Date(), // 2025-06-15T10:30:00.000Z
-  cancelledBy: "user_alice", // from session
+  cancelledById: "user_alice", // from session
 };
 ```
 
@@ -524,8 +524,8 @@ SET "status" = 'CANCELLED',
     "cancellationReason" = 'SCHEDULE_CONFLICT',
     "cancellationNotes" = 'Have a work meeting that day',
     "cancelledAt" = '2025-06-15T10:30:00.000Z',
-    "cancelledBy" = 'user_alice'
-WHERE id = 'cons_xyz789'
+    "cancelledById" = '0193a0c0-0000-7000-8000-00000000a11c'
+WHERE id = '0193a0c0-0000-7000-8000-00000000c0de'
   AND "status" IN (<CANCELLABLE_FROM>)
 ```
 
@@ -536,7 +536,7 @@ The second predicate is the whole state machine. `CANCELLABLE_FROM` (`lib/bookin
 ```sql
 UPDATE "AppointmentOccurrence"
 SET "completionStatus" = 'CANCELLED'
-WHERE "appointmentId" = 'appt_abc123'
+WHERE "appointmentId" = '0193a0c0-0000-7000-8000-00000000a99d'
   AND "completionStatus" IN ('SCHEDULED', 'RESCHEDULED')
 ```
 
@@ -549,7 +549,7 @@ UPDATE "RescheduleRequest"
 SET "status" = 'DECLINED',
     "openForAppointmentId" = NULL,
     "resolvedAt" = now()
-WHERE "appointmentId" = 'appt_abc123'
+WHERE "appointmentId" = '0193a0c0-0000-7000-8000-00000000a99d'
   AND "status" IN (<RESCHEDULE_OPEN_STATUSES>)
 ```
 
@@ -668,7 +668,7 @@ erDiagram
     CONSULTATION_PLAN {
         string id "plan_456"
         string title "Career Strategy Session"
-        string consultantProfileId "profile_bob"
+        string expertProfileId "profile_bob"
     }
 
     CONSULTEE_PROFILE {
@@ -716,7 +716,7 @@ flowchart TD
     A["Appointment fetched\nwith all relations"] --> B{Which relation is non-null?}
 
     B -->|"appointment.consultation"| C["CONSULTATION path"]
-    B -->|"appointment.subscription"| D["SUBSCRIPTION path"]
+    B -->|"appointment.subscription"| D["MENTORSHIP path"]
     B -->|"appointment.webinar"| E["WEBINAR path"]
     B -->|"appointment.class"| F["CLASS path"]
 
@@ -816,7 +816,7 @@ const moved = (
 ).count;
 ```
 
-A `DRAFT` webinar or class can be cancelled too: `EVENT_ALLOWED_FROM.CANCELLED` is `DRAFT` and `SCHEDULED`, so a draft with placed sessions goes through the same cancel door and its host is never stuck with it (nothing is refunded, because a draft has no seats). The group-event allowed-from sets are written as explicit `in` lists rather than as `notIn` exclusions, so that a future addition to the status enum is refused by default instead of silently becoming cancellable (#837). Classes use `CLASS_EVENT_ALLOWED_FROM.CANCELLED`, which is the same idea against a different enum.
+A `DRAFT` webinar or class can be cancelled too: `EVENT_ALLOWED_FROM.CANCELLED` is `DRAFT` and `SCHEDULED`, so a draft with placed sessions goes through the same cancel door and its host is never stuck with it (nothing is refunded, because a draft has no seats). The group-event allowed-from sets are written as explicit `in` lists rather than as `notIn` exclusions, so that a future addition to the status enum is refused by default instead of silently becoming cancellable (#837). Webinars and classes share one `ScheduledEventStatus` enum, so one map serves both.
 
 **Why no audit fields**: Webinars are typically cancelled by the consultant (the host). Since webinars are group events, the system does not track individual cancellation reasons on the event model. The `status` change is sufficient for the event lifecycle. If audit data is needed, it can be reconstructed from the API logs and the `cancelledBy` information in the notification payload.
 
@@ -1059,16 +1059,16 @@ For webinars and classes the organiser is read off the plan and every paid atten
 
 **Notification payload**:
 
-| Field             | Value                                                         | Source                                                                                                                                             |
-| ----------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `appointmentType` | `"CONSULTATION"`, `"SUBSCRIPTION"`, `"WEBINAR"`, or `"CLASS"` | `appointment.appointmentType`                                                                                                                      |
-| `consultantName`  | e.g., `"Bob Smith"` or `"Consultant"` (fallback)              | Extracted in Phase 1, with fallback                                                                                                                |
-| `consulteeName`   | e.g., `"Alice Johnson"` or `"Consultee"` (fallback)           | Extracted in Phase 1, with fallback                                                                                                                |
-| `planTitle`       | e.g., `"Career Strategy Session"` or `"N/A"` (fallback)       | From consultation/subscription plan                                                                                                                |
-| `dateTime`        | ISO 8601 string or `undefined`                                | `appointmentOccurrences[0].startsAt`                                                                                                               |
-| `dashboardUrl`    | An org or personal appointments href                          | `notificationHref(appointment.organizationId, "appointments")` — both parties share one payload, so the href must suit either                      |
-| `reason`          | e.g., `"SCHEDULE_CONFLICT"` or `undefined`                    | From validated body                                                                                                                                |
-| `cancelledBy`     | `"consultant"`, `"consultee"`, or `"system"`                  | Three-way: the consultant's user ID, then the consultee's, then `system` for a platform or org actor and for group events, which have no consultee |
+| Field             | Value                                                       | Source                                                                                                                                             |
+| ----------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appointmentType` | `"CONSULTATION"`, `"MENTORSHIP"`, `"WEBINAR"`, or `"CLASS"` | `appointment.appointmentType`                                                                                                                      |
+| `consultantName`  | e.g., `"Bob Smith"` or `"Consultant"` (fallback)            | Extracted in Phase 1, with fallback                                                                                                                |
+| `consulteeName`   | e.g., `"Alice Johnson"` or `"Consultee"` (fallback)         | Extracted in Phase 1, with fallback                                                                                                                |
+| `planTitle`       | e.g., `"Career Strategy Session"` or `"N/A"` (fallback)     | From consultation/subscription plan                                                                                                                |
+| `dateTime`        | ISO 8601 string or `undefined`                              | `appointmentOccurrences[0].startsAt`                                                                                                               |
+| `dashboardUrl`    | An org or personal appointments href                        | `notificationHref(appointment.organizationId, "appointments")` — both parties share one payload, so the href must suit either                      |
+| `reason`          | e.g., `"SCHEDULE_CONFLICT"` or `undefined`                  | From validated body                                                                                                                                |
+| `cancelledBy`     | `"consultant"`, `"consultee"`, or `"system"`                | Three-way: the consultant's user ID, then the consultee's, then `system` for a platform or org actor and for group events, which have no consultee |
 
 **Why fire-and-forget**: The notification is a courtesy, not a critical operation. If Novu is down for 5 minutes, the cancellation should still succeed. The user can always check their dashboard. Making the notification blocking would mean a Novu outage causes cancellation failures, which would be unacceptable.
 

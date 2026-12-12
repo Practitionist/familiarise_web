@@ -82,7 +82,7 @@ export async function stageRecordingExpiringNotice(args: {
       ...scope,
       ...liveParticipant(),
       userId: { in: userIds },
-      role: "CONSULTANT",
+      role: "EXPERT",
     },
     select: { userId: true },
   });

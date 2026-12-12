@@ -26,7 +26,7 @@ The organisation rail has no engine switch. It always uses the computation in [O
 
 ## The base: gross consideration
 
-Section 194-O taxes the gross amount of the sale, not the platform's commission. The base for a consultant payout is therefore the gross of the earnings in the payout, after proportional refunds, and without GST: `ConsultantEarnings.grossAmount` is `Payment.originalAmountPaise`, the list price before discounts, credits and tax. `earningsGrossPaise` sums it and subtracts the part of the gross that matches any refunded share. For example, Hannah's three ₹5,000 sessions have a gross of 1,500,000 paise although her share after the platform fee is 1,200,000, and 1,500,000 is the base.
+Section 194-O taxes the gross amount of the sale, not the platform's commission. The base for a consultant payout is therefore the gross of the earnings in the payout, after proportional refunds, and without GST: `ConsultantEarnings.grossAmountPaise` is `Payment.originalAmountPaise`, the list price before discounts, credits and tax. `earningsGrossPaise` sums it and subtracts the part of the gross that matches any refunded share. For example, Hannah's three ₹5,000 sessions have a gross of 1,500,000 paise although her share after the platform fee is 1,200,000, and 1,500,000 is the base.
 
 ## The rate
 
@@ -37,7 +37,7 @@ Section 194-O taxes the gross amount of the sale, not the platform's commission.
 | PAN on file    | 10 basis points (0.1%) | `TdsRate` row, `TDS_SECTION_DEFAULT_BPS` as the fallback     |
 | No PAN on file | 500 basis points (5%)  | `noPanRateBps` on the row, `NO_PAN_BPS_194O` as the fallback |
 
-A PAN counts as on file for a consultant only when an encrypted PAN is stored and `panVerified` is true (`consultantPanOnFile`). A furnished but unverified PAN is withheld at the no-PAN rate and loses the yearly exemption until an administrator verifies it. For an organisation, an encrypted PAN on file is enough. The no-PAN rate applies before everything else on the resident path. The rates for the other sections (194J at 1,000 basis points, 194C at 200, and 2,000 as their no-PAN rate) exist in the shared constants but apply only when a payee carries an explicit section override, which payouts do not set.
+A PAN counts as on file for a consultant only when an encrypted PAN is stored and `isPanVerified` is true (`consultantPanOnFile`). A furnished but unverified PAN is withheld at the no-PAN rate and loses the yearly exemption until an administrator verifies it. For an organisation, an encrypted PAN on file is enough. The no-PAN rate applies before everything else on the resident path. The rates for the other sections (194J at 1,000 basis points, 194C at 200, and 2,000 as their no-PAN rate) exist in the shared constants but apply only when a payee carries an explicit section override, which payouts do not set.
 
 An administrator verifies a PAN at `POST /api/admin/users/[userId]/tax-info/verify-pan` (`payouts.manage`, step-up, reason). It compares the consultant's name with the holder name of their verified payout account and refuses a mismatch unless the administrator overrides it, recording both names.
 
@@ -78,11 +78,11 @@ In the crossing row the base is the whole ₹5,10,000 (51,000,000 paise), so TDS
 
 ## What is written, and when
 
-The plan is computed and staged on the payout row just before the gateway call: `tdsDeducted`, `netAmount`, `tdsRateAppliedBps`, `tdsFinancialYear`, `tdsCatchUpFy`, `tdsCarryPaise` and `tdsCreditPaise`. Staging first means a completion webhook that arrives immediately posts the right cash leg. On the consultant rail the planning year, the rate date and the deduction date `tdsDeductedAt` are one instant, taken as the payout's send begins, so a send that starts at 23:59:58 IST on 31 March and stages after midnight plans and files under the same year. If the payout fails or never leaves, every staged field is cleared (`tdsDeducted` 0, the rest null or 0).
+The plan is computed and staged on the payout row just before the gateway call: `tdsAmountPaise`, `netAmountPaise`, `tdsRateAppliedBps`, `tdsFinancialYear`, `tdsCatchUpFy`, `tdsCarryPaise` and `tdsCreditPaise`. Staging first means a completion webhook that arrives immediately posts the right cash leg. On the consultant rail the planning year, the rate date and the deduction date `tdsDeductedAt` are one instant, taken as the payout's send begins, so a send that starts at 23:59:58 IST on 31 March and stages after midnight plans and files under the same year. If the payout is cancelled, or the bank returns it before it completes, every staged field is cleared (`tdsAmountPaise` 0, the rest null or 0). A FAILED payout keeps them for a late confirmation; they count toward nothing until then, because every history read takes only PROCESSING and COMPLETED payouts.
 
 Nothing is recorded as a deduction until the bank confirms. `completeConsultantPayoutInTx` writes, in the completion transaction:
 
-- the ledger journal `payout:<id>`: `Dr CONSULTANT_PAYABLE`, `Cr CASH` for the cash sent and `Cr TDS_PAYABLE` for the TDS (the TDS line flips to a debit for a credit payout);
+- the ledger journal `payout:<id>`: `Dr EXPERT_PAYABLE`, `Cr CASH` for the cash sent and `Cr TDS_PAYABLE` for the TDS (the TDS line flips to a debit for a credit payout);
 - a `TDSRecord` for the quarter that contains the deduction date, with section `194O`, the rate applied in basis points, and the cumulative amount credited. The deduction date is the payout's first submission, stored in `tdsDeductedAt` when the amounts are staged (on the organisation rail, just before its first send, never at a claim that is then held) and never moved by a retry; the financial year and quarter come from it, not from the batch time or the bank's confirmation. A payout submitted on 31 March and confirmed on 1 April is filed in the January to March quarter of the year that ends that day. The record's cumulative amount adds the earlier completed payouts whose deduction date falls in the same financial year (`payoutsDeductedWithin`; a payout with no deduction date counts by its completion), so that 31 March payout is not counted in the running total of a payout deducted in April. A payout that carries no deduction date is filed under its completion instant;
 - for a credit, a negative `TDSRecord` and a `TdsAdjustment` that says why.
 
@@ -94,7 +94,7 @@ When a refund lands after TDS was recorded, `recordTdsReversal` (`lib/payments/t
 
 - The amount reversed is the original TDS times the refunded fraction, and never more than the refunded earning's own gross times the rate. A year-to-date catch-up on the same payout therefore stays withheld.
 - The total reversed is capped at the original withholding, so an app refund followed by a lost chargeback cannot reverse twice.
-- If the original quarter is not yet reported, the reversal is filed in that quarter. If the original has been reported (`reportedInForm26Q` or a challan number), the adjustment is filed in the current quarter, because correcting a filed return is a manual accountant action.
+- If the original quarter is not yet reported, the reversal is filed in that quarter. If the original has been reported (`isReportedInForm26Q` or a challan number), the adjustment is filed in the current quarter, because correcting a filed return is a manual accountant action.
 - If the bank returns a completed payout, the whole TDS record is reversed and any credit that was paid is re-owed, so the next payout recomputes it.
 - The unique key allows one reversal row per payout and quarter, so a second reversal in the same quarter (two refunds, a refund then a chargeback, or a refund then a bank return) decrements the existing unfiled row with a compare-and-set on its prior amount. Each reversal still writes its own `TdsAdjustment`.
 
@@ -132,4 +132,4 @@ The organisation rail reverses through `recordOrgTdsReversal`: in full on a bank
 - **"Consultant TDS is section 194J at ₹50,000 and 10 percent (20 percent without PAN)."** Several older documents say so. The consultant path withholds under 194-O at 0.1 percent (5 percent without a verified PAN), with the ₹5,00,000 exemption. The ₹50,000 threshold survives only under `TDS_ENGINE=LEGACY`, and even then at the 194-O rate.
 - **The header comments of `tds-service.ts` and `tds.ts`** call the former "the production pipeline" and the latter's consolidation "slated". The 194-O engine is the live one; `tds-service.ts` stays because the live engine imports its helpers. Do not delete it as dead code.
 - **A flat "net share" base.** Withholding on the net share is the shadow-mode behaviour behind `ENABLE_TDS_194O_GROSS=false`. The live base is the gross.
-- **`getUnreportedRecordsForQuarter` and a `reportedInForm26Q` stamp from the draft job.** The draft export deliberately does not stamp records as reported; see [TDS rules and returns](../60-tax/03-tds-rules-and-returns.md).
+- **`getUnreportedRecordsForQuarter` and a `isReportedInForm26Q` stamp from the draft job.** The draft export deliberately does not stamp records as reported; see [TDS rules and returns](../60-tax/03-tds-rules-and-returns.md).

@@ -6,20 +6,15 @@
  */
 
 // The inbox reaches payout setup, whose clawback notices load the email stack (unloadable in jsdom).
-jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
-}));
+jest.mock("@/lib/payments/payouts/clawback-notifications", () =>
+  jest
+    .requireActual("../fixtures/requests-inbox-mocks")
+    .clawbackNoticesModule(),
+);
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    consultation: { findMany: jest.fn(), count: jest.fn() },
-    subscription: { findMany: jest.fn(), count: jest.fn() },
-    trial: { findMany: jest.fn(), count: jest.fn() },
-    membership: { findMany: jest.fn() },
-  },
-}));
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+);
 
 import prisma from "@/lib/prisma";
 import { readRequestsInbox } from "@/lib/data/requests-inbox";
@@ -50,7 +45,7 @@ async function rowFor(...args: Parameters<typeof movingConsultation>) {
   m.consultation.findMany.mockImplementation(c.findMany);
   m.consultation.count.mockImplementation(c.count);
   const { rows } = await readRequestsInbox({
-    consultantProfileId: CP,
+    expertProfileId: CP,
     type: "consultation",
     sort: "priority",
     page: 1,
@@ -64,7 +59,7 @@ async function rowFor(...args: Parameters<typeof movingConsultation>) {
 const actionsOf = (row: Awaited<ReturnType<typeof rowFor>>) =>
   rowActions(
     row,
-    deriveBookingPresentation(row.presentation, "CONSULTANT", {
+    deriveBookingPresentation(row.presentation, "EXPERT", {
       viewerZone: "UTC",
       now: NOW,
     }),
@@ -74,7 +69,7 @@ beforeEach(() => jest.clearAllMocks());
 
 describe("Requests inbox rows for a booking being moved", () => {
   it("the client's proposal with times: Accept, or keep the original — never Decline", async () => {
-    const row = await rowFor("CONSULTEE", true);
+    const row = await rowFor("LEARNER", true);
     expect(actionsOf(row)).toEqual({
       primary: { kind: "accept-proposal" },
       secondary: [{ kind: "keep-original" }],
@@ -87,7 +82,7 @@ describe("Requests inbox rows for a booking being moved", () => {
   });
 
   it("the client's 'any time works': pick a new time, or keep the original", async () => {
-    const row = await rowFor("CONSULTEE", false);
+    const row = await rowFor("LEARNER", false);
     expect(actionsOf(row)).toEqual({
       primary: { kind: "place-new-time" },
       secondary: [{ kind: "keep-original" }],
@@ -98,7 +93,7 @@ describe("Requests inbox rows for a booking being moved", () => {
   });
 
   it("the consultant's own proposal waits on the client, with Withdraw only", async () => {
-    const row = await rowFor("CONSULTANT", true);
+    const row = await rowFor("EXPERT", true);
     expect(actionsOf(row)).toEqual({
       primary: null,
       secondary: [{ kind: "withdraw-proposal" }],
@@ -110,7 +105,7 @@ describe("Requests inbox rows for a booking being moved", () => {
   });
 
   it("the consultant's own 'any time works' offers no placement the server refuses", async () => {
-    const row = await rowFor("CONSULTANT", false);
+    const row = await rowFor("EXPERT", false);
     expect(actionsOf(row)).toEqual({
       primary: null,
       secondary: [{ kind: "withdraw-proposal" }],
@@ -118,14 +113,14 @@ describe("Requests inbox rows for a booking being moved", () => {
   });
 
   it("headlines a move from its original time to the proposed one, in the viewer's zone", async () => {
-    expect(whenLine(await rowFor("CONSULTEE", true), viewer)).toBe(
+    expect(whenLine(await rowFor("LEARNER", true), viewer)).toBe(
       "Move: Wed 23 Sep, 5:30 PM to Thu 24 Sep, 5:30 PM IST",
     );
-    expect(whenLine(await rowFor("CONSULTEE", false), viewer)).toBe(
+    expect(whenLine(await rowFor("LEARNER", false), viewer)).toBe(
       "Move from Wed 23 Sep, 5:30 PM IST",
     );
     expect(
-      whenLine(await rowFor("CONSULTEE", true), { zone: "UTC", own: false }),
+      whenLine(await rowFor("LEARNER", true), { zone: "UTC", own: false }),
     ).toBe("Move: Wed 23 Sep, 12:00 PM to Thu 24 Sep, 12:00 PM UTC");
   });
 
@@ -133,10 +128,10 @@ describe("Requests inbox rows for a booking being moved", () => {
     const m = prisma as unknown as MockPrisma;
     serveInboxFixture(m);
     const s = serve([paidUnallocatedSubscription]);
-    m.subscription.findMany.mockImplementation(s.findMany);
-    m.subscription.count.mockImplementation(s.count);
+    m.mentorship.findMany.mockImplementation(s.findMany);
+    m.mentorship.count.mockImplementation(s.count);
     const { rows } = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "subscription",
       sort: "priority",
       page: 1,
@@ -145,7 +140,7 @@ describe("Requests inbox rows for a booking being moved", () => {
     const sub = rows.find((r) => r.id === "s-paid");
     if (!sub?.entitlement) throw new Error("subscription row missing");
     expect(whenLine(sub, viewer)).toBe("0 of 24 booked · pick 2");
-    const moving = await rowFor("CONSULTEE", true);
+    const moving = await rowFor("LEARNER", true);
     expect(
       whenLine(
         { ...sub, slots: moving.slots, proposal: moving.proposal },
@@ -156,10 +151,10 @@ describe("Requests inbox rows for a booking being moved", () => {
 
   it("no moving row ever offers Decline", async () => {
     for (const [by, times] of [
-      ["CONSULTEE", true],
-      ["CONSULTEE", false],
-      ["CONSULTANT", true],
-      ["CONSULTANT", false],
+      ["LEARNER", true],
+      ["LEARNER", false],
+      ["EXPERT", true],
+      ["EXPERT", false],
     ] as const) {
       const actions = actionsOf(await rowFor(by, times));
       const kinds = [actions.primary, ...actions.secondary].map((a) => a?.kind);
@@ -172,7 +167,7 @@ describe("a move past its deadline, before the sweep ends it", () => {
   it("offers nothing to answer and reads by the status the restore writes", async () => {
     const m = prisma as unknown as MockPrisma;
     serveInboxFixture(m);
-    const moving = movingConsultation("CONSULTEE", true);
+    const moving = movingConsultation("LEARNER", true);
     const lapsed = {
       ...moving,
       appointment: {
@@ -188,7 +183,7 @@ describe("a move past its deadline, before the sweep ends it", () => {
     m.consultation.findMany.mockImplementation(c.findMany);
     m.consultation.count.mockImplementation(c.count);
     const { rows } = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "consultation",
       sort: "priority",
       page: 1,
@@ -202,7 +197,7 @@ describe("a move past its deadline, before the sweep ends it", () => {
     expect(kinds).not.toContain("keep-original");
     expect(row.proposal).toBeNull();
     expect(
-      deriveBookingPresentation(row.presentation, "CONSULTANT", {
+      deriveBookingPresentation(row.presentation, "EXPERT", {
         viewerZone: "UTC",
         now: NOW,
       }).bookingState.state,
@@ -215,7 +210,7 @@ describe("the inbox's tab counts", () => {
     const m = prisma as unknown as MockPrisma;
     serveInboxFixture(m);
     await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "consultation",
       sort: "priority",
       page: 1,

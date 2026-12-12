@@ -57,8 +57,8 @@ function makeWorld(legPaise: number) {
   const overageCreate = jest.fn().mockResolvedValue({ id: "ev-1" });
   const tx = {
     ...holds.db,
-    consultantEarnings: {
-      ...holds.db.consultantEarnings,
+    expertEarnings: {
+      ...holds.db.expertEarnings,
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn(async ({ data }: { data: { status: "PENDING" } }) => {
         const row = { id: `ce-${holds.consultant.length}`, ...data };
@@ -123,7 +123,7 @@ function makeWorld(legPaise: number) {
     },
     supportCase: { findMany: jest.fn(async () => []) },
     platformFeeSchedule: { findFirst: jest.fn().mockResolvedValue(null) },
-    consultantFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
+    expertFeeWaiver: { findFirst: jest.fn().mockResolvedValue(null) },
     expertCustomerRelationship: {
       findUnique: jest.fn().mockResolvedValue(null),
     },
@@ -172,7 +172,7 @@ function makeWorld(legPaise: number) {
         organizationId: ORG,
         billingAccountId: "ba-iitm",
         createdAt: new Date("2026-10-18T17:57:57Z"),
-        appointment: { consultantProfile: { id: "consultant-1" } },
+        appointment: { expertProfile: { id: "consultant-1" } },
       } as unknown as Parameters<
         typeof createEarningsFromPayment
       >[0]["payment"],
@@ -193,7 +193,6 @@ function makeWorld(legPaise: number) {
         usageLedgerEntryId: "ule-1",
       },
       bookingPricePaise: GROSS,
-      currency: "INR",
       paymentId: PAYMENT_ID,
       userId: "member-1",
       organizationId: ORG,

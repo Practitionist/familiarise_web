@@ -77,6 +77,15 @@ jest.mock("../../../lib/observability/report", () => {
       note(message, opts);
       return actual.reportSentryMessage(message, opts);
     },
+    // Sentry accepts the page, so the finding is marked sent.
+    reportSentryMessageDelivered: async (
+      message: string,
+      opts: { expected?: boolean },
+    ) => {
+      note(message, opts);
+      actual.reportSentryMessage(message, opts);
+      return "accepted";
+    },
   };
 });
 
@@ -419,6 +428,7 @@ describe("reconcile-payment-status re-reads orders we closed", () => {
         jobId: "reconcile-payment-status",
         jobName: "reconcile-payment-status",
         status: "RUNNING",
+        trigger: "CRON",
       },
     });
     await expect(reconcilePaymentStatus({ limit: 2 })).rejects.toBeInstanceOf(
@@ -616,11 +626,8 @@ describe("reconcile-payment-status re-reads orders we closed", () => {
     );
     expect(await descriptionOf(first.id)).toMatch(/^Auto-refund pending:/);
     expect(await descriptionOf(second.id)).toMatch(/^Auto-refund pending:/);
-    expect(mockSentryReports).toEqual([
-      expect.stringContaining(
-        "2 late capture(s) on closed orders not refunded",
-      ),
-    ]);
+    // One report for the run's two new failures, not one per order.
+    expect(mockSentryReports).toHaveLength(1);
     // The gateway client is told the run reports, so a network fault is not reported per row either.
     expect(mockCreateRefund.mock.calls).toEqual([
       [expect.objectContaining({ failureReportedByCaller: true })],

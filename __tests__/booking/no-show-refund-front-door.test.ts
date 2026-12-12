@@ -84,7 +84,7 @@ jest.mock("../../lib/prisma", () => {
     // The claim stamps the owed refund; the drive clears it by CAS.
     payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    consultantEarnings: { findMany: async () => [] },
+    expertEarnings: { findMany: async () => [] },
     organizationEarnings: { findMany: async () => [] },
     refund: { findUnique: async () => null },
     $disconnect: jest.fn(),
@@ -147,7 +147,7 @@ jest.mock("../../lib/novu/stage-then-attempt", () => ({
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 import prisma from "../../lib/prisma";
@@ -183,8 +183,8 @@ function noShowCandidate(payment: {
     id: "cons-1",
     consultationPlan: {
       title: "Career strategy",
-      consultantProfileId: "cp-1",
-      consultantProfile: {
+      expertProfileId: "cp-1",
+      expertProfile: {
         userId: CONSULTANT_USER,
         user: { name: "Consultant" },
       },
@@ -192,7 +192,7 @@ function noShowCandidate(payment: {
     requestedBy: { userId: CONSULTEE_USER, user: { name: "Consultee" } },
     appointment: {
       id: "apt-1",
-      payment: [
+      payments: [
         {
           currency: "INR",
           paymentStatus: "SUCCEEDED",
@@ -235,8 +235,8 @@ function proposedClaimRow(payment: { id: string }) {
     status: "APPROVED",
     consultationPlan: {
       title: "Career strategy",
-      consultantProfileId: "cp-1",
-      consultantProfile: {
+      expertProfileId: "cp-1",
+      expertProfile: {
         userId: CONSULTANT_USER,
         user: { name: "Consultant" },
       },
@@ -245,7 +245,7 @@ function proposedClaimRow(payment: { id: string }) {
     appointment: {
       id: "apt-1",
       organizationId: null,
-      payment: [{ id: payment.id, currency: "INR" }],
+      payments: [{ id: payment.id, currency: "INR" }],
       occurrences: [
         {
           id: "occ-1",
@@ -689,7 +689,7 @@ describe("consultant no-show refunds", () => {
     await detectConsultantNoShows();
 
     const [args] = (prisma.consultation.findMany as jest.Mock).mock.calls[0];
-    const paymentFilter = args.where.appointment.payment.some;
+    const paymentFilter = args.where.appointment.payments.some;
     expect(paymentFilter).toEqual({
       paymentStatus: "SUCCEEDED",
       deletedAt: null,
@@ -820,7 +820,7 @@ describe("consultant no-show refunds", () => {
 
     it("names why a booking cannot take it, with what the door needs to choose the session-level remedy", async () => {
       const unpaid = proposedClaimRow({ id: "pay-1" });
-      unpaid.appointment.payment = [];
+      unpaid.appointment.payments = [];
       expect(await judge(unpaid)).toEqual({ bar: { reason: "UNPAID" } });
 
       const completed = proposedClaimRow({ id: "pay-1" });
@@ -907,7 +907,7 @@ describe("consultant no-show refunds", () => {
 
     it("counts the booking's other standing sessions and answers no refund party for an unpaid booking", async () => {
       const row = completed();
-      row.appointment.payment = [];
+      row.appointment.payments = [];
       row.appointment.occurrences.push({
         ...row.appointment.occurrences[0],
         id: "occ-2",

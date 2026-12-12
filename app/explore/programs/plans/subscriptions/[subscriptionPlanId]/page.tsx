@@ -29,7 +29,7 @@ export async function generateMetadata({
   if (!plan || !(await canViewPlanDetail(plan, session))) {
     return hiddenPlanMetadata();
   }
-  const mentor = plan.consultantProfile?.user?.name;
+  const mentor = plan.expertProfile?.user?.name;
   return {
     title: `${plan.title}${mentor ? ` with ${mentor}` : ""} — Familiarise`,
     description:
@@ -68,7 +68,7 @@ export default async function SubscriptionDetailsPage({
 
   // Read per request (the page is dynamic), so the flag is never stale.
   const fullyBooked = await getPlanBuyBlockedFor(
-    plan.consultantProfileId,
+    plan.expertProfileId,
     session?.user?.id ?? null,
   );
 

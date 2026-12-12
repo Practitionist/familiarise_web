@@ -11,7 +11,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findMany: (...a: unknown[]) => consultationFindMany(...a) },
-    subscription: { findMany: (...a: unknown[]) => subscriptionFindMany(...a) },
+    mentorship: { findMany: (...a: unknown[]) => subscriptionFindMany(...a) },
   },
 }));
 jest.mock("next/navigation", () => ({ useParams: () => ({ orgId: "o1" }) }));
@@ -42,9 +42,9 @@ const row = (id: string, status: string) => ({
   appointment: { id: `appt-${id}` },
   consultationPlan: {
     title: "Plan",
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     durationInHours: 1,
-    consultantProfile: { user: { name: "Expert" } },
+    expertProfile: { user: { name: "Expert" } },
   },
   requestedBy: { user: { name: "Learner" } },
 });
@@ -70,10 +70,14 @@ it("reads PENDING and APPROVED-unallocated rows on bookings the org owns", async
         ...owned,
         occurrences: { none: expect.objectContaining({ isTentative: false }) },
         // Only the org's own money makes an approved row allocatable by it.
-        payment: {
+        payments: {
           some: expect.objectContaining({
             organizationId: "o1",
-            paymentMethod: { in: ["WALLET", "INVOICE", "LICENSE"] },
+            legs: {
+              some: {
+                source: { in: ["WALLET", "INVOICE_ACCRUAL", "LICENSE"] },
+              },
+            },
           }),
         },
       },

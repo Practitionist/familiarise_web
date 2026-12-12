@@ -8,6 +8,7 @@ import {
   quoteTrialRefund,
   trialCancelWindowRefusal,
 } from "@/lib/trials/cancellation";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 // A money read: never cached (repo rule for money GETs).
 const NO_STORE = { headers: { "Cache-Control": "no-store" } };
@@ -41,12 +42,10 @@ export async function GET(
           : {
               OR: [
                 {
-                  consulteeProfileId:
-                    session.user.consulteeProfileId ?? "__none__",
+                  learnerProfileId: session.user.learnerProfileId ?? NO_ROW_ID,
                 },
                 {
-                  consultantProfileId:
-                    session.user.consultantProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
                 },
               ],
             }),
@@ -54,7 +53,7 @@ export async function GET(
       select: {
         appointmentId: true,
         paymentId: true,
-        consulteeProfileId: true,
+        learnerProfileId: true,
       },
     });
     if (!trial) {
@@ -77,7 +76,7 @@ export async function GET(
       paymentId: trial.paymentId,
       // DELETE's own rule: only the consultee's cancel is consultee-initiated.
       isConsultantInitiated:
-        session.user.consulteeProfileId !== trial.consulteeProfileId,
+        session.user.learnerProfileId !== trial.learnerProfileId,
     });
 
     // A `free_` ₹0 payment covers a free trial and a credit-funded one; only credit still held tells them apart.

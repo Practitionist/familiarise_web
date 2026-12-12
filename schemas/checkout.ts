@@ -1,3 +1,4 @@
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { z } from "zod";
 import { AppointmentsType, PaymentGateway } from "@prisma/client";
 import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
@@ -18,7 +19,10 @@ export const BUYER_STATE_REQUIRED_MESSAGE =
   "Select your billing state. It is needed for your GST invoice.";
 
 export const consumerStateCodeSchema = z
-  .string({ required_error: BUYER_STATE_REQUIRED_MESSAGE })
+  .string({
+    error: (issue) =>
+      issue.input === undefined ? BUYER_STATE_REQUIRED_MESSAGE : undefined,
+  })
   .length(2)
   .refine((code) => GST_STATE_CODES.has(code), {
     message: "Not a valid GST state code",
@@ -35,17 +39,14 @@ export const consumerBuyerStateSchema = z.object({
 // Base schemas for individual components
 export const appointmentTypeSchema = z.enum([
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "WEBINAR",
   "CLASS",
   "TRIAL",
 ]);
 
 // The checkout-selectable subset of PaymentGateway; unimplemented labels never validate here.
-export const paymentGatewaySchema = z.enum([
-  PaymentGateway.RAZORPAY,
-  PaymentGateway.CARD,
-]);
+export const paymentGatewaySchema = z.enum([PaymentGateway.RAZORPAY]);
 
 export type SupportedCheckoutGateway = z.infer<typeof paymentGatewaySchema>;
 
@@ -114,7 +115,7 @@ export const checkoutSchema = z
     // #828 — one key per logical checkout attempt; the server replays the
     // original response for a duplicate instead of minting a second order.
     clientIdempotencyKey: z.string().min(8).max(128).optional(),
-    paymentGateway: paymentGatewaySchema.default(PaymentGateway.RAZORPAY), // Server auto-routes; client hint only
+    paymentGateway: paymentGatewaySchema.default(PaymentGateway.RAZORPAY), // The only gateway; any other value is refused
     // #1437 — this note is forwarded verbatim into the Razorpay order's
     // `notes` payload, where a value may not exceed 256 characters. Over that
     // the gateway refuses to create the order and the buyer simply cannot pay,
@@ -125,8 +126,8 @@ export const checkoutSchema = z
       .string()
       .max(256, "Booking notes must be 256 characters or fewer")
       .optional(),
-    // The buyer's GST state (2-digit numeric). Optional here because org-funded
-    // and international checkouts have none; `handleCheckout` requires it otherwise.
+    // The buyer's GST state (2-digit numeric). Optional here because an org-funded
+    // checkout and a free order with no credit need none; `handleCheckout` requires it otherwise.
     consumerStateCode: consumerStateCodeSchema.optional(),
     useReferralCredits: z.boolean().optional(), // Apply available referral credits
     // Enterprise: optional org context. When set, the payment is tagged with
@@ -167,8 +168,8 @@ export const checkoutSchema = z
       }
     }
 
-    // === SUBSCRIPTION validation ===
-    if (data.appointmentType === "SUBSCRIPTION") {
+    // === MENTORSHIP validation ===
+    if (data.appointmentType === "MENTORSHIP") {
       const hasSlotData = data.startsAt && data.endsAt;
       // #1766 — the server derives the window (first cycle) from the start;
       // `schedulingPeriodEndsAt` stays accepted for old clients and is ignored.
@@ -205,7 +206,7 @@ export const checkoutSchema = z
       if (!data.eventId) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: `${data.appointmentType.toLowerCase()} requires event ID`,
+          message: `${planTypeWord(data.appointmentType)} requires event ID`,
           path: ["eventId"],
         });
       }
@@ -214,7 +215,7 @@ export const checkoutSchema = z
         if (data[field]) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: `A ${data.appointmentType.toLowerCase()} seat takes its event's own time, so ${field} must not be sent`,
+            message: `A ${planTypeWord(data.appointmentType)} seat takes its event's own time, so ${field} must not be sent`,
             path: [field],
           });
         }
@@ -257,7 +258,7 @@ export const checkoutSchema = z
         refusal &&
         !(
           refusal.code === "SLOT_TOO_FAR" &&
-          data.appointmentType === "SUBSCRIPTION"
+          data.appointmentType === "MENTORSHIP"
         )
       ) {
         ctx.addIssue({
@@ -289,7 +290,7 @@ export const paymentMetadataSchema = z
     appointmentId: z.string(),
     appointmentType: z.string(),
   })
-  .and(z.record(z.string()));
+  .and(z.record(z.string(), z.string()));
 
 // Response schemas
 export const checkoutSuccessResponseSchema = z.object({
@@ -359,7 +360,7 @@ export const validateSearchParamsForAppointmentType = (
   switch (appointmentType) {
     case "CONSULTATION":
       return consultationSearchParamsSchema.safeParse(searchParams);
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return subscriptionSearchParamsSchema.safeParse(searchParams);
     case "WEBINAR":
       return webinarSearchParamsSchema.safeParse(searchParams);

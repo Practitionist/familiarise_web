@@ -184,12 +184,10 @@ Every combination of funding source, programme type and overage behaviour is acc
 enum PaymentGateway {
   STRIPE
   RAZORPAY
-  DODO_PAYMENTS
-  CARD
 }
 ```
 
-Only Razorpay has an implementation. `STRIPE` and `DODO_PAYMENTS` are labels without code, and `UNIMPLEMENTED_GATEWAYS` (`lib/payments/constants.ts`) together with `assertGatewayUsable` (`lib/payments/validation/gateway-guards.ts`) refuse them on every money path. See [gateway and currency](../10-money-in/04-razorpay-gateway-and-currency.md).
+Only Razorpay has an implementation. `STRIPE` is a historical label without code, and `UNIMPLEMENTED_GATEWAYS` (`lib/payments/constants.ts`) together with `assertGatewayUsable` (`lib/payments/validation/gateway-guards.ts`) refuse it on every money path. See [gateway and currency](../10-money-in/04-razorpay-gateway-and-currency.md).
 
 ### 2.9 Ledger enums
 

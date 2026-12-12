@@ -27,9 +27,14 @@ export const PENDING_REPORT_WHERE: Prisma.ModerationReportWhereInput = {
   status: "PENDING",
 };
 
+/** A review enters the moderation queue only by carrying a pending report. */
+export const REPORTED_REVIEW_WHERE: Prisma.ExpertReviewWhereInput = {
+  moderationReports: { some: PENDING_REPORT_WHERE },
+};
+
 // ── Verification ────────────────────────────────────────────────────────
 
-export const PENDING_CONSULTANT_VERIFICATION_WHERE: Prisma.ConsultantProfileVerificationWhereInput =
+export const PENDING_CONSULTANT_VERIFICATION_WHERE: Prisma.ExpertProfileVerificationWhereInput =
   { status: "PENDING" };
 
 /** Waiting on us: submitted, not verified, and not bounced back to the owner. */
@@ -80,32 +85,6 @@ export const parkedCaptureSince = (p: {
   createdAt: Date;
 }): Date => p.capturedAt ?? p.createdAt;
 
-/** The note marker the orphan top-up sweep writes on a capture whose amount differs from the authorised one. */
-export const PARKED_TOPUP_NOTE = "capture amount mismatch, parked";
-
-/** Top-ups parked on an amount mismatch: never credited, never swept again; the Stuck work queue reads this. */
-export const PARKED_TOPUP_WHERE: Prisma.WalletTopUpWhereInput = {
-  status: { in: ["PENDING", "FAILED"] },
-  providerPaymentId: { not: null },
-  notes: { contains: PARKED_TOPUP_NOTE },
-};
-
-const PARKED_TOPUP_NOTE_RE = new RegExp(
-  `${PARKED_TOPUP_NOTE}: captured (\\d+) paise as \\S+ at (\\S+)`,
-);
-
-/** The captured amount and park time the sweep wrote; null when the note does not carry them. */
-export function parkedTopUpNote(
-  notes: string | null,
-): { capturedPaise: number; parkedAt: Date } | null {
-  const m = PARKED_TOPUP_NOTE_RE.exec(notes ?? "");
-  if (!m) return null;
-  const parkedAt = new Date(m[2]);
-  return Number.isNaN(parkedAt.getTime())
-    ? null
-    : { capturedPaise: Number(m[1]), parkedAt };
-}
-
 // Payouts: `payoutListWhere({ status: "PENDING" })` in
 // lib/api/operators/payouts.ts, the Awaiting approval tab's own builder.
 
@@ -123,9 +102,9 @@ export const OPEN_ERASURE_WHERE: Prisma.ErasureRequestWhereInput = {
 /** DPDP: the Board must hear of a breach within 72 hours of detection. */
 export const BREACH_REPORTING_DEADLINE_HOURS = 72;
 
-/** A breach the Board has not been told about yet (72-hour duty). */
-export const UNREPORTED_BREACH_WHERE: Prisma.DataBreachWhereInput = {
-  reportedAt: null,
+/** A breach with a notification step still open: the Board's or the affected people's. */
+export const OPEN_BREACH_WHERE: Prisma.DataBreachWhereInput = {
+  OR: [{ reportedAt: null }, { principalsNotifiedAt: null }],
 };
 
 /**
@@ -133,7 +112,7 @@ export const UNREPORTED_BREACH_WHERE: Prisma.DataBreachWhereInput = {
  * and policy/suppression refusals are expected, not failures. `lastError: null`
  * stays in: SQL `<>` and `NOT LIKE` drop NULLs.
  */
-export const DEAD_LETTER_EMAIL_WHERE: Prisma.FailedEmailWhereInput = {
+export const DEAD_LETTER_EMAIL_WHERE: Prisma.EmailOutboxWhereInput = {
   status: "DEAD_LETTER",
   OR: [
     { lastError: null },

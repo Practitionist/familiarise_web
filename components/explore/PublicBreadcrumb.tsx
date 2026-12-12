@@ -38,16 +38,16 @@ export function PlanBreadcrumb({
 }: Readonly<{
   plan: {
     title: string;
-    consultantProfile: { id: string; user: { name: string | null } } | null;
+    expertProfile: { id: string; user: { name: string | null } } | null;
   };
 }>) {
-  const { consultantProfile } = plan;
+  const { expertProfile } = plan;
   return (
     <div className="w-full border-b border-border bg-card px-4 py-4 md:px-8 lg:px-12">
       <PublicBreadcrumb
         items={publicBreadcrumbItems(
-          consultantProfile
-            ? { id: consultantProfile.id, name: consultantProfile.user.name }
+          expertProfile
+            ? { id: expertProfile.id, name: expertProfile.user.name }
             : null,
           plan.title,
         )}

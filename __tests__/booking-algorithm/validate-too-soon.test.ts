@@ -54,14 +54,14 @@ describe("validate() past the lead time", () => {
           {
             startsAt: new Date(SOON),
             endsAt: new Date("2030-01-01T10:30:00.000Z"),
-            consultantProfileId: "cp-1",
+            expertProfileId: "cp-1",
           },
         ],
         consultation: { status: "APPROVED" },
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: null,
-        payment: [],
+        payments: [],
         participants: [{ userId: "u-1" }],
       },
     ]);
@@ -80,7 +80,7 @@ describe("validate() past the lead time", () => {
       },
       { durationInHours: 0.5 },
       [],
-      { overrideAvailabilityWindow: true, consultantProfileId: "cp-1" },
+      { overrideAvailabilityWindow: true, expertProfileId: "cp-1" },
     );
     expect(result.isValid).toBe(false);
     expect(result.errors.some((e) => e.startsWith("[TOO_SOON]"))).toBe(true);

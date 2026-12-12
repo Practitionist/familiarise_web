@@ -61,8 +61,8 @@ const cases: Array<{
   },
   {
     name: "subscription",
-    model: "subscription",
-    entity: "SUBSCRIPTION",
+    model: "mentorship",
+    entity: "MENTORSHIP",
     to: "CANCELLED",
     run: (tx) =>
       transitionSubscriptionRequest(tx, {

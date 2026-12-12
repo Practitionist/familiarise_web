@@ -8,6 +8,7 @@
  * in `lib/booking/transitions.ts`.
  */
 
+import type { BookingHistoryEntity } from "@prisma/client";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { isShortNotice } from "@/lib/booking/lead-time";
 import { eventStatusBadge } from "@/lib/labels/session-labels";
@@ -44,7 +45,7 @@ export const BOOKING_WORDS = [
 ] as const;
 export type BookingWord = (typeof BOOKING_WORDS)[number];
 
-export type StatusViewer = "CONSULTANT" | "CONSULTEE" | "ORG_ADMIN" | "STAFF";
+export type StatusViewer = "EXPERT" | "LEARNER" | "ORG_ADMIN" | "STAFF";
 
 /** One lifecycle edge; `by` is the side that wrote it, null for the system. */
 export type HistoryEdgeInput = {
@@ -66,7 +67,7 @@ export interface OpenRescheduleInput {
 }
 
 export interface BookingStatusFacts {
-  /** CONSULTATION, SUBSCRIPTION, WEBINAR, CLASS or TRIAL. */
+  /** CONSULTATION, MENTORSHIP, WEBINAR, CLASS or TRIAL. */
   kind: string;
   /** The stored lifecycle status of the booking (or the event, for a seat). */
   status: string | null | undefined;
@@ -185,11 +186,20 @@ type EndCause =
 /** Is this a host looking at their own webinar or class? */
 function isHostEvent(f: BookingStatusFacts, viewer: StatusViewer): boolean {
   return (
-    GROUP_KINDS.has(upper(f.kind)) && (viewer === "CONSULTANT" || !!f.eventView)
+    GROUP_KINDS.has(upper(f.kind)) && (viewer === "EXPERT" || !!f.eventView)
   );
 }
 
 /** The latest edge into the booking's current status. */
+/** The history entities whose edges describe the booking itself; `edgeInto` reads them oldest first. */
+export const LIFECYCLE_HISTORY_ENTITIES: BookingHistoryEntity[] = [
+  "CONSULTATION",
+  "MENTORSHIP",
+  "TRIAL",
+  "WEBINAR",
+  "CLASS",
+];
+
 function edgeInto(f: Pick<BookingStatusFacts, "history">, status: string) {
   const edges = (f.history ?? []).filter((e) => upper(e.toStatus) === status);
   return edges.at(-1) ?? null;
@@ -285,7 +295,7 @@ function stageOf(
       return { stage: f.paid ? "CONFIRMED" : "AWAITING_PAYMENT" };
     }
     // A plan completes at its stored end or its plan end, not when the placed sessions are held.
-    const finished = kind !== "SUBSCRIPTION" || f.planEnded;
+    const finished = kind !== "MENTORSHIP" || f.planEnded;
     const over = sessions.done || sessions.awaitingOutcome;
     if (finished && over && parked) {
       return { stage: "AWAITING_DECISION" };
@@ -297,7 +307,7 @@ function stageOf(
     !sessions &&
     parked &&
     CONFIRMED_FAMILY.has(status) &&
-    (ONE_SESSION_KINDS.has(kind) || (kind === "SUBSCRIPTION" && f.planEnded))
+    (ONE_SESSION_KINDS.has(kind) || (kind === "MENTORSHIP" && f.planEnded))
   ) {
     return { stage: "AWAITING_DECISION" };
   }
@@ -322,7 +332,7 @@ function wordOf(
       return "Completed";
     case "CONFIRMED":
     case "AWAITING_ALLOCATION":
-      return GROUP_KINDS.has(upper(f.kind)) && viewer !== "CONSULTANT"
+      return GROUP_KINDS.has(upper(f.kind)) && viewer !== "EXPERT"
         ? "Registered"
         : "Confirmed";
     default:
@@ -368,8 +378,8 @@ function reasonOf(
 ): string {
   const consultant = f.names?.consultant ?? "the expert";
   const payer = f.names?.payer ?? "the learner";
-  const isExpert = viewer === "CONSULTANT";
-  const isLearner = viewer === "CONSULTEE";
+  const isExpert = viewer === "EXPERT";
+  const isLearner = viewer === "LEARNER";
   const day = (d: Date) => formatInViewerZone(d, zone, "d MMM");
   const dayTime = (d: Date) => formatInViewerZone(d, zone, "EEE d MMM, h:mm a");
   const deadline = asDate(f.payDeadline);
@@ -483,8 +493,8 @@ function endedReason(
   payer: string,
   day: (d: Date) => string,
 ): string {
-  const isExpert = viewer === "CONSULTANT";
-  const isLearner = viewer === "CONSULTEE";
+  const isExpert = viewer === "EXPERT";
+  const isLearner = viewer === "LEARNER";
   switch (cause) {
     case "DECLINED":
       return isExpert

@@ -7,17 +7,12 @@
     "build:analyze": "npm run db:generate && ANALYZE=true next build",
     "db:generate": "prisma generate",
     "db:pull": "prisma db pull",
-    "db:push": "npm run db:push:schema && npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts",
-    "db:push:schema": "npm run db:preflight && prisma db push && npm run db:sidecars",
-    "db:sidecars": "npx tsx -r dotenv/config scripts/db/apply-sidecars.ts --all",
+    "db:check": "npx tsx scripts/ci/check-db-sidecars.ts",
+    "db:migrate:dev": "npx tsx scripts/dev/migrate-dev.ts",
     "db:recompute-ratings": "npx tsx -r dotenv/config scripts/db/recompute-consultant-ratings.ts",
-    "db:preflight": "npx tsx -r dotenv/config scripts/db/preflight-push.ts",
     "novu:sync": "npx tsx -r dotenv/config scripts/novu/sync-workflows.ts",
     "novu:check": "npx tsx -r dotenv/config scripts/novu/sync-workflows.ts --check",
     "qa:totp": "npx tsx -r dotenv/config scripts/auth/qa-totp.ts",
-    "db:triggers": "npx tsx -r dotenv/config scripts/db/apply-sidecars.ts --ledger-triggers",
-    "db:leg-triggers": "npx tsx -r dotenv/config scripts/db/apply-sidecars.ts --payment-legs-triggers",
-    "db:constraints": "npx tsx -r dotenv/config scripts/db/apply-sidecars.ts --check-constraints",
     "test:chaos:api": "npx tsx tests/typescript/race-conditions/master-runner.ts sequential --category=07-real-api-booking && npx tsx tests/typescript/race-conditions/master-runner.ts sequential --category=09-webhook-storm",
     "db:seed": "npx tsx prisma/seed.ts",
     "db:seed:small": "SEED_MODE=small npx tsx prisma/seed.ts",
@@ -47,9 +42,9 @@
     "cron:coverage": "tsx scripts/maintenance/check-job-coverage.ts"
   },
   "dependencies": {
-    "@better-auth/core": "1.7.18",
-    "@better-auth/passkey": "1.7.18",
-    "@better-auth/sso": "1.7.18",
+    "@better-auth/core": "1.7.30",
+    "@better-auth/passkey": "1.7.30",
+    "@better-auth/sso": "1.7.30",
     "@hookform/resolvers": "^5.9.1",
     "@novu/api": "^3.19.1",
     "@novu/nextjs": "^3.19.2",
@@ -83,9 +78,10 @@
     "@tanstack/react-query": "^5.105.0",
     "@upstash/ratelimit": "^2.2.0",
     "@upstash/redis": "^1.39.0",
+    "@vercel/functions": "3.12.1",
     "bad-words": "^4.1.5",
     "bcrypt": "^6.0.0",
-    "better-auth": "1.7.18",
+    "better-auth": "1.7.30",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
@@ -114,7 +110,7 @@
     "tailwind-merge": "^3.7.0",
     "undici": "8.12.3",
     "use-debounce": "^10.1.1",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
@@ -149,6 +145,7 @@
     "postcss": "^8.5.32",
     "prettier": "^3.9.9",
     "prisma": "7.10.1",
+    "squawk-cli": "2.75.0",
     "tailwindcss": "^3.4.19",
     "tailwindcss-animate": "^1.0.7",
     "tsx": "4.23.15",
@@ -156,9 +153,6 @@
     "typescript-eslint": "^8.72.1"
   },
   "overrides": {
-    "better-call": {
-      "zod": "$zod"
-    },
     "postcss": "$postcss",
     "mysql2": "^3.24.5",
     "@hono/node-server": "^1.19.15",

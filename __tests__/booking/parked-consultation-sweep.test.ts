@@ -86,7 +86,7 @@ import { persistSeatRevocation } from "@/lib/stream/access-revocation";
 const NOW = new Date("2026-11-09T12:00:00Z");
 const HOUR = 3_600_000;
 
-function parkedRow(initiatorRole: "CONSULTEE" | "CONSULTANT") {
+function parkedRow(initiatorRole: "LEARNER" | "EXPERT") {
   return {
     id: "c1",
     appointment: {
@@ -100,8 +100,8 @@ function parkedRow(initiatorRole: "CONSULTEE" | "CONSULTANT") {
     requestedBy: { user: { id: "u-buyer", name: "Asha" } },
     consultationPlan: {
       title: "Career call",
-      consultantProfileId: "cp-1",
-      consultantProfile: { user: { id: "u-expert", name: "Ravi" } },
+      expertProfileId: "cp-1",
+      expertProfile: { user: { id: "u-expert", name: "Ravi" } },
     },
   };
 }
@@ -118,7 +118,7 @@ describe("the aged-park predicate", () => {
     const where = agedParkedConsultationWhere(NOW);
     expect(where.status).toEqual({ in: ["APPROVED"] });
     expect(where.appointment).toMatchObject({
-      payment: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+      payments: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
       rescheduleRequests: { none: { status: { in: ["PENDING_REVIEW"] } } },
     });
     const json = JSON.stringify(where);
@@ -133,7 +133,7 @@ describe("the aged-park predicate", () => {
 
 describe("cancelAgedParkedConsultations", () => {
   it("cancels with the predicate in the CAS, owes the full balance, and strikes a consultant-started move", async () => {
-    mockFindMany.mockResolvedValue([parkedRow("CONSULTANT")]);
+    mockFindMany.mockResolvedValue([parkedRow("EXPERT")]);
 
     const result = await cancelAgedParkedConsultations({ now: NOW });
 
@@ -175,7 +175,7 @@ describe("cancelAgedParkedConsultations", () => {
     expect(mockStrike).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         cause: "EXPERT_CANCEL",
         occurrenceIds: ["occ-1"],
       }),
@@ -197,14 +197,14 @@ describe("cancelAgedParkedConsultations", () => {
   });
 
   it("records no strike when the consultee started the move", async () => {
-    mockFindMany.mockResolvedValue([parkedRow("CONSULTEE")]);
+    mockFindMany.mockResolvedValue([parkedRow("LEARNER")]);
     await cancelAgedParkedConsultations({ now: NOW });
     expect(mockStrike).not.toHaveBeenCalled();
     expect(mockStamp).toHaveBeenCalled();
   });
 
   it("drives nothing when the booking moved since the read", async () => {
-    mockFindMany.mockResolvedValue([parkedRow("CONSULTANT")]);
+    mockFindMany.mockResolvedValue([parkedRow("EXPERT")]);
     mockTransitionConsultation.mockRejectedValueOnce(
       new IllegalTransitionError("Consultation", "CANCELLED"),
     );
@@ -216,7 +216,7 @@ describe("cancelAgedParkedConsultations", () => {
   });
 
   it("waits when another door's partial refund already holds the payment", async () => {
-    mockFindMany.mockResolvedValue([parkedRow("CONSULTEE")]);
+    mockFindMany.mockResolvedValue([parkedRow("LEARNER")]);
     mockPayments.mockResolvedValue([
       { id: "pay-1", refundOwedKey: "occ:x:pay:pay-1", refundOwedPaise: 500 },
     ]);
@@ -229,7 +229,7 @@ describe("cancelAgedParkedConsultations", () => {
   });
 
   it("is covered by a full-balance marker another door already holds", async () => {
-    mockFindMany.mockResolvedValue([parkedRow("CONSULTEE")]);
+    mockFindMany.mockResolvedValue([parkedRow("LEARNER")]);
     mockPayments.mockResolvedValue([
       {
         id: "pay-1",

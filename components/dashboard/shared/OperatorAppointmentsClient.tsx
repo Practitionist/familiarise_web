@@ -47,8 +47,14 @@ import {
   type StaffAppointment,
   type StaffAppointmentsPayload,
 } from "@/lib/data/staff-appointments-schema";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 type Appointment = StaffAppointment;
+
+/** The row's lowercase wire label as the `AppointmentsType` value: "subscription" is MENTORSHIP. */
+export function appointmentTypeOf(type: string): string {
+  return type === "subscription" ? "MENTORSHIP" : type.toUpperCase();
+}
 
 const getTypeIcon = (type: string) => {
   switch (type.toLowerCase()) {
@@ -81,7 +87,7 @@ export function staffStatusLine(appointment: StaffAppointment): string {
 function staffBookingStatus(appointment: StaffAppointment) {
   return bookingStatus(
     {
-      kind: appointment.type.toUpperCase(),
+      kind: appointmentTypeOf(appointment.type),
       status: appointment.status.toUpperCase(),
       source: appointment.bookingSource,
       paid: appointment.payment?.status === "SUCCEEDED",
@@ -99,7 +105,7 @@ function staffBookingStatus(appointment: StaffAppointment) {
       reschedule: appointment.reschedule
         ? {
             by:
-              appointment.reschedule.initiatorRole === "CONSULTANT"
+              appointment.reschedule.initiatorRole === "EXPERT"
                 ? "CONSULTANT"
                 : "REQUESTER",
             proposedStartsAt: null,
@@ -155,7 +161,7 @@ async function fetchAppointments(
 ): Promise<StaffAppointmentsPayload> {
   const params = new URLSearchParams();
   params.set("page", args.page.toString());
-  if (args.type !== "all") params.set("type", args.type.toUpperCase());
+  if (args.type !== "all") params.set("type", appointmentTypeOf(args.type));
   if (args.status !== "all") params.set("status", args.status);
   if (args.search) params.set("search", args.search);
   const response = await fetch(`/api/staff/appointments?${params}`);
@@ -544,7 +550,7 @@ export function OperatorAppointmentsClient({
                                   <span>
                                     {formatCurrency(
                                       appointment.payment.amountPaise,
-                                      appointment.payment.currency,
+                                      SETTLEMENT_CURRENCY,
                                     )}{" "}
                                     •{" "}
                                     {
@@ -731,7 +737,7 @@ export function OperatorAppointmentsClient({
                         <p className="text-lg font-bold">
                           {formatCurrency(
                             selectedAppointment.payment.amountPaise,
-                            selectedAppointment.payment.currency,
+                            SETTLEMENT_CURRENCY,
                           )}
                         </p>
                       </div>

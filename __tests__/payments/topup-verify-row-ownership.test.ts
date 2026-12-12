@@ -72,7 +72,7 @@ beforeEach(() => {
   topUpRow
     .mockResolvedValueOnce({
       status: "PENDING",
-      notes: `Top-up initiated by membership m1; razorpay_order=${ORDER}`,
+      gatewayOrderId: ORDER,
     })
     .mockResolvedValue({ status: "CONFIRMED" });
 });
@@ -103,7 +103,7 @@ it("still refuses a payment whose order is not the one this top-up minted", asyn
   topUpRow.mockReset();
   topUpRow.mockResolvedValue({
     status: "PENDING",
-    notes: "razorpay_order=order_AnotherOrder01",
+    gatewayOrderId: "order_AnotherOrder01",
   });
 
   const res = await verify();

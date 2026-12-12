@@ -12,8 +12,8 @@ export async function seedWebinar(
   },
 ) {
   const host = await seedHost();
-  await prisma.consultantProfile.update({
-    where: { id: host.consultantProfileId },
+  await prisma.expertProfile.update({
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED" },
   });
   const startsAt = args.startsAt ?? futureAt(6, 9);
@@ -23,7 +23,7 @@ export async function seedWebinar(
       title: `Database tier webinar ${randomUUID().slice(0, 8)}`,
       pricePaise: BigInt(args.price ?? 50_000),
       maxParticipants: args.capacity,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const webinar = await prisma.webinar.create({
@@ -43,14 +43,14 @@ export async function seedWebinar(
       startsAt,
       endsAt,
       isTentative: false,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   await prisma.appointmentParticipant.create({
     data: {
       appointmentId: appointment.id,
       userId: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       status: "CONFIRMED",
     },
   });
@@ -67,25 +67,25 @@ export type SeededWebinar = Awaited<ReturnType<typeof seedWebinar>>;
 
 /** A buyer who can check out: a consultee profile with a billing state. */
 export async function seedSeatBuyer() {
-  const { userId } = await seedUser("CONSULTEE");
-  await prisma.consulteeProfile.create({
+  const { userId } = await seedUser("USER", "learner");
+  await prisma.learnerProfile.create({
     data: { userId, billingStateCode: "29" },
   });
   return { userId };
 }
 
-/** A seat already held on the webinar with its own payment (e.g. a buyer mid-checkout). */
+/** A seat already held on the webinar with its own payment (e.g. a buyer mid-checkout), ₹500 unless priced. */
 export async function seedHeldSeat(
   webinar: SeededWebinar,
-  args: { status: PaymentStatus; expiresAt: Date | null },
+  args: { status: PaymentStatus; expiresAt: Date | null; pricePaise?: number },
 ) {
   const buyer = await seedSeatBuyer();
-  const price = BigInt(50_000);
+  const price = BigInt(args.pricePaise ?? 50_000);
   const payment = await prisma.payment.create({
     data: {
       amountPaise: price,
       originalAmountPaise: price,
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: args.status,
@@ -100,7 +100,7 @@ export async function seedHeldSeat(
     data: {
       appointmentId: webinar.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: args.status === "SUCCEEDED" ? "CONFIRMED" : "HELD",
       paymentId: payment.id,
     },
@@ -115,7 +115,7 @@ export async function liveSeatCount(appointmentId: string): Promise<number> {
     FROM "AppointmentParticipant" p
     LEFT JOIN "Payment" pay ON pay.id = p."paymentId"
     WHERE p."appointmentId" = ${appointmentId}
-      AND p.role = 'CONSULTEE'
+      AND p.role = 'LEARNER'
       AND (p.status = 'CONFIRMED'
         OR (p.status = 'HELD' AND pay."paymentStatus" = 'PENDING'
             AND (pay."expiresAt" IS NULL OR pay."expiresAt" > now())))`);

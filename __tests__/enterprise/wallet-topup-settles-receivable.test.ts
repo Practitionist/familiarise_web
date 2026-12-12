@@ -20,9 +20,13 @@ jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
   reportSentryMessage: jest.fn(),
 }));
-const mockRefundTopUpCapture = jest.fn();
+// A late capture nobody has refunded at the gateway.
+const mockReturnLateCapture = jest.fn(async (..._a: unknown[]) => ({
+  returned: false,
+  refunds: [],
+}));
 jest.mock("../../lib/payments/operations/wallet-refund", () => ({
-  refundTopUpCapture: (...a: unknown[]) => mockRefundTopUpCapture(...a),
+  returnLateCapture: (...a: unknown[]) => mockReturnLateCapture(...a),
 }));
 
 const ORG = "org-iitm";
@@ -115,14 +119,24 @@ async function makeWorld(topUpPaise: number) {
   await receivable("booking:pay-invoiced", 40_000, "PLATFORM_FEE");
 
   const db = {
-    walletTopUp: { updateMany: jest.fn(async () => ({ count: 1 })) },
+    ...tx,
+    walletTopUp: {
+      updateMany: jest.fn(async () => ({ count: 1 })),
+      findUnique: jest.fn(async () => ({
+        id: "topup-1",
+        status: "FAILED",
+        billingAccountId: "ba-iitm",
+        amountPaise: topUpPaise,
+        billingAccount: account,
+      })),
+    },
     $transaction: (fn: (t: unknown) => Promise<unknown>) => fn(tx),
   } as unknown as Db;
-  const confirm = () =>
+  const confirm = (amountPaise = topUpPaise) =>
     confirmTopUp(db, {
-      providerOrderId: "we_1",
-      providerPaymentId: "pay_1",
-      amountPaise: topUpPaise,
+      clientIdempotencyKey: "we_1",
+      gatewayPaymentId: "pay_1",
+      amountPaise,
     });
   const net = (accountId: string) =>
     txns
@@ -162,7 +176,7 @@ describe("a top-up settles the org's open receivable first", () => {
 
     expect(world.tx.walletTopUp.updateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: { providerOrderId: "we_1", status: "FAILED" },
+        where: { clientIdempotencyKey: "we_1", status: "FAILED" },
       }),
     );
     expect(result).toEqual({
@@ -185,33 +199,11 @@ describe("a top-up settles the org's open receivable first", () => {
   });
 });
 
-describe("a late capture's card refund", () => {
-  it("is asked for once: a redelivered confirm after its booking failed sends nothing", async () => {
-    const world = await makeWorld(100_000);
-    world.tx.organization.findUnique.mockResolvedValue({
-      status: "DEACTIVATED",
-      deletedAt: null,
-    });
-    // The FAILED top-up is claimed once; every later confirm finds it CONFIRMED.
-    world.tx.walletTopUp.updateMany
-      .mockResolvedValueOnce({ count: 0 })
-      .mockResolvedValueOnce({ count: 1 })
-      .mockResolvedValue({ count: 0 });
-    // The gateway made the refund, but booking it here failed.
-    mockRefundTopUpCapture.mockRejectedValueOnce(new Error("booking failed"));
+it("a late capture that names another amount is neither credited nor refunded", async () => {
+  const world = await makeWorld(100_000);
+  world.tx.walletTopUp.updateMany.mockResolvedValueOnce({ count: 0 });
 
-    const first = await world.confirm();
-    const again = await world.confirm();
-
-    expect(first.lateCaptureRefund).toEqual({
-      reason: "ACCOUNT_CLOSED",
-      refundIssued: false,
-    });
-    expect(again).toMatchObject({ confirmed: false });
-    expect(mockRefundTopUpCapture).toHaveBeenCalledTimes(1);
-    expect(mockRefundTopUpCapture).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "topup-1", providerPaymentId: "pay_1" }),
-      "Late top-up capture: ACCOUNT_CLOSED",
-    );
-  });
+  await expect(world.confirm(80_000)).rejects.toThrow(/amount mismatch/);
+  expect(mockReturnLateCapture).not.toHaveBeenCalled();
+  expect(world.net(WALLET)).toBe(0);
 });

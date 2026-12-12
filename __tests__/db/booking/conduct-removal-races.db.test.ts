@@ -26,6 +26,9 @@ jest.mock("../../../lib/backoffice/maintenance-gate", () => ({
   ...jest.requireActual("../../../lib/backoffice/maintenance-gate"),
   assertMoneyDoorsOpen: async () => undefined,
 }));
+jest.mock("../../../lib/maintenance-money-gate", () => ({
+  moneyEffectRefusal: async () => null,
+}));
 jest.mock("../../../lib/data/public-cache", () => ({
   ...jest.requireActual("../../../lib/data/public-cache"),
   purgeReviewSurfaces: jest.fn(),
@@ -84,7 +87,7 @@ async function seat(webinar: SeededWebinar, paid: boolean) {
     data: {
       amountPaise: amount,
       originalAmountPaise: amount,
-      paymentMethod: paid ? "card" : "credits",
+      paymentMethod: paid ? "CARD" : "NONE",
       paymentIntent: paid
         ? `order_dbtier_${randomUUID()}`
         : `free_${randomUUID()}`,
@@ -103,7 +106,7 @@ async function seat(webinar: SeededWebinar, paid: boolean) {
     data: {
       appointmentId: webinar.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
     },
@@ -168,7 +171,7 @@ async function overturn(caseId: string) {
 }
 
 const blockRows = (appointmentId: string, userId: string) =>
-  prisma.streamRevocationRetry.findMany({
+  prisma.streamRevocationOutbox.findMany({
     where: { planId: appointmentId, userId, kind: "CONDUCT_CALL_BLOCK" },
     select: { status: true, createdAt: true },
   });
@@ -194,7 +197,7 @@ async function untilOwed(appointmentId: string, userId: string) {
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
     const rows = await blockRows(appointmentId, userId);
-    if (rows.some((r) => r.status !== "SUCCEEDED")) return rows;
+    if (rows.some((r) => r.status !== "SENT")) return rows;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return blockRows(appointmentId, userId);
@@ -246,7 +249,7 @@ it("blocks the attendee in every open room, past the first page", async () => {
   ).toHaveLength(51);
   expect(
     (await blockRows(webinar.appointmentId, userId)).map((r) => r.status),
-  ).toEqual(["SUCCEEDED"]);
+  ).toEqual(["SENT"]);
 });
 
 it("leaves an intent to repair a block that lands after the overturn's unblock", async () => {
@@ -268,7 +271,7 @@ it("leaves an intent to repair a block that lands after the overturn's unblock",
   await staleBlock;
 
   const rows = await untilOwed(webinar.appointmentId, userId);
-  expect(rows.some((r) => r.status !== "SUCCEEDED")).toBe(true);
+  expect(rows.some((r) => r.status !== "SENT")).toBe(true);
 });
 
 it("leaves an intent to repair a block whose call outlived its budget and landed after the unblock", async () => {
@@ -287,7 +290,7 @@ it("leaves an intent to repair a block whose call outlived its budget and landed
   landKick();
 
   const rows = await untilOwed(webinar.appointmentId, userId);
-  expect(rows.some((r) => r.status !== "SUCCEEDED")).toBe(true);
+  expect(rows.some((r) => r.status !== "SENT")).toBe(true);
 });
 
 it("leaves an intent to repair a block that Stream applied but whose response was lost", async () => {
@@ -312,7 +315,7 @@ it("leaves an intent to repair a block that Stream applied but whose response wa
   await staleBlock;
 
   const rows = await untilOwed(webinar.appointmentId, userId);
-  expect(rows.some((r) => r.status !== "SUCCEEDED")).toBe(true);
+  expect(rows.some((r) => r.status !== "SENT")).toBe(true);
 });
 
 it("reports failed lapse refunds through the sweep's errors, never once per case", async () => {
@@ -336,11 +339,11 @@ it("reports failed lapse refunds through the sweep's errors, never once per case
 it("refuses a co-host whose seat was revoked while the removal waited for its lock", async () => {
   const webinar = await seedWebinar({ capacity: 10, price: 0 });
   const { userId } = await seat(webinar, false);
-  const cohost = await seedUser("CONSULTANT");
-  const domain = await prisma.domain.create({
+  const cohost = await seedUser("USER", "consultant");
+  const domain = await prisma.expertiseDomain.create({
     data: { name: `db-tier-${randomUUID()}` },
   });
-  const profile = await prisma.consultantProfile.create({
+  const profile = await prisma.expertProfile.create({
     data: {
       userId: cohost.userId,
       domainId: domain.id,
@@ -350,7 +353,7 @@ it("refuses a co-host whose seat was revoked while the removal waited for its lo
   // A collaboration is born an invitation; the accept is its own write.
   const invitation = await prisma.collaborator.create({
     data: {
-      consultantProfileId: profile.id,
+      expertProfileId: profile.id,
       collaboratorType: "WEBINAR",
       webinarPlanId: webinar.planId,
       role: "CO_HOST",
@@ -365,7 +368,7 @@ it("refuses a co-host whose seat was revoked while the removal waited for its lo
   sessionUser.current = {
     id: cohost.userId,
     role: "CONSULTANT",
-    consultantProfileId: profile.id,
+    expertProfileId: profile.id,
   };
   mockBeforeLock.run = () =>
     prisma.collaborator.update({

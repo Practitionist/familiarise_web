@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 import {
@@ -38,6 +37,7 @@ import {
 import { streamLogger } from "@/lib/stream-logger";
 import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
 import { runAfterOrInline } from "@/lib/stream/run-after-or-inline";
+import { newId } from "@/lib/ids/new-id";
 
 function resolveAppointmentType(
   appointment:
@@ -277,7 +277,7 @@ async function handleAskAction(
 ) {
   const authorName = await resolveAuthorDisplayName(userId);
   const question: StageQuestion = {
-    id: `qa_${randomUUID()}`,
+    id: `qa_${newId()}`,
     text,
     authorId: userId,
     authorName,
@@ -384,7 +384,7 @@ async function handleSendChatAction(
   nowIso: string,
 ) {
   const authorName = await resolveAuthorDisplayName(userId);
-  const messageId = `chat_${randomUUID()}`;
+  const messageId = `chat_${newId()}`;
 
   const message: StageChatMessage = {
     id: messageId,

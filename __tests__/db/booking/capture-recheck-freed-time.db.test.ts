@@ -63,7 +63,7 @@ describe("capture recheck × freed host time", () => {
       where: { id: hold.occurrenceId },
     });
     expect(row.isTentative).toBe(false);
-    expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+    expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
   });
 
   it("confirms a capture into a session the host cancelled", async () => {

@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { isId } from "@/schemas/common/id";
 import {
   productRating,
   reviewerDisplayName,
@@ -106,7 +107,8 @@ export const reviewCursorSchema = z
   .transform((cursor) => {
     const [ms, id] = cursor.split("~");
     return { ms: Number(ms), id };
-  });
+  })
+  .refine(({ id }) => isId(id));
 
 /** The product's average, count and newest reviews, in two reads issued together. */
 export async function readProductReviews(
@@ -145,11 +147,7 @@ export async function readProductReview(
   return row ? toReview(row) : null;
 }
 
-/**
- * The page after the cursor's review, in the first page's order. Postgres compares the
- * cursor row's own microsecond timestamp; if that row is gone, the cursor's millisecond
- * rounded up stands in, which can repeat a review (callers drop seen ids) but never skips one.
- */
+/** The page after the cursor's review: the reviews before its `(createdAt, id)`, in the first page's order. */
 export async function readProductReviewsAfter(
   productId: string,
   cursor: string,
@@ -158,14 +156,8 @@ export async function readProductReviewsAfter(
   const ids = await prisma.$queryRaw<{ id: string; createdAt: Date }[]>`
     SELECT r."id", r."createdAt" FROM "DigitalProductReview" r
     WHERE r."productId" = ${productId} AND r."removedAt" IS NULL
-      AND (r."createdAt", r."id") < (
-        COALESCE(
-          (SELECT c."createdAt" FROM "DigitalProductReview" c
-            WHERE c."id" = ${after.id} AND c."productId" = ${productId}),
-          to_timestamp(${after.ms + 1}::double precision / 1000)
-        ),
-        ${after.id}::text
-      )
+      AND (r."createdAt", r."id") <
+        (to_timestamp(${after.ms}::double precision / 1000), ${after.id})
     ORDER BY r."createdAt" DESC, r."id" DESC
     LIMIT ${PRODUCT_REVIEWS_SHOWN + 1}`;
   const scanned = ids.slice(0, PRODUCT_REVIEWS_SHOWN);
@@ -204,15 +196,14 @@ export async function readProductRatings(
 
 /** The seller's paid sales across all their products; free claims are not sales. */
 export async function countSellerProductSales(seller: {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
 }): Promise<number> {
-  const product: Prisma.DigitalProductWhereInput | null =
-    seller.consultantProfileId
-      ? { consultantProfileId: seller.consultantProfileId }
-      : seller.organizationId
-        ? { organizationId: seller.organizationId, consultantProfileId: null }
-        : null;
+  const product: Prisma.DigitalProductWhereInput | null = seller.expertProfileId
+    ? { expertProfileId: seller.expertProfileId }
+    : seller.organizationId
+      ? { organizationId: seller.organizationId, expertProfileId: null }
+      : null;
   if (!product) return 0;
   return prisma.digitalProductPurchase.count({
     where: { status: "SUCCEEDED", amountPaise: { gt: 0 }, product },

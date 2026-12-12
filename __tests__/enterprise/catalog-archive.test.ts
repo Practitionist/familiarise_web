@@ -55,16 +55,16 @@ describe("catalog plans are archived, never deleted", () => {
     }
   });
 
-  it("the cascade this protects against is still declared", () => {
-    // If someone relaxes these to SetNull/Restrict the archive-only rule could
-    // be revisited — so pin the premise, not just the conclusion.
+  it("a plan with bookings is protected by the database as well", () => {
+    // Archiving is the rule; Restrict is the backstop, so a delete that slips
+    // past the guards fails instead of erasing the booking.
     const schema = read(SCHEMA);
     const webinar = schema.slice(
       schema.indexOf("model Webinar {"),
       schema.indexOf("\n}", schema.indexOf("model Webinar {")),
     );
     expect(webinar).toMatch(
-      /webinarPlan\s+WebinarPlan @relation\(.*onDelete: Cascade/,
+      /webinarPlan\s+WebinarPlan @relation\(.*onDelete: Restrict/,
     );
   });
 });
@@ -104,8 +104,11 @@ describe("archived plans leave public discovery", () => {
       "app/api/plans/subscriptions/route.ts",
     ]) {
       const src = read(rel);
-      expect(src).toContain("oneOnOnePlanListWhere(");
+      expect(src).toContain("readOneOnOnePlanList(");
       expect(src).not.toContain("eventPlanDiscoverableWhere(");
     }
+    const list = read("lib/api/plans/one-on-one-plan-request.ts");
+    expect(list).toContain("oneOnOnePlanListWhere(");
+    expect(list).not.toContain("eventPlanDiscoverableWhere(");
   });
 });

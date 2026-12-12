@@ -47,36 +47,36 @@ beforeEach(() => {
         completionStatus: "COMPLETED",
       },
     ],
-    payment: [],
+    payments: [],
     // The caller's own live learner seat; none unless a case seats them.
     participants: [],
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar: {
       webinarPlan: {
         title: "W",
-        consultantProfile: { userId: "u-owner" },
+        expertProfile: { userId: "u-owner" },
         collaborators: [
           {
             status: "ACCEPTED",
             acceptedAt: new Date(PAST_START.getTime() - 86_400_000),
             endedAt: null,
-            consultantProfile: { userId: "u-cohost", deletedAt: null },
+            expertProfile: { userId: "u-cohost", deletedAt: null },
           },
           // On the team for the ended session, removed an hour after it.
           {
             status: "REMOVED",
             acceptedAt: new Date(PAST_START.getTime() - 86_400_000),
             endedAt: new Date(PAST_END.getTime() + 3_600_000),
-            consultantProfile: { userId: "u-cohost-then", deletedAt: null },
+            expertProfile: { userId: "u-cohost-then", deletedAt: null },
           },
           // Joined the team an hour after the ended session.
           {
             status: "ACCEPTED",
             acceptedAt: new Date(PAST_END.getTime() + 3_600_000),
             endedAt: null,
-            consultantProfile: { userId: "u-cohost-later", deletedAt: null },
+            expertProfile: { userId: "u-cohost-later", deletedAt: null },
           },
         ],
       },
@@ -142,10 +142,10 @@ const reasonsOffered = (
 it("gives a paid trial's expert the host flow, so 'I was there' is the host's dispute", async () => {
   mockPrisma.appointment.findUnique.mockResolvedValueOnce({
     ...(await mockPrisma.appointment.findUnique.getMockImplementation()?.()),
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     webinar: null,
     trial: {
-      subscriptionPlan: { consultantProfile: { userId: "u-trial-expert" } },
+      mentorshipPlan: { expertProfile: { userId: "u-trial-expert" } },
     },
   });
   const ctx = await buildSupportContext(
@@ -159,8 +159,8 @@ it("gives a paid trial's expert the host flow, so 'I was there' is the host's di
   const select = mockPrisma.appointment.findUnique.mock.calls[0][0].select;
   expect(select.trial).toEqual({
     select: {
-      subscriptionPlan: {
-        select: { consultantProfile: { select: { userId: true } } },
+      mentorshipPlan: {
+        select: { expertProfile: { select: { userId: true } } },
       },
     },
   });
@@ -172,10 +172,10 @@ it("offers the report for the ended session the page names while upcoming action
   const future = new Date(Date.now() + 24 * 3_600_000);
   mockPrisma.appointment.findUnique.mockResolvedValue({
     ...(await mockPrisma.appointment.findUnique.getMockImplementation()?.()),
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     webinar: null,
-    subscription: {
-      subscriptionPlan: { title: "S", consultantProfile: { userId: "u-host" } },
+    mentorship: {
+      mentorshipPlan: { title: "S", expertProfile: { userId: "u-host" } },
     },
     occurrences: [
       {
@@ -294,7 +294,7 @@ it("offers a learner only the ended sessions their seat held, and a host every o
   expect(select.participants).toEqual({
     where: {
       userId: "u-late",
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
     },
     select: {

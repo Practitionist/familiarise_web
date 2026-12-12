@@ -9,7 +9,7 @@
 
 const auth: {
   session: {
-    user: { id: string; role: string; consultantProfileId: string | null };
+    user: { id: string; role: string; expertProfileId: string | null };
   } | null;
 } = { session: null };
 jest.mock("@/lib/auth-helpers", () => ({
@@ -31,7 +31,7 @@ jest.mock("@/lib/prisma", () => ({
     consultationPlan: {
       findFirst: (...a: unknown[]) => findFirst(...(a as [])),
     },
-    subscriptionPlan: {
+    mentorshipPlan: {
       findFirst: (...a: unknown[]) => findFirst(...(a as [])),
     },
     webinarPlan: { findFirst: (...a: unknown[]) => findFirst(...(a as [])) },
@@ -47,7 +47,7 @@ import { GET as classes } from "@/app/api/bookings/classes/check-duplicate-title
 
 const req = (consultantProfileId: string) =>
   new NextRequest(
-    `http://localhost/x?title=Intro&consultantProfileId=${consultantProfileId}`,
+    `http://localhost/x?title=Intro&expertProfileId=${consultantProfileId}`,
   );
 
 const ROUTES = { consultations, subscriptions, webinars, classes };
@@ -55,7 +55,7 @@ const ROUTES = { consultations, subscriptions, webinars, classes };
 beforeEach(() => {
   jest.clearAllMocks();
   auth.session = {
-    user: { id: "u-1", role: "CONSULTANT", consultantProfileId: "cp-own" },
+    user: { id: "u-1", role: "CONSULTANT", expertProfileId: "cp-own" },
   };
 });
 
@@ -90,7 +90,7 @@ describe.each(Object.entries(ROUTES))("%s check-duplicate-title", (_n, GET) => {
     expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          consultantProfileId: "cp-own",
+          expertProfileId: "cp-own",
           title: { equals: "Intro", mode: "insensitive" },
         }),
       }),
@@ -99,7 +99,7 @@ describe.each(Object.entries(ROUTES))("%s check-duplicate-title", (_n, GET) => {
 
   it("lets staff check any consultant", async () => {
     auth.session = {
-      user: { id: "u-staff", role: "STAFF", consultantProfileId: null },
+      user: { id: "u-staff", role: "STAFF", expertProfileId: null },
     };
     expect((await GET(req("cp-someone-else"))).status).toBe(200);
   });

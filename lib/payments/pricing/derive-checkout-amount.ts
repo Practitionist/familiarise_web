@@ -15,6 +15,7 @@
  */
 
 import {
+  CONSUMER_TAX_COUNTRY,
   determineTax,
   type ServiceType,
   type TaxDetermination,
@@ -30,11 +31,16 @@ import {
   type WelcomeDiscount,
 } from "@/lib/referrals/promo-math";
 
+/** A percentage code's basis points over this are the whole price. */
+const BPS_DENOMINATOR = 10_000;
+
 /** The fields of a validated `DiscountCode` that move the price. */
 export interface CheckoutDiscountInput {
   discountType: "PERCENTAGE" | "FIXED_AMOUNT";
-  /** Whole percent for PERCENTAGE, paise for FIXED_AMOUNT. */
-  discountValue: number;
+  /** PERCENTAGE: basis points (2100 = 21%); null otherwise. */
+  percentBps: number | null;
+  /** FIXED_AMOUNT: paise off; null otherwise. */
+  amountPaise: number | null;
   /** Paise ceiling on a PERCENTAGE discount; null means uncapped. */
   maxDiscountPaise?: number | null;
 }
@@ -42,8 +48,6 @@ export interface CheckoutDiscountInput {
 export interface DeriveCheckoutAmountInput {
   /** Plan list price in paise, before anything is applied to it. */
   basePaise: number;
-  /** ISO-3166 alpha-2 of the buyer; decides the tax jurisdiction. */
-  buyerCountry: string;
   /** From `currentGstRegime()`; UNREGISTERED charges no GST. */
   gstRegime: GstRegime;
   serviceType?: ServiceType;
@@ -84,24 +88,35 @@ export interface DerivedCheckoutAmount {
   discountedAmount: number;
   taxAmount: number;
   taxRate: number;
-  isZeroRated: boolean;
   /** Discounted base plus tax — what credits are applied against. */
   taxedAmount: number;
   creditsApplied: number;
   /** What the buyer is charged. */
   amount: number;
-  isInternational: boolean;
   gstRegime: GstRegime;
   /** The profitability floor this order's platform-funded promo was held to. */
   platformFundedCapPaise: number;
   tax: TaxDetermination;
 }
 
+/** The stored code carries exactly the value its type reads: 1–10,000 basis points, or positive paise. */
+export function isWellFormedDiscount(
+  discount: Pick<
+    CheckoutDiscountInput,
+    "discountType" | "percentBps" | "amountPaise"
+  >,
+): boolean {
+  const { percentBps: bps, amountPaise: paise } = discount;
+  return discount.discountType === "PERCENTAGE"
+    ? bps !== null && bps >= 1 && bps <= BPS_DENOMINATOR && paise === null
+    : paise !== null && paise > 0 && bps === null;
+}
+
 /**
  * Paise taken off `basePaise` by `discount`.
  *
  * A FIXED_AMOUNT discount never drives the price below zero; a PERCENTAGE one
- * cannot, because the value is constrained to 1–100 below.
+ * cannot, because its basis points are at most 10,000.
  */
 export function computeDiscountPaise(
   basePaise: number,
@@ -109,32 +124,40 @@ export function computeDiscountPaise(
 ): number {
   if (!discount) return 0;
 
-  // A negative value or cap would RAISE the price above the list price.
+  // A negative cap would RAISE the price above the list price.
   if (
-    discount.discountValue < 0 ||
-    (discount.maxDiscountPaise !== null &&
-      discount.maxDiscountPaise !== undefined &&
-      discount.maxDiscountPaise < 0)
+    discount.maxDiscountPaise !== null &&
+    discount.maxDiscountPaise !== undefined &&
+    discount.maxDiscountPaise < 0
   ) {
     throw new Error(
-      `Invalid discount code: negative value or cap (${discount.discountValue}, ${discount.maxDiscountPaise ?? "no cap"})`,
+      `Invalid discount code: negative cap (${discount.maxDiscountPaise})`,
     );
   }
 
-  if (discount.discountType === "PERCENTAGE") {
-    // Data-integrity check on the stored code, not on user input.
-    if (discount.discountValue < 1 || discount.discountValue > 100) {
-      throw new Error(
-        `Invalid discount code: percentage value must be between 1 and 100, got ${discount.discountValue}`,
-      );
-    }
-    const raw = prorate(basePaise, discount.discountValue, 100, "round");
+  // A data-integrity check on the stored code, which the sidecar CHECK also holds.
+  if (!isWellFormedDiscount(discount)) {
+    throw new Error(
+      `Invalid discount code: ${discount.discountType} with percentBps ${discount.percentBps} and amountPaise ${discount.amountPaise}`,
+    );
+  }
+
+  if (discount.discountType === "PERCENTAGE" && discount.percentBps !== null) {
+    const raw = prorate(
+      basePaise,
+      discount.percentBps,
+      BPS_DENOMINATOR,
+      "round",
+    );
     const cap = discount.maxDiscountPaise;
     return cap !== null && cap !== undefined && raw > cap ? cap : raw;
   }
 
-  if (discount.discountType === "FIXED_AMOUNT") {
-    return Math.min(basePaise, discount.discountValue);
+  if (
+    discount.discountType === "FIXED_AMOUNT" &&
+    discount.amountPaise !== null
+  ) {
+    return Math.min(basePaise, discount.amountPaise);
   }
 
   return 0;
@@ -183,7 +206,6 @@ export async function deriveCheckoutAmount(
     computeDiscountPaise(originalAmount, input.discount),
     promoCapPaise,
   );
-  const isInternational = input.buyerCountry !== "IN";
 
   let balance: Promise<number> | null = null;
   const availableCredits = () => {
@@ -196,7 +218,7 @@ export async function deriveCheckoutAmount(
     const discountedAmount = originalAmount - discountPaise;
     const tax = determineTax({
       baseAmountPaise: discountedAmount,
-      buyerCountry: input.buyerCountry,
+      buyerCountry: CONSUMER_TAX_COUNTRY,
       serviceType: input.serviceType ?? "CONSULTING",
       gstRegistered,
     });
@@ -228,11 +250,9 @@ export async function deriveCheckoutAmount(
       discountedAmount,
       taxAmount: tax.taxAmount,
       taxRate: tax.taxRate,
-      isZeroRated: tax.isZeroRated,
       taxedAmount,
       creditsApplied,
       amount: taxedAmount - creditsApplied,
-      isInternational,
       gstRegime: input.gstRegime,
       platformFundedCapPaise: promoCapPaise,
       tax,

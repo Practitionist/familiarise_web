@@ -26,78 +26,13 @@
 // `@jest-environment node` above: this suite loads `next/server` and the Prisma
 // client, so it runs in node rather than jsdom.
 
-jest.mock("../../lib/prisma", () => {
-  const db: Record<string, unknown> = {
-    consultation: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    subscription: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    appointment: { findFirst: jest.fn().mockResolvedValue(null) },
-    appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateManyAndReturn: jest.fn().mockResolvedValue([]),
-    },
-    payment: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
-  };
-  db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
-  return { __esModule: true, default: db };
-});
-
-const lockCalls: string[] = [];
-jest.mock("../../utils/appointmentlock", () => ({
-  withAppointmentLock: async (id: string, fn: (lock?: unknown) => unknown) => {
-    lockCalls.push(id);
-    return fn({ key: `appointment-lock:${id}` });
-  },
-  // #1319 — the route hands the renewal in beside the lock, because the
-  // withdraw's retry loop outlives the fixed grant.
-  renewAppointmentLock: jest.fn(async () => true),
-  AppointmentBusyError: class extends Error {},
-  BookingLockUnavailableError: class extends Error {},
-}));
-
-const notifyConsulteeRequestExpired = jest.fn().mockResolvedValue(undefined);
-jest.mock("../../lib/booking/expiry-notices", () => ({
-  notifyConsulteeRequestExpired: (...a: unknown[]) =>
-    notifyConsulteeRequestExpired(...(a as [never])),
-}));
-
-const session: {
-  user: {
-    id: string;
-    role: string;
-    consultantProfileId: string | null;
-    consulteeProfileId: string | null;
-  };
-} = {
-  user: {
-    id: "u-consultant",
-    role: "CONSULTANT",
-    consultantProfileId: "cp-1",
-    consulteeProfileId: null,
-  },
-};
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: async () => ({ session }),
-  isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
-  forbiddenResponse: (message: string) =>
-    new (jest.requireActual("next/server").NextResponse)(
-      JSON.stringify({ error: message }),
-      { status: 403 },
-    ),
-}));
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: async () => null,
-  eventMutationLimiter: {},
-}));
+import {
+  C_ID,
+  consultationRow,
+  mockLockCalls,
+  mockNotifyExpired,
+  resetWithdrawWorld,
+} from "../fixtures/withdraw-approval-world";
 
 import prisma from "../../lib/prisma";
 import { lapseApprovedRequest } from "../../lib/booking/lapse-approved-request";
@@ -108,36 +43,14 @@ import {
 import { POST as withdrawConsultation } from "../../app/api/bookings/consultations/[consultationId]/withdraw-approval/route";
 import { NextRequest } from "next/server";
 
-// CUID-shaped, so `refuseMalformedEventId` lets the route past the id gate.
-const C_ID = "clzzzzzzz000consultation1";
-
 const db = prisma as unknown as Record<
   string,
   Record<string, jest.Mock> & jest.Mock
 >;
 
-const consultationRow = {
-  id: C_ID,
-  status: "APPROVED_PENDING_PAYMENT",
-  consultationPlan: { consultantProfileId: "cp-1" },
-  requestedBy: { user: { id: "u-buyer", name: "Buyer" } },
-  appointment: {
-    id: "a-1",
-    organizationId: null,
-    occurrences: [{ startsAt: new Date("2026-09-24T09:00:00Z") }],
-  },
-};
-
 beforeEach(() => {
   jest.clearAllMocks();
-  lockCalls.length = 0;
-  session.user = {
-    id: "u-consultant",
-    role: "CONSULTANT",
-    consultantProfileId: "cp-1",
-    consulteeProfileId: null,
-  };
-  db.appointment.findFirst.mockResolvedValue({ id: "a-1" });
+  resetWithdrawWorld(db.appointment.findFirst);
 });
 
 describe("CANCELLABLE_FROM permits the withdrawal edge", () => {
@@ -151,7 +64,7 @@ describe("CANCELLABLE_FROM permits the withdrawal edge", () => {
 
 describe("lapseApprovedRequest — one body, two terminal words", () => {
   it("a lapsed window is EXPIRED", async () => {
-    db.subscription.updateMany.mockResolvedValue({ count: 1 });
+    db.mentorship.updateMany.mockResolvedValue({ count: 1 });
 
     const out = await lapseApprovedRequest(prisma, {
       kind: "subscription",
@@ -161,7 +74,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
     });
 
     expect(out).toEqual({ moved: 1, appointmentId: "a-1" });
-    expect(db.subscription.updateMany.mock.calls[0][0].data.status).toBe(
+    expect(db.mentorship.updateMany.mock.calls[0][0].data.status).toBe(
       "EXPIRED",
     );
   });
@@ -193,7 +106,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
       reason: "WITHDRAWN_BY_CONSULTANT",
       actorUserId: "u-consultant",
     });
-    db.subscription.updateMany.mockResolvedValue({ count: 1 });
+    db.mentorship.updateMany.mockResolvedValue({ count: 1 });
     await lapseApprovedRequest(prisma, {
       kind: "subscription",
       id: "s-1",
@@ -203,7 +116,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
 
     for (const call of [
       db.consultation.updateMany.mock.calls[0][0],
-      db.subscription.updateMany.mock.calls[0][0],
+      db.mentorship.updateMany.mock.calls[0][0],
     ]) {
       expect(call.where.status).toEqual({ in: ["APPROVED_PENDING_PAYMENT"] });
       expect(JSON.stringify(call.where)).toContain(
@@ -232,7 +145,9 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
 
 describe("POST …/withdraw-approval answers the status it wrote", () => {
   it('200 { status: "CANCELLED" } on a won CAS, with the notice still fired', async () => {
-    db.consultation.findUnique.mockResolvedValue(consultationRow);
+    db.consultation.findUnique.mockResolvedValue(
+      consultationRow("APPROVED_PENDING_PAYMENT"),
+    );
     db.consultation.updateMany.mockResolvedValue({ count: 1 });
 
     const res = await withdrawConsultation(
@@ -243,7 +158,7 @@ describe("POST …/withdraw-approval answers the status it wrote", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(await res.json()).toEqual({ status: "CANCELLED" });
-    expect(lockCalls).toEqual(["a-1"]);
+    expect(mockLockCalls).toEqual(["a-1"]);
 
     const where = db.consultation.updateMany.mock.calls[0][0].where;
     // A still-payable approval only: the same from-set EXPIRED used, so a paid
@@ -262,7 +177,7 @@ describe("POST …/withdraw-approval answers the status it wrote", () => {
     );
     // The notice names the withdrawal, so the buyer is never told a window
     // lapsed on an act a person took.
-    expect(notifyConsulteeRequestExpired).toHaveBeenCalledWith(
+    expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "a-1",
         consulteeUserId: "u-buyer",
@@ -273,7 +188,7 @@ describe("POST …/withdraw-approval answers the status it wrote", () => {
 
   it("a capture-then-withdraw is still 409 with nothing written", async () => {
     db.consultation.findUnique.mockResolvedValue({
-      ...consultationRow,
+      ...consultationRow("APPROVED_PENDING_PAYMENT"),
       status: "APPROVED",
     });
     db.consultation.updateMany.mockResolvedValue({ count: 0 });
@@ -288,6 +203,6 @@ describe("POST …/withdraw-approval answers the status it wrote", () => {
       code: "REQUEST_CHANGED_ELSEWHERE",
     });
     expect(db.payment.findMany).not.toHaveBeenCalled();
-    expect(notifyConsulteeRequestExpired).not.toHaveBeenCalled();
+    expect(mockNotifyExpired).not.toHaveBeenCalled();
   });
 });

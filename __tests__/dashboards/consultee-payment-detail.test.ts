@@ -11,9 +11,11 @@
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    payment: { findFirst: jest.fn() },
+    payment: { findFirst: jest.fn(), findMany: jest.fn(), count: jest.fn() },
     refund: { findMany: jest.fn() },
     consumerCreditNote: { findMany: jest.fn() },
+    referralCredit: { findMany: jest.fn(), aggregate: jest.fn() },
+    referralCreditUsage: { findMany: jest.fn() },
   },
 }));
 
@@ -25,6 +27,10 @@ import {
   readConsulteePaymentDetail,
   REFUND_FAILED_NOTICE,
 } from "@/lib/data/consultee-payment-detail";
+import {
+  paymentRowSelect,
+  readConsulteePayments,
+} from "@/lib/data/consultee-payments";
 
 it("binds the charge to the payer and answers null for anyone else's", async () => {
   (prisma.payment.findFirst as jest.Mock).mockResolvedValue(null);
@@ -40,7 +46,7 @@ it("binds the charge to the payer and answers null for anyone else's", async () 
   ).toEqual({
     id: "pay-1",
     userId: "user-1",
-    user: { consulteeProfileId: "ce-1" },
+    user: { learnerProfile: { id: "ce-1" } },
     parentPaymentId: null,
     deletedAt: null,
   });
@@ -217,5 +223,46 @@ describe("the detail page when nothing was charged", () => {
     const { html } = await page({});
     expect(html).toContain(">Amount<");
     expect(html).toContain("Problem with this charge");
+  });
+});
+
+describe("the learner's payment reads load relations in one statement", () => {
+  it("the detail read passes join loading", async () => {
+    (prisma.payment.findFirst as jest.Mock).mockResolvedValue(null);
+    await readConsulteePaymentDetail({
+      paymentId: "pay-1",
+      consulteeId: "ce-1",
+      userId: "user-1",
+      viewerZone: "UTC",
+    });
+    expect(prisma.payment.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ relationLoadStrategy: "join" }),
+    );
+  });
+
+  it("the history page read passes join loading", async () => {
+    (prisma.payment.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.payment.count as jest.Mock).mockResolvedValue(0);
+    (prisma.referralCredit.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.referralCredit.aggregate as jest.Mock).mockResolvedValue({
+      _sum: { amount: null, usedAmount: null, remainingAmount: null },
+    });
+    (prisma.referralCreditUsage.findMany as jest.Mock).mockResolvedValue([]);
+    await readConsulteePayments({
+      consulteeId: "ce-1",
+      userId: "user-1",
+      orgScope: { kind: "personal" },
+    });
+    expect(prisma.payment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ relationLoadStrategy: "join" }),
+    );
+  });
+});
+
+it("both payment pages read the booking's lifecycle edges oldest first", () => {
+  const history = paymentRowSelect("user-1").appointment.select.statusHistory;
+  expect(history.orderBy).toEqual({ createdAt: "asc" });
+  expect(history.where.entity).toEqual({
+    in: ["CONSULTATION", "MENTORSHIP", "TRIAL", "WEBINAR", "CLASS"],
   });
 });

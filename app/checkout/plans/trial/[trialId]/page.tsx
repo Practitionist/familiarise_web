@@ -21,6 +21,7 @@ import {
 } from "@/lib/trials/pay-link";
 
 import { TrialPayButton } from "./TrialPayButton";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * Branded checkout page for a paid trial.
@@ -65,15 +66,14 @@ export default async function TrialCheckoutPage({
         status: true,
         paymentDueAt: true,
         pendingPaymentUrl: true,
-        subscriptionPlanId: true,
-        consulteeProfile: { select: { userId: true } },
-        subscriptionPlan: {
+        mentorshipPlanId: true,
+        learnerProfile: { select: { userId: true } },
+        mentorshipPlan: {
           select: {
             title: true,
             trialPricePaise: true,
             trialDurationMinutes: true,
-            priceCurrency: true,
-            consultantProfile: {
+            expertProfile: {
               select: { user: { select: { name: true } } },
             },
           },
@@ -92,11 +92,11 @@ export default async function TrialCheckoutPage({
             // stays editable underneath. Quoting the plan meant a consultant who
             // repriced after accepting turned this page into a number the charge
             // would not honour.
-            payment: {
+            payments: {
               where: { deletedAt: null },
               orderBy: { createdAt: "asc" },
               take: 1,
-              select: { id: true, amountPaise: true, currency: true },
+              select: { id: true, amountPaise: true },
             },
           },
         },
@@ -108,12 +108,12 @@ export default async function TrialCheckoutPage({
 
   // 404 rather than 403 for someone else's trial — an existence oracle on a
   // guessable id would leak who is trialling whom.
-  if (!trial || trial.consulteeProfile.userId !== session.user.id) notFound();
+  if (!trial || trial.learnerProfile.userId !== session.user.id) notFound();
 
   // #1589 T-P1-02 — the accept path's mint can fail or its persist can be
   // lost; while the pay window is open this read re-mints (reusing a live
   // PENDING intent first) instead of showing "unavailable" until the sweep.
-  let chargedPayment = trial.appointment?.payment[0] ?? null;
+  let chargedPayment = trial.appointment?.payments[0] ?? null;
   if (needsTrialPayLinkRemint(trial)) {
     trial.pendingPaymentUrl = await remintTrialPayLink(trial);
     // The quote must be the row the new link charges against: a re-mint can
@@ -128,7 +128,7 @@ export default async function TrialCheckoutPage({
             deletedAt: null,
           },
           orderBy: { createdAt: "desc" },
-          select: { id: true, amountPaise: true, currency: true },
+          select: { id: true, amountPaise: true },
         })) ?? chargedPayment;
     }
   }
@@ -143,10 +143,9 @@ export default async function TrialCheckoutPage({
   // Prefer the frozen charge; fall back to the plan only before a payment
   // exists, where the plan price genuinely IS the quote.
   const amountPaise = Number(
-    chargedPayment?.amountPaise ?? trial.subscriptionPlan.trialPricePaise,
+    chargedPayment?.amountPaise ?? trial.mentorshipPlan.trialPricePaise,
   );
-  const amountCurrency =
-    chargedPayment?.currency ?? trial.subscriptionPlan.priceCurrency;
+  const amountCurrency = SETTLEMENT_CURRENCY;
   // #1775 P-1 — the button lands on our pay page for a Razorpay order id.
   const payHref = payLinkHref({
     paymentId: chargedPayment?.id,
@@ -170,12 +169,11 @@ export default async function TrialCheckoutPage({
         <CardContent className="space-y-5">
           <div>
             <p className="text-lg font-semibold text-foreground">
-              {trial.subscriptionPlan.title} — trial
+              {trial.mentorshipPlan.title} — trial
             </p>
             <p className="text-sm text-muted-foreground">
               with{" "}
-              {trial.subscriptionPlan.consultantProfile?.user?.name ??
-                "your expert"}
+              {trial.mentorshipPlan.expertProfile?.user?.name ?? "your expert"}
             </p>
           </div>
 
@@ -192,7 +190,7 @@ export default async function TrialCheckoutPage({
                 Duration
               </span>
               <span className="text-foreground">
-                {trial.subscriptionPlan.trialDurationMinutes} minutes
+                {trial.mentorshipPlan.trialDurationMinutes} minutes
               </span>
             </div>
             {startsAt && (

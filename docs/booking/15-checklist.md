@@ -89,7 +89,7 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 - [ ] The allocator keeps its coarser consultant-wide `auto-allocate:<consultantProfileId>[:scope]` lock (`lockAutoAllocate`), because it discovers slots dynamically under that lock; its write transaction re-validates conflicts and absorbs the `occurrence_no_confirmed_overlap` exclusion constraint
 - [ ] Cancel and reschedule take `lockAppointment` (`APPOINTMENT_LOCK_TTL_MS`) so a stale tab and a live cancel serialize instead of racing the CAS write
 - [ ] Global lock order is respected end-to-end: event/consultant -> consultee -> slot
-- [ ] Checkout lock TTLs match `CHECKOUT_LOCK_TTL_MS` by type (CONSULTATION 60s, SUBSCRIPTION/WEBINAR 120s, CLASS 600s) — sized per checkout shape, not one universal TTL
+- [ ] Checkout lock TTLs match `CHECKOUT_LOCK_TTL_MS` by type (CONSULTATION 60s, MENTORSHIP/WEBINAR 120s, CLASS 600s) — sized per checkout shape, not one universal TTL
 - [ ] Request-path lock acquisitions (approvals, allocation, consultee, appointment, event-checkout) use the bounded `REQUEST_PATH_RETRY_CONFIG` (~7s worst case), not the unbounded `DEFAULT_RETRY_CONFIG` (~204s) — a request-path caller that waits on `DEFAULT` will 504 before Redis ever returns a 409
 - [ ] Checkout's interval locks use `CHECKOUT_WAIT_RETRY_CONFIG`: contention losers fail fast to a structured 409 rather than queueing, since the winner's checkout (revalidation + gateway call + tx) rarely finishes fast enough for a wait to help
 - [ ] A lock acquisition failure is surfaced as a typed error (`SlotLockError`, `EventCheckoutBusyError`, `ConsulteeBookingBusyError`, `AppointmentBusyError`) mapped to 409/423, never swallowed into a generic 500
@@ -112,7 +112,7 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 ## 8. Frontend
 
 - [ ] Unscheduled events filtered: both webinars AND classes use `.filter(e => !e.appointment)`
-- [ ] `useScheduling` (`hooks/scheduling/useScheduling.ts`) hook: correct `requiredSlots` for SUBSCRIPTION and CLASS types
+- [ ] `useScheduling` (`hooks/scheduling/useScheduling.ts`) hook: correct `requiredSlots` for MENTORSHIP and CLASS types
 - [ ] Calendar renders overnight slots correctly (split across two days if needed)
 - [ ] Main UI save paths (onboarding + settings) create single overnight weekly records (not split at midnight)
 - [ ] Frontend validator (`isValidTimeRange`, `validateTimeSlot` in `utils/scheduling-engine/interval-validation.ts`) accepts overnight slots
@@ -151,7 +151,7 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 - [ ] M2M `_AppointmentParticipant` connects BOTH consultant AND consultee
 - [ ] Cascading deletes: `ConsultantProfile` -> `AvailabilityWindowWeekly/Custom`
 - [ ] No orphaned slots after cancellation (cleanup or cascade)
-- [ ] The correctness backstops that are NOT in `schema.prisma` — the `occurrence_no_confirmed_overlap` GiST exclusion constraint, CHECK constraints, ledger triggers — are applied via `npm run db:sidecars` after every schema push; never assume they exist on a database that only saw a bare `prisma db push`
+- [ ] The correctness backstops that are NOT in `schema.prisma` — the `occurrence_no_confirmed_overlap` GiST exclusion constraint, CHECK constraints, ledger triggers — live in the migration history, so a database built by `prisma migrate deploy` has them; `scripts/ci/check-db-sidecars.ts` proves it, and a schema change that alters one is a migration
 - [ ] Migration safety: no destructive migrations without a data migration plan on prod
 - [ ] Seed data includes `_AppointmentParticipant` rows for test appointments
 
@@ -174,8 +174,8 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 3. Does the change touch a lock? Confirm it reuses an existing namespace from `utils/appointmentlock.ts` rather than minting a new key shape for an atom that already has one, and that a request-path caller uses a bounded retry budget (`REQUEST_PATH_RETRY_CONFIG` / `CHECKOUT_WAIT_RETRY_CONFIG`), not `DEFAULT_RETRY_CONFIG`.
 4. Does the change touch availability or occupancy? Confirm it reads the UNION of weekly/custom rows (`availabilityCoverage.ts`) and applies the hold-expiry rule (`isOccupiedByLiveAppointment` / `buildDeadHoldFilter`) rather than a bespoke first-match check.
 5. Is the org scoping explicit on every new list (`lib/api/scope/parse.ts`), including the org-funded arm (`payment: { some: { organizationId } }`) for sessions an org funded into another host's event?
-6. Have the sidecar SQL constraints (`npm run db:sidecars`) been applied to whatever database this was verified against?
-7. Was this verified against a running dev server with mock-payment checkouts, not just unit tests and not a `prisma db push` against the shared dev database?
+6. Was the database this was verified against built from the migration history (`prisma migrate deploy`), so it carries the constraints and triggers?
+7. Was this verified against a running dev server with mock-payment checkouts, not just unit tests and not a schema change applied by hand to the dev project?
 
 ## Quick Smoke Test After Changes
 

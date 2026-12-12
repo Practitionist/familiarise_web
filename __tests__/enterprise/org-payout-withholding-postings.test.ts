@@ -181,9 +181,9 @@ describe("#1470 — markOrgPayoutCompleted ORG_PAYOUT posting", () => {
     expect(recordOrgTDSDeduction).toHaveBeenCalledWith(
       expect.objectContaining({
         organizationId: ORG_ID,
-        tdsDeducted: TDS_PAISE,
+        tdsAmountPaise: TDS_PAISE,
         // 1,000,000 + 852,516. The old code added both payouts' TDS on top.
-        cumulativeAmountCredited: 1_852_516,
+        cumulativeAmountCreditedPaise: 1_852_516,
       }),
     );
   });

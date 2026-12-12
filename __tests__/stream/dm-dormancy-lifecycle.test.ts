@@ -25,6 +25,7 @@
 const mockConsultationFindMany = jest.fn();
 const mockSubscriptionFindMany = jest.fn();
 const mockOrganizationFindMany = jest.fn();
+const mockUserFindMany = jest.fn();
 const mockAppointmentFindMany = jest.fn();
 const mockLatestOccurrence = jest.fn();
 const mockConsultationUpdateMany = jest.fn();
@@ -51,13 +52,14 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...a: unknown[]) => mockConsultationFindMany(...a),
       updateMany: (...a: unknown[]) => mockConsultationUpdateMany(...a),
     },
-    subscription: {
+    mentorship: {
       findMany: (...a: unknown[]) => mockSubscriptionFindMany(...a),
       updateMany: (...a: unknown[]) => mockSubscriptionUpdateMany(...a),
     },
     organization: {
       findMany: (...a: unknown[]) => mockOrganizationFindMany(...a),
     },
+    user: { findMany: (...a: unknown[]) => mockUserFindMany(...a) },
     appointment: {
       findMany: (...a: unknown[]) => mockAppointmentFindMany(...a),
     },
@@ -119,7 +121,7 @@ import { getDmChannelId } from "../../lib/stream-utils";
 
 const DAY = 24 * 60 * 60 * 1000;
 const CONSULTANT = "user-consultant";
-const CONSULTEE = "user-consultee";
+const LEARNER = "user-consultee";
 
 function daysAgo(n: number): Date {
   return new Date(Date.now() - n * DAY);
@@ -135,10 +137,10 @@ function consultation(
   return {
     id,
     chatFrozenAt,
-    requestedBy: { user: { id: CONSULTEE } },
+    requestedBy: { user: { id: LEARNER } },
     consultationPlan: {
       organizationId,
-      consultantProfile: { user: { id: CONSULTANT } },
+      expertProfile: { user: { id: CONSULTANT } },
     },
     appointment: {
       organizationId,
@@ -153,6 +155,7 @@ beforeEach(() => {
   mockConsultationFindMany.mockResolvedValue([]);
   mockSubscriptionFindMany.mockResolvedValue([]);
   mockOrganizationFindMany.mockResolvedValue([]);
+  mockUserFindMany.mockResolvedValue([]);
   mockAppointmentFindMany.mockResolvedValue([]);
   mockLatestOccurrence.mockResolvedValue(null);
   mockConsultationUpdateMany.mockResolvedValue({ count: 1 });
@@ -295,8 +298,8 @@ describe("DM dormancy — identity and retention", () => {
 
     expect(result.dmFrozen).toBe(1);
 
-    const personalId = getDmChannelId(CONSULTANT, CONSULTEE);
-    const orgChannelId = getDmChannelId(CONSULTANT, CONSULTEE, "org-1");
+    const personalId = getDmChannelId(CONSULTANT, LEARNER);
+    const orgChannelId = getDmChannelId(CONSULTANT, LEARNER, "org-1");
     expect(personalId).not.toBe(orgChannelId);
 
     // The org channel is the dormant one, so it — and only it — is addressed.
@@ -553,6 +556,28 @@ it("does not lift the freeze of a deactivated organization", async () => {
   expect(mockUpdatePartial).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["learner", { requestedBy: { user: { id: LEARNER, erasedAt: daysAgo(0) } } }],
+  [
+    "expert",
+    {
+      consultationPlan: {
+        organizationId: null,
+        expertProfile: { user: { id: CONSULTANT, erasedAt: daysAgo(0) } },
+      },
+    },
+  ],
+])("does not lift the freeze of an erased %s's chat", async (_who, erased) => {
+  mockConsultationFindMany.mockResolvedValue([
+    { ...consultation("c1", 1, daysAgo(100)), ...erased },
+  ]);
+
+  const result = await expireEventChannels();
+
+  expect(result.dmUnfrozen).toBe(0);
+  expect(mockUpdatePartial).not.toHaveBeenCalled();
+});
+
 it("re-freezes instead of clearing the ledger when wind-down commits during unfreeze", async () => {
   mockOrganizationFindMany
     .mockResolvedValueOnce([
@@ -580,6 +605,34 @@ it("re-freezes instead of clearing the ledger when wind-down commits during unfr
   ).toBe(true);
 });
 
+it("re-freezes instead of clearing the ledger when an erasure commits during unfreeze", async () => {
+  mockConsultationFindMany.mockResolvedValue([
+    consultation("c", 3, daysAgo(100)),
+  ]);
+  mockUserFindMany.mockResolvedValue([{ id: LEARNER }]);
+
+  const result = await expireEventChannels();
+
+  expect(result).toMatchObject({ success: true, dmUnfrozen: 0, dmFrozen: 1 });
+  expect(mockUpdatePartial.mock.calls.map(([arg]) => arg.set.frozen)).toEqual([
+    false,
+    true,
+  ]);
+  expect(mockUserFindMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        id: { in: expect.arrayContaining([CONSULTANT, LEARNER]) },
+        erasedAt: { not: null },
+      },
+    }),
+  );
+  expect(
+    mockConsultationUpdateMany.mock.calls.every(
+      ([arg]) => arg.data.chatFrozenAt !== null,
+    ),
+  ).toBe(true);
+});
+
 it("pages mixed-case channel identities in code-unit order without losing the tail", async () => {
   const ids = [
     ...Array.from({ length: 12 }, (_, i) => `a${i}`),
@@ -588,7 +641,7 @@ it("pages mixed-case channel identities in code-unit order without losing the ta
   mockConsultationFindMany.mockResolvedValue(
     ids.map((id) => {
       const row = consultation(id, 120);
-      row.consultationPlan.consultantProfile.user.id = id;
+      row.consultationPlan.expertProfile.user.id = id;
       return row;
     }),
   );
@@ -607,7 +660,7 @@ it("unfreezes every returning pair in one run, beyond the freeze cursor slice", 
   mockConsultationFindMany.mockResolvedValue(
     ids.map((id) => {
       const row = consultation(id, 3, daysAgo(30));
-      row.consultationPlan.consultantProfile.user.id = id;
+      row.consultationPlan.expertProfile.user.id = id;
       return row;
     }),
   );

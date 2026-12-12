@@ -80,10 +80,13 @@ jest.mock("../../lib/stream/access-revocation", () => ({
 }));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
-const mockSessionUser: { id: string; consultantProfileId?: string } = {
+const mockSessionUser: { id: string; expertProfileId?: string } = {
   id: "user_consultee",
 };
-const mockOrgMembership = { status: "ACTIVE", role: "LEARNER" };
+const mockOrgMembership: { status: string; persona: string | null } = {
+  status: "ACTIVE",
+  persona: "LEARNER",
+};
 const mockConsultationCount = jest.fn(async () => 0);
 const mockSubscriptionCount = jest.fn(async () => 0);
 const mockTrialCount = jest.fn(async () => 0);
@@ -123,7 +126,7 @@ function request(extra: Record<string, unknown> = {}) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
       consultationPlanId: "plan_1",
       startsAt: "2030-01-01T10:00:00.000Z",
       endsAt: "2030-01-01T11:00:00.000Z",
@@ -139,8 +142,8 @@ beforeEach(() => {
   freezeDateAt("2029-12-10T00:00:00.000Z");
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "warn").mockImplementation(() => {});
-  mockSessionUser.consultantProfileId = undefined;
-  mockOrgMembership.role = "LEARNER";
+  mockSessionUser.expertProfileId = undefined;
+  mockOrgMembership.persona = "LEARNER";
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -159,8 +162,8 @@ describe("assertNotSelfBooking", () => {
 
   it("refuses the plan owner and an ACCEPTED co-host", () => {
     for (const plan of [
-      { consultantProfileId: "cp_me" },
-      { consultantProfileId: "cp_other", collaboratorProfileIds: ["cp_me"] },
+      { expertProfileId: "cp_me" },
+      { expertProfileId: "cp_other", collaboratorProfileIds: ["cp_me"] },
     ]) {
       const error = refusalOf(() => assertNotSelfBooking("cp_me", plan));
       expect(isRefusal(error) && error.code).toBe("SELF_BOOKING");
@@ -170,17 +173,17 @@ describe("assertNotSelfBooking", () => {
 
   it("lets a learner without a consultant profile, or another expert, through", () => {
     expect(() =>
-      assertNotSelfBooking(null, { consultantProfileId: "cp_1" }),
+      assertNotSelfBooking(null, { expertProfileId: "cp_1" }),
     ).not.toThrow();
     expect(() =>
-      assertNotSelfBooking("cp_me", { consultantProfileId: "cp_1" }),
+      assertNotSelfBooking("cp_me", { expertProfileId: "cp_1" }),
     ).not.toThrow();
   });
 });
 
 describe("request-for-approval", () => {
   it("an expert requesting their own plan gets 409 SELF_BOOKING before any lock", async () => {
-    mockSessionUser.consultantProfileId = "cp_1";
+    mockSessionUser.expertProfileId = "cp_1";
     const res = await POST(request());
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("SELF_BOOKING");
@@ -189,15 +192,15 @@ describe("request-for-approval", () => {
   });
 
   it("an expert requesting another expert's plan proceeds", async () => {
-    mockSessionUser.consultantProfileId = "cp_other";
+    mockSessionUser.expertProfileId = "cp_other";
     const res = await POST(request());
     expect(res.status).toBe(201);
   });
 
-  it.each(["EXPERT", "MANAGER", "OWNER"])(
-    "a %s membership cannot tag the request to the org: 409 SPONSOR_SEAT_ROLE",
-    async (role) => {
-      mockOrgMembership.role = role;
+  it.each([["EXPERT"], [null]])(
+    "a membership with persona %s cannot tag the request to the org: 409 SPONSOR_SEAT_ROLE",
+    async (persona) => {
+      mockOrgMembership.persona = persona;
       const res = await POST(request({ organizationId: "org_b" }));
       expect(res.status).toBe(409);
       expect((await res.json()).code).toBe("SPONSOR_SEAT_ROLE");
@@ -205,7 +208,7 @@ describe("request-for-approval", () => {
     },
   );
 
-  it("a LEARNER membership tags the request", async () => {
+  it("a membership with persona LEARNER tags the request, on any rung", async () => {
     const res = await POST(request({ organizationId: "org_b" }));
     expect(res.status).toBe(201);
   });

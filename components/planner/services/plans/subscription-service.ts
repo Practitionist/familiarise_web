@@ -38,7 +38,7 @@ export class SubscriptionService {
     try {
       const params = new URLSearchParams({
         title,
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -127,7 +127,6 @@ export class SubscriptionService {
         sessionsPerWeek: plan.sessionsPerWeek,
         // The form edits rupees; the API takes paise.
         pricePaise: priceToPaise(plan.price),
-        priceCurrency: plan.priceCurrency,
         emailSupport: plan.emailSupport,
         language: plan.language,
         level: plan.level,
@@ -139,12 +138,12 @@ export class SubscriptionService {
         trialDurationMinutes: plan.trialDurationMinutes ?? 30,
         // Edited in rupees like `price`; sent in paise.
         trialPricePaise: priceToPaise(plan.trialPrice),
-        subscriptionContents: plan.subscriptionContents ?? [],
+        mentorshipContents: plan.mentorshipContents ?? [],
         ...positioningPayload(plan),
         ...recordingPayload(plan),
         // #1527 Q4 — absent keeps the stored status (PUBLISHED on create).
         ...(plan.status ? { status: plan.status } : {}),
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         ...(isUpdate && plan.id ? { id: plan.id } : {}),
       };
 

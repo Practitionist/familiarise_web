@@ -1,8 +1,8 @@
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole, Persona } from "@prisma/client";
 
 /**
  * Org-dashboard permission matrix — the single source of truth for which
- * MemberRole may do what. The sidebar (visibility), the page guards
+ * OrgRole may do what. The sidebar (visibility), the page guards
  * (useRequireOrgAccess), and the API routes (requireOrgAccess) all consume
  * THIS map, so a surface can no longer drift into "tab shown, page
  * redirects, API 403s" states (the 2026-07 role audit found nine of those).
@@ -14,12 +14,13 @@ import type { MemberRole } from "@prisma/client";
  * tree and fails on a handler with no key or a raw rank check.
  *
  * Why a matrix instead of the rank ladder: privilege here is not
- * one-dimensional. The org has an operations track (MANAGER, SUPPORT), a
- * finance track (BILLING_ADMIN), and member roles (EXPERT, LEARNER) —
- * BILLING_ADMIN outranks MANAGER numerically (70 > 60) yet must see LESS
- * operationally ("operator-blind"), and SUPPORT (30) sees MORE than EXPERT
- * (40) on operations surfaces. A rank comparison cannot express that, so
- * no org authorization reads the rank ladder any more (#1851).
+ * one-dimensional. The org has an operations track (MANAGER, SUPPORT) and a
+ * finance track (BILLING_ADMIN): BILLING_ADMIN outranks MANAGER numerically
+ * (70 > 60) yet must see LESS operationally ("operator-blind"). A rank
+ * comparison cannot express that, so no org authorization reads the ladder.
+ *
+ * The member-facing surfaces are granted by the membership's persona
+ * (ORG_PERSONA_PERMISSIONS), on any rung; every other surface by the role.
  *
  * Capability gates (canSponsor / canHost / requiresPO / fundingSource) are
  * deliberately NOT part of the matrix — they describe the org's shape, not
@@ -33,12 +34,11 @@ export type OrgSurface =
   | "members.directory"
   | "members.read"
   | "members.manage"
-  // #1851 decision 6 — MAINTAINER grants and removes the operational roles
-  // (MANAGER, SUPPORT, EXPERT, LEARNER); only an OWNER touches OWNER,
-  // MAINTAINER or BILLING_ADMIN.
+  // MAINTAINER grants and removes the operational roles (MANAGER, SUPPORT,
+  // MEMBER); only an OWNER touches OWNER, MAINTAINER or BILLING_ADMIN.
   | "members.role.grant.operational"
   | "members.role.grant.governance"
-  // #1851 decision 5 — where an EXPERT's org share is paid is finance.
+  // Where an expert member's org share is paid is finance.
   | "members.payoutRecipient.change"
   // #779 §C — removing a member past their open obligations.
   | "members.remove.force"
@@ -132,8 +132,8 @@ export type OrgSurface =
   | "myProgram.read"
   | "myArrangement.read";
 
-const roles = (...list: MemberRole[]): ReadonlySet<MemberRole> =>
-  new Set<MemberRole>(list);
+const roles = (...list: OrgRole[]): ReadonlySet<OrgRole> =>
+  new Set<OrgRole>(list);
 
 const ALL_MEMBERS = roles(
   "OWNER",
@@ -141,8 +141,7 @@ const ALL_MEMBERS = roles(
   "BILLING_ADMIN",
   "MANAGER",
   "SUPPORT",
-  "EXPERT",
-  "LEARNER",
+  "MEMBER",
 );
 
 // Named tiers so the matrix reads as policy, not repetition.
@@ -161,7 +160,7 @@ const AUDIT_MONEY_READERS = roles("OWNER", "MAINTAINER", "BILLING_ADMIN");
 const OWNER_ONLY = roles("OWNER");
 const NOBODY = roles();
 
-export const ORG_PERMISSIONS: Record<OrgSurface, ReadonlySet<MemberRole>> = {
+export const ORG_PERMISSIONS: Record<OrgSurface, ReadonlySet<OrgRole>> = {
   // People & governance — BILLING_ADMIN is operator-blind by design.
   "members.directory": ALL_MEMBERS,
   "members.read": OPERATIONS_READERS,
@@ -271,32 +270,54 @@ export const ORG_PERMISSIONS: Record<OrgSurface, ReadonlySet<MemberRole>> = {
   "memberContent.delete": NOBODY,
   "appointments.unscheduled.read": OPERATORS,
 
-  // Member-facing surfaces.
-  "myProgram.read": roles("LEARNER"),
-  "myArrangement.read": roles("EXPERT"),
+  // Member-facing surfaces: granted by persona alone (ORG_PERSONA_PERMISSIONS).
+  "myProgram.read": NOBODY,
+  "myArrangement.read": NOBODY,
 };
 
-export function hasOrgPermission(
-  role: MemberRole,
-  surface: OrgSurface,
-): boolean {
-  return ORG_PERMISSIONS[surface].has(role);
+/** The sparse persona grants; a surface absent here is decided by role alone. */
+export const ORG_PERSONA_PERMISSIONS: Partial<
+  Record<OrgSurface, ReadonlySet<Persona>>
+> = {
+  "myProgram.read": new Set<Persona>(["LEARNER"]),
+  "myArrangement.read": new Set<Persona>(["EXPERT"]),
+};
+
+/**
+ * What a membership holds in its organisation: a rung and an optional persona.
+ * A holder without `persona` is refused every persona-granted surface.
+ */
+export interface OrgGrantHolder {
+  role: OrgRole;
+  persona?: Persona | null;
 }
 
-/** Any-of form for surfaces two grants open (e.g. Settings GET, #1527). */
+export function hasOrgPermission(
+  member: OrgGrantHolder,
+  surface: OrgSurface,
+): boolean {
+  if (ORG_PERMISSIONS[surface].has(member.role)) return true;
+  const personas = ORG_PERSONA_PERMISSIONS[surface];
+  const persona = member.persona;
+  return (
+    persona !== undefined && persona !== null && personas?.has(persona) === true
+  );
+}
+
+/** Any-of form for surfaces two grants open (e.g. Settings GET). */
 export function hasAnyOrgPermission(
-  role: MemberRole,
+  member: OrgGrantHolder,
   surfaces: OrgSurface | readonly OrgSurface[],
 ): boolean {
   const list: readonly OrgSurface[] =
     typeof surfaces === "string" ? [surfaces] : surfaces;
-  return list.some((surface) => ORG_PERMISSIONS[surface].has(role));
+  return list.some((surface) => hasOrgPermission(member, surface));
 }
 
 /**
  * The roles holding `surface`, for queries that filter memberships by role
  * (for example "who else may approve this payout", #1851 decision 4).
  */
-export function rolesWithOrgPermission(surface: OrgSurface): MemberRole[] {
+export function rolesWithOrgPermission(surface: OrgSurface): OrgRole[] {
   return [...ORG_PERMISSIONS[surface]];
 }

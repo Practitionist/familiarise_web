@@ -245,7 +245,7 @@ For every major dependency, this document covers: current version, what it's use
 | **Key Files**       | `lib/email/deliver.ts`, `lib/email/index.ts`, email templates in `emails/`, rendered via `react-email`                              |
 | **Minor Update**    | Safe                                                                                                                                |
 | **Major Update**    | Needs Testing -- send API or `react-email` render API changes                                                                       |
-| **How to Test**     | 1. Send a test email 2. Verify delivery 3. Verify a missing key still dead-letters into `FailedEmail` instead of throwing unhandled |
+| **How to Test**     | 1. Send a test email 2. Verify delivery 3. Verify a missing key still dead-letters into `EmailOutbox` instead of throwing unhandled |
 | **Estimated Time**  | Minor: 15 min. Major: 1 hour.                                                                                                       |
 
 ---

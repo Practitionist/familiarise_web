@@ -60,7 +60,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const person = (id: string) => ({
   id: `p-${id}`,
   userId: id,
-  user: { name: id },
+  user: { name: id, erasedAt: null },
 });
 
 /** A consultation between learner `l` and expert `e`. */
@@ -77,10 +77,10 @@ function booking(status: string, sessionEndsInDays = 3) {
       requestedBy: person("l"),
       consultationPlan: {
         title: "Mock interview",
-        consultantProfile: person("e"),
+        expertProfile: person("e"),
       },
     },
-    subscription: null,
+    mentorship: null,
     trial: null,
     occurrences: [{ startsAt: new Date(endsAt.getTime() - 3600_000), endsAt }],
     statusHistory: [],
@@ -112,7 +112,7 @@ describe("one party resolver", () => {
       .where;
     expect(where).toMatchObject({ id: "apt-1", deletedAt: null });
     expect(where.OR).toContainEqual({
-      trial: { consulteeProfile: { userId: "l" } },
+      trial: { learnerProfile: { userId: "l" } },
     });
   });
 });
@@ -160,7 +160,7 @@ describe("download", () => {
       originalName: "a.pdf",
       mimeType: "application/pdf",
       isStorageMissing: false,
-      uploadedByRole: "CONSULTEE",
+      uploadedByRole: "LEARNER",
     });
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
       booking("CANCELLED"),
@@ -193,7 +193,7 @@ describe("download", () => {
       originalName: "a.pdf",
       mimeType: "application/pdf",
       isStorageMissing: false,
-      uploadedByRole: "CONSULTEE",
+      uploadedByRole: "LEARNER",
     });
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(null);
     const res = await downloadDocument(
@@ -223,7 +223,7 @@ describe("DELETE binds the action to the caller's side", () => {
     expect(
       (prisma.appointmentDocument.updateMany as jest.Mock).mock.calls[0][0]
         .where,
-    ).toMatchObject({ uploadedByRole: "CONSULTANT", rootDocumentId: null });
+    ).toMatchObject({ uploadedByRole: "EXPERT", rootDocumentId: null });
   });
 
   it("lets a learner withdraw only the latest pending version", async () => {
@@ -246,7 +246,7 @@ describe("DELETE binds the action to the caller's side", () => {
     const { where, data } = (prisma.appointmentDocument.updateMany as jest.Mock)
       .mock.calls[0][0];
     expect(where).toMatchObject({
-      uploadedByRole: "CONSULTEE",
+      uploadedByRole: "LEARNER",
       reviewStatus: "PENDING",
       rootDocument: {
         is: {

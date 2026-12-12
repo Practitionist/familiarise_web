@@ -33,6 +33,7 @@ import {
   expertUnavailablePayMessage,
   lateCapturePayMessage,
 } from "@/lib/booking/closed-sale-copy";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface PayPageOrder {
   orderId: string;
@@ -62,7 +63,7 @@ export type PayPageState =
       summary: PayPageSummary;
       needsBuyerState: boolean;
       /** Pre-fills the state picker; mirrors the checkout tax context. */
-      taxContext: { billingStateCode: string | null; isInternational: boolean };
+      taxContext: { billingStateCode: string | null };
     }
   | { kind: "unpayable"; doneHref: string; message: string };
 
@@ -71,7 +72,7 @@ export const UNPAYABLE_MESSAGE =
   "This booking can no longer be paid for here. It may have been cancelled, or its payment window may have closed. You can request it again from the expert's page.";
 
 const EXPERT_FACTS = {
-  select: { consultantProfile: { select: publicProfileFacts } },
+  select: { expertProfile: { select: publicProfileFacts } },
 } as const;
 
 const PAY_PAGE_SELECT = {
@@ -84,15 +85,13 @@ const PAY_PAGE_SELECT = {
   amountPaise: true,
   originalAmountPaise: true,
   taxAmountPaise: true,
-  currency: true,
   description: true,
   expiresAt: true,
-  buyerCountry: true,
   consumerStateCode: true,
   appointmentId: true,
   user: {
     select: {
-      consulteeProfile: { select: { id: true, billingStateCode: true } },
+      learnerProfile: { select: { id: true, billingStateCode: true } },
     },
   },
   appointment: {
@@ -105,12 +104,12 @@ const PAY_PAGE_SELECT = {
           consultationPlan: EXPERT_FACTS,
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           id: true,
           status: true,
           pendingPaymentUrl: true,
-          subscriptionPlan: EXPERT_FACTS,
+          mentorshipPlan: EXPERT_FACTS,
         },
       },
       trial: {
@@ -120,9 +119,9 @@ const PAY_PAGE_SELECT = {
           paymentId: true,
           pendingPaymentUrl: true,
           paymentDueAt: true,
-          subscriptionPlanId: true,
-          subscriptionPlan: EXPERT_FACTS,
-          consulteeProfile: { select: { userId: true } },
+          mentorshipPlanId: true,
+          mentorshipPlan: EXPERT_FACTS,
+          learnerProfile: { select: { userId: true } },
           appointment: {
             select: {
               id: true,
@@ -140,15 +139,13 @@ const PAY_PAGE_SELECT = {
   },
 } as const;
 
-/** A domestic open order with no buyer state must collect one before it is paid (CGST Rule 46(f)). */
+/** An open order with no buyer state must collect one before it is paid (CGST Rule 46(f)). */
 export function payNeedsBuyerState(row: {
   paymentStatus: PaymentStatus;
-  buyerCountry: string | null;
   consumerStateCode: string | null;
 }): boolean {
   return (
     row.paymentStatus === PaymentStatus.PENDING &&
-    (row.buyerCountry ?? "IN") === "IN" &&
     row.consumerStateCode === null
   );
 }
@@ -163,7 +160,7 @@ function readPayPageRow(paymentId: string) {
 }
 
 function detailHref(row: PayPageRow): string {
-  const consulteeId = row.user.consulteeProfile?.id;
+  const consulteeId = row.user.learnerProfile?.id;
   // #1527 — a payer without a consultee profile is an edge case (defensive,
   // not the normal path); auto still resolves the viewer's own side.
   return consulteeId && row.appointmentId
@@ -175,9 +172,9 @@ function detailHref(row: PayPageRow): string {
 function expertOf(row: PayPageRow) {
   const booking = row.appointment;
   return (
-    booking?.consultation?.consultationPlan.consultantProfile ??
-    booking?.subscription?.subscriptionPlan.consultantProfile ??
-    booking?.trial?.subscriptionPlan.consultantProfile ??
+    booking?.consultation?.consultationPlan.expertProfile ??
+    booking?.mentorship?.mentorshipPlan.expertProfile ??
+    booking?.trial?.mentorshipPlan.expertProfile ??
     null
   );
 }
@@ -208,7 +205,11 @@ const ENDED_REQUEST = new Set<AppointmentStatus>([
 
 /** The request or trial behind the order has ended. */
 function bookingEnded(row: PayPageRow): boolean {
-  const { consultation, subscription, trial } = row.appointment ?? {};
+  const {
+    consultation,
+    mentorship: subscription,
+    trial,
+  } = row.appointment ?? {};
   if (consultation) return ENDED_REQUEST.has(consultation.status);
   if (subscription) return ENDED_REQUEST.has(subscription.status);
   return trial?.status === TrialStatus.CANCELLED;
@@ -282,7 +283,7 @@ async function findLiveOrder(row: PayPageRow, now: Date) {
 
 function openState(row: PayPageRow): PayPageState {
   const savedState = consumerStateCodeSchema.safeParse(
-    row.user.consulteeProfile?.billingStateCode,
+    row.user.learnerProfile?.billingStateCode,
   );
   return {
     kind: "open",
@@ -290,21 +291,20 @@ function openState(row: PayPageRow): PayPageState {
       orderId: row.paymentIntent,
       paymentId: row.id,
       amount: row.amountPaise,
-      currency: row.currency,
+      currency: SETTLEMENT_CURRENCY,
       status: row.paymentStatus,
     },
     summary: {
       amount: row.amountPaise,
       taxAmount: row.taxAmountPaise,
       originalAmount: row.originalAmountPaise,
-      currency: row.currency,
+      currency: SETTLEMENT_CURRENCY,
       description: row.description,
       expiresAt: row.expiresAt,
     },
     needsBuyerState: payNeedsBuyerState(row),
     taxContext: {
       billingStateCode: savedState.success ? savedState.data : null,
-      isInternational: (row.buyerCountry ?? "IN") !== "IN",
     },
   };
 }
@@ -316,7 +316,7 @@ const NEVER_CONFIRMED = new Set<AppointmentStatus>([
 
 /** A 1:1 or subscription booking that ended without ever confirming; a capture on it is refunded. */
 function neverConfirmed(row: PayPageRow): boolean {
-  const { consultation, subscription } = row.appointment ?? {};
+  const { consultation, mentorship: subscription } = row.appointment ?? {};
   const status = consultation?.status ?? subscription?.status;
   return status !== undefined && NEVER_CONFIRMED.has(status);
 }
@@ -369,7 +369,7 @@ export async function resolvePayPage(
     // Another rail keeps its hosted link, exactly as before this page existed.
     const hosted =
       row.appointment?.consultation?.pendingPaymentUrl ??
-      row.appointment?.subscription?.pendingPaymentUrl;
+      row.appointment?.mentorship?.pendingPaymentUrl;
     return hosted && /^https?:\/\//.test(hosted)
       ? { kind: "redirect", href: hosted }
       : unpayable(row);

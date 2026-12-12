@@ -62,6 +62,17 @@ describe("POST /api/contact demo requests", () => {
     ).toContain("Company: Acme Ltd");
   });
 
+  it("stores the category as its lead source and keeps only the two that open a lead", async () => {
+    await post(demoBody);
+    await post({ ...demoBody, category: "team-training" });
+    await post({ ...demoBody, category: "general" });
+
+    const stored = (prisma.lead.create as jest.Mock).mock.calls.map(
+      ([arg]) => arg.data.sourceCategory,
+    );
+    expect(stored).toEqual(["ENTERPRISE", "TEAM_TRAINING"]);
+  });
+
   it("rejects a team size outside the offered bands", async () => {
     const res = await post({ ...demoBody, teamSize: "a few" });
     expect(res.status).toBe(400);
@@ -100,5 +111,24 @@ describe("POST /api/contact demo company name", () => {
     expect(lines.filter((l) => l.startsWith("Team size:"))).toEqual([
       "Team size: 51 to 200 people",
     ]);
+  });
+});
+
+describe("POST /api/contact phone", () => {
+  it.each([
+    ["098765 43210", "+919876543210"],
+    ["011 2345 6789", "+911123456789"],
+    ["00 44 20 7946 0958", "+442079460958"],
+    ["+44 (0)20 7946 0958", "+442079460958"],
+  ])("stores the lead's phone %s as %s", async (typed, stored) => {
+    await post({ ...demoBody, phone: typed });
+    const { data } = (prisma.lead.create as jest.Mock).mock.calls[0][0];
+    expect(data.phone).toBe(stored);
+  });
+
+  it("refuses one that is not a phone", async () => {
+    const res = await post({ ...demoBody, phone: "12345" });
+    expect(res.status).toBe(400);
+    expect(prisma.lead.create).not.toHaveBeenCalled();
   });
 });

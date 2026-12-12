@@ -22,6 +22,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
+import { OUTBOX_DELIVERED, OUTBOX_PARKED } from "@/lib/outbox/status";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { carriesMemberData } from "@/lib/enterprise/outbound-webhooks/event-types";
@@ -52,7 +53,7 @@ export async function POST(
 
   try {
     const updated = await prisma.$transaction(async (tx) => {
-      const delivery = await tx.outboundWebhookDelivery.findFirst({
+      const delivery = await tx.webhookOutbox.findFirst({
         where: { id: deliveryId, webhookEndpointId: endpointId },
         include: {
           endpoint: { select: { organizationId: true, status: true } },
@@ -63,10 +64,7 @@ export async function POST(
       if (
         delivery?.endpoint.organizationId !== orgId ||
         (carriesMemberData([delivery.eventType]) &&
-          !hasOrgPermission(
-            access.member.role,
-            "webhooks.subscribe.memberEvents",
-          ))
+          !hasOrgPermission(access.member, "webhooks.subscribe.memberEvents"))
       ) {
         throw Object.assign(new Error("Delivery not found"), {
           httpStatus: 404,
@@ -86,10 +84,10 @@ export async function POST(
       // CAS — only settled rows may be replayed. PENDING is already queued,
       // RETRY already has a slot, and resetting an IN_FLIGHT row mid-delivery
       // would double-send and orphan the worker's claim.
-      const requeued = await tx.outboundWebhookDelivery.updateMany({
+      const requeued = await tx.webhookOutbox.updateMany({
         where: {
           id: deliveryId,
-          status: { in: ["SUCCESS", "FAILED", "DEAD_LETTER"] },
+          status: { in: [...OUTBOX_DELIVERED, ...OUTBOX_PARKED] },
         },
         // Reset attempt counters + clear retry slot so the worker
         // treats this as a fresh PENDING row at the next tick.
@@ -111,7 +109,7 @@ export async function POST(
           { httpStatus: 409 },
         );
       }
-      const next = await tx.outboundWebhookDelivery.findUniqueOrThrow({
+      const next = await tx.webhookOutbox.findUniqueOrThrow({
         where: { id: deliveryId },
       });
       await tx.orgAuditLog.create({

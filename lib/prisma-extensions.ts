@@ -1,6 +1,6 @@
 // Money result-extension map for the Prisma client. Extracted from lib/prisma.ts
 // so the connection/client setup there stays readable; this is the mechanical
-// BigInt/Decimal -> number conversion applied via $extends({ result }).
+// BigInt -> number conversion applied via $extends({ result }).
 // #780 — money is BigInt at the DB column (int4 ceiling ₹2.14cr was the v3
 // audit's #1 finding), number at the JS boundary (MAX_SAFE_INTEGER ≈ ₹90 lakh
 // crore). Every BigInt column is converted on read here so no bigint ever
@@ -24,18 +24,6 @@ function fn<K extends string>(field: K) {
   };
 }
 
-// #781 §C — nullable Decimal → number. Prisma.Decimal instances can't cross
-// the RSC boundary; FX snapshots are 6-dp, well within double precision.
-function dn<K extends string>(field: K) {
-  return {
-    needs: { [field]: true } as { [P in K]: true },
-    compute: (row: { [P in K]: { toNumber(): number } | null }) => {
-      const v = row[field];
-      return v === null ? null : v.toNumber();
-    },
-  };
-}
-
 export const moneyResultExtensions = {
   supportFinancialRecommendation: { amountPaise: f("amountPaise") },
   billingAccount: {
@@ -54,6 +42,7 @@ export const moneyResultExtensions = {
     maxOveragePerCyclePaise: fn("maxOveragePerCyclePaise"),
   },
   creditPoolConfig: {
+    creditBudgetPaise: f("creditBudgetPaise"),
     priceCapPerEngagementPaise: fn("priceCapPerEngagementPaise"),
     maxOveragePerCyclePaise: fn("maxOveragePerCyclePaise"),
   },
@@ -67,7 +56,7 @@ export const moneyResultExtensions = {
     grossAmountPaise: f("grossAmountPaise"),
     platformFeePaise: f("platformFeePaise"),
     orgSharePaise: f("orgSharePaise"),
-    consultantSharePaise: f("consultantSharePaise"),
+    expertSharePaise: f("expertSharePaise"),
     refundedAmountPaise: f("refundedAmountPaise"),
   },
   organizationPayout: {
@@ -80,7 +69,6 @@ export const moneyResultExtensions = {
     clawbackAmountPaise: f("clawbackAmountPaise"),
   },
   organizationInvoice: {
-    inrEquivalentPaise: f("inrEquivalentPaise"),
     subtotalPaise: f("subtotalPaise"),
     igstPaise: f("igstPaise"),
     cgstPaise: f("cgstPaise"),
@@ -108,18 +96,13 @@ export const moneyResultExtensions = {
   consultationPlan: { pricePaise: f("pricePaise") },
   consultation: { agreedPricePaise: fn("agreedPricePaise") },
   trial: { agreedPricePaise: fn("agreedPricePaise") },
-  subscriptionPlan: {
+  mentorshipPlan: {
     pricePaise: f("pricePaise"),
     trialPricePaise: f("trialPricePaise"),
   },
   webinarPlan: { pricePaise: f("pricePaise") },
   classPlan: { pricePaise: f("pricePaise") },
-  recording: {
-    fileSize: fn("fileSize"),
-    // #366 marketplace — nullable sale price (set only when listed).
-    listPricePaise: fn("listPricePaise"),
-  },
-  recordingPurchase: { amountPaise: f("amountPaise") },
+  recording: { fileSize: fn("fileSize") },
   multipartUpload: { sizeBytes: f("sizeBytes") },
   digitalProduct: { pricePaise: f("pricePaise") },
   digitalProductPriceChange: { pricePaise: f("pricePaise") },
@@ -131,13 +114,9 @@ export const moneyResultExtensions = {
     taxAmountPaise: f("taxAmountPaise"),
     welcomeDiscountPaise: fn("welcomeDiscountPaise"),
     refundOwedPaise: fn("refundOwedPaise"),
-    exchangeRateAtCheckout: dn("exchangeRateAtCheckout"),
   },
   paymentLeg: { amountPaise: f("amountPaise") },
-  refund: {
-    amountPaise: f("amountPaise"),
-    exchangeRateAtRefund: dn("exchangeRateAtRefund"),
-  },
+  refund: { amountPaise: f("amountPaise") },
   parkedCapture: {
     amountMinor: f("amountMinor"),
     refundedMinor: f("refundedMinor"),
@@ -148,16 +127,16 @@ export const moneyResultExtensions = {
     amountPaise: f("amountPaise"),
     deductedAmountPaise: fn("deductedAmountPaise"),
   },
-  consultantEarnings: {
-    grossAmount: f("grossAmount"),
+  expertEarnings: {
+    grossAmountPaise: f("grossAmountPaise"),
     platformFeePaise: f("platformFeePaise"),
-    consultantSharePaise: f("consultantSharePaise"),
-    refundedShareAmount: f("refundedShareAmount"),
+    expertSharePaise: f("expertSharePaise"),
+    refundedSharePaise: f("refundedSharePaise"),
   },
-  consultantPayout: {
-    amount: f("amount"),
-    tdsDeducted: f("tdsDeducted"),
-    netAmount: fn("netAmount"),
+  expertPayout: {
+    amountPaise: f("amountPaise"),
+    tdsAmountPaise: f("tdsAmountPaise"),
+    netAmountPaise: fn("netAmountPaise"),
     // W1a — the clawback counter crosses the JS boundary as a number, like
     // organizationPayout's own clawback mapping.
     clawbackAmountPaise: f("clawbackAmountPaise"),
@@ -165,8 +144,8 @@ export const moneyResultExtensions = {
     tdsCreditPaise: f("tdsCreditPaise"),
   },
   tDSRecord: {
-    cumulativeAmountCredited: f("cumulativeAmountCredited"),
-    tdsDeducted: f("tdsDeducted"),
+    cumulativeAmountCreditedPaise: f("cumulativeAmountCreditedPaise"),
+    tdsAmountPaise: f("tdsAmountPaise"),
   },
   tdsRate: { thresholdPaise: fn("thresholdPaise") },
   creditNote: {
@@ -175,6 +154,7 @@ export const moneyResultExtensions = {
     cgstPaise: f("cgstPaise"),
     sgstPaise: f("sgstPaise"),
     totalPaise: f("totalPaise"),
+    unreversedTaxPaise: f("unreversedTaxPaise"),
   },
   consumerInvoice: {
     taxableValuePaise: f("taxableValuePaise"),
@@ -191,7 +171,10 @@ export const moneyResultExtensions = {
     totalPaise: f("totalPaise"),
   },
   tdsAdjustment: { amountPaise: f("amountPaise") },
-  discountCode: { maxDiscountPaise: fn("maxDiscountPaise") },
+  discountCode: {
+    maxDiscountPaise: fn("maxDiscountPaise"),
+    amountPaise: fn("amountPaise"),
+  },
   referralProgramConfig: {
     monthlyBudgetPaise: f("monthlyBudgetPaise"),
     currentMonthSpentPaise: f("currentMonthSpentPaise"),
@@ -205,8 +188,6 @@ export const moneyResultExtensions = {
     minTrialPricePaise: f("minTrialPricePaise"),
   },
   referralCode: {
-    referrerRewardPaise: fn("referrerRewardPaise"),
-    refereeRewardPaise: fn("refereeRewardPaise"),
     totalEarnedPaise: f("totalEarnedPaise"),
     yearRewardPaise: f("yearRewardPaise"),
   },

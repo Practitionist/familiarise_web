@@ -21,13 +21,13 @@ type AppointmentForMirroring = {
   consultation?: {
     consultationPlan?: {
       organizationId?: string | null;
-      consultantProfile?: { userId?: string | null } | null;
+      expertProfile?: { userId?: string | null } | null;
     } | null;
   } | null;
-  subscription?: {
-    subscriptionPlan?: {
+  mentorship?: {
+    mentorshipPlan?: {
       organizationId?: string | null;
-      consultantProfile?: { userId?: string | null } | null;
+      expertProfile?: { userId?: string | null } | null;
     } | null;
   } | null;
   webinar?: { id?: string | null } | null;
@@ -74,12 +74,12 @@ export async function resolveCanonicalMeetingChannel(
   }
 
   const consultantUserId =
-    appointment.consultation?.consultationPlan?.consultantProfile?.userId ??
-    appointment.subscription?.subscriptionPlan?.consultantProfile?.userId ??
+    appointment.consultation?.consultationPlan?.expertProfile?.userId ??
+    appointment.mentorship?.mentorshipPlan?.expertProfile?.userId ??
     null;
   const organizationId =
     appointment.consultation?.consultationPlan?.organizationId ??
-    appointment.subscription?.subscriptionPlan?.organizationId ??
+    appointment.mentorship?.mentorshipPlan?.organizationId ??
     null;
 
   if (!consultantUserId || !appointment.id) return null;

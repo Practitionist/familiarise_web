@@ -40,13 +40,13 @@ export function planLoadError(status: number): Error {
 /** Reads a checkout's plan by id; a plan its reader may not open reads as not bookable. */
 export async function fetchCheckoutPlan<
   T extends {
-    data?: { consultantProfile?: { user?: unknown } | null } | null;
+    data?: { expertProfile?: { user?: unknown } | null } | null;
   },
 >(path: string): Promise<T> {
   const response = await fetch(path);
   if (!response.ok) throw planLoadError(response.status);
   const data: T = await response.json();
-  if (!data.data?.consultantProfile?.user) {
+  if (!data.data?.expertProfile?.user) {
     throw new Error("Consultant details not found");
   }
   return data;

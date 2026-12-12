@@ -20,6 +20,7 @@ import {
   PARKED_SESSIONS_COUNT,
   parkedSessionIds,
 } from "@/lib/booking/awaiting-decision";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type { BookingOpsView };
 
@@ -34,7 +35,7 @@ export async function readBookingOps(
       id: true,
       appointmentType: true,
       classId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       _count: { select: PARKED_SESSIONS_COUNT },
       webinar: { select: { webinarPlan: { select: { pricePaise: true } } } },
       class: { select: { classPlan: { select: { pricePaise: true } } } },
@@ -50,15 +51,15 @@ export async function readBookingOps(
           outcome: true,
         },
       },
-      payment: {
+      payments: {
         where: { deletedAt: null },
         orderBy: { createdAt: "desc" },
         take: PAYMENTS_SHOWN,
-        select: { id: true, currency: true, ...REFUND_DOOR_SELECT },
+        select: { id: true, ...REFUND_DOOR_SELECT },
       },
       participants: {
         where: {
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: { in: RELEASED_PARTICIPANT_STATUSES },
         },
         select: {
@@ -110,7 +111,7 @@ export async function readBookingOps(
     appointmentId: appt.id,
     type: appt.appointmentType,
     classId: appt.classId,
-    subscriptionId: appt.subscriptionId,
+    mentorshipId: appt.mentorshipId,
     sessions: appt.occurrences.map((o) => ({
       id: o.id,
       ordinal: o.ordinal,
@@ -120,11 +121,11 @@ export async function readBookingOps(
       outcome: o.outcome,
       parked: parkedIds.has(o.id),
     })),
-    payments: appt.payment.map((p) => ({
+    payments: appt.payments.map((p) => ({
       id: p.id,
       status: p.paymentStatus,
       amountPaise: Number(p.amountPaise),
-      currency: p.currency,
+      currency: SETTLEMENT_CURRENCY,
       // Only settled refunds read as refunded; PENDING is still in flight.
       refundedPaise: sumRefunds(p.refunds, "SUCCEEDED"),
       pendingRefundPaise: sumRefunds(p.refunds, "PENDING"),

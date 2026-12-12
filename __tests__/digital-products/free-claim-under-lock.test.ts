@@ -25,7 +25,7 @@ jest.mock("../../lib/observability/report", () => ({
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: jest.fn(async () => ({
     session: {
-      user: { id: "buyer_1", consultantProfileId: null, role: "USER" },
+      user: { id: "buyer_1", expertProfileId: null, role: "USER" },
     },
   })),
 }));
@@ -50,7 +50,7 @@ jest.mock("../../lib/digital-products/purchase-email", () => ({
 
 type Product = {
   id: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   visibility: string;
   status: string;
@@ -93,7 +93,7 @@ const mockTx = {
   digitalProduct: {
     findFirst: jest.fn(async () => ({
       id: mockState.product.id,
-      consultantProfileId: mockState.product.consultantProfileId,
+      expertProfileId: mockState.product.expertProfileId,
       organizationId: mockState.product.organizationId,
     })),
     findUnique: jest.fn(async () => ({
@@ -160,7 +160,7 @@ const req = () => new Request("http://localhost/x", { method: "POST" });
 function orgProduct(): Product {
   return {
     id: "dp_1",
-    consultantProfileId: null,
+    expertProfileId: null,
     organizationId: "org_a",
     visibility: "PUBLIC",
     status: "PUBLISHED",
@@ -220,7 +220,7 @@ describe("a free claim of a consultant's product", () => {
   it("writes no organisation row", async () => {
     mockState.product = {
       ...orgProduct(),
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
       organizationId: null,
     };
 

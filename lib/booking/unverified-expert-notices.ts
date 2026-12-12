@@ -140,6 +140,7 @@ async function recheckClosedOrders(orders: GatewayCancel[]): Promise<Recheck> {
           {},
           holding.amountPaise,
           holding.paymentId,
+          { method: holding.method },
         );
         return outcome === "captured_after_release" ? "settled" : "unread";
       } catch {
@@ -221,21 +222,21 @@ const skipped = (): UnverifiedExpertSalesOutcome => ({
 });
 
 export async function endUnverifiedExpertSales(args: {
-  consultantProfileId: string;
+  expertProfileId: string;
   actorUserId: string;
   /** Stops new gateway reads; defaults to a budget from now. */
   outOfTime?: () => boolean;
 }): Promise<UnverifiedExpertSalesOutcome> {
   const readUntil = Date.now() + GATEWAY_READ_BUDGET_MS;
   const outOfTime = args.outOfTime ?? (() => Date.now() >= readUntil);
-  const standing = await prisma.consultantProfile.findUnique({
-    where: { id: args.consultantProfileId },
+  const standing = await prisma.expertProfile.findUnique({
+    where: { id: args.expertProfileId },
     select: publicProfileFacts,
   });
   if (standing && isPublicExpertProfile(standing)) return skipped();
 
   const orders = await prisma.payment.findMany({
-    where: openSaleOrdersWhere(args.consultantProfileId),
+    where: openSaleOrdersWhere(args.expertProfileId),
     select: {
       id: true,
       paymentIntent: true,
@@ -252,7 +253,7 @@ export async function endUnverifiedExpertSales(args: {
     prisma.$transaction(
       async (tx) => {
         const ending = await endUnpaidSalesInTx(tx, {
-          consultantProfileId: args.consultantProfileId,
+          expertProfileId: args.expertProfileId,
           actorUserId: args.actorUserId,
           cleared: answers.cleared,
           asked,
@@ -293,7 +294,7 @@ export async function endUnverifiedExpertSales(args: {
         subsystem: "moderation",
         level: "warning",
         extra: {
-          consultantProfileId: args.consultantProfileId,
+          consultantProfileId: args.expertProfileId,
           uncheckedOrderIds: answers.unchecked,
           unreadOrderIds: unread,
           liveOrderIds: live,

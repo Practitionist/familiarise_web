@@ -31,8 +31,8 @@ export const CONSULTANT_PAUSED_HINT =
 /** The metadata badge next to the price. */
 export function bookingModeBadge(
   mode: BookingMode,
-  acceptingRequests: boolean,
+  isAcceptingRequests: boolean,
 ): string {
-  if (!acceptingRequests) return "Not taking new 1:1 bookings";
+  if (!isAcceptingRequests) return "Not taking new 1:1 bookings";
   return mode === "REQUEST" ? "Requests reviewed first" : "Instant booking";
 }

@@ -5,7 +5,9 @@ const mockPartialUpdateUsers = jest.fn(async (..._args: unknown[]) => ({}));
 const mockFindMany = jest.fn(
   async (
     ..._args: unknown[]
-  ): Promise<{ id: string; erasedAt: Date | null }[]> => [],
+  ): Promise<
+    { id: string; erasedAt: Date | null; erasureRequests: { id: string }[] }[]
+  > => [],
 );
 jest.mock("stream-chat", () => ({
   StreamChat: {
@@ -20,7 +22,7 @@ jest.mock("stream-chat", () => ({
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: jest.fn().mockResolvedValue(null),
   withCronLock: jest.fn(
-    async (_job: string, _opts: unknown, fn: () => Promise<unknown>) => fn(),
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
   ),
 }));
 jest.mock("../../lib/prisma", () => ({
@@ -103,7 +105,7 @@ it("dry-run comparison preserves its starting checkpoint and issues no deletion 
 describe("contact-field scrub", () => {
   const prismaUsers = (ids: string[]) =>
     mockFindMany.mockResolvedValueOnce(
-      ids.map((id) => ({ id, erasedAt: null })),
+      ids.map((id) => ({ id, erasedAt: null, erasureRequests: [] })),
     );
 
   it("unsets a stored email on live users and leaves clean users alone", async () => {
@@ -157,7 +159,7 @@ describe("contact-field scrub", () => {
 
   it("skips users already deleted in Stream or about to be hard-deleted", async () => {
     mockFindMany.mockResolvedValueOnce([
-      { id: "erased", erasedAt: new Date() },
+      { id: "erased", erasedAt: new Date(), erasureRequests: [] },
     ]);
     mockQueryUsers
       .mockResolvedValueOnce({

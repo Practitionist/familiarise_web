@@ -29,7 +29,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { update: (...a: unknown[]) => mockUserUpdate(...(a as [])) },
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     $transaction: jest.fn(async (run: (client: typeof tx) => unknown) =>
       run(tx),
     ),
@@ -105,7 +105,7 @@ it("audits a fresh admin edit in the same transaction as the write", async () =>
 
 it("lets the owner edit their own profile on an old session, unaudited", async () => {
   caller.current = {
-    user: { id: "u-learner", role: "CONSULTEE" },
+    user: { id: "u-learner", role: "LEARNER" },
     session: { createdAt: STALE },
   };
   const res = await call("PATCH", { workExperiences: [] });

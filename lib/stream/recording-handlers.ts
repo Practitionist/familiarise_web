@@ -30,8 +30,8 @@ import {
 } from "@/lib/stream/recording-utils";
 import { parseSlotIdFromCallId, toCallId } from "@/lib/stream/call-cid";
 import {
-  discardDeclinedRecording,
-  wasDeclinedDuringRecording,
+  discardRecording,
+  recordingDiscardReason,
 } from "@/lib/stream/recording-decline";
 import { purgeExpiredRecordingAssets } from "@/lib/stream/recording-retention";
 import type {
@@ -50,18 +50,18 @@ const RECORDING_READY_INCLUDE = {
             include: {
               consultationPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { name: true } } },
                   },
                 },
               },
             },
           },
-          subscription: {
+          mentorship: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { name: true } } },
                   },
                 },
@@ -70,9 +70,9 @@ const RECORDING_READY_INCLUDE = {
           },
           trial: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { name: true } } },
                   },
                 },
@@ -83,7 +83,7 @@ const RECORDING_READY_INCLUDE = {
             include: {
               webinarPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { name: true } } },
                   },
                 },
@@ -94,7 +94,7 @@ const RECORDING_READY_INCLUDE = {
             include: {
               classPlan: {
                 include: {
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { name: true } } },
                   },
                 },
@@ -375,27 +375,27 @@ type RecordingNotificationAppointment = Parameters<
   organizationId?: string | null;
   consultation?: {
     consultationPlan?: {
-      consultantProfile?: { user?: { name?: string | null } | null } | null;
+      expertProfile?: { user?: { name?: string | null } | null } | null;
     } | null;
   } | null;
-  subscription?: {
-    subscriptionPlan?: {
-      consultantProfile?: { user?: { name?: string | null } | null } | null;
+  mentorship?: {
+    mentorshipPlan?: {
+      expertProfile?: { user?: { name?: string | null } | null } | null;
     } | null;
   } | null;
   trial?: {
-    subscriptionPlan?: {
-      consultantProfile?: { user?: { name?: string | null } | null } | null;
+    mentorshipPlan?: {
+      expertProfile?: { user?: { name?: string | null } | null } | null;
     } | null;
   } | null;
   webinar?: {
     webinarPlan?: {
-      consultantProfile?: { user?: { name?: string | null } | null } | null;
+      expertProfile?: { user?: { name?: string | null } | null } | null;
     } | null;
   } | null;
   class?: {
     classPlan?: {
-      consultantProfile?: { user?: { name?: string | null } | null } | null;
+      expertProfile?: { user?: { name?: string | null } | null } | null;
     } | null;
   } | null;
 };
@@ -407,23 +407,23 @@ function resolveRecordingNotificationMeta(
     return {
       appointmentType: "consultation",
       consultantName:
-        appointment.consultation.consultationPlan?.consultantProfile?.user
-          ?.name ?? "Unknown Consultant",
+        appointment.consultation.consultationPlan?.expertProfile?.user?.name ??
+        "Unknown Consultant",
     };
   }
-  if (appointment?.subscription) {
+  if (appointment?.mentorship) {
     return {
-      appointmentType: "subscription",
+      appointmentType: "MENTORSHIP",
       consultantName:
-        appointment.subscription.subscriptionPlan?.consultantProfile?.user
-          ?.name ?? "Unknown Consultant",
+        appointment.mentorship.mentorshipPlan?.expertProfile?.user?.name ??
+        "Unknown Consultant",
     };
   }
   if (appointment?.trial) {
     return {
       appointmentType: "trial",
       consultantName:
-        appointment.trial.subscriptionPlan?.consultantProfile?.user?.name ??
+        appointment.trial.mentorshipPlan?.expertProfile?.user?.name ??
         "Unknown Consultant",
     };
   }
@@ -431,7 +431,7 @@ function resolveRecordingNotificationMeta(
     return {
       appointmentType: "webinar",
       consultantName:
-        appointment.webinar.webinarPlan?.consultantProfile?.user?.name ??
+        appointment.webinar.webinarPlan?.expertProfile?.user?.name ??
         "Unknown Consultant",
     };
   }
@@ -439,7 +439,7 @@ function resolveRecordingNotificationMeta(
     return {
       appointmentType: "class",
       consultantName:
-        appointment.class.classPlan?.consultantProfile?.user?.name ??
+        appointment.class.classPlan?.expertProfile?.user?.name ??
         "Unknown Consultant",
     };
   }
@@ -774,11 +774,17 @@ export async function handleRecordingReady(
 
     const appointment = meeting.occurrence.appointment;
 
-    if (await wasDeclinedDuringRecording(meeting.id, appointment, endDate)) {
-      await discardDeclinedRecording({
+    const discard = await recordingDiscardReason(
+      meeting.id,
+      appointment,
+      endDate,
+    );
+    if (discard) {
+      await discardRecording({
         meetingId: meeting.id,
         streamCallId,
         filename,
+        reason: discard,
       });
       await clearRecordingFlag(meeting.id, streamCallId, endDate);
       return;
@@ -968,7 +974,7 @@ export async function handleRecordingFailed(
         select: { id: true },
         data: {
           title: "Recording Failed",
-          recordingUrl: "",
+          recordingUrl: null,
           durationInMinutes: 0,
           recordedAt: new Date(),
           streamCallId,

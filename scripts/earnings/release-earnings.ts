@@ -155,7 +155,7 @@ export const RELEASABLE_PAYMENT = {
 const RELEASABLE_CONSULTANT_EARNING = {
   payment: RELEASE_GATES_BESIDE_DELIVERY,
   OR: [{ cycleOrdinal: { not: null } }, { payment: EVERY_SESSION_DELIVERED }],
-} satisfies Prisma.ConsultantEarningsWhereInput;
+} satisfies Prisma.ExpertEarningsWhereInput;
 
 /** The payment gate on the host-organisation arm: a plan's one earning waits for the whole plan. */
 const RELEASABLE_ORG_EARNING: Prisma.OrganizationEarningsWhereInput = {
@@ -206,10 +206,10 @@ export function clearOfIncidents(incidents: IncidentWindow[]): {
 function releasableEarningsWhere(
   now: Date,
   incidents: IncidentWindow[],
-): Prisma.ConsultantEarningsWhereInput {
+): Prisma.ExpertEarningsWhereInput {
   return {
     status: EarningStatus.PENDING,
-    holdUntil: { lte: now },
+    holdUntilAt: { lte: now },
     ...RELEASABLE_CONSULTANT_EARNING,
     ...clearOfIncidents(incidents),
   };
@@ -222,7 +222,7 @@ function releasableOrgEarningsWhere(
 ): Prisma.OrganizationEarningsWhereInput {
   return {
     status: EarningStatus.PENDING,
-    holdUntil: { lte: now },
+    holdUntilAt: { lte: now },
     ...RELEASABLE_ORG_EARNING,
     ...clearOfIncidents(incidents),
   };
@@ -236,7 +236,7 @@ export async function hasReleasableEarningsWork(
 ): Promise<boolean> {
   if (outOfTime()) return true;
   // The probe skips the incident read: at worst it dispatches a run that an undecided incident then holds.
-  const consultant = await db.consultantEarnings.findFirst({
+  const consultant = await db.expertEarnings.findFirst({
     where: releasableEarningsWhere(now, []),
     select: { id: true },
   });
@@ -254,13 +254,16 @@ export async function hasReleasableEarningsWork(
 export async function releaseEarningsFromHold(
   opts: ReleaseEarningsOptions = {},
 ): Promise<ReleaseResult> {
-  return withCronLock("release-earnings", { failMode: "closed" }, () =>
-    releaseEarningsFromHoldUnlocked(opts),
+  return withCronLock(
+    "release-earnings",
+    { failMode: "closed" },
+    ({ signal }) => releaseEarningsFromHoldUnlocked(opts, signal),
   );
 }
 
 async function releaseEarningsFromHoldUnlocked(
-  opts: ReleaseEarningsOptions = {},
+  opts: ReleaseEarningsOptions,
+  signal: AbortSignal,
 ): Promise<ReleaseResult> {
   console.log("💰 Starting earnings release from hold...");
 
@@ -290,10 +293,10 @@ async function releaseEarningsFromHoldUnlocked(
     const { earningsToRelease, releasedCount } = await prisma.$transaction(
       async (tx) => {
         const incidents = await undecidedIncidents(tx);
-        const rows = await tx.consultantEarnings.findMany({
+        const rows = await tx.expertEarnings.findMany({
           where: releasableEarningsWhere(now, incidents),
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: {
                 user: { select: { name: true, email: true } },
               },
@@ -304,7 +307,7 @@ async function releaseEarningsFromHoldUnlocked(
         });
 
         // The whole gate again, date included: a void that cleared a tranche's date since the read keeps the row.
-        const updated = await tx.consultantEarnings.updateMany({
+        const updated = await tx.expertEarnings.updateMany({
           where: {
             id: { in: rows.map((r) => r.id) },
             ...releasableEarningsWhere(now, incidents),
@@ -330,7 +333,7 @@ async function releaseEarningsFromHoldUnlocked(
 
     for (const earning of earningsToRelease) {
       console.log(
-        `✅ Released consultant earning ${earning.id}: ₹${(earning.consultantSharePaise / 100).toFixed(2)} for ${earning.consultantProfile.user.name || "Unknown"}`,
+        `✅ Released consultant earning ${earning.id}: ₹${(earning.expertSharePaise / 100).toFixed(2)} for ${earning.expertProfile.user.name || "Unknown"}`,
       );
     }
 
@@ -339,47 +342,49 @@ async function releaseEarningsFromHoldUnlocked(
     // the predicate, and a serialization conflict on one should not throw away
     // a release the other already claimed. The `limit` is applied again here so
     // each table gets its own full budget (#1390).
-    const { orgEarningsToRelease, orgReleasedCount } =
-      await prisma.$transaction(
-        async (tx) => {
-          const incidents = await undecidedIncidents(tx);
-          const rows = await tx.organizationEarnings.findMany({
-            where: releasableOrgEarningsWhere(now, incidents),
-            select: {
-              id: true,
-              orgSharePaise: true,
-              organization: { select: { name: true } },
-            },
-            orderBy: { holdUntil: "asc" },
-            take: opts.limit,
-          });
+    // A run that lost its lease leaves the org arm to the run that took it over.
+    const { orgEarningsToRelease, orgReleasedCount } = signal.aborted
+      ? { orgEarningsToRelease: [], orgReleasedCount: 0 }
+      : await prisma.$transaction(
+          async (tx) => {
+            const incidents = await undecidedIncidents(tx);
+            const rows = await tx.organizationEarnings.findMany({
+              where: releasableOrgEarningsWhere(now, incidents),
+              select: {
+                id: true,
+                orgSharePaise: true,
+                organization: { select: { name: true } },
+              },
+              orderBy: { holdUntilAt: "asc" },
+              take: opts.limit,
+            });
 
-          // CAS-in-WHERE: `status: PENDING` is re-stated on the claim so a row
-          // another writer moved (a dispute freeze, a refund cascade) between
-          // the read and the update is skipped rather than dragged to READY.
-          const updated = await tx.organizationEarnings.updateMany({
-            where: {
-              id: { in: rows.map((r) => r.id) },
-              status: EarningStatus.PENDING,
-              ...RELEASABLE_ORG_EARNING,
-              ...clearOfIncidents(incidents),
-            },
-            data: {
-              status: EarningStatus.READY,
-            },
-          });
+            // CAS-in-WHERE: `status: PENDING` is re-stated on the claim so a row
+            // another writer moved (a dispute freeze, a refund cascade) between
+            // the read and the update is skipped rather than dragged to READY.
+            const updated = await tx.organizationEarnings.updateMany({
+              where: {
+                id: { in: rows.map((r) => r.id) },
+                status: EarningStatus.PENDING,
+                ...RELEASABLE_ORG_EARNING,
+                ...clearOfIncidents(incidents),
+              },
+              data: {
+                status: EarningStatus.READY,
+              },
+            });
 
-          return {
-            orgEarningsToRelease: rows,
-            orgReleasedCount: updated.count,
-          };
-        },
-        {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-          maxWait: 10_000,
-          timeout: 15_000,
-        },
-      );
+            return {
+              orgEarningsToRelease: rows,
+              orgReleasedCount: updated.count,
+            };
+          },
+          {
+            isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+            maxWait: 10_000,
+            timeout: 15_000,
+          },
+        );
 
     console.log(
       `📊 Found ${orgEarningsToRelease.length} organization earnings ready for release`,
@@ -398,7 +403,7 @@ async function releaseEarningsFromHoldUnlocked(
     console.log(`\n📈 Release Summary:`);
     console.log(`   ✅ Released: ${result.releasedCount} consultant earnings`);
     console.log(
-      `   💰 Consultant total: ₹${(earningsToRelease.reduce((sum, e) => sum + e.consultantSharePaise, 0) / 100).toFixed(2)}`,
+      `   💰 Consultant total: ₹${(earningsToRelease.reduce((sum, e) => sum + e.expertSharePaise, 0) / 100).toFixed(2)}`,
     );
     console.log(
       `   ✅ Released: ${result.organizationEarningsReleased} organization earnings`,

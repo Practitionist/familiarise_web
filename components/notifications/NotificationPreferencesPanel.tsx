@@ -93,7 +93,7 @@ const CATEGORY_FIELDS: ToggleField<EmailCategoryColumn>[] = [
     description: "Trial session requests and updates",
   },
   {
-    key: "subscriptionAlerts",
+    key: "mentorshipAlerts",
     label: "Subscriptions",
     description: "Subscription starts, renewals and cancellations",
   },
@@ -265,7 +265,7 @@ export function NotificationPreferencesPanel() {
     .filter((name): name is string => !!name);
   const viewer = {
     role: user?.role,
-    consultantProfileId: user?.consultantProfileId,
+    expertProfileId: user?.expertProfileId,
     email: user?.email,
     hasOrgMembership: memberships.length > 0,
   };

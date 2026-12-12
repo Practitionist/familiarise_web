@@ -71,10 +71,10 @@ type EarningRow = {
   id: string;
   status: "PENDING" | "READY" | "PAID" | "HELD";
   preHoldStatus?: "READY";
-  holdUntil: Date | null;
+  holdUntilAt: Date | null;
   createdAt: Date;
   cycleOrdinal: number | null;
-  consultantProfileId?: string;
+  expertProfileId?: string;
 };
 
 type EarningsWhere = {
@@ -82,7 +82,7 @@ type EarningsWhere = {
   paymentId?: { in: string[] };
   status?: string;
   OR?: { status: string; preHoldStatus?: string }[];
-  holdUntil?: Date | { not: null };
+  holdUntilAt?: Date | { not: null };
   cycleOrdinal?: null;
 };
 
@@ -98,10 +98,10 @@ function earningsTable(rows: EarningRow[]) {
             row.preHoldStatus === alt.preHoldStatus),
       )) &&
     (where.cycleOrdinal === undefined || row.cycleOrdinal === null) &&
-    (where.holdUntil === undefined ||
-      (where.holdUntil instanceof Date
-        ? row.holdUntil?.getTime() === where.holdUntil.getTime()
-        : row.holdUntil !== null));
+    (where.holdUntilAt === undefined ||
+      (where.holdUntilAt instanceof Date
+        ? row.holdUntilAt?.getTime() === where.holdUntilAt.getTime()
+        : row.holdUntilAt !== null));
   return {
     rows,
     findMany: jest.fn(async ({ where }: { where: EarningsWhere }) =>
@@ -113,10 +113,10 @@ function earningsTable(rows: EarningRow[]) {
         data,
       }: {
         where: EarningsWhere;
-        data: { holdUntil: Date };
+        data: { holdUntilAt: Date };
       }) => {
         const hit = rows.filter((row) => matches(row, where));
-        for (const row of hit) row.holdUntil = data.holdUntil;
+        for (const row of hit) row.holdUntilAt = data.holdUntilAt;
         return { count: hit.length };
       },
     ),
@@ -131,24 +131,24 @@ function confirmingTx() {
       status,
       // A row held after its release keeps the date it was released on.
       ...(status === "HELD" && { preHoldStatus: "READY" as const }),
-      holdUntil: buffered,
+      holdUntilAt: buffered,
       createdAt: capturedAt,
       cycleOrdinal: null,
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     })),
   );
   const org = earningsTable([
     {
       id: "oe-PENDING",
       status: "PENDING",
-      holdUntil: buffered,
+      holdUntilAt: buffered,
       createdAt: capturedAt,
       cycleOrdinal: null,
     },
     {
       id: "oe-READY",
       status: "READY",
-      holdUntil: buffered,
+      holdUntilAt: buffered,
       createdAt: capturedAt,
       cycleOrdinal: null,
     },
@@ -164,7 +164,7 @@ function confirmingTx() {
       findMany: jest.fn(async () => [
         {
           id: "req-2",
-          initiatorRole: "CONSULTEE",
+          initiatorRole: "LEARNER",
           appointmentId: "appt-1",
           _count: { proposedTimes: 0 },
         },
@@ -175,21 +175,21 @@ function confirmingTx() {
     appointment: {
       findUnique: jest.fn(async () => ({
         appointmentType: "CONSULTATION",
-        payment: [{ id: "pay-1" }],
+        payments: [{ id: "pay-1" }],
       })),
     },
     // The released row is gone; the new session is the last live one.
     appointmentOccurrence: {
       findFirst: jest.fn(async () => ({ endsAt: newEnd })),
     },
-    consultantEarnings: {
+    expertEarnings: {
       ...consultant,
       // An established expert: no new-expert days on top.
       findFirst: jest.fn(async () => ({
         createdAt: new Date("2024-01-01T00:00:00.000Z"),
       })),
       aggregate: jest.fn(async () => ({
-        _sum: { consultantSharePaise: 100_000_000, refundedShareAmount: 0 },
+        _sum: { expertSharePaise: 100_000_000, refundedSharePaise: 0 },
       })),
     },
     organizationEarnings: org,
@@ -198,7 +198,7 @@ function confirmingTx() {
 }
 
 function holds(rows: EarningRow[]) {
-  return Object.fromEntries(rows.map((r) => [r.id, r.holdUntil]));
+  return Object.fromEntries(rows.map((r) => [r.id, r.holdUntilAt]));
 }
 
 let state = confirmingTx();
@@ -210,7 +210,7 @@ beforeEach(() => {
       checkOnly?: boolean;
     }) => {
       await args.inTx?.(state.tx, {
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         freedWindows: [],
         placed: [],
       });
@@ -231,7 +231,7 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
     mockRequestFindUnique.mockResolvedValue({
       id: "req-1",
       appointmentId: "appt-1",
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
       initiatedById: "buyer-1",
       status: "PENDING_REVIEW",
       releasedOccurrenceIds: ["occ-old"],
@@ -300,7 +300,7 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
     mockRequestFindUnique.mockResolvedValue({
       id: "req-1",
       appointmentId: "appt-1",
-      initiatorRole: "CONSULTEE",
+      initiatorRole: "LEARNER",
       initiatedById: "buyer-1",
       status: "PENDING_REVIEW",
       releasedOccurrenceIds: ["occ-old"],
@@ -319,7 +319,9 @@ describe("a confirmed reschedule releases the reallocation buffer", () => {
       jest.useRealTimers();
     }
     expect(mockAllocate).not.toHaveBeenCalled();
-    expect(state.consultant.every((r) => r.holdUntil === buffered)).toBe(true);
-    expect(state.org.every((r) => r.holdUntil === buffered)).toBe(true);
+    expect(state.consultant.every((r) => r.holdUntilAt === buffered)).toBe(
+      true,
+    );
+    expect(state.org.every((r) => r.holdUntilAt === buffered)).toBe(true);
   });
 });

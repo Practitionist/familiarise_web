@@ -35,7 +35,7 @@ export function unpaidLinkSeen(
 /** The EXPIRED edge a list read selects, so its row ends for the reason its booking page gives. */
 export const expiredEdgeInclude = {
   where: {
-    entity: { in: ["CONSULTATION", "SUBSCRIPTION"] },
+    entity: { in: ["CONSULTATION", "MENTORSHIP"] },
     toStatus: "EXPIRED",
   },
   orderBy: { createdAt: "desc" },
@@ -58,7 +58,7 @@ export function paymentsLapsed(
 }
 
 const proposalSide = (p: { initiatorRole: string }) =>
-  p.initiatorRole === "CONSULTANT"
+  p.initiatorRole === "EXPERT"
     ? ("CONSULTANT" as const)
     : ("REQUESTER" as const);
 
@@ -67,7 +67,7 @@ export function listStatusFacts(
   appointment:
     | {
         id: string;
-        payment?: ReadonlyArray<{
+        payments?: ReadonlyArray<{
           paymentStatus: string;
           expiresAt?: Date | string | null;
           amountPaise?: number | string | bigint;
@@ -102,7 +102,7 @@ export function listStatusFacts(
   | "history"
   | "parkedSessions"
 > {
-  const payments = appointment?.payment ?? [];
+  const payments = appointment?.payments ?? [];
   const charged = payments.filter(
     (p) => p.paymentStatus === "SUCCEEDED" && Number(p.amountPaise ?? 0) > 0,
   );
@@ -137,7 +137,7 @@ export function listStatusFacts(
         : null,
     paid: payments.some((p) => p.paymentStatus === "SUCCEEDED"),
     // A read without payments says nothing: an unknown deadline is never a lapse.
-    payDeadline: open[0] ?? (appointment?.payment ? null : undefined),
+    payDeadline: open[0] ?? (appointment?.payments ? null : undefined),
     payLapsed: paymentsLapsed(payments),
     unpaidLinkSeen: unpaidLinkSeen(payments),
     parkedSessions: appointment?.parkedSessions,
@@ -162,18 +162,18 @@ export function listStatusFacts(
  */
 export function planEndedOf(
   sub:
-    | (Omit<PlanEndShape, "subscriptionPlan"> & {
-        subscriptionPlan: PlanEndShape["subscriptionPlan"] | null;
+    | (Omit<PlanEndShape, "mentorshipPlan"> & {
+        mentorshipPlan: PlanEndShape["mentorshipPlan"] | null;
       })
     | null
     | undefined,
   now: Date,
 ): boolean | undefined {
   if (!sub) return undefined;
-  const { subscriptionPlan } = sub;
+  const { mentorshipPlan: subscriptionPlan } = sub;
   if (!sub.planEndsAt && !subscriptionPlan) return undefined;
   return subscriptionIsOver(
-    { ...sub, subscriptionPlan: subscriptionPlan ?? { durationInMonths: 0 } },
+    { ...sub, mentorshipPlan: subscriptionPlan ?? { durationInMonths: 0 } },
     now,
   );
 }

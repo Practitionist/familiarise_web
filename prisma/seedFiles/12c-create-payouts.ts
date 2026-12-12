@@ -1,11 +1,5 @@
 import { faker } from "@faker-js/faker";
-import {
-  Currency,
-  EarningStatus,
-  PaymentGateway,
-  PayoutMethod,
-  PayoutStatus,
-} from "@prisma/client";
+import { EarningStatus, PayoutMethod, PayoutStatus } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import {
   generateBatchId,
@@ -30,18 +24,18 @@ export const SEED_PAYOUT_STATUS_WEIGHTS = [
 
 /**
  * #1757 — the journal a COMPLETED consultant payout must carry (`payout:<id>`,
- * the shape handlePayoutWebhook posts): Dr CONSULTANT_PAYABLE / Cr CASH. Seeded
+ * the shape handlePayoutWebhook posts): Dr EXPERT_PAYABLE / Cr CASH. Seeded
  * payouts withhold no TDS, so cash equals the gross payable.
  */
 export function buildSeedPayoutPostings(input: {
-  consultantProfileId: string;
+  expertProfileId: string;
   amountPaise: number;
 }): Posting[] {
   return [
     {
       account: {
-        kind: "CONSULTANT_PAYABLE",
-        consultantProfileId: input.consultantProfileId,
+        kind: "EXPERT_PAYABLE",
+        expertProfileId: input.expertProfileId,
       },
       direction: "DEBIT",
       amountPaise: input.amountPaise,
@@ -73,29 +67,21 @@ function getPayoutMethod(): PayoutMethod {
 }
 
 /**
- * Get currency based on provider
- */
-function getCurrency(_provider: PaymentGateway): Currency {
-  // Always INR: processRazorpayPayout throws on anything else.
-  return Currency.INR;
-}
-
-/**
  * Group earnings by consultant
  */
 function groupEarningsByConsultant(
   earnings: Array<{
     id: string;
-    consultantProfileId: string;
-    consultantSharePaise: number;
+    expertProfileId: string;
+    expertSharePaise: number;
   }>,
 ): Map<string, typeof earnings> {
   const grouped = new Map<string, typeof earnings>();
 
   for (const earning of earnings) {
-    const existing = grouped.get(earning.consultantProfileId) || [];
+    const existing = grouped.get(earning.expertProfileId) || [];
     existing.push(earning);
-    grouped.set(earning.consultantProfileId, existing);
+    grouped.set(earning.expertProfileId, existing);
   }
 
   return grouped;
@@ -105,15 +91,15 @@ export async function createPayouts(): Promise<void> {
   console.log("Creating payouts...");
 
   // Get PAID earnings that are not yet linked to a payout
-  const paidEarnings = await prisma.consultantEarnings.findMany({
+  const paidEarnings = await prisma.expertEarnings.findMany({
     where: {
       status: "PAID",
       payoutId: null,
     },
     select: {
       id: true,
-      consultantProfileId: true,
-      consultantSharePaise: true,
+      expertProfileId: true,
+      expertSharePaise: true,
     },
   });
 
@@ -148,14 +134,13 @@ export async function createPayouts(): Promise<void> {
     try {
       // Calculate total amount for this payout
       const totalAmount = earnings.reduce(
-        (sum, e) => sum + e.consultantSharePaise,
+        (sum, e) => sum + e.expertSharePaise,
         0,
       );
 
       // Determine provider and related fields
       const provider = weightedRandom(PAYOUT_PROVIDER_WEIGHTS);
       const method = getPayoutMethod();
-      const currency = getCurrency(provider);
       const status = weightedRandom(SEED_PAYOUT_STATUS_WEIGHTS);
 
       // Generate dates based on status
@@ -191,13 +176,12 @@ export async function createPayouts(): Promise<void> {
       // `payout:<id>` journal, so a fresh seed reconciles with zero
       // COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN findings (#1757).
       await prisma.$transaction(async (tx) => {
-        const row = await tx.consultantPayout.create({
+        const row = await tx.expertPayout.create({
           data: {
-            consultantProfileId,
+            expertProfileId: consultantProfileId,
             provider,
             providerPayoutId: null,
-            amount: totalAmount,
-            currency,
+            amountPaise: totalAmount,
             status,
             method,
             batchId: generateBatchId(createdAt),
@@ -210,7 +194,7 @@ export async function createPayouts(): Promise<void> {
             createdAt,
           },
         });
-        await tx.consultantEarnings.updateMany({
+        await tx.expertEarnings.updateMany({
           where: { id: { in: earningIds } },
           data: {
             payoutId: row.id,
@@ -224,7 +208,7 @@ export async function createPayouts(): Promise<void> {
             kind: "PAYOUT",
             payoutId: row.id,
             postings: buildSeedPayoutPostings({
-              consultantProfileId,
+              expertProfileId: consultantProfileId,
               amountPaise: totalAmount,
             }),
           });
@@ -251,23 +235,23 @@ export async function createPayouts(): Promise<void> {
   console.log(`  Total payouts created: ${payoutsCreated}`);
   console.log(`  Total earnings linked: ${earningsLinked}`);
 
-  const statusSummary = await prisma.consultantPayout.groupBy({
+  const statusSummary = await prisma.expertPayout.groupBy({
     by: ["status"],
     _count: true,
     _sum: {
-      amount: true,
+      amountPaise: true,
     },
   });
 
   console.log("\nPayouts by Status:");
   for (const item of statusSummary) {
-    const totalAmount = sumPaise(item._sum.amount);
+    const totalAmount = sumPaise(item._sum.amountPaise);
     console.log(
       `  ${item.status}: ${item._count} payouts (Total: ${(totalAmount / 100).toFixed(2)} INR)`,
     );
   }
 
-  const providerSummary = await prisma.consultantPayout.groupBy({
+  const providerSummary = await prisma.expertPayout.groupBy({
     by: ["provider"],
     _count: true,
   });

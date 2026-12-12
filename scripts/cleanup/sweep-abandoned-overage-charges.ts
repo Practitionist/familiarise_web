@@ -2,7 +2,7 @@
  * Abandoned CHARGE_MEMBER overage-charge sweeper (#785, task #25).
  *
  * cycleOverageSoFarPaise (overage-settlement.ts) sums basePaise + surchargePaise over
- * chargeStatus NOT IN (REVERSED, BLOCKED, FAILED) — so a never-paid PENDING
+ * chargeStatus NOT IN (REVERSED, FAILED) — so a never-paid PENDING
  * CHARGE_MEMBER side-charge COUNTS toward maxOveragePerCyclePaise and can
  * hard-block (402 PROGRAM_CAP_EXHAUSTED) the next legitimate booking even though
  * ₹0 was collected. No payment.failed webhook arrives for an abandon-before-pay,
@@ -72,12 +72,13 @@ export async function sweepAbandonedOverageCharges(
   return withCronLock(
     "sweep-abandoned-overage-charges",
     { failMode: "closed" },
-    () => sweepAbandonedOverageChargesUnlocked(opts),
+    ({ signal }) => sweepAbandonedOverageChargesUnlocked(opts, signal),
   );
 }
 
 async function sweepAbandonedOverageChargesUnlocked(
-  opts: { ageDays?: number; limit?: number } = {},
+  opts: { ageDays?: number; limit?: number },
+  signal: AbortSignal,
 ): Promise<OverageSweepResult> {
   const failures = createRunFailureReporter("jobs");
   const ageDays = opts.ageDays ?? DEFAULT_AGE_DAYS;
@@ -122,6 +123,7 @@ async function sweepAbandonedOverageChargesUnlocked(
   const receivables: string[] = [];
   const errors: Array<{ overageEventId: string; error: string }> = [];
   for (const a of abandoned) {
+    if (signal.aborted) break;
     let outcome: Awaited<ReturnType<typeof restoreOverageBaseCarve>> | null;
     try {
       outcome = await prisma.$transaction(async (tx) => {

@@ -7,7 +7,7 @@ import { presenterAppointmentIdsIn } from "@/lib/support/evidence-parties";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { MemberRole } from "@prisma/client";
+import { OrgRole } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
@@ -30,7 +30,7 @@ import {
   SupportThreadCategoryEnum,
 } from "@/schemas/enums";
 
-const ALLOWED_ORG_SUBMITTER_ROLES: ReadonlySet<MemberRole> = new Set([
+const ALLOWED_ORG_SUBMITTER_ROLES: ReadonlySet<OrgRole> = new Set([
   "OWNER",
   "MAINTAINER",
 ]);
@@ -319,7 +319,7 @@ async function validateCaseScopeAccess(params: {
       id: true,
       organizationId: true,
       participants: { select: { userId: true, organizationId: true } },
-      payment: { select: { userId: true } },
+      payments: { select: { userId: true } },
       ...(params.appointmentOccurrenceId
         ? {
             occurrences: {
@@ -335,7 +335,7 @@ async function validateCaseScopeAccess(params: {
     const requesterOnAppointment =
       appt !== null &&
       (appt.participants.some((p) => p.userId === params.requesterUserId) ||
-        appt.payment.some((p) => p.userId === params.requesterUserId));
+        appt.payments.some((p) => p.userId === params.requesterUserId));
     const orgMatchesAppointment =
       appt !== null &&
       callerIsOrgOperator &&
@@ -389,10 +389,7 @@ async function validateCaseOwnershipAccess(
           select: { role: true },
         })
       : null;
-    if (
-      !staff &&
-      (!member || !hasOrgPermission(member.role, ownershipPermission))
-    )
+    if (!staff && (!member || !hasOrgPermission(member, ownershipPermission)))
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     if (!targetOrgId)
       return NextResponse.json(

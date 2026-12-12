@@ -44,39 +44,39 @@ export async function canManagePlanImage(
 ): Promise<boolean> {
   const ownerSelect = {
     where: { id: planId },
-    select: { consultantProfile: { select: { userId: true } } },
+    select: { expertProfile: { select: { userId: true } } },
   } as const;
   switch (planType) {
     case "class-plans":
       return (
-        (await prisma.classPlan.findUnique(ownerSelect))?.consultantProfile
+        (await prisma.classPlan.findUnique(ownerSelect))?.expertProfile
           ?.userId === userId
       );
     case "webinar-plans":
       return (
-        (await prisma.webinarPlan.findUnique(ownerSelect))?.consultantProfile
+        (await prisma.webinarPlan.findUnique(ownerSelect))?.expertProfile
           ?.userId === userId
       );
     case "consultation-plans":
       return (
-        (await prisma.consultationPlan.findUnique(ownerSelect))
-          ?.consultantProfile?.userId === userId
+        (await prisma.consultationPlan.findUnique(ownerSelect))?.expertProfile
+          ?.userId === userId
       );
     case "subscription-plans":
       return (
-        (await prisma.subscriptionPlan.findUnique(ownerSelect))
-          ?.consultantProfile?.userId === userId
+        (await prisma.mentorshipPlan.findUnique(ownerSelect))?.expertProfile
+          ?.userId === userId
       );
     case "digital-products": {
       const product = await prisma.digitalProduct.findUnique({
         where: { id: planId },
         select: {
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       });
-      if (product?.consultantProfile) {
-        return product.consultantProfile.userId === userId;
+      if (product?.expertProfile) {
+        return product.expertProfile.userId === userId;
       }
       // An organisation's product: a catalog manager, as every other product write.
       return product?.organizationId
@@ -134,8 +134,8 @@ export async function authorizeImageSubject(
     case "DISPLAY_IMAGE":
       return { ok: true, owner: { target: subject.target, userId } };
     case "CONSULTANT_COVER": {
-      const { consultantProfileId } = subject;
-      const owned = await prisma.consultantProfile.findFirst({
+      const { expertProfileId: consultantProfileId } = subject;
+      const owned = await prisma.expertProfile.findFirst({
         where: { id: consultantProfileId, userId, deletedAt: null },
         select: { id: true },
       });
@@ -147,7 +147,11 @@ export async function authorizeImageSubject(
       }
       return {
         ok: true,
-        owner: { target: subject.target, consultantProfileId, userId },
+        owner: {
+          target: subject.target,
+          expertProfileId: consultantProfileId,
+          userId,
+        },
       };
     }
     case "PLAN_COVER": {
@@ -158,7 +162,10 @@ export async function authorizeImageSubject(
           response: imageUploadError("FORBIDDEN", subject.target),
         };
       }
-      return { ok: true, owner: { target: subject.target, planType, planId } };
+      return {
+        ok: true,
+        owner: { target: subject.target, planType, planId, userId },
+      };
     }
     case "ORG_LOGO":
     case "ORG_BANNER": {
@@ -182,9 +189,7 @@ export async function authorizeImageSubject(
  * The shared front of both image routes: a session, the caller's rate limit,
  * a body that parses under `schema`, and the target's authoriser.
  */
-export async function readImageRequest<
-  S extends z.ZodType<ImageSubject, z.ZodTypeDef, unknown>,
->(
+export async function readImageRequest<S extends z.ZodType<ImageSubject>>(
   request: Request,
   schema: S,
   limiter: Ratelimit,

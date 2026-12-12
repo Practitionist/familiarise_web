@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { publicCacheHeaders } from "@/lib/api/cdn-cache";
 import { getSession } from "@/lib/auth-server";
 import { requireApiAuth } from "@/lib/auth-helpers";
@@ -63,7 +64,7 @@ export async function planDetailResponse<
   );
 
   return NextResponse.json(
-    { data: { ...plan, collaborators } },
+    { data: { ...withSettlementCurrency(plan), collaborators } },
     {
       status: 200,
       headers: shared ? PUBLIC_CACHE : PRIVATE_NO_STORE,

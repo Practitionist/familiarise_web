@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { NextRequest } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { GET } from "../../app/api/health/jobs/route";
 import {
   assessOperationalCompletions,
@@ -31,8 +32,12 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: (...args: unknown[]) => mockFindFirst(...args),
     },
     $queryRaw: jest.fn(async () => []),
+    $transaction: (...args: unknown[]) => mockTransaction(...args),
   },
 }));
+const mockTransaction = jest.fn<Promise<unknown>, unknown[]>(async () => {
+  throw new Error("pool timeout");
+});
 import prisma from "../../lib/prisma";
 const groupBy = jest.mocked(prisma.systemJobExecution.groupBy);
 const queryRaw = jest.mocked(prisma.$queryRaw);
@@ -121,6 +126,29 @@ describe("freshness requirements derived from the schedule", () => {
 });
 
 describe("operational absence checks", () => {
+  it("publishes completed, partial, idle and config-skip evidence apart; any of the first three is activity", () => {
+    const job = requirementFor("appointment-reminders");
+    const others = groupRows()
+      .filter((row) => row.jobName !== job.jobName)
+      .map((row) => ({ jobName: row.jobName, endedAt: row._max.endedAt }));
+    const report = assessOperationalCompletions({
+      completions: others,
+      partials: [{ jobName: job.jobName, endedAt: minutesAgo(3) }],
+      idleSkips: [{ jobName: job.jobName, endedAt: minutesAgo(8) }],
+      now,
+    });
+    expect(
+      report.jobs.find((row) => row.jobName === job.jobName),
+    ).toMatchObject({
+      overdue: false,
+      lastActivityAt: minutesAgo(3).toISOString(),
+      lastCompletedAt: null,
+      lastPartialAt: minutesAgo(3).toISOString(),
+      lastIdleAt: minutesAgo(8).toISOString(),
+      lastConfigSkipAt: null,
+    });
+  });
+
   it("reports a job stale once its last run is older than its budget, and fresh within it", () => {
     const job = requirementFor("appointment-reminders");
     const completions = groupRows().map((row) => ({
@@ -170,10 +198,7 @@ describe("operational absence checks", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     const where = groupBy.mock.calls[0][0].where;
-    expect(where?.result).toEqual({
-      path: ["environment"],
-      equals: "production",
-    });
+    expect(where?.environment).toBe("production");
     const reminders = requirementFor("appointment-reminders");
     expect(where?.AND).toEqual(
       expect.arrayContaining([
@@ -233,6 +258,46 @@ describe("operational absence checks", () => {
         (row: { jobName: string }) => row.jobName === skippedJob.jobName,
       ),
     ).toMatchObject({ overdue: false, lastCompletedAt: null });
+    expect(
+      body.jobs.find(
+        (row: { jobName: string }) => row.jobName === idleJob.jobName,
+      ),
+    ).toMatchObject({
+      lastCompletedAt: null,
+      lastIdleAt: minutesAgo(5).toISOString(),
+    });
+  });
+
+  it("publishes the queue gauges with their sample time, and unknown when the sample fails, without changing health", async () => {
+    groupBy.mockResolvedValue(groupRows());
+    const unknown = await (await GET(request())).json();
+    expect(unknown.healthy).toBe(true);
+    expect(unknown.backlog).toEqual({ status: "unknown", sampledAt: null });
+
+    const ages = {
+      refundsOwed: 2 * 60 * 60,
+      payoutsStuck: 0,
+      dunningNotices: 0,
+      disputesDue: 0,
+      webhookEvents: 0,
+      emailRetries: 0,
+      notificationRetries: 0,
+    };
+    mockTransaction.mockImplementationOnce(async (...args: unknown[]) => {
+      const fn = args[0] as (tx: unknown) => Promise<unknown>;
+      return fn({
+        $queryRaw: async (sql: unknown) => (Array.isArray(sql) ? [] : [ages]),
+        payment: { findFirst: async () => null },
+      });
+    });
+    const response = await GET(request());
+    expect(response.status).toBe(200);
+    expect((await response.json()).backlog).toEqual({
+      status: "sampled",
+      sampledAt: now.toISOString(),
+      ages: { ...ages, parkedCaptures: 0 },
+      overLimit: ["refundsOwed"],
+    });
   });
 
   it("uses the server environment when the public environment is absent", async () => {
@@ -243,7 +308,7 @@ describe("operational absence checks", () => {
     expect(groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          result: { path: ["environment"], equals: "development" },
+          environment: "development",
         }),
       }),
     );
@@ -277,58 +342,124 @@ describe("operational absence checks", () => {
 });
 
 describe("digest verdicts on the probe", () => {
-  /** The newest completed digest row, with one paging-tier standing skip first seen `days` ago. */
-  const digestRow = (
-    days: number,
-    releaseLag: ReleaseLag = unknownReleaseLag("test"),
-  ) => ({
+  /** The newest completed digest row. */
+  const digestRow = (releaseLag: ReleaseLag = unknownReleaseLag("test")) => ({
     result: {
       environment: "production",
       summary: {
         success: true,
         heartbeat: "pinged",
-        headline: "0 new, 1 standing",
+        headline: "All clear",
         newItems: 0,
-        standingItems: 1,
+        standingItems: 0,
         unavailableSections: [],
-        standingSkips: [
-          {
-            jobName: "irp-uploader",
-            tier: "paging",
-            reason: "PLATFORM_GSTIN not configured",
-            firstSeenAt: minutesAgo(days * 24 * 60).toISOString(),
-          },
-        ],
         releaseLag,
       },
     },
   });
 
-  const probe = async (keyId: string, days: number) => {
-    process.env.RAZORPAY_KEY_ID = keyId;
-    groupBy.mockResolvedValueOnce(groupRows());
-    mockFindFirst.mockResolvedValueOnce(digestRow(days));
+  /** Config-skip rows answered by where: the exact rows the verdicts were dated from, or the last day's list. */
+  const skipRows = (
+    rows: Array<{ jobName: string; at: Date; reason: string }>,
+  ) =>
+    jest
+      .mocked(prisma.systemJobExecution.findMany)
+      .mockImplementation((async (args: {
+        where: Prisma.SystemJobExecutionWhereInput;
+      }) => {
+        const exact = args.where.OR as
+          Array<{ jobName: string; endedAt: Date }> | undefined;
+        const since = (args.where.createdAt as { gte?: Date } | undefined)?.gte;
+        return rows
+          .filter((row) =>
+            exact
+              ? exact.some(
+                  (o) =>
+                    o.jobName === row.jobName &&
+                    o.endedAt.getTime() === row.at.getTime(),
+                )
+              : !since || row.at >= since,
+          )
+          .map((row) => ({
+            jobName: row.jobName,
+            createdAt: row.at,
+            result: { reason: row.reason },
+          }));
+      }) as never);
+
+  /** Every paging job completed in budget except `jobName`, whose newest config skip is `skippedAt`. */
+  const probe = async (opts: {
+    keyId: string;
+    target: Target;
+    reason: string;
+    skippedAt: Date;
+    completedAt?: Date;
+  }) => {
+    process.env.RAZORPAY_KEY_ID = opts.keyId;
+    const { jobName } = requirementFor(opts.target);
+    groupBy.mockResolvedValueOnce([
+      ...groupRows().filter((row) => row.jobName !== jobName),
+      { jobName, status: "CANCELLED", _max: { endedAt: opts.skippedAt } },
+      ...(opts.completedAt
+        ? [
+            {
+              jobName,
+              status: "COMPLETED",
+              _max: { endedAt: opts.completedAt },
+            },
+          ]
+        : []),
+    ]);
+    skipRows([{ jobName, at: opts.skippedAt, reason: opts.reason }]);
+    mockFindFirst.mockResolvedValueOnce(digestRow());
     return GET(request());
   };
 
-  it("answers 503 with live keys and a paging skip older than 7 days", async () => {
-    const response = await probe("rzp_live_x", 8);
+  it("answers 503 at once with live keys and an unexpected paging skip, which an idle skip does not clear", async () => {
+    const job = requirementFor("sentry-ingest-canary");
+    queryRaw.mockResolvedValueOnce([
+      { target: job.target, endedAt: minutesAgo(5), skips: 1 },
+    ]);
+    const response = await probe({
+      keyId: "rzp_live_x",
+      target: "sentry-ingest-canary",
+      reason: "SENTRY_STATS_TOKEN not configured",
+      skippedAt: minutesAgo(30),
+    });
     expect(response.status).toBe(503);
-    const body = await response.json();
-    expect(body).toMatchObject({
+    expect(await response.json()).toMatchObject({
       healthy: false,
       reasons: ["STANDING_CONFIG_SKIP"],
       standingConfigSkips: [
-        expect.objectContaining({ jobName: "irp-uploader" }),
+        {
+          jobName: job.jobName,
+          tier: "paging",
+          reason: "SENTRY_STATS_TOKEN not configured",
+          lastSeenAt: minutesAgo(30).toISOString(),
+        },
       ],
     });
+    // The reason read stays inside the job's own budget.
+    expect(prisma.systemJobExecution.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [
+            {
+              jobName: job.jobName,
+              startedAt: { gte: minutesAgo(job.maxAgeMinutes) },
+              endedAt: minutesAgo(30),
+            },
+          ],
+        }),
+      }),
+    );
   });
 
   it("answers 503 when the digest found the release lag overdue", async () => {
     process.env.RAZORPAY_KEY_ID = "rzp_test_x";
     groupBy.mockResolvedValueOnce(groupRows());
     mockFindFirst.mockResolvedValueOnce(
-      digestRow(1, {
+      digestRow({
         status: "known",
         buildSha: "abc123",
         commitsBehind: 4,
@@ -349,11 +480,41 @@ describe("digest verdicts on the probe", () => {
   });
 
   it.each([
-    ["test keys", "rzp_test_x", 30],
-    ["live keys and a 6-day skip", "rzp_live_x", 6],
-  ])("answers 200 with %s", async (_case, keyId, days) => {
-    const response = await probe(keyId, days);
+    [
+      "test keys",
+      {
+        keyId: "rzp_test_x",
+        target: "sentry-ingest-canary" as Target,
+        reason: "SENTRY_STATS_TOKEN not configured",
+        skippedAt: minutesAgo(30),
+      },
+    ],
+    [
+      "live keys and a GST job's expected skip from three days ago",
+      {
+        keyId: "rzp_live_x",
+        target: "settle-invoice-accruals" as Target,
+        reason: "PLATFORM_GSTIN not configured",
+        skippedAt: minutesAgo(3 * 24 * 60),
+      },
+    ],
+    [
+      "live keys and a skip older than a later completed run",
+      {
+        keyId: "rzp_live_x",
+        target: "sentry-ingest-canary" as Target,
+        reason: "SENTRY_STATS_TOKEN not configured",
+        skippedAt: minutesAgo(60),
+        completedAt: minutesAgo(30),
+      },
+    ],
+  ])("answers 200 with %s", async (_case, opts) => {
+    delete process.env.PLATFORM_GSTIN;
+    const response = await probe(opts);
     expect(response.status).toBe(200);
-    expect((await response.json()).healthy).toBe(true);
+    expect(await response.json()).toMatchObject({
+      healthy: true,
+      standingConfigSkips: [],
+    });
   });
 });

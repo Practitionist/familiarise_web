@@ -22,7 +22,7 @@ mcp__supabase__execute_sql({
   project_id: "pzmbxqdgibfkhjwzeprf",
   query: `
     SELECT id, status, "canSponsor", "canHost"
-    FROM "organizations"
+    FROM "Organization"
     WHERE slug = 'wipro';
   `
 })
@@ -37,56 +37,51 @@ are mixed-case Prisma defaults). When in doubt, check `shared-setup.md`
 ### INSERT-seed (fresh test org — operator-run)
 ```sql
 -- operator-run in the Supabase SQL editor; project pzmbxqdgibfkhjwzeprf
-    INSERT INTO "organizations"
-      (id, slug, name, status, "canSponsor", "canHost", "rootId", "createdAt", "updatedAt")
+    INSERT INTO "Organization"
+      (id, slug, name, status, "canSponsor", "canHost", "createdAt", "updatedAt")
     VALUES (
-      gen_random_uuid()::text,
+      uuidv7(),
       'test-2026-' || to_char(now(), 'YYYYMMDD') || '-acme-' || substring(gen_random_uuid()::text, 1, 8),
       'Test Acme',
       'PENDING_VERIFICATION',
       true, false,
-      '__self__',
       now(), now()
     )
     RETURNING id, slug;
--- Then UPDATE rootId = id (single statement; see shared-setup §3 WITH/UPDATE form)
 ```
 
 ### DELETE-cleanup (operator-run)
 ```sql
 -- operator-run in the Supabase SQL editor; project pzmbxqdgibfkhjwzeprf
-DELETE FROM "organizations" WHERE slug LIKE 'test-2026-%' AND "createdAt" < NOW() - INTERVAL '2 hours';
+DELETE FROM "Organization" WHERE slug LIKE 'test-2026-%' AND "createdAt" < NOW() - INTERVAL '2 hours';
 ```
 
 Cleanup runs at the **end of the case** that spawned the row, not
 nightly. Half-broken cases leaving dangling rows collide with later cases.
 
-### Ledger trio assertion (the immutable source of truth)
-After any money-moving UI action, assert all three ledgers in one query:
+### Ledger assertion (the immutable source of truth)
+After any money-moving UI action, assert the money journal and the entitlement ledger in one query:
 
 ```ts
 mcp__supabase__execute_sql({
-  project_id: "pzmbxqdgibfkhjwzeprf",
+  project_id: "<project id>",
   query: `
     SELECT
       (SELECT json_agg(row_to_json(u)) FROM (
-         SELECT id, "appointmentId", "engagementsConsumed", "priceAtBookingPaise", "createdAt"
+         SELECT id, "programAssignmentId", "paymentId", "engagementsConsumed", "priceAtBookingPaise", "createdAt"
          FROM "UsageLedgerEntry"
          WHERE "createdAt" > NOW() - INTERVAL '1 minute'
          ORDER BY "createdAt" DESC LIMIT 5
        ) u) AS usage,
-      (SELECT json_agg(row_to_json(f)) FROM (
-         SELECT id, "deltaPaise", reason, "balanceAfterPaise", "createdAt"
-         FROM "FundingLedgerEntry"
-         WHERE "createdAt" > NOW() - INTERVAL '1 minute'
-         ORDER BY "createdAt" DESC LIMIT 5
-       ) f) AS funding,
-      (SELECT json_agg(row_to_json(s)) FROM (
-         SELECT id, kind, "amountPaise", currency, notes, "createdAt"
-         FROM "SettlementLedgerEntry"
-         WHERE "createdAt" > NOW() - INTERVAL '1 minute'
-         ORDER BY "createdAt" DESC LIMIT 5
-       ) s) AS settlement;
+      (SELECT json_agg(row_to_json(j)) FROM (
+         SELECT t.id, t.kind, t."idempotencyKey", t."postedAt",
+                (SELECT json_agg(json_build_object('account', a.kind, 'direction', e.direction, 'amountPaise', e."amountPaise"))
+                   FROM "LedgerEntry" e JOIN "LedgerAccount" a ON a.id = e."accountId"
+                  WHERE e."transactionId" = t.id) AS entries
+         FROM "LedgerTransaction" t
+         WHERE t."postedAt" > NOW() - INTERVAL '1 minute'
+         ORDER BY t."postedAt" DESC LIMIT 5
+       ) j) AS journal;
   `
 })
 ```
@@ -156,8 +151,8 @@ mcp__supabase__execute_sql({
   query: `
     SELECT m.role, m.status, u.email, o.slug
     FROM "Membership" m
-    JOIN users u ON u.id = m."userId"
-    JOIN "organizations" o ON o.id = m."organizationId"
+    JOIN "User" u ON u.id = m."userId"
+    JOIN "Organization" o ON o.id = m."organizationId"
     WHERE u.email = 'founder@wipro.test' AND o.slug = 'wipro';
   `
 })
@@ -227,7 +222,7 @@ Example: invoice payment.
 1. Chrome: click "Pay" → Razorpay popup completes → wait_for("Invoice paid")
 2. Supabase: SELECT id, status, "paidAt" FROM "OrganizationInvoice" WHERE id = '<id>'
    Assert: status='PAID', paidAt > test-start-time
-3. Supabase: SELECT count(*) FROM "SettlementLedgerEntry"
+3. Supabase: SELECT count(*) FROM "LedgerTransaction"
               WHERE "invoiceId" = '<id>' AND kind='INVOICE_PAID'
    Assert: 1 row
 4. Chrome: list_console_messages() — assert no Prisma error / hydration warning
@@ -276,13 +271,15 @@ WHERE "organizationId" = '<orgId>'
 -- Expect: 1 row
 ```
 
-### "Settlement ledger entry"
+### "Ledger journal entry"
 ```sql
-SELECT kind, "amountPaise", currency, notes
-FROM "SettlementLedgerEntry"
-WHERE "organizationId" = '<orgId>'
-ORDER BY "createdAt" DESC LIMIT 1;
--- Expect: kind matches the action (INVOICE_ISSUED / PAYOUT_SENT / etc.)
+SELECT t.kind, t."idempotencyKey", a.kind AS account, e.direction, e."amountPaise"
+FROM "LedgerTransaction" t
+JOIN "LedgerEntry" e ON e."transactionId" = t.id
+JOIN "LedgerAccount" a ON a.id = e."accountId"
+WHERE a."organizationId" = '<orgId>'
+ORDER BY t."postedAt" DESC, e."createdAt" DESC LIMIT 4;
+-- Expect: t.kind matches the action (INVOICE_ISSUED / INVOICE_PAID / ORG_PAYOUT / etc.)
 ```
 
 ### "Per-org invoice number format"
@@ -305,12 +302,12 @@ WHERE "createdAt" > NOW() - INTERVAL '5 minutes';
 ### "TDS withheld on payout (Round-3)"
 ```sql
 SELECT id, "amountPaise", "netPayoutPaise", "tdsSectionApplied",
-       "tdsAmountPaise", "dtaaRateApplied", "mustPayByDate"
+       "tdsAmountPaise", "mustPayByAt"
 FROM "OrganizationPayout"
 ORDER BY "createdAt" DESC LIMIT 1;
 -- Expect: tdsSectionApplied IS NOT NULL,
 --         amountPaise = netPayoutPaise - tdsAmountPaise,
---         mustPayByDate IS NOT NULL
+--         mustPayByAt IS NOT NULL
 ```
 
 ---

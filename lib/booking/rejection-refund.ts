@@ -46,6 +46,7 @@ import {
 } from "@/lib/payments/operations/refund-owed";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { resolveBookingRefundContext } from "./cancellation-scope";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type RejectionRefundOutcome = {
   refundPct: number;
@@ -67,10 +68,10 @@ type RejectionArgs = {
   kind: "consultation" | "subscription";
   requestId: string;
   /**
-   * Who declined. `CONSULTEE` must never reach here — the PATCH routes reject
+   * Who declined. `LEARNER` must never reach here — the PATCH routes reject
    * it with a 403 — and this is the second lock on that door, not the first.
    */
-  actor: "CONSULTANT" | "PLATFORM" | "CONSULTEE";
+  actor: "EXPERT" | "PLATFORM" | "LEARNER";
 };
 
 /**
@@ -82,11 +83,11 @@ export async function stampRejectionRefundOwed(
   tx: Tx,
   args: RejectionArgs,
 ): Promise<RejectionRefundPlan | null> {
-  if (args.actor === "CONSULTEE") return null;
+  if (args.actor === "LEARNER") return null;
   const ctx = await resolveBookingRefundContext(
     args.kind === "consultation"
       ? { consultationId: args.requestId }
-      : { subscriptionId: args.requestId },
+      : { mentorshipId: args.requestId },
     undefined,
     tx,
   );
@@ -134,7 +135,7 @@ export async function refundRejectedRequest(
     plan: RejectionRefundPlan | null;
   },
 ): Promise<RejectionRefundOutcome | null> {
-  if (args.actor === "CONSULTEE") {
+  if (args.actor === "LEARNER") {
     void recordSystemErrorSafe({
       organizationId: null,
       category: "PAYMENT",
@@ -198,7 +199,7 @@ async function notifyRejectedRequestPayer(
   try {
     const payment = await prisma.payment.findUnique({
       where: { id: paymentId },
-      select: { userId: true, currency: true, organizationId: true },
+      select: { userId: true, organizationId: true },
     });
     if (!payment) return;
     // The expert declined the payer's request: required whatever their switches say.
@@ -207,7 +208,7 @@ async function notifyRejectedRequestPayer(
       {
         ...notificationScope(payment.organizationId),
         amount: amountPaise,
-        currency: payment.currency,
+        currency: SETTLEMENT_CURRENCY,
         reason: "Your booking request was declined by the consultant.",
         // The recipient is always the payer.
         dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
@@ -222,7 +223,7 @@ async function notifyRejectedRequestPayer(
         userId: payment.userId,
         paymentId,
         amountPaise,
-        currency: payment.currency,
+        currency: SETTLEMENT_CURRENCY,
         required: true,
       },
       { budgetMs: EMAIL_BUDGET_MS.REQUEST },

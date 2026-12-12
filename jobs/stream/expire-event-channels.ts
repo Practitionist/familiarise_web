@@ -1,4 +1,5 @@
 /** Freeze ended event channels and dormant DMs, then request retention deletion. */
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "../../lib/prisma";
@@ -64,6 +65,12 @@ export interface ExpireEventChannelsResult {
   deferred: number;
 }
 
+const DM_USER_SELECT = {
+  id: true,
+  erasedAt: true,
+} satisfies Prisma.UserSelect;
+type DmUser = Prisma.UserGetPayload<{ select: typeof DM_USER_SELECT }>;
+
 interface DmPairRow {
   channelId: string;
   lastActivityAt: Date;
@@ -72,7 +79,10 @@ interface DmPairRow {
   consultationIds: string[];
   subscriptionIds: string[];
   organizationId: string | null;
-  inactiveOrganization: boolean;
+  /** The pair's two people, re-read after an unfreeze for an erasure that froze the chat meanwhile. */
+  memberIds: [string, string];
+  /** A deactivated organisation or an erased person: the chat never reopens. */
+  staysFrozen: boolean;
 }
 
 interface EventRow {
@@ -93,7 +103,7 @@ function readEndedAppointments(after: string | null, now: Date) {
   const planCollaboratorsSelect = {
     where: {
       status: "ACCEPTED" as const,
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     select: { id: true },
   };
@@ -324,7 +334,7 @@ async function loadDmPairs(): Promise<{
   const bookingSelect = {
     id: true,
     chatFrozenAt: true,
-    requestedBy: { select: { user: { select: { id: true } } } },
+    requestedBy: { select: { user: { select: DM_USER_SELECT } } },
   } as const;
 
   const [consultations, subscriptions] = await Promise.all([
@@ -337,7 +347,7 @@ async function loadDmPairs(): Promise<{
         consultationPlan: {
           select: {
             organizationId: true,
-            consultantProfile: { select: { user: { select: { id: true } } } },
+            expertProfile: { select: { user: { select: DM_USER_SELECT } } },
           },
         },
         appointment: {
@@ -352,16 +362,16 @@ async function loadDmPairs(): Promise<{
         },
       },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: { status: dmEligibleStatusFilter() },
       take: MAX_DM_PAIRS_PER_RUN,
       orderBy: { requestedAt: "desc" },
       select: {
         ...bookingSelect,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             organizationId: true,
-            consultantProfile: { select: { user: { select: { id: true } } } },
+            expertProfile: { select: { user: { select: DM_USER_SELECT } } },
           },
         },
         appointment: {
@@ -383,23 +393,23 @@ async function loadDmPairs(): Promise<{
   const add = (
     kind: "consultation" | "subscription",
     bookingId: string,
-    consultantUserId: string | undefined,
-    consulteeUserId: string | undefined,
+    consultant: DmUser | undefined,
+    consultee: DmUser | undefined,
     orgId: string | null,
     lastActivityAt: Date | null,
     chatFrozenAt: Date | null,
   ) => {
     if (
-      !consultantUserId ||
-      !consulteeUserId ||
+      !consultant ||
+      !consultee ||
       !lastActivityAt ||
       lastActivityAt < lookbackFrom ||
-      consultantUserId === consulteeUserId
+      consultant.id === consultee.id
     )
       return;
     const channelId = getDmChannelId(
-      consultantUserId,
-      consulteeUserId,
+      consultant.id,
+      consultee.id,
       orgId ?? undefined,
     );
 
@@ -415,7 +425,10 @@ async function loadDmPairs(): Promise<{
         consultationIds: kind === "consultation" ? [bookingId] : [],
         subscriptionIds: kind === "subscription" ? [bookingId] : [],
         organizationId: orgId,
-        inactiveOrganization: orgId !== null && inactive.has(orgId),
+        memberIds: [consultant.id, consultee.id],
+        staysFrozen:
+          (orgId !== null && inactive.has(orgId)) ||
+          Boolean(consultant.erasedAt ?? consultee.erasedAt),
       });
       return;
     }
@@ -439,8 +452,8 @@ async function loadDmPairs(): Promise<{
     add(
       "consultation",
       c.id,
-      c.consultationPlan?.consultantProfile?.user?.id,
-      c.requestedBy?.user?.id,
+      c.consultationPlan?.expertProfile?.user,
+      c.requestedBy?.user,
       bookingOrgId(c),
       c.appointment?.occurrences[0]?.endsAt ?? null,
       c.chatFrozenAt,
@@ -453,8 +466,8 @@ async function loadDmPairs(): Promise<{
     add(
       "subscription",
       sub.id,
-      sub.subscriptionPlan?.consultantProfile?.user?.id,
-      sub.requestedBy?.user?.id,
+      sub.mentorshipPlan?.expertProfile?.user,
+      sub.requestedBy?.user,
       bookingOrgId(sub),
       latest,
       sub.chatFrozenAt,
@@ -536,7 +549,7 @@ function classifyDmPairs(
       // which is how the 2026-08-23 burst happened.
       if (pair.chatFrozenAt) alreadyFrozen++;
       else toFreeze.push(pair);
-    } else if (pair.chatFrozenAt && !pair.inactiveOrganization) {
+    } else if (pair.chatFrozenAt && !pair.staysFrozen) {
       // Active again, and the ledger says we froze them. This is the branch the
       // whole design turns on.
       toUnfreeze.push(pair);
@@ -784,32 +797,17 @@ async function applyDmFrozen(
 
     const consultationIds: string[] = [];
     const subscriptionIds: string[] = [];
-    const orgIds = frozen
-      ? []
-      : batch.flatMap((pair) =>
-          pair.organizationId ? [pair.organizationId] : [],
-        );
-    const inactiveAfter = new Set(
-      orgIds.length
-        ? (
-            await prisma.organization.findMany({
-              where: {
-                id: { in: orgIds },
-                OR: [{ status: "DEACTIVATED" }, { deletedAt: { not: null } }],
-              },
-              select: { id: true },
-            })
-          ).map((org) => org.id)
-        : [],
-    );
+    const { inactiveOrgs, erasedUsers } = frozen
+      ? { inactiveOrgs: new Set<string>(), erasedUsers: new Set<string>() }
+      : await closedSinceLoad(batch);
     const refreeze: DmPairRow[] = [];
     outcomes.forEach((outcome, i) => {
       const pair = batch[i];
       if (outcome.status === "fulfilled") {
         if (
           !frozen &&
-          pair.organizationId &&
-          inactiveAfter.has(pair.organizationId)
+          ((pair.organizationId && inactiveOrgs.has(pair.organizationId)) ||
+            pair.memberIds.some((id) => erasedUsers.has(id)))
         ) {
           refreeze.push(pair);
           return;
@@ -830,10 +828,41 @@ async function applyDmFrozen(
     });
 
     await writeDmLedger(consultationIds, subscriptionIds, frozen, verb, result);
-    // A concurrent wind-down must win over an unfreeze based on an earlier booking snapshot.
+    // A concurrent wind-down or erasure must win over an unfreeze based on an earlier booking snapshot.
     if (refreeze.length)
       await applyDmFrozen(chat, refreeze, true, result, streamFailures);
   }
+}
+
+/** The organisations deactivated and the people erased since the pairs were loaded. */
+async function closedSinceLoad(
+  pairs: DmPairRow[],
+): Promise<{ inactiveOrgs: Set<string>; erasedUsers: Set<string> }> {
+  const orgIds = pairs.flatMap((pair) =>
+    pair.organizationId ? [pair.organizationId] : [],
+  );
+  const [orgs, users] = await Promise.all([
+    orgIds.length
+      ? prisma.organization.findMany({
+          where: {
+            id: { in: orgIds },
+            OR: [{ status: "DEACTIVATED" }, { deletedAt: { not: null } }],
+          },
+          select: { id: true },
+        })
+      : [],
+    prisma.user.findMany({
+      where: {
+        id: { in: pairs.flatMap((pair) => pair.memberIds) },
+        erasedAt: { not: null },
+      },
+      select: { id: true },
+    }),
+  ]);
+  return {
+    inactiveOrgs: new Set(orgs.map((org) => org.id)),
+    erasedUsers: new Set(users.map((user) => user.id)),
+  };
 }
 
 /**
@@ -887,7 +916,7 @@ async function writeDmLedger(
           data: { chatFrozenAt: stamp },
         }),
       subscriptionIds.length > 0 &&
-        prisma.subscription.updateMany({
+        prisma.mentorship.updateMany({
           where: { id: { in: subscriptionIds } },
           data: { chatFrozenAt: stamp },
         }),

@@ -144,7 +144,7 @@ describe("requireApiAuth — session lookup failure is 503, not 401", () => {
 
 describe("getSession() is tri-state", () => {
   it("returns the session when the lookup finds one", async () => {
-    const found = { user: { id: "u1", role: "CONSULTEE" }, session: {} };
+    const found = { user: { id: "u1", role: "LEARNER" }, session: {} };
     getSession.mockResolvedValue(found);
     await expect(getServerSession()).resolves.toBe(found);
     await expect(lookupSession()).resolves.toEqual({
@@ -236,7 +236,7 @@ describe("getOptionalSession — public pages", () => {
     requestHeaders.current = new Headers({
       cookie: `__Secure-better-auth.session_token=${liveCookie.value}`,
     });
-    const session = { user: { id: "u1", role: "CONSULTEE" }, session: {} };
+    const session = { user: { id: "u1", role: "LEARNER" }, session: {} };
     getSession.mockResolvedValue(session);
 
     await expect(getOptionalSession()).resolves.toEqual(session);

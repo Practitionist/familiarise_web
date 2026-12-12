@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
+import { isForeignKeyViolation } from "@/lib/db/pg-errors";
 import {
   requireApiAuth,
   isPrivileged,
@@ -11,6 +12,10 @@ import { PARTY_USER_SELECT } from "@/lib/booking/list-selects";
 import { publicProfileUserSelect } from "@/lib/data/consultant-public";
 import { checkConsulteeActiveBookings } from "../../consultants/utils/consultee-bookings";
 import { readJsonBody } from "@/lib/api/parse";
+import {
+  isMembershipRestrictError,
+  profileInMembershipResponse,
+} from "@/lib/profiles/profile-in-membership";
 
 export async function GET(
   req: NextRequest,
@@ -36,7 +41,7 @@ export async function GET(
     }
 
     const consultee = fullRead
-      ? await prisma.consulteeProfile.findUnique({
+      ? await prisma.learnerProfile.findUnique({
           where: { id: id },
           include: {
             user: {
@@ -44,12 +49,12 @@ export async function GET(
                 workExperiences: {
                   orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
                 },
-                education: { orderBy: { endYear: "desc" } },
+                educations: { orderBy: { endYear: "desc" } },
               },
             },
           },
         })
-      : await prisma.consulteeProfile.findUnique({
+      : await prisma.learnerProfile.findUnique({
           where: { id: id },
           select: {
             id: true,
@@ -110,7 +115,7 @@ export async function PATCH(
     if (read.error) return read.error;
     const body = read.body;
 
-    const existingConsultee = await prisma.consulteeProfile.findUnique({
+    const existingConsultee = await prisma.learnerProfile.findUnique({
       where: { id: id },
     });
 
@@ -121,7 +126,7 @@ export async function PATCH(
       );
     }
 
-    const updatedConsultee = await prisma.consulteeProfile.update({
+    const updatedConsultee = await prisma.learnerProfile.update({
       where: { id: id },
       data: {
         aboutMe: body.aboutMe,
@@ -136,7 +141,7 @@ export async function PATCH(
         budgetPreference: body.budgetPreference,
       },
       include: {
-        consultantReviews: { where: { deletedAt: null } },
+        expertReviews: { where: { deletedAt: null } },
         user: PARTY_USER_SELECT,
       },
     });
@@ -159,6 +164,17 @@ export async function PATCH(
   }
 }
 
+function bookingHistoryBlocksDelete() {
+  return NextResponse.json(
+    {
+      error:
+        "Your learner profile has booking history, so it can't be deleted on its own. Delete your account instead.",
+      code: "BOOKING_HISTORY_BLOCKS_DELETE",
+    },
+    { status: 409 },
+  );
+}
+
 export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -172,7 +188,7 @@ export async function DELETE(
 
     // The owner only, like the expert's own profile delete; operators erase
     // accounts through the DPDP request queue.
-    const owner = await prisma.consulteeProfile.findUnique({
+    const owner = await prisma.learnerProfile.findUnique({
       where: { id },
       select: { userId: true },
     });
@@ -211,7 +227,27 @@ export async function DELETE(
       );
     }
 
-    await prisma.consulteeProfile.delete({ where: { id } });
+    const membershipLinks = await prisma.membership.count({
+      where: { learnerProfileId: id },
+    });
+    if (membershipLinks > 0) return profileInMembershipResponse();
+
+    // A request keeps its learner profile (Restrict), paid or not; one made
+    // after this count still reaches the delete, which the key then refuses.
+    const requests =
+      (await prisma.consultation.count({ where: { requestedById: id } })) +
+      (await prisma.mentorship.count({ where: { requestedById: id } }));
+    if (requests > 0) return bookingHistoryBlocksDelete();
+
+    try {
+      await prisma.learnerProfile.delete({ where: { id } });
+    } catch (error) {
+      // A membership made since the count also trips a key; it is named first.
+      if (isMembershipRestrictError(error))
+        return profileInMembershipResponse();
+      if (isForeignKeyViolation(error)) return bookingHistoryBlocksDelete();
+      throw error;
+    }
     return NextResponse.json({ message: "Consultee profile deleted" });
   } catch (error) {
     Sentry.captureException(

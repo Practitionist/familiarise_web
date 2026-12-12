@@ -44,8 +44,7 @@ const AllocateOrgBookingBodySchema = z
     slots: slotStartsSchema.min(1).optional(),
     overrideReason: z
       .string({
-        required_error: OVERRIDE_REASON_MESSAGE,
-        invalid_type_error: OVERRIDE_REASON_MESSAGE,
+        error: OVERRIDE_REASON_MESSAGE,
       })
       .trim()
       .min(5, OVERRIDE_REASON_MESSAGE)
@@ -103,16 +102,16 @@ export async function POST(
         OR: [
           { id: appointmentId },
           { consultationId: appointmentId },
-          { subscriptionId: appointmentId },
+          { mentorshipId: appointmentId },
         ],
       },
       select: {
         id: true,
         organizationId: true,
         consultationId: true,
-        subscriptionId: true,
+        mentorshipId: true,
         consultation: { select: { status: true } },
-        subscription: { select: { status: true } },
+        mentorship: { select: { status: true } },
       },
     });
 
@@ -142,7 +141,7 @@ export async function POST(
     // A sponsor org schedules only what the expert already approved; the
     // narrowed CAS from-set below holds the same line at write time.
     const requestStatus =
-      appointment.consultation?.status ?? appointment.subscription?.status;
+      appointment.consultation?.status ?? appointment.mentorship?.status;
     if (requestStatus !== AppointmentStatus.APPROVED) {
       return NextResponse.json(
         {
@@ -157,7 +156,7 @@ export async function POST(
     const eventType = appointment.consultationId
       ? ("consultation" as const)
       : ("subscription" as const);
-    const eventId = (appointment.consultationId ?? appointment.subscriptionId)!;
+    const eventId = (appointment.consultationId ?? appointment.mentorshipId)!;
     const mode = body.isAuto ? ("auto" as const) : ("manual" as const);
 
     const result = await Sentry.startSpan(

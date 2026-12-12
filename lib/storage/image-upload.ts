@@ -29,6 +29,7 @@ import {
 import { profileFolder } from "./profile-folders";
 import { publicObjectUrl, storagePathFromPublicUrl } from "./public-object-url";
 import {
+  coverFolder,
   IMAGE_TARGET_POLICY,
   normalizeImageMime,
   type ImageBucket,
@@ -48,8 +49,14 @@ import {
 /** An authorised image subject; every storage path is derived from it. */
 export type ImageOwner =
   | { target: "AVATAR" | "DISPLAY_IMAGE"; userId: string }
-  | { target: "CONSULTANT_COVER"; consultantProfileId: string; userId: string }
-  | { target: "PLAN_COVER"; planType: PlanImageType; planId: string }
+  | { target: "CONSULTANT_COVER"; expertProfileId: string; userId: string }
+  | {
+      target: "PLAN_COVER";
+      planType: PlanImageType;
+      planId: string;
+      /** Who is changing it; a commit is refused once they are erased. */
+      userId: string;
+    }
   | { target: "ORG_LOGO" | "ORG_BANNER"; orgId: string; memberId: string };
 
 type ImageResult<T> = { ok: true } & T;
@@ -71,9 +78,9 @@ function imageFolder(owner: ImageOwner): string {
     case "DISPLAY_IMAGE":
       return profileFolder("display", owner.userId);
     case "CONSULTANT_COVER":
-      return profileFolder("covers", owner.consultantProfileId);
+      return profileFolder("covers", owner.expertProfileId);
     case "PLAN_COVER":
-      return `${owner.planType}/${owner.planId}`;
+      return coverFolder(owner.planType, owner.planId);
     case "ORG_LOGO":
       return `logos/${owner.orgId}`;
     case "ORG_BANNER":
@@ -126,8 +133,8 @@ async function readColumn(owner: ImageOwner): Promise<string | null> {
       );
     }
     case "CONSULTANT_COVER": {
-      const profile = await prisma.consultantProfile.findUnique({
-        where: { id: owner.consultantProfileId },
+      const profile = await prisma.expertProfile.findUnique({
+        where: { id: owner.expertProfileId },
         select: { coverImagePath: true },
       });
       return profile?.coverImagePath ?? null;
@@ -161,7 +168,7 @@ async function readPlanCover(
     case "consultation-plans":
       return (await prisma.consultationPlan.findUnique(args))?.imageUrl ?? null;
     case "subscription-plans":
-      return (await prisma.subscriptionPlan.findUnique(args))?.imageUrl ?? null;
+      return (await prisma.mentorshipPlan.findUnique(args))?.imageUrl ?? null;
     case "digital-products":
       return (
         (
@@ -222,9 +229,9 @@ async function swapColumn(
     case "CONSULTANT_COVER": {
       // The owner predicate rides in the same statement as the swap.
       const swapped = await swapForLiveUser(owner.userId, "share", (tx) =>
-        tx.consultantProfile.updateMany({
+        tx.expertProfile.updateMany({
           where: {
-            id: owner.consultantProfileId,
+            id: owner.expertProfileId,
             userId: owner.userId,
             coverImagePath: previous,
             user: { erasedAt: null },
@@ -232,61 +239,78 @@ async function swapColumn(
           data: { coverImagePath: next },
         }),
       );
-      if (swapped === "won") purgeExpertSurfaces(owner.consultantProfileId);
+      if (swapped === "won") purgeExpertSurfaces(owner.expertProfileId);
       return swapped;
     }
-    case "PLAN_COVER":
-      return outcome(
-        await swapPlanCover(owner.planType, owner.planId, previous, next),
+    case "PLAN_COVER": {
+      const swapped = await swapForLiveUser(owner.userId, "share", (tx) =>
+        swapPlanCover(tx, owner.planType, owner.planId, previous, next),
       );
+      if (swapped === "won") {
+        await purgeCoverSurfaces(owner.planType, owner.planId);
+      }
+      return swapped;
+    }
     case "ORG_LOGO":
     case "ORG_BANNER":
       return outcome(await swapOrgBranding(owner, previous, next, storagePath));
   }
 }
 
-async function swapPlanCover(
+function swapPlanCover(
+  tx: Tx,
   planType: PlanImageType,
   planId: string,
   previous: string | null,
   next: string | null,
-): Promise<boolean> {
+): Promise<{ count: number }> {
   const args = {
     where: { id: planId, imageUrl: previous },
     data: { imageUrl: next },
   };
   switch (planType) {
     case "class-plans":
+      return tx.classPlan.updateMany(args);
+    case "webinar-plans":
+      return tx.webinarPlan.updateMany(args);
+    case "consultation-plans":
+      return tx.consultationPlan.updateMany(args);
+    case "subscription-plans":
+      return tx.mentorshipPlan.updateMany(args);
+    case "digital-products":
+      return tx.digitalProduct.updateMany({
+        where: { id: planId, coverImagePath: previous },
+        data: { coverImagePath: next },
+      });
+  }
+}
+
+/** After the swap commits: clears the cached public pages that show the cover. */
+async function purgeCoverSurfaces(
+  planType: PlanImageType,
+  planId: string,
+): Promise<void> {
+  switch (planType) {
+    case "class-plans":
     case "webinar-plans": {
-      const { count } =
-        planType === "class-plans"
-          ? await prisma.classPlan.updateMany(args)
-          : await prisma.webinarPlan.updateMany(args);
-      if (count !== 1) return false;
       const where = { id: planId };
-      const select = { consultantProfileId: true, organizationId: true };
+      const select = { expertProfileId: true, organizationId: true };
       const owner =
         planType === "class-plans"
           ? await prisma.classPlan.findUnique({ where, select })
           : await prisma.webinarPlan.findUnique({ where, select });
       if (owner) await purgePlanSurfaces(owner);
       else purgeProgramSurfaces();
-      return true;
+      return;
     }
     case "consultation-plans":
-      return (await prisma.consultationPlan.updateMany(args)).count === 1;
     case "subscription-plans":
-      return (await prisma.subscriptionPlan.updateMany(args)).count === 1;
+      return;
     case "digital-products": {
-      const { count } = await prisma.digitalProduct.updateMany({
-        where: { id: planId, coverImagePath: previous },
-        data: { coverImagePath: next },
-      });
-      if (count !== 1) return false;
       const product = await prisma.digitalProduct.findUnique({
         where: { id: planId },
         select: {
-          consultantProfileId: true,
+          expertProfileId: true,
           slug: true,
           status: true,
           takenDownAt: true,
@@ -296,7 +320,6 @@ async function swapPlanCover(
       if (product?.status === "PUBLISHED" && !product.takenDownAt) {
         purgeDigitalProductSurfaces(product);
       }
-      return true;
     }
   }
 }

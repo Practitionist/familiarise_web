@@ -118,8 +118,16 @@ export function razorpayClientMock(): object {
   };
 }
 
-/** The gateway's REST answers the reconcile pass reads, from {@link gatewayOrders}; any other order fails. */
+/** The gateway's REST answers the reconcile pass and the capture doors read, from {@link gatewayOrders}; anything else fails. */
 export async function gatewayRest(url: string | URL | Request) {
+  // A capture door's read of one payment: as captured, nothing refunded.
+  const paymentId = /\/payments\/([^/?]+)$/.exec(String(url))?.[1];
+  if (paymentId) {
+    const payment = [...gatewayOrders.values()].find((p) => p.id === paymentId);
+    return payment
+      ? new Response(JSON.stringify(payment), { status: 200 })
+      : new Response("{}", { status: 500 });
+  }
   const match = /\/orders\/([^/]+)(\/payments)?$/.exec(String(url));
   const payment = match ? gatewayOrders.get(match[1]) : undefined;
   if (!match || !payment) return new Response("{}", { status: 500 });
@@ -210,7 +218,7 @@ export async function deliverSigned(
 export const storedCaptureRows = (paymentId: string) =>
   prisma.webhookEvent.findMany({
     where: { eventId: { startsWith: `payment.captured:${paymentId}:` } },
-    select: { eventId: true, processed: true, error: true, payload: true },
+    select: { eventId: true, isProcessed: true, error: true, payload: true },
   });
 
 /** Ages one payment's stored capture rows past the sweeper's window and lets the real sweeper re-drive them. */
@@ -221,7 +229,7 @@ export async function redriveStored(paymentId: string) {
     data: {
       receivedAt: longAgo,
       claimedAt: null,
-      processed: false,
+      isProcessed: false,
       processedAt: null,
       error: null,
     },
@@ -312,7 +320,7 @@ export async function unappliedQueueItems() {
 export const storedRefundRows = (gatewayRefundId: string) =>
   prisma.webhookEvent.findMany({
     where: { eventId: { contains: `:${gatewayRefundId}:` } },
-    select: { eventId: true, processed: true, error: true },
+    select: { eventId: true, isProcessed: true, error: true },
   });
 
 /** The notes the last checkout minted its gateway order with, as the gateway returns them. */
@@ -406,8 +414,8 @@ export async function classSeatHold(at: {
   paymentStartedAt: Date;
 }) {
   const host = await seedHost();
-  await prisma.consultantProfile.update({
-    where: { id: host.consultantProfileId },
+  await prisma.expertProfile.update({
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED" },
   });
   const cls = await seedClassUnderWay(host, {

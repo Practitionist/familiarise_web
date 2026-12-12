@@ -178,7 +178,7 @@ function mockModels() {
         erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
       })),
     },
-    consultantProfile: {
+    expertProfile: {
       findFirst: jest.fn(
         async (args: { where: { id: string; userId: string } }) =>
           args.where.id === row.id && args.where.userId === row.userId
@@ -217,7 +217,7 @@ import {
   removeIntroVideo,
 } from "@/lib/profiles/intro-video";
 
-const owner = { consultantProfileId: "cp1", userId: "u1" };
+const owner = { expertProfileId: "cp1", userId: "u1" };
 const KEY_A = "11111111-2222-4333-8444-555555555555";
 const KEY_B = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const pathOf = (key: string) => `intro/cp1/${key}.mp4`;
@@ -651,10 +651,7 @@ describe("commitIntroVideo", () => {
   it("refuses another user's profile id", async () => {
     stage(KEY_A, mp4());
     await expect(
-      commitIntroVideo(
-        { consultantProfileId: "cp1", userId: "u2" },
-        pathOf(KEY_A),
-      ),
+      commitIntroVideo({ expertProfileId: "cp1", userId: "u2" }, pathOf(KEY_A)),
     ).resolves.toEqual({ ok: false, code: "NOT_FOUND" });
     expect(mockUpdateMany).not.toHaveBeenCalled();
   });

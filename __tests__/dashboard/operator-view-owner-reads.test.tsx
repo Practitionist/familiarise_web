@@ -12,8 +12,8 @@ const mockSessionUser: Record<string, unknown> = {
   id: "u_operator",
   role: "STAFF",
   timezone: "Pacific/Tarawa",
-  consulteeProfileId: null,
-  consultantProfileId: null,
+  learnerProfileId: null,
+  expertProfileId: null,
   organizationMemberships: [],
 };
 jest.mock("next/navigation", () => ({
@@ -76,7 +76,7 @@ describe("learner Home in operator view", () => {
       [
         {
           appointmentId: "a_own",
-          consultantProfileId: "cp_x",
+          expertProfileId: "cp_x",
           consultantName: "Grace Anderson",
           existingReview: null,
         },
@@ -118,17 +118,17 @@ describe("learner Home in operator view", () => {
 const lowSessionSubscription = {
   id: "sub_1",
   status: "COMPLETED",
-  subscriptionPlanId: "plan_1",
+  mentorshipPlanId: "plan_1",
   sessionsTotal: 1,
   sessionsRefunded: 0,
   renewal: null,
-  subscriptionPlan: {
+  mentorshipPlan: {
     id: "plan_1",
     title: "Basic Subscription",
     totalSessions: 1,
-    consultantProfile: { user: { name: "Michael Anderson", image: null } },
+    expertProfile: { user: { name: "Michael Anderson", image: null } },
   },
-  appointment: { id: "appt_sub", occurrences: [], payment: [] },
+  appointment: { id: "appt_sub", occurrences: [], payments: [] },
 } as unknown as TConsulteeEventsResponse["subscriptions"][number];
 
 describe("learner Home renewal card", () => {
@@ -213,9 +213,9 @@ describe("times in operator view", () => {
     expect(formatForViewer(at, inspecting, "EEE, d MMM · h:mm a")).toMatch(
       /^Mon, 23 Nov · 3:30 PM \S+$/,
     );
-    mockSessionUser.consulteeProfileId = "cp_learner";
+    mockSessionUser.learnerProfileId = "cp_learner";
     const owner = await getPersonalViewerZone("consultee", "cp_learner");
     expect(owner.own).toBe(true);
-    mockSessionUser.consulteeProfileId = null;
+    mockSessionUser.learnerProfileId = null;
   });
 });

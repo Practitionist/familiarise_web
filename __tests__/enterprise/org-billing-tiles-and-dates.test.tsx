@@ -131,6 +131,7 @@ const summaryOf = (
   outstanding: { amount: 118_000, invoiceCount: 1 },
   pendingCharges: null,
   paymentTermsDays: 30,
+  invoiceAddressProblem: null,
   licenseContract,
 });
 
@@ -225,7 +226,7 @@ describe("one instant prints one day in a Los Angeles browser", () => {
               flatFeePaise: 1_000_000,
               currentCycleStart: LATE_UTC,
               currentCycleEnd: LATE_UTC,
-              nextInvoiceDate: LATE_UTC,
+              nextInvoiceAt: LATE_UTC,
             },
           })}
         />
@@ -271,6 +272,7 @@ describe("money tiles at phone width", () => {
               outstanding: { amount: 118_000, invoiceCount: 1 },
               pendingCharges: null,
               paymentTermsDays: 30,
+              invoiceAddressProblem: null,
               licenseContract: null,
             },
             isPending: false,

@@ -23,15 +23,15 @@ import {
 /** A paid consultation with one unpaid earning for a dispute to hold. */
 async function paidConsultation() {
   const { host, payment, gatewayPaymentId } = await seedCapturedConsultation();
-  const earning = await prisma.consultantEarnings.create({
+  const earning = await prisma.expertEarnings.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(PRICE_PAISE),
+      grossAmountPaise: BigInt(PRICE_PAISE),
       platformFeePaise: BigInt(10_000),
-      consultantSharePaise: BigInt(40_000),
+      expertSharePaise: BigInt(40_000),
       status: "PENDING",
-      holdUntil: new Date(Date.now() + 7 * 24 * HOUR_MS),
+      holdUntilAt: new Date(Date.now() + 7 * 24 * HOUR_MS),
     },
   });
   return { payment, gatewayPaymentId, earningId: earning.id };
@@ -92,16 +92,16 @@ const holdsEverOf = (disputeRowId: string) =>
 
 const earningStatus = async (id: string) =>
   (
-    await prisma.consultantEarnings.findUniqueOrThrow({
+    await prisma.expertEarnings.findUniqueOrThrow({
       where: { id },
       select: { status: true },
     })
   ).status;
 
 const reversalOf = (id: string) =>
-  prisma.consultantEarnings.findUniqueOrThrow({
+  prisma.expertEarnings.findUniqueOrThrow({
     where: { id },
-    select: { status: true, refundedShareAmount: true },
+    select: { status: true, refundedSharePaise: true },
   });
 
 /** The `payment.dispute.created` delivery for the same dispute. */
@@ -222,7 +222,7 @@ it("records a dispute first listed as lost in one step: the share and the bookin
   // The expected side is a plain literal: a row Prisma returned never matches another by structure.
   expect(await reversalOf(earningId)).toMatchObject({
     status: "REFUNDED",
-    refundedShareAmount: reversed.refundedShareAmount,
+    refundedSharePaise: reversed.refundedSharePaise,
   });
 });
 
@@ -242,7 +242,7 @@ it("defers a dispute first listed as lost while its payment has no booking journ
   expect(await disputesOf(payment.id)).toHaveLength(0);
   expect(
     await prisma.earningsHold.count({
-      where: { consultantEarningsId: earningId },
+      where: { expertEarningsId: earningId },
     }),
   ).toBe(0);
   expect(await earningStatus(earningId)).toBe("PENDING");

@@ -9,7 +9,7 @@
  * an abandoned upload before its object is deleted.
  */
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
   readJobCheckpoint: jest.fn(async () => "products/a/x/v1.pdf"),
 }));
 jest.mock("../../lib/observability/report", () => ({
@@ -322,7 +322,7 @@ const deadRow = (id: string, storageKey: string, status: string) => ({
     id: "p",
     title: "Interview guide",
     organizationId: null,
-    consultantProfile: { userId: "expert_1" },
+    expertProfile: { userId: "expert_1" },
   },
   multipartUpload: null,
 });

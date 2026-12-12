@@ -46,12 +46,12 @@ describe("recordings needs attention", () => {
       const row = await prisma.recording.create({
         data: {
           title: "Database tier recording",
-          recordingUrl: "",
+          recordingUrl: null,
           durationInMinutes: 60,
           recordedAt: room.startsAt,
           meetingId: room.meetingId,
           status: data.status,
-          // A PLATFORM row that is not EXPIRED must name its object (Recording_storage_and_publish_check).
+          // A PLATFORM row that is not EXPIRED must name its object (Recording_storage_check).
           ...(data.status === "AVAILABLE"
             ? {
                 storageType: "PLATFORM" as const,
@@ -129,11 +129,11 @@ describe("recordings needs attention", () => {
 describe("products filters", () => {
   it("finds a product by an open report or a takedown, and counts only open reports and succeeded sales", async () => {
     const host = await seedHost();
-    const reporter = await seedUser("CONSULTEE");
+    const reporter = await seedUser("USER", "learner");
     const tag = randomUUID();
     const product = await prisma.digitalProduct.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         title: `Database tier product ${tag}`,
         slug: `db-tier-${tag}`,
         description: "A product",
@@ -145,7 +145,7 @@ describe("products filters", () => {
     });
     const quiet = await prisma.digitalProduct.create({
       data: {
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         title: `Database tier quiet ${tag}`,
         slug: `db-tier-quiet-${tag}`,
         description: "Another",

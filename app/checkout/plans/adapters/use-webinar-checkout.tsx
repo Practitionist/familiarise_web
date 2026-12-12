@@ -22,10 +22,10 @@ import {
 import type {
   Appointment,
   AppointmentOccurrence,
-  ConsultantProfile,
-  Domain,
-  SubDomain,
-  Tag as PrismaTag,
+  ExpertProfile,
+  ExpertiseDomain,
+  ExpertiseSubDomain,
+  ExpertiseTag as PrismaTag,
   Topic as PrismaTopic,
   User,
   Webinar as PrismaWebinar,
@@ -50,8 +50,8 @@ import {
 // pricePaise arrives as number: extended client + JSON serialization
 export type CheckoutWebinarPlanData = Omit<WebinarPlan, "pricePaise"> & {
   pricePaise: number;
-  consultantProfile:
-    | (ConsultantProfile & {
+  expertProfile:
+    | (ExpertProfile & {
         user: User & {
           workExperiences?: Array<{
             company: string;
@@ -59,8 +59,8 @@ export type CheckoutWebinarPlanData = Omit<WebinarPlan, "pricePaise"> & {
             isCurrent: boolean;
           }>;
         };
-        domain: Domain | null;
-        subDomains: SubDomain[];
+        domain: ExpertiseDomain | null;
+        subDomains: ExpertiseSubDomain[];
         tags: PrismaTag[];
       })
     | null;
@@ -144,7 +144,7 @@ export function useWebinarCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
-  const consultantDetails = planDetails?.consultantProfile;
+  const consultantDetails = planDetails?.expertProfile;
   const userDetails = consultantDetails?.user;
 
   useReportPlanLoadError(checkoutPlanQuery.error);
@@ -269,7 +269,7 @@ export function useWebinarCheckout(
     missingMessage: complete
       ? null
       : "Essential webinar data is missing. Please try again later.",
-    consultantProfileId: consultantDetails?.id,
+    expertProfileId: consultantDetails?.id,
     header: {
       user: userDetails,
       headline:

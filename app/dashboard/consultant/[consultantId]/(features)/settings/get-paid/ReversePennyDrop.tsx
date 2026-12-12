@@ -38,6 +38,17 @@ const APP_LINKS: Array<[keyof ReversePennyDropStartView["upiIntent"], string]> =
     ["intentUrl", "Any UPI app"],
   ];
 
+/** Names the account the ₹1 came from, and says when payouts still go to another one. */
+export function verifiedAccountMessage(account: {
+  accountNumberLast4: string | null;
+  isDefault: boolean;
+}): string {
+  const tail = `•••• ${account.accountNumberLast4 ?? ""}`;
+  return account.isDefault
+    ? `Payouts will go to ${tail}.`
+    : `${tail} is verified and saved. Payouts still go to your current account.`;
+}
+
 /**
  * "Verify with ₹1 from your UPI app" — the reverse penny drop. We mint the
  * intent, show the QR and the app links, and poll the settle route until
@@ -107,7 +118,7 @@ export function ReversePennyDrop({
         await invalidateRef.current();
         toastRef.current({
           title: "Account verified",
-          description: `Payouts will go to •••• ${outcome.account.accountNumberLast4 ?? ""}.`,
+          description: verifiedAccountMessage(outcome.account),
         });
         onVerifiedRef.current?.();
       } catch (error) {

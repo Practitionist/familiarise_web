@@ -1,3 +1,7 @@
+import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import * as Sentry from "@sentry/nextjs";
@@ -22,7 +26,7 @@ import { ClassPlanBodySchema, ClassContentSchema } from "@/schemas/plans";
 import { editorStatusOrRefusal } from "@/lib/api/plans/event-status";
 import { EventEditorStatusSchema } from "@/schemas/event-instance";
 import { refundWindowHoursSchema } from "@/lib/booking/refund-window";
-import { ClassStatus, Prisma } from "@prisma/client";
+import { ScheduledEventStatus, Prisma } from "@prisma/client";
 import {
   EVENT_PUBLISHABLE_FROM,
   transitionClassEvent,
@@ -77,6 +81,7 @@ import {
 } from "@/lib/events/schedule-lock";
 import { planTotalSessions } from "@/lib/booking/entitlement";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
+import { patchOf } from "@/schemas/common/patch";
 // Schema for class content input (without Prisma-managed fields like createdAt, updatedAt, classPlanId)
 const ClassContentInputSchema = ClassContentSchema.omit({
   createdAt: true,
@@ -88,7 +93,7 @@ const ClassContentInputSchema = ClassContentSchema.omit({
 // Topics are now accepted as names (strings) - API handles finding/creating
 const PostClassWithPlanBodySchema = ClassPlanBodySchema.omit({
   planType: true,
-  consultantProfile: true,
+  expertProfile: true,
   // The form's Date-valued field; this endpoint takes an ISO `startDate`
   // string, re-declared below.
   schedulingStartDate: true,
@@ -96,7 +101,7 @@ const PostClassWithPlanBodySchema = ClassPlanBodySchema.omit({
   topics: true,
   classContents: true, // Omit to override with input schema
 }).extend({
-  consultantProfileId: z.string().min(1, "Consultant profile ID is required"),
+  expertProfileId: z.string().min(1, "Consultant profile ID is required"),
   // #1780 row 2 — the plan's free-cancellation window (24–168 h).
   refundWindowHours: refundWindowHoursSchema,
   // Topics as names - API will find or create them
@@ -116,30 +121,32 @@ const PostClassWithPlanBodySchema = ClassPlanBodySchema.omit({
   classContents: z
     .array(ClassContentInputSchema)
     .min(1, "At least one class content item is required")
-    .default([])
     .refine((contents) => {
       const titles = contents.map((c) => c.title.trim().toLowerCase());
       return new Set(titles).size === titles.length;
-    }, "Class contents must have unique titles"),
+    }, "Class contents must have unique titles")
+    // An absent list is read as empty, so it is refused like one.
+    .prefault([]),
 });
 
 // Schema for PATCH request body
-// Makes most fields optional, requires plan 'id', adds 'classId'
-const PatchClassWithPlanBodySchema =
-  PostClassWithPlanBodySchema.partial().extend({
-    id: z.string().min(1, "Class Plan ID is required for update"), // Plan ID is required
-    classId: z.string().optional().nullable(), // Class Instance ID is optional
-    status: z.unknown().optional(),
-    // topics is already optional via partial()
-    // Add endDate specific to PATCH updates
-    endDate: z
-      .string()
-      .optional()
-      .nullable()
-      .refine((val) => !val || !isNaN(Date.parse(val)), {
-        message: "Invalid date format for endDate",
-      }),
-  });
+// Makes most fields optional (an absent one is left alone), requires plan 'id', adds 'classId'
+const PatchClassWithPlanBodySchema = patchOf(
+  PostClassWithPlanBodySchema,
+).extend({
+  id: z.string().min(1, "Class Plan ID is required for update"), // Plan ID is required
+  classId: z.string().optional().nullable(), // Class Instance ID is optional
+  status: z.unknown().optional(),
+  // topics is already optional via partial()
+  // Add endDate specific to PATCH updates
+  endDate: z
+    .string()
+    .optional()
+    .nullable()
+    .refine((val) => !val || !isNaN(Date.parse(val)), {
+      message: "Invalid date format for endDate",
+    }),
+});
 
 /** #1819 — a cutoff past the last session is a 400, not a silent clamp. */
 function lateJoinCutoffRefusal(
@@ -175,9 +182,9 @@ export async function POST(request: NextRequest) {
     const body = read.body;
 
     // Verification check - consultant must be verified to create classes
-    if (body.consultantProfileId) {
+    if (body.expertProfileId) {
       const verification = await checkConsultantVerification(
-        body.consultantProfileId,
+        body.expertProfileId,
       );
       if (!verification.isVerified) {
         return NextResponse.json(
@@ -208,7 +215,6 @@ export async function POST(request: NextRequest) {
       description,
       durationInMonths,
       pricePaise,
-      priceCurrency,
       maxParticipants,
       refundWindowHours,
       language,
@@ -220,7 +226,7 @@ export async function POST(request: NextRequest) {
       targetAudience,
       whatsIncluded,
       faqs,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       topics: topicNames,
       certificateProvided,
       waitlistEnabled,
@@ -236,7 +242,7 @@ export async function POST(request: NextRequest) {
     } = validatedData;
 
     // Verify ownership - user must own this consultant profile
-    const consultantProfile = await prisma.consultantProfile.findFirst({
+    const expertProfile = await prisma.expertProfile.findFirst({
       where: {
         id: consultantProfileId,
         userId: session.user.id,
@@ -245,7 +251,7 @@ export async function POST(request: NextRequest) {
       include: { user: { select: { timezone: true } } },
     });
 
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         {
           error:
@@ -264,7 +270,6 @@ export async function POST(request: NextRequest) {
       sessionsPerWeek,
       durationInMonths,
     });
-    const totalHours = totalSessions * sessionDurationInHours;
     const lateJoinRefusal = lateJoinCutoffRefusal(
       lateJoinUntilSession,
       totalSessions,
@@ -289,7 +294,8 @@ export async function POST(request: NextRequest) {
       start = undefined; // Treat invalid start date string as undefined
     }
     const classStatus =
-      status ?? (start ? ClassStatus.SCHEDULED : ClassStatus.DRAFT);
+      status ??
+      (start ? ScheduledEventStatus.SCHEDULED : ScheduledEventStatus.DRAFT);
 
     // #784 — the session start times, computed once so the AE-2 co-host guard
     // and the appointment create below cannot drift apart.
@@ -298,7 +304,7 @@ export async function POST(request: NextRequest) {
           start,
           sessionsPerWeek,
           totalSessions,
-          resolveSchedulingTimezone(consultantProfile.user.timezone),
+          resolveSchedulingTimezone(expertProfile.user.timezone),
         )
       : [];
 
@@ -324,7 +330,7 @@ export async function POST(request: NextRequest) {
     // already committed on the outer client.
     // A scheduled class makes the host busy at every session: hold those atoms.
     const hostWindows =
-      classStatus === ClassStatus.SCHEDULED
+      classStatus === ScheduledEventStatus.SCHEDULED
         ? sessionStarts.map((startsAt) => ({
             startsAt,
             endsAt: new Date(
@@ -351,7 +357,6 @@ export async function POST(request: NextRequest) {
                   description,
                   durationInMonths,
                   pricePaise,
-                  priceCurrency,
                   maxParticipants,
                   refundWindowHours,
                   lateJoinUntilSession,
@@ -372,16 +377,15 @@ export async function POST(request: NextRequest) {
                   sessionsPerWeek,
                   sessionDurationInHours,
                   totalSessions,
-                  totalHours,
                   emailSupport,
-                  consultantProfile: { connect: { id: consultantProfileId } },
+                  expertProfile: { connect: { id: consultantProfileId } },
                   topics: topicIds // Use validated topics here
                     ? { connect: topicIds.map((id: string) => ({ id })) }
                     : undefined,
                   classContents: curriculumCreateNested(classContents),
                 },
                 include: {
-                  consultantProfile: PROFILE_OWNER_SELECT,
+                  expertProfile: PROFILE_OWNER_SELECT,
                   topics: true,
                   classContents: true,
                   faqs: { orderBy: { order: "asc" } },
@@ -408,11 +412,11 @@ export async function POST(request: NextRequest) {
               // #2010 — also verify the host consultant has no overlapping live
               // hold, co-host commitment, or confirmed session when publishing.
               if (
-                classStatus === ClassStatus.SCHEDULED &&
+                classStatus === ScheduledEventStatus.SCHEDULED &&
                 sessionWindows.length > 0
               ) {
                 await assertConsultantAvailableForWindows(tx, {
-                  consultantProfileId,
+                  expertProfileId: consultantProfileId,
                   consultantUserId: session.user.id,
                   windows: sessionWindows,
                 });
@@ -425,7 +429,7 @@ export async function POST(request: NextRequest) {
                   schedulingPeriodStartsAt: start, // Will be undefined if not provided
                   schedulingPeriodEndsAt: end, // Will be undefined if start is not provided
                   schedulingTimezone: resolveSchedulingTimezone(
-                    consultantProfile.user.timezone,
+                    expertProfile.user.timezone,
                   ),
                   classPlan: { connect: { id: classPlan.id } },
                   // #1554 / #2010 — one wrapper with one occurrence per session;
@@ -441,9 +445,10 @@ export async function POST(request: NextRequest) {
                                 buildOccurrence({
                                   startsAt: slotStart,
                                   durationInHours: sessionDurationInHours,
-                                  consultantProfileId,
+                                  expertProfileId: consultantProfileId,
                                   isTentative:
-                                    classStatus !== ClassStatus.SCHEDULED,
+                                    classStatus !==
+                                    ScheduledEventStatus.SCHEDULED,
                                   ordinal: index + 1,
                                 }),
                               ),
@@ -455,7 +460,7 @@ export async function POST(request: NextRequest) {
                 include: {
                   classPlan: {
                     include: {
-                      consultantProfile: PROFILE_OWNER_SELECT,
+                      expertProfile: PROFILE_OWNER_SELECT,
                       topics: true,
                       classContents: true,
                     },
@@ -475,7 +480,7 @@ export async function POST(request: NextRequest) {
                 await recordParticipants(
                   tx,
                   classEvent.appointment.id,
-                  [{ userId: session.user.id, role: "CONSULTANT" }],
+                  [{ userId: session.user.id, role: "EXPERT" }],
                   { status: "CONFIRMED" },
                 );
               }
@@ -497,7 +502,10 @@ export async function POST(request: NextRequest) {
       result.classEvent,
       "classPlan",
     );
-    return NextResponse.json({ data: transformedEvent }, { status: 201 });
+    return NextResponse.json(
+      { data: withPlanCurrency(transformedEvent) },
+      { status: 201 },
+    );
   } catch (error) {
     // --- Zod Error Handling ---
     if (error instanceof z.ZodError) {
@@ -631,7 +639,6 @@ export async function PATCH(request: NextRequest) {
       description,
       durationInMonths,
       pricePaise,
-      priceCurrency,
       certificateProvided,
       waitlistEnabled,
       waitlistMax,
@@ -648,7 +655,7 @@ export async function PATCH(request: NextRequest) {
       targetAudience,
       whatsIncluded,
       faqs,
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       topics: topicNames,
       classContents,
       startDate: startDateString,
@@ -671,7 +678,7 @@ export async function PATCH(request: NextRequest) {
     const existingPlan = await prisma.classPlan.findUnique({
       where: { id },
       include: {
-        consultantProfile: PROFILE_OWNER_SELECT,
+        expertProfile: PROFILE_OWNER_SELECT,
         topics: true,
         classContents: true,
         classes: true,
@@ -687,8 +694,8 @@ export async function PATCH(request: NextRequest) {
 
     // Verify ownership - user must own this class plan
     if (
-      !existingPlan.consultantProfile ||
-      existingPlan.consultantProfile.userId !== session.user.id
+      !existingPlan.expertProfile ||
+      existingPlan.expertProfile.userId !== session.user.id
     ) {
       return NextResponse.json(
         { error: "You do not have permission to update this class" },
@@ -699,13 +706,13 @@ export async function PATCH(request: NextRequest) {
     const orgRefusal = await orgPlanEditRefusal(
       prisma,
       existingPlan,
-      existingPlan.consultantProfile.id,
+      existingPlan.expertProfile.id,
     );
     if (orgRefusal) return NextResponse.json(orgRefusal, { status: 403 });
 
     const reassignmentRefusal = await refuseForeignProfileReassignment(
       session.user.id,
-      existingPlan.consultantProfileId,
+      existingPlan.expertProfileId,
       consultantProfileId,
     );
     if (reassignmentRefusal) return reassignmentRefusal;
@@ -777,14 +784,13 @@ export async function PATCH(request: NextRequest) {
     // retry to match the POST arm; the callback touches `tx` only.
     // Host time this edit can make busy: the live sessions of a class being
     // published, moved or handed to another owner. Lock order: event → batch.
-    const ownerForBatch =
-      consultantProfileId ?? existingPlan.consultantProfileId;
+    const ownerForBatch = consultantProfileId ?? existingPlan.expertProfileId;
     const touchesHostTime =
       status === "SCHEDULED" ||
       startDateString !== undefined ||
       endDateString !== undefined ||
       (consultantProfileId !== undefined &&
-        consultantProfileId !== existingPlan.consultantProfileId);
+        consultantProfileId !== existingPlan.expertProfileId);
     const liveSessionsWhere = classToUpdate
       ? {
           appointment: { classId: classToUpdate.id, deletedAt: null },
@@ -875,8 +881,6 @@ export async function PATCH(request: NextRequest) {
                     updateData.durationInMonths = durationInMonths;
                   if (pricePaise !== undefined)
                     updateData.pricePaise = pricePaise;
-                  if (priceCurrency !== undefined)
-                    updateData.priceCurrency = priceCurrency;
                   if (certificateProvided !== undefined)
                     updateData.certificateProvided = certificateProvided;
                   if (waitlistEnabled !== undefined)
@@ -904,17 +908,10 @@ export async function PATCH(request: NextRequest) {
                       sessionsPerWeek ?? existingPlan.sessionsPerWeek;
                     const finalDurationInMonths =
                       durationInMonths ?? existingPlan.durationInMonths;
-                    const finalSessionDurationInHours =
-                      patchSessionDuration ??
-                      existingPlan.sessionDurationInHours ??
-                      1.0;
-
                     updateData.totalSessions = planTotalSessions({
                       sessionsPerWeek: finalMeetingsPerWeek,
                       durationInMonths: finalDurationInMonths,
                     });
-                    updateData.totalHours =
-                      updateData.totalSessions * finalSessionDurationInHours;
                   }
                   // The editor shows a batch's effective capacity, so an edit moves
                   // that batch's override; the plan's default moves only without one.
@@ -945,7 +942,7 @@ export async function PATCH(request: NextRequest) {
                   if (faqs !== undefined)
                     updateData.faqs = faqReplaceNested(faqs);
                   if (consultantProfileId !== undefined)
-                    updateData.consultantProfile = {
+                    updateData.expertProfile = {
                       connect: { id: consultantProfileId },
                     };
 
@@ -980,7 +977,7 @@ export async function PATCH(request: NextRequest) {
                       where: { id }, // Use validated id
                       data: updateData,
                       include: {
-                        consultantProfile: PROFILE_OWNER_SELECT,
+                        expertProfile: PROFILE_OWNER_SELECT,
                         topics: true,
                         classContents: true,
                         classes: true, // Keep included to match existingPlan type
@@ -1007,7 +1004,7 @@ export async function PATCH(request: NextRequest) {
                   if (updatedClass) {
                     // Prepare update data for the Class instance, handling optional validated fields
                     const classUpdateData: {
-                      status?: ClassStatus;
+                      status?: ScheduledEventStatus;
                       schedulingPeriodStartsAt?: Date | null;
                       schedulingPeriodEndsAt?: Date | null;
                       maxParticipants?: number | null;
@@ -1042,7 +1039,7 @@ export async function PATCH(request: NextRequest) {
                         },
                       });
                       const consultantUserId =
-                        existingPlan.consultantProfile?.userId;
+                        existingPlan.expertProfile?.userId;
                       const enrolledCount = countWebinarParticipants(
                         classAppointment,
                         consultantUserId ? [consultantUserId] : [],
@@ -1166,21 +1163,19 @@ export async function PATCH(request: NextRequest) {
                     const effectiveClassStatus = status ?? updatedClass.status;
                     const ownerProfileId =
                       consultantProfileId ??
-                      updatedClassPlan.consultantProfile?.id ??
-                      existingPlan.consultantProfile?.id;
+                      updatedClassPlan.expertProfile?.id ??
+                      existingPlan.expertProfile?.id;
                     let ownerUserId: string | undefined;
-                    if (
-                      updatedClassPlan.consultantProfile?.id === ownerProfileId
-                    ) {
-                      ownerUserId = updatedClassPlan.consultantProfile?.userId;
+                    if (updatedClassPlan.expertProfile?.id === ownerProfileId) {
+                      ownerUserId = updatedClassPlan.expertProfile?.userId;
                     } else if (
-                      existingPlan.consultantProfile?.id === ownerProfileId
+                      existingPlan.expertProfile?.id === ownerProfileId
                     ) {
-                      ownerUserId = existingPlan.consultantProfile?.userId;
+                      ownerUserId = existingPlan.expertProfile?.userId;
                     }
                     const ownerChanged = Boolean(
                       consultantProfileId &&
-                      consultantProfileId !== existingPlan.consultantProfileId,
+                      consultantProfileId !== existingPlan.expertProfileId,
                     );
 
                     // AE-2 (#784) / #2010 — mirrors the webinar PATCH's guard at its
@@ -1223,7 +1218,7 @@ export async function PATCH(request: NextRequest) {
                         windows.length > 0
                       ) {
                         await assertConsultantAvailableForWindows(tx, {
-                          consultantProfileId: ownerProfileId,
+                          expertProfileId: ownerProfileId,
                           consultantUserId: ownerUserId,
                           windows,
                           excludeAppointmentIds,
@@ -1240,7 +1235,7 @@ export async function PATCH(request: NextRequest) {
                         data: {
                           ...(publishing ? { isTentative: false } : {}),
                           ...(ownerChanged && ownerProfileId
-                            ? { consultantProfileId: ownerProfileId }
+                            ? { expertProfileId: ownerProfileId }
                             : {}),
                         },
                       });
@@ -1253,7 +1248,7 @@ export async function PATCH(request: NextRequest) {
                         include: {
                           classPlan: {
                             include: {
-                              consultantProfile: PROFILE_OWNER_SELECT,
+                              expertProfile: PROFILE_OWNER_SELECT,
                               topics: true,
                               classContents: true,
                             },
@@ -1273,7 +1268,7 @@ export async function PATCH(request: NextRequest) {
                         include: {
                           classPlan: {
                             include: {
-                              consultantProfile: PROFILE_OWNER_SELECT,
+                              expertProfile: PROFILE_OWNER_SELECT,
                               topics: true,
                               classContents: true,
                             },
@@ -1326,10 +1321,12 @@ export async function PATCH(request: NextRequest) {
     // Transform topics to strings in response
     let responseData;
     if (result.class) {
-      responseData = transformNestedPlanTopics(result.class, "classPlan");
+      responseData = withPlanCurrency(
+        transformNestedPlanTopics(result.class, "classPlan"),
+      );
     } else {
       responseData = {
-        ...result.classPlan,
+        ...withSettlementCurrency(result.classPlan),
         topics: result.classPlan.topics.map((t) => t.name),
       };
     }

@@ -6,7 +6,7 @@
  * #Bugfix — callers must post the APPLIED reversal, not the REQUESTED one.
  *
  * `applyCappedEarningReversal` returns `reversedPaise`, which is `<= request`:
- * it clamps to `share - refundedShareAmount`, and on a lost race it re-reads and
+ * it clamps to `share - refundedSharePaise`, and on a lost race it re-reads and
  * takes only the residual. Every caller used to post its ledger journal and its
  * `recordTdsReversal(...)` from its own requested figure, so after a partial
  * application the books claimed paise the earning never absorbed — which is
@@ -37,9 +37,9 @@ const mockFindDeduped = jest.fn(async (..._a: unknown[]) => null as unknown);
 
 type Earn = {
   id: string;
-  consultantProfileId: string;
-  consultantSharePaise: number;
-  refundedShareAmount: number;
+  expertProfileId: string;
+  expertSharePaise: number;
+  refundedSharePaise: number;
   status: string;
   payoutId: string | null;
 };
@@ -47,7 +47,7 @@ type Earn = {
 const tx: Record<string, Record<string, jest.Mock>> = {
   ...creditRailTxBase(),
   payment: { findUniqueOrThrow: jest.fn() },
-  consultantEarnings: {
+  expertEarnings: {
     update: jest.fn(),
     updateMany: jest.fn(),
     findUnique: jest.fn(),
@@ -172,9 +172,9 @@ function settlement(earnings: Earn[]) {
 function partlyReversedEarning(): Earn {
   return {
     id: "ce-1",
-    consultantProfileId: "cp-1",
-    consultantSharePaise: 80_000,
-    refundedShareAmount: 30_000,
+    expertProfileId: "cp-1",
+    expertSharePaise: 80_000,
+    refundedSharePaise: 30_000,
     status: "READY",
     payoutId: "po-1",
   };
@@ -194,7 +194,7 @@ function earningsDelegate(rows: Earn[], refuseAlways = false) {
       where: {
         id: string;
         status?: { in: string[] };
-        refundedShareAmount?: number;
+        refundedSharePaise?: number;
       };
       data: Partial<Earn>;
     }) => {
@@ -204,8 +204,8 @@ function earningsDelegate(rows: Earn[], refuseAlways = false) {
       if (where.status?.in && !where.status.in.includes(r.status))
         return { count: 0 };
       if (
-        where.refundedShareAmount !== undefined &&
-        where.refundedShareAmount !== r.refundedShareAmount
+        where.refundedSharePaise !== undefined &&
+        where.refundedSharePaise !== r.refundedSharePaise
       ) {
         return { count: 0 };
       }
@@ -216,7 +216,7 @@ function earningsDelegate(rows: Earn[], refuseAlways = false) {
   const findUnique = jest.fn(async ({ where }: { where: { id: string } }) => {
     const r = rows.find((e) => e.id === where.id);
     return r
-      ? { status: r.status, refundedShareAmount: r.refundedShareAmount }
+      ? { status: r.status, refundedSharePaise: r.refundedSharePaise }
       : null;
   });
   return { updateMany, findUnique };
@@ -280,8 +280,8 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
   it("caps the journal and the TDS filing at what the CAS actually applied", async () => {
     const rows = [partlyReversedEarning()];
     const delegate = earningsDelegate(rows);
-    tx.consultantEarnings.updateMany = delegate.updateMany;
-    tx.consultantEarnings.findUnique = delegate.findUnique;
+    tx.expertEarnings.updateMany = delegate.updateMany;
+    tx.expertEarnings.findUnique = delegate.findUnique;
     tx.payment.findUniqueOrThrow.mockResolvedValue(settlement(rows));
 
     await refundBookingPayment({
@@ -292,7 +292,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     // The request is the whole ₹800 share, but only ₹500 was still reversible:
     // 30,000 already clawed back. The column advanced by the APPLIED figure...
     expect(delegate.updateMany).toHaveBeenCalledTimes(1);
-    expect(rows[0].refundedShareAmount).toBe(80_000);
+    expect(rows[0].refundedSharePaise).toBe(80_000);
     expect(rows[0].status).toBe("REFUNDED");
 
     // ...and the TDS reversal is filed for that same APPLIED figure. 80,000 here
@@ -310,7 +310,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
 
     // The payable is debited by the applied figure too — this is the posting
     // reconcile-ledgers reads against ConsultantEarnings.
-    expect(postingFor("CONSULTANT_PAYABLE")).toMatchObject({
+    expect(postingFor("EXPERT_PAYABLE")).toMatchObject({
       direction: "DEBIT",
       amountPaise: 50_000,
     });
@@ -325,8 +325,8 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     const rows = [partlyReversedEarning()];
     // The row keeps showing room, but the conditional write never matches.
     const delegate = earningsDelegate(rows, true);
-    tx.consultantEarnings.updateMany = delegate.updateMany;
-    tx.consultantEarnings.findUnique = delegate.findUnique;
+    tx.expertEarnings.updateMany = delegate.updateMany;
+    tx.expertEarnings.findUnique = delegate.findUnique;
     tx.payment.findUniqueOrThrow.mockResolvedValue(settlement(rows));
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
@@ -341,8 +341,8 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     // Nothing was clawed back, so nothing may be claimed to have been: no TDS
     // netting and no payable debit (a pre-fix cascade filed both anyway).
     expect(mockRecordTdsReversal).not.toHaveBeenCalled();
-    expect(postingFor("CONSULTANT_PAYABLE")).toBeUndefined();
-    expect(rows[0].refundedShareAmount).toBe(30_000);
+    expect(postingFor("EXPERT_PAYABLE")).toBeUndefined();
+    expect(rows[0].refundedSharePaise).toBe(30_000);
     expect(rows[0].status).toBe("READY");
     // The funding return is still journalled — the credits really came back —
     // so the txn balances with the whole amount as the fee residual.
@@ -356,13 +356,13 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     const rows: Earn[] = [
       {
         ...partlyReversedEarning(),
-        refundedShareAmount: 80_000,
+        refundedSharePaise: 80_000,
         status: "REFUNDED",
       },
     ];
     const delegate = earningsDelegate(rows);
-    tx.consultantEarnings.updateMany = delegate.updateMany;
-    tx.consultantEarnings.findUnique = delegate.findUnique;
+    tx.expertEarnings.updateMany = delegate.updateMany;
+    tx.expertEarnings.findUnique = delegate.findUnique;
     tx.payment.findUniqueOrThrow.mockResolvedValue(settlement(rows));
 
     await refundBookingPayment({
@@ -374,7 +374,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     // issues the conditional write at all.
     expect(delegate.updateMany).not.toHaveBeenCalled();
     expect(mockRecordTdsReversal).not.toHaveBeenCalled();
-    expect(postingFor("CONSULTANT_PAYABLE")).toBeUndefined();
+    expect(postingFor("EXPERT_PAYABLE")).toBeUndefined();
     // A zero-amount `postLedgerTxn` would THROW ("each posting must be a
     // positive integer paise"), so "post nothing" has to mean an absent posting.
     expectNoZeroAmountPosting();
@@ -382,11 +382,11 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
 
   it("still posts the full request when nothing caps it — the normal path is unchanged", async () => {
     const rows: Earn[] = [
-      { ...partlyReversedEarning(), refundedShareAmount: 0 },
+      { ...partlyReversedEarning(), refundedSharePaise: 0 },
     ];
     const delegate = earningsDelegate(rows);
-    tx.consultantEarnings.updateMany = delegate.updateMany;
-    tx.consultantEarnings.findUnique = delegate.findUnique;
+    tx.expertEarnings.updateMany = delegate.updateMany;
+    tx.expertEarnings.findUnique = delegate.findUnique;
     tx.payment.findUniqueOrThrow.mockResolvedValue(settlement(rows));
 
     await refundBookingPayment({
@@ -396,8 +396,8 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
 
     // Applied == request, so the figures the pre-fix code used were correct
     // here. This guards against the fix silently shrinking a normal reversal.
-    expect(rows[0].refundedShareAmount).toBe(80_000);
-    expect(postingFor("CONSULTANT_PAYABLE")).toMatchObject({
+    expect(rows[0].refundedSharePaise).toBe(80_000);
+    expect(postingFor("EXPERT_PAYABLE")).toMatchObject({
       amountPaise: 80_000,
     });
     expect(mockRecordTdsReversal).toHaveBeenCalledWith(

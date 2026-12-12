@@ -16,7 +16,7 @@ Every route needs a signed-in session (401 `UNAUTHORIZED` otherwise). Bodies and
 | Route                                                       | Who                                                     | Body                                                                                        | Success                                                                                                     |
 | ----------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `GET /api/collaborations/{webinar\|class}/[planId]`         | A manager, a collaborator or an invitee of the plan.    | None                                                                                        | `{ data: CollaboratorView[], viewer, canManage }`, projected for the caller.                                |
-| `POST /api/collaborations/{webinar\|class}/[planId]`        | A manager who may write.                                | `{ consultantProfileId, role, sharePercent }`                                               | 201 `{ data }`, the new `PENDING` row.                                                                      |
+| `POST /api/collaborations/{webinar\|class}/[planId]`        | A manager who may write.                                | `{ expertProfileId, role, sharePercent }`                                                   | 201 `{ data }`, the new `PENDING` row.                                                                      |
 | `PATCH /api/collaborations/{webinar\|class}/[planId]/[id]`  | A manager who may write.                                | `{ role?, sharePercent? }`, at least one.                                                   | `{ data }`. Pending rows only.                                                                              |
 | `DELETE /api/collaborations/{webinar\|class}/[planId]/[id]` | A manager (any row), or a collaborator (their own row). | None                                                                                        | `{ data }`, the ended row.                                                                                  |
 | `PATCH /api/collaborations/[id]/respond`                    | The invited expert.                                     | `{ response: "ACCEPTED", seenTerms: { role, sharePercent } }` or `{ response: "DECLINED" }` | `{ data }`.                                                                                                 |
@@ -65,7 +65,7 @@ sequenceDiagram
     participant S as inviteCollaborator
     participant DB as Postgres
 
-    M->>R: consultantProfileId, role, sharePercent
+    M->>R: expertProfileId, role, sharePercent
     R->>R: resolve the viewer, require a manager who may write
     R->>R: parse the body, then apply the invite rate limit
     R->>S: invite
@@ -197,9 +197,9 @@ Removal, leaving, declining, expiry and loss of standing all call `endCollaborat
 
 **When Stream is down at removal.** The removal succeeds, every gate refuses the user from that moment, and the recorded revocation is retried until it lands. Details in [04](04-stream-chat-integration.md#when-stream-is-down-at-removal).
 
-**When the request dies after a commit.** After an accept: the row is accepted and its notices are staged; the grant heals as above. The seat holders' emails of a co-presenter change are the one notice staged after the commit, so they are not sent and the seat holders' bell is. After an ending: the row is ended, and the notices and the revocation are rows in the same commit; the notification outbox delivers the first and the `retry-moderation-enforcement` job drives the second.
+**When the request dies after a commit.** After an accept: the row is accepted and its notices are staged; the grant heals as above. The seat holders' emails of a co-presenter change are the one notice staged after the commit, so they are not sent and the seat holders' bell is. After an ending: the row is ended, and the notices and the revocation are rows in the same commit; the notification outbox delivers the first and the `drain-vendor-revocations` job drives the second.
 
-**What the scheduled jobs finish.** Owed Stream revocations (`retry-moderation-enforcement`, every 30 minutes). Lapsed invitations and their reminders (`expire-stale-collaborator-invites`, daily). Earnings a capture could not write (`sync-payment-earnings`, at the stored capture time; see [03](03-revenue-sharing.md)). Staged notices that were not attempted (the notification outbox).
+**What the scheduled jobs finish.** Owed Stream revocations (`drain-vendor-revocations`, every 30 minutes). Lapsed invitations and their reminders (`expire-stale-collaborator-invites`, daily). Earnings a capture could not write (`sync-payment-earnings`, at the stored capture time; see [03](03-revenue-sharing.md)). Staged notices that were not attempted (the notification outbox).
 
 **Known limits.** The capture time and the period timestamps come from two clocks; the meeting extension does not take the plan lock; freedom from deadlock is argued from the lock order. They are listed with the rest in [the decision record](../decisions/2026-11-16-collaborators.md#limits-that-remain).
 
@@ -248,7 +248,7 @@ Worked example: an invitation is sent on 1 March at 10:00 IST and never answered
 
 ### Revocations still owed
 
-The ops digest (`lib/observability/ops-digest.ts`, section "Access revocations") carries one line when any `COLLAB_REVOKE` row is still `PENDING` or `FAILED`: the count and the age of the oldest, for example "2 collaborator access revocations still owed (oldest 3 days)". A former team member keeps their Stream membership until that row is done, although every gate that reads Postgres already refuses them. A line that stays for more than a day means Stream has been refusing the removal; the row's recorded error says why.
+The ops digest (`lib/observability/ops-digest.ts`, section "Access revocations") carries one line when any `COLLAB_REVOKE` row is not yet `SENT`: the count and the age of the oldest, for example "2 collaborator access revocations still owed (oldest 3 days)". A former team member keeps their Stream membership until that row is done, although every gate that reads Postgres already refuses them. A line that stays for more than a day means Stream has been refusing the removal; the row's recorded error says why.
 
 ### The back-office list
 

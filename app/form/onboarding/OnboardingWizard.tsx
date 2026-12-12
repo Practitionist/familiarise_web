@@ -143,13 +143,13 @@ interface OnboardingStep {
   fullBleed?: boolean;
 }
 
-// Roles come from the onboarding schema's discriminated union rather than a
+// Paths come from the onboarding schema's discriminated union rather than a
 // hand-written list, so adding a branch there fails to compile here until it
 // declares its steps.
-type OnboardingRole = z.infer<typeof OnboardingFormDataSchema>["role"];
+type OnboardingPathKey = z.infer<typeof OnboardingFormDataSchema>["path"];
 
-// Shared across every role: step 0 is where the role is picked, so it cannot be
-// role-specific.
+// Shared across every path: step 0 is where the path is picked, so it cannot be
+// path-specific.
 const personalInfoStep: OnboardingStep = {
   key: "personal",
   label: "Personal Info",
@@ -157,24 +157,24 @@ const personalInfoStep: OnboardingStep = {
     <PersonalInfoAndRoleForm
       onNext={ctx.onNext}
       initialData={ctx.formData}
-      lockedRole={ctx.addIdentity ? "CONSULTANT" : undefined}
+      lockedPath={ctx.addIdentity ? "EXPERT" : undefined}
     />
   ),
 };
 
 /**
- * The onboarding flow, per role. Order in the array IS the step order — indices
- * are never written down anywhere, which is what lets ORG_WORKSPACE be a normal
+ * The onboarding flow, per path. Order in the array IS the step order — indices
+ * are never written down anywhere, which is what lets ORGANISATION be a normal
  * two-entry flow instead of a special case bolted onto the step machine.
  *
- * CONSULTEE is deliberately two screens (#onboarding-ux): demand-side users
+ * LEARNER is deliberately two screens (#onboarding-ux): demand-side users
  * reach marketplace value with one form + consent. Profile enrichment
  * (career stage, goals, about-me) is deferred to the consultee dashboard's
  * Settings tab and the lazy `ensureConsulteeProfile` path — the server payload
  * schema already treats every consultee profile field as optional.
  */
-const ONBOARDING_STEPS: Record<OnboardingRole, OnboardingStep[]> = {
-  CONSULTANT: [
+const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
+  EXPERT: [
     personalInfoStep,
     {
       key: "professional",
@@ -193,7 +193,7 @@ const ONBOARDING_STEPS: Record<OnboardingRole, OnboardingStep[]> = {
             onlineStatus: ctx.formData.onlineStatus ?? false,
             timezone: ctx.formData.timezone,
             onboardingCompleted: ctx.formData.onboardingCompleted ?? false,
-            role: ctx.formData.role ?? "CONSULTANT",
+            path: ctx.formData.path ?? "EXPERT",
             // #1132 — step 1 cannot be completed without a validated adult DOB,
             // so by the time this step renders the value is always present. The
             // fallback keeps the type honest without inventing an age.
@@ -242,7 +242,7 @@ const ONBOARDING_STEPS: Record<OnboardingRole, OnboardingStep[]> = {
       ),
     },
   ],
-  CONSULTEE: [
+  LEARNER: [
     personalInfoStep,
     {
       key: "agreement",
@@ -257,7 +257,7 @@ const ONBOARDING_STEPS: Record<OnboardingRole, OnboardingStep[]> = {
       ),
     },
   ],
-  ORG_WORKSPACE: [
+  ORGANISATION: [
     personalInfoStep,
     {
       key: "agreement",
@@ -281,7 +281,7 @@ const ONBOARDING_STEPS: Record<OnboardingRole, OnboardingStep[]> = {
         // ENABLE_HOST_ORGS is off; this client wizard has no server flag read.
         <CreateOrganizationWizard
           onCancel={ctx.onExitOrgWizard}
-          // Org, role, profile, onboarding and consent commit in one tx.
+          // Org, platform role, onboarding and consent commit in one tx.
           onboarding={transformOrgOnboardingForm(ctx.formData)}
           afterLaunch={async () => {
             // No save may land after the draft row is deleted below.
@@ -295,9 +295,9 @@ const ONBOARDING_STEPS: Record<OnboardingRole, OnboardingStep[]> = {
 };
 
 /**
- * Pick the step registry for a role, defaulting to the consultee flow.
+ * Pick the step registry for a path, defaulting to the learner flow.
  *
- * `Object.hasOwn` rather than `role in ONBOARDING_STEPS`: `in` walks the
+ * `Object.hasOwn` rather than `path in ONBOARDING_STEPS`: `in` walks the
  * prototype chain, so "constructor", "toString" and "__proto__" all answer
  * true and yield an Object.prototype member instead of a step array — and the
  * resulting `steps.map(...)` throws during render, taking the "Start over"
@@ -305,15 +305,15 @@ const ONBOARDING_STEPS: Record<OnboardingRole, OnboardingStep[]> = {
  *
  * Kept as defence in depth now that the draft payload has a structural schema
  * (`OnboardingDraftPayloadSchema`). That schema strips poisoned KEYS at the
- * storage boundary, but `role` is a legitimate key whose VALUE stays
+ * storage boundary, but `path` is a legitimate key whose VALUE stays
  * deliberately untyped — a draft holds answers that are not yet valid — so
- * `role: "__proto__"` remains expressible and this guard remains the thing
+ * `path: "__proto__"` remains expressible and this guard remains the thing
  * that stops it. It also covers the value arriving from anywhere but a draft.
  */
-function resolveRegistryRole(role: unknown): OnboardingRole {
-  return typeof role === "string" && Object.hasOwn(ONBOARDING_STEPS, role)
-    ? (role as OnboardingRole)
-    : "CONSULTEE";
+function resolveRegistryPath(path: unknown): OnboardingPathKey {
+  return typeof path === "string" && Object.hasOwn(ONBOARDING_STEPS, path)
+    ? (path as OnboardingPathKey)
+    : "LEARNER";
 }
 
 /** Debounce for step-transition saves (coalesces rapid Next/Back clicks). */
@@ -345,7 +345,7 @@ const DRAFT_FIELD_LABELS: Record<string, string> = {
   workExperiences: "work experience entries",
 };
 
-/** `Object.hasOwn` for the same reason as `resolveRegistryRole`: the key comes
+/** `Object.hasOwn` for the same reason as `resolveRegistryPath`: the key comes
  *  from a stored payload, and `in` would happily resolve "toString". */
 function describeDraftField(field: string | null): string {
   return field && Object.hasOwn(DRAFT_FIELD_LABELS, field)
@@ -364,7 +364,7 @@ function describeDraftField(field: string | null): string {
  * callback through — wrapping the whole onboarding URL would nest it, and after
  * completion the guard would see a fully-onboarded user on the wizard (without
  * add mode) and drop them on the dashboard, never reaching checkout. Add mode
- * (`?add=CONSULTANT`) keeps the full wizard URL, which requireNotOnboarded
+ * (`?add=EXPERT`) keeps the full wizard URL, which requireNotOnboarded
  * admits for eligible users.
  */
 function signOutToSignin() {
@@ -372,7 +372,7 @@ function signOutToSignin() {
   const params = new URLSearchParams(search);
   const inner = safeSameOriginPath(params.get("callbackUrl"));
   const here =
-    inner && params.get("add") !== "CONSULTANT"
+    inner && params.get("add") !== "EXPERT"
       ? inner
       : `/form/onboarding${search ? `?${params.toString()}` : ""}`;
   const signinHref = `/auth/signin?callbackUrl=${encodeURIComponent(here)}`;
@@ -383,7 +383,7 @@ interface OnboardingWizardProps {
   /** Add mode: an onboarded learner / org operator adding a consultant
    *  identity. Computed by the server page from the live session. */
   addIdentity: boolean;
-  /** The guard sent an onboarded user whose role profile is missing. */
+  /** The guard sent an onboarded user whose path profile is missing. */
   missingProfile: boolean;
 }
 
@@ -501,7 +501,7 @@ export function OnboardingWizard({
           if (!cancelled && seeded.success) {
             const seed = {
               ...seeded.seed,
-              role: "CONSULTANT",
+              path: "EXPERT",
             } as Partial<OnboardingFormData>;
             formDataRef.current = { ...seed, ...formDataRef.current };
             setFormData((prev) => ({ ...seed, ...prev }));
@@ -521,29 +521,29 @@ export function OnboardingWizard({
       draftVersionRef.current = result.draft?.version ?? 0;
       draftReadyRef.current = true;
       if (!result.draft) return;
-      const { payload, currentStep, role, quarantined } = result.draft;
+      const { payload, currentStep, path, quarantined } = result.draft;
       // A quarantined draft is the one case where "nothing restored" is not
       // the same as "nothing was ever saved". Say so: the user typed those
       // answers and is entitled to know they are not coming back.
       if (quarantined) {
         setDraftQuarantined(true);
-        trackOnboardingEvent("draft_quarantined", { currentStep, role });
+        trackOnboardingEvent("draft_quarantined", { currentStep, path });
         return;
       }
       const hasPayload = Object.keys(payload).length > 0;
-      if (!hasPayload && !(role && currentStep > 0)) return;
+      if (!hasPayload && !(path && currentStep > 0)) return;
       // Whatever the user already committed (a step-0 submit that beat this
       // load) outranks the stored draft; the ref holds the latest committed
-      // state, and the effective role is needed now to clamp the step.
+      // state, and the effective path is needed now to clamp the step.
       const merged = {
         ...payload,
         ...formDataRef.current,
       } as Partial<OnboardingFormData>;
       setFormData(merged);
       // Clamp against the registry the render will select (it reads
-      // formData.role, i.e. the merged payload, not the stored column).
-      const effectiveRole = resolveRegistryRole(merged.role);
-      const registry = ONBOARDING_STEPS[effectiveRole];
+      // formData.path, i.e. the merged payload, not the stored column).
+      const effectivePath = resolveRegistryPath(merged.path);
+      const registry = ONBOARDING_STEPS[effectivePath];
       if (currentStep > 0) {
         const target = Math.max(0, Math.min(currentStep, registry.length - 1));
         // Someone already typing on step 0 keeps their place; the banner
@@ -557,7 +557,7 @@ export function OnboardingWizard({
         }
       }
       if (currentStep > 0 || hasPayload) setDraftRestored(true);
-      trackOnboardingEvent("draft_restored", { currentStep, role });
+      trackOnboardingEvent("draft_restored", { currentStep, path });
     }
     void hydrate();
     return () => {
@@ -571,9 +571,9 @@ export function OnboardingWizard({
     (snapshotStep: number, snapshot: Record<string, unknown>) => {
       if (draftConflictRef.current) return;
       const prepared = encodeDraftForSaveDetailed({
-        role:
-          typeof snapshot.role === "string"
-            ? resolveRegistryRole(snapshot.role)
+        path:
+          typeof snapshot.path === "string"
+            ? resolveRegistryPath(snapshot.path)
             : null,
         currentStep: snapshotStep,
         payload: snapshot,
@@ -777,7 +777,7 @@ export function OnboardingWizard({
       setDirection(1);
       trackOnboardingEvent("step_advance", {
         fromStep: step,
-        role: merged.role ?? null,
+        path: merged.path ?? null,
       });
       setStep((prevStep) => prevStep + 1);
       advanced = true;
@@ -855,7 +855,7 @@ export function OnboardingWizard({
 
       const validationResult = OnboardingFormDataSchema.safeParse(finalData);
       if (!validationResult.success) {
-        const errors = validationResult.error.errors;
+        const errors = validationResult.error.issues;
         // Name the fields in the customer's words and send them to the step
         // that owns the first one; the review step cannot fix anything itself.
         const groups = summarizeIssues(
@@ -885,7 +885,7 @@ export function OnboardingWizard({
             .map((g) => g.stepKey)
             .filter((k) => k !== null)
             .join(","),
-          role: finalData.role ?? null,
+          path: finalData.path ?? null,
         });
         return;
       }
@@ -961,17 +961,14 @@ export function OnboardingWizard({
           description: result.verificationWarning,
           variant: "destructive",
         });
-      } else if (
-        finalData.role === "CONSULTANT" &&
-        result.verificationDeferred
-      ) {
+      } else if (finalData.path === "EXPERT" && result.verificationDeferred) {
         trackOnboardingEvent("verification_deferred", {});
         toast({
           title: "Profile Submitted!",
           description:
             "Add your LinkedIn URL and one document from Settings to get verified — your profile is saved and you can explore the dashboard meanwhile.",
         });
-      } else if (finalData.role === "CONSULTANT") {
+      } else if (finalData.path === "EXPERT") {
         toast({
           title: "Profile Submitted!",
           description:
@@ -986,7 +983,7 @@ export function OnboardingWizard({
       }
 
       trackOnboardingEvent("submit_success", {
-        role: finalData.role ?? null,
+        path: finalData.path ?? null,
         verificationDeferred: Boolean(result.verificationDeferred),
       });
 
@@ -1015,17 +1012,12 @@ export function OnboardingWizard({
         router.replace(`/organizations/invite/${pendingToken}`);
         return;
       }
-      if (finalData.role === "CONSULTANT" && result.user.consultantProfileId) {
+      if (result.user.expertProfileId && finalData.path === "EXPERT") {
         router.replace(
-          `/dashboard/consultant/${String(result.user.consultantProfileId)}`,
+          `/dashboard/consultant/${String(result.user.expertProfileId)}`,
         );
-      } else if (
-        finalData.role === "CONSULTEE" &&
-        result.user.consulteeProfileId
-      ) {
-        router.replace(
-          `/dashboard/consultee/${String(result.user.consulteeProfileId)}`,
-        );
+      } else if (finalData.path === "LEARNER" && result.user.learnerProfileId) {
+        router.replace(`/dashboard/consultee/${result.user.learnerProfileId}`);
       } else {
         router.replace("/dashboard");
       }
@@ -1049,12 +1041,12 @@ export function OnboardingWizard({
     }
   };
 
-  // `role` is only trustworthy once step 0 has been submitted; before that (and
-  // for anything the registry does not cover) the consultee flow is the default.
-  const currentRole: OnboardingRole = addIdentity
-    ? "CONSULTANT"
-    : resolveRegistryRole(formData.role);
-  const steps = ONBOARDING_STEPS[currentRole];
+  // `path` is only trustworthy once step 0 has been submitted; before that (and
+  // for anything the registry does not cover) the learner flow is the default.
+  const currentPath: OnboardingPathKey = addIdentity
+    ? "EXPERT"
+    : resolveRegistryPath(formData.path);
+  const steps = ONBOARDING_STEPS[currentPath];
   const totalSteps = steps.length;
   const activeStep = steps[step];
 

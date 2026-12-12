@@ -36,6 +36,10 @@ import {
   confirmGatewayTimeout,
   settledBy,
 } from "@/lib/payments/checkout/request-deadline";
+import {
+  SETTLEMENT_CURRENCY,
+  withPlanCurrency,
+} from "@/lib/payments/settlement-currency";
 
 /**
  * #1586 P1-J07/J08 — what the buyer's booking actually is once the money is
@@ -50,7 +54,7 @@ const VERIFY_INCLUDE = {
   appointment: {
     include: {
       consultation: { include: { consultationPlan: true, requestedBy: true } },
-      subscription: { include: { subscriptionPlan: true, requestedBy: true } },
+      mentorship: { include: { mentorshipPlan: true, requestedBy: true } },
       webinar: { include: { webinarPlan: true } },
       class: { include: { classPlan: true } },
       occurrences: true,
@@ -76,19 +80,27 @@ async function deriveBookingState(
   const appointment = payment.appointment;
   if (!appointment) return null;
   // One extra round-trip: a Phase-2 auto-refund (#837) is the only sign the
-  // buyer's money is coming back while paymentStatus still says SUCCEEDED.
-  const refunds = await prisma.refund.findMany({
-    where: { paymentId: payment.id, status: { in: ["PENDING", "SUCCEEDED"] } },
-    select: { status: true, amountPaise: true },
+  // buyer's money is coming back while paymentStatus still says SUCCEEDED;
+  // the legs say whether an organisation funded it.
+  const { refunds, legs } = await prisma.payment.findUniqueOrThrow({
+    relationLoadStrategy: "join",
+    where: { id: payment.id },
+    select: {
+      refunds: {
+        where: { status: { in: ["PENDING", "SUCCEEDED"] } },
+        select: { status: true, amountPaise: true },
+      },
+      legs: { select: { source: true, amountPaise: true } },
+    },
   });
-  const request = appointment.consultation ?? appointment.subscription;
+  const request = appointment.consultation ?? appointment.mentorship;
   const presentation = deriveBookingPresentation(
     {
       appointmentType: appointment.appointmentType,
       request: request
         ? {
             status: request.status,
-            kind: appointment.consultation ? "CONSULTATION" : "SUBSCRIPTION",
+            kind: appointment.consultation ? "CONSULTATION" : "MENTORSHIP",
             requestedAt: request.requestedAt,
           }
         : null,
@@ -101,9 +113,10 @@ async function deriveBookingState(
           paymentGateway: payment.paymentGateway,
           receiptUrl: payment.receiptUrl,
           consumerInvoice: null,
+          legs,
           amountPaise: payment.amountPaise,
           taxAmountPaise: payment.taxAmountPaise,
-          currency: payment.currency,
+          currency: SETTLEMENT_CURRENCY,
           createdAt: payment.createdAt,
           expiresAt: payment.expiresAt,
         },
@@ -115,7 +128,7 @@ async function deriveBookingState(
       holdExpiresAt: null,
       names: { payer: "you", consultant: "the consultant" },
     },
-    "CONSULTEE",
+    "LEARNER",
     { viewerZone },
   );
   // #1763 — a terminal outcome (refund underway/done, or the booking itself
@@ -160,7 +173,7 @@ async function buyerCalendarLinks(
   if (!(await holdsCalendarSeat(prisma, appointment.id, userId))) return null;
   const title = planTitleOrSessionLabel(
     appointment.consultation?.consultationPlan?.title ??
-      appointment.subscription?.subscriptionPlan?.title ??
+      appointment.mentorship?.mentorshipPlan?.title ??
       appointment.webinar?.webinarPlan?.title ??
       appointment.class?.classPlan?.title,
     appointment.appointmentType,
@@ -245,10 +258,11 @@ export async function GET(req: NextRequest) {
     // asked and the poller gets the "still processing" 400 it already treats
     // as keep-waiting (checkout-success/page.tsx), with `retryAfter` so it can
     // back off — a bare 429 would be rendered as VERIFICATION_FAILED.
+    // An EXPIRED or FAILED order can still be paid at the gateway; the pipeline refunds that capture.
     let syncRetryAfter: number | null = null;
     if (
       shouldSync &&
-      payment.paymentStatus === "PENDING" &&
+      payment.paymentStatus !== "SUCCEEDED" &&
       paymentIntent.startsWith("order_") &&
       razorpayClient
     ) {
@@ -266,7 +280,7 @@ export async function GET(req: NextRequest) {
       shouldSync &&
       syncRetryAfter === null &&
       orderWait !== null &&
-      payment.paymentStatus === "PENDING" &&
+      payment.paymentStatus !== "SUCCEEDED" &&
       paymentIntent.startsWith("order_") &&
       razorpayClient
     ) {
@@ -290,41 +304,46 @@ export async function GET(req: NextRequest) {
             (p) => p.status === "captured",
           );
 
-          const orderNotes = razorpayNotesSchema.parse(rzpOrder.notes);
-          const pipeline = routeCapturedPayment({
-            orderId: paymentIntent,
-            notes:
-              Object.keys(orderNotes).length > 0
-                ? orderNotes
-                : razorpayNotesSchema.parse(captured?.notes),
-            amountPaise:
-              captured?.amount !== undefined
-                ? Number(captured.amount)
-                : undefined,
-            currency: captured?.currency,
-            gatewayPaymentId: captured?.id,
-            // The fetched payment carries only when it started, not when it was captured.
-            captureTime: {
-              kind: "payment_started",
-              at: gatewayPaymentTime(captured?.created_at),
-            },
-          });
+          // A capture refunded at the gateway before any door confirmed it is closed as refunded by the reconcile job.
+          if (captured && !(Number(captured.amount_refunded ?? 0) > 0)) {
+            const orderNotes = razorpayNotesSchema.parse(rzpOrder.notes);
+            const pipeline = routeCapturedPayment({
+              orderId: paymentIntent,
+              notes:
+                Object.keys(orderNotes).length > 0
+                  ? orderNotes
+                  : razorpayNotesSchema.parse(captured.notes),
+              amountPaise:
+                captured.amount !== undefined
+                  ? Number(captured.amount)
+                  : undefined,
+              refundedAtGatewayPaise: 0,
+              currency: captured.currency,
+              gatewayPaymentId: captured.id,
+              method: captured.method,
+              // The fetched payment carries only when it started, not when it was captured.
+              captureTime: {
+                kind: "payment_started",
+                at: gatewayPaymentTime(captured.created_at),
+              },
+            });
 
-          if (await settledBy(pipeline, deadline)) {
-            // Re-read the whole graph: bookingState below reads the request
-            // status and the occurrences the pipeline just flipped.
-            const updated = await loadVerifyPayment(paymentIntent);
-            if (updated) payment = updated;
-          } else {
-            // Past 18 s the poll answers PENDING and the same run finishes
-            // after it; a later poll or the webhook finds it done or deferred.
-            void scheduleAfter(
-              () =>
-                pipeline.catch((error: unknown) => {
-                  if (!isCaptureDeferred(error)) throw error;
-                }),
-              "checkout.verify-sync-pipeline",
-            );
+            if (await settledBy(pipeline, deadline)) {
+              // Re-read the whole graph: bookingState below reads the request
+              // status and the occurrences the pipeline just flipped.
+              const updated = await loadVerifyPayment(paymentIntent);
+              if (updated) payment = updated;
+            } else {
+              // Past 18 s the poll answers PENDING and the same run finishes
+              // after it; a later poll or the webhook finds it done or deferred.
+              void scheduleAfter(
+                () =>
+                  pipeline.catch((error: unknown) => {
+                    if (!isCaptureDeferred(error)) throw error;
+                  }),
+                "checkout.verify-sync-pipeline",
+              );
+            }
           }
         }
       } catch (syncError) {
@@ -400,6 +419,10 @@ export async function GET(req: NextRequest) {
         }
       : null;
 
+    const appointment = payment.appointment
+      ? withPlanCurrency(payment.appointment)
+      : null;
+
     // Return success response with appointment details
     return NextResponse.json({
       paymentId: payment.id,
@@ -410,19 +433,19 @@ export async function GET(req: NextRequest) {
       ...(refundAnswer ?? {}),
       ...(calendar ? { calendar } : {}),
       message: "Payment verified successfully",
-      appointment: payment.appointment
+      appointment: appointment
         ? {
-            id: payment.appointment.id,
-            type: payment.appointment.appointmentType,
-            slots: payment.appointment.occurrences,
-            consultation: payment.appointment.consultation,
-            subscription: payment.appointment.subscription,
-            webinar: payment.appointment.webinar,
-            class: payment.appointment.class,
+            id: appointment.id,
+            type: appointment.appointmentType,
+            slots: appointment.occurrences,
+            consultation: appointment.consultation,
+            mentorship: appointment.mentorship,
+            webinar: appointment.webinar,
+            class: appointment.class,
           }
         : null,
       amountPaise: payment.amountPaise,
-      currency: payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       createdAt: payment.createdAt,
     });
   } catch (error) {

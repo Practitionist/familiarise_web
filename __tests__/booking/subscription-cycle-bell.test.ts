@@ -47,8 +47,8 @@ function row(index: number, completionStatus: string) {
 function wrapperWith(statuses: string[]) {
   return {
     organizationId: null,
-    payment: [{ id: "pay-1" }],
-    subscription: {
+    payments: [{ id: "pay-1" }],
+    mentorship: {
       id: "sub-1",
       status: "APPROVED",
       sessionsTotal: 12,
@@ -56,12 +56,12 @@ function wrapperWith(statuses: string[]) {
       schedulingPeriodStartsAt: new Date("2026-03-02T00:00:00.000Z"),
       schedulingTimezone: "UTC",
       requestedBy: { userId: "consultee-user" },
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Intensive",
         totalSessions: 12,
         sessionsPerWeek: 4,
         durationInMonths: 3,
-        consultantProfile: { user: { name: "Asha" } },
+        expertProfile: { user: { name: "Asha" } },
       },
     },
     occurrences: statuses.map((status, i) => row(i, status)),
@@ -107,7 +107,7 @@ function makeTx(statuses: string[]) {
       },
       // #1766 (PR-Z2) — the money half runs first; the bell is what this
       // suite pins, so the stamp is a counted no-op here.
-      consultantEarnings: {
+      expertEarnings: {
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         findMany: jest.fn().mockResolvedValue([]),
       },

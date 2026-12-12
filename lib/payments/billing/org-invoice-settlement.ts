@@ -6,6 +6,7 @@
 import { Prisma } from "@prisma/client";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { istCalendarDay } from "@/lib/compliance/ist-period";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
@@ -30,6 +31,7 @@ import {
 } from "@/lib/payments/ledger/unapplied-receipts";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { getAppUrl } from "@/lib/url";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const PAYABLE_STATUSES = ["ISSUED", "OVERDUE"] as const;
 
@@ -140,7 +142,6 @@ export async function settleOrgInvoicePaid(
       id: true,
       invoiceNumber: true,
       totalPaise: true,
-      displayCurrency: true,
       organizationId: true,
       organization: { select: { name: true } },
     },
@@ -159,6 +160,7 @@ export async function settleOrgInvoicePaid(
       invoiceId,
       invoiceNumber: invoice.invoiceNumber,
       paidPaise: sumPaise(received._sum.amountPaise),
+      currency: SETTLEMENT_CURRENCY,
       paymentId: args.paymentRef,
       settledAt: paidAt.toISOString(),
     },
@@ -173,7 +175,7 @@ export async function settleOrgInvoicePaid(
         invoiceNumber: invoice.invoiceNumber,
         orgName,
         totalPaise: invoice.totalPaise,
-        currency: invoice.displayCurrency,
+        currency: SETTLEMENT_CURRENCY,
         paidAt: paidAt.toISOString(),
         dashboardUrl,
       },
@@ -191,7 +193,7 @@ export async function settleOrgInvoicePaid(
           orgName,
           kind: "INVOICE_PAID",
           amountPaise: invoice.totalPaise,
-          currency: invoice.displayCurrency,
+          currency: SETTLEMENT_CURRENCY,
           invoiceId,
           invoiceNumber: invoice.invoiceNumber,
           dashboardUrl,
@@ -220,7 +222,7 @@ export async function settleOrgInvoicePaid(
     where: trustReleaseWhere,
     data: { status: "PENDING" },
   });
-  await tx.consultantEarnings.updateMany({
+  await tx.expertEarnings.updateMany({
     where: trustReleaseWhere,
     data: { status: "PENDING" },
   });
@@ -359,7 +361,8 @@ export async function applyOrgInvoiceCapture(
       amountPaise: capturedPaise,
       method: "GATEWAY",
       reference: gatewayPaymentId,
-      receivedOn: paidAt,
+      // A DATE column keeps the UTC day of an instant; store the IST day as UTC midnight.
+      receivedOn: istCalendarDay(paidAt),
     },
   });
   await postLedgerTxn(tx, {

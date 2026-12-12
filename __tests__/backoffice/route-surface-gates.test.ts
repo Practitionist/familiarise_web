@@ -22,7 +22,7 @@ jest.mock("../../lib/observability/throttled-capture", () => ({
   captureThrottled: jest.fn(),
 }));
 
-const mockViewer: { role: "ADMIN" | "STAFF" | "CONSULTANT" } = {
+const mockViewer: { role: "ADMIN" | "STAFF" | "USER" } = {
   role: "ADMIN",
 };
 const mockGate = jest.fn();
@@ -43,7 +43,7 @@ jest.mock("../../lib/auth-helpers", () => ({
   },
 }));
 
-// Every model answers an empty read and every write succeeds, so only the gate decides the status.
+// Every model answers an empty read and every `updateMany` succeeds, so only the gate decides the status.
 const mockWrite = jest.fn(async () => ({ count: 1 }));
 jest.mock("../../lib/prisma", () => {
   const model = {
@@ -54,6 +54,7 @@ jest.mock("../../lib/prisma", () => {
     aggregate: async () => ({ _sum: {}, _count: 0 }),
     groupBy: async () => [],
     updateMany: () => mockWrite(),
+    updateManyAndReturn: async () => [],
     create: async () => ({ id: "ops-row" }),
   };
   const db: Record<string, unknown> = new Proxy(
@@ -121,9 +122,9 @@ jest.mock("../../lib/support/deflection", () => ({
   supportHealthMetrics: async () => ({}),
 }));
 jest.mock("../../lib/newsletter/service", () => ({
-  listSubscribers: async () => ({ subscribers: [], total: 0 }),
-  exportSubscribersCsv: async () => "",
-  listSendableSubscribers: async () => [],
+  listMailingListMembers: async () => ({ subscribers: [], total: 0 }),
+  exportMailingListMembersCsv: async () => "",
+  listSendableMailingListMembers: async () => [],
   withLiveMarketingConsent: async () => [],
 }));
 jest.mock("../../lib/email", () => ({
@@ -532,7 +533,7 @@ const routes: Array<
 ];
 
 const cases = routes.flatMap(([name, surface, call, ok = 200]) =>
-  (["ADMIN", "STAFF", "CONSULTANT"] as const).map(
+  (["ADMIN", "STAFF", "USER"] as const).map(
     (role) =>
       [
         name,

@@ -2,7 +2,7 @@
  * #appt-support — per-appointment support thread. GET loads this user's thread +
  * messages; POST advances it one turn through the active resolver. Authz is the
  * same participation check the appointment-detail route uses (capability, not
- * UserRole), plus platform ADMIN/STAFF, plus (#support-hub) the org-party
+ * PlatformRole), plus platform ADMIN/STAFF, plus (#support-hub) the org-party
  * branch: an org OPERATOR may open their OWN conversation on their org's
  * appointment, restricted to the org-party intents — never anyone else's
  * transcript (ADR 20).

@@ -69,7 +69,7 @@ jest.mock("../../lib/data/appointment-detail", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: async () => ({ userId: "u-learner" }),
     },
   },
@@ -109,7 +109,7 @@ function vm(): AppointmentVM {
     kind: "CONSULTATION",
     title: "Career chat",
     counterpart: { name: "Expert", image: null },
-    consultantProfileId: "ca-expert",
+    expertProfileId: "ca-expert",
     status: "APPROVED",
     bucket: "upcoming",
     needsActionReason: null,
@@ -134,7 +134,7 @@ function vm(): AppointmentVM {
       ],
       source: {
         requestedBy: { user: { id: "u-learner" } },
-        consultationPlan: { consultantProfile: { user: { id: "u-expert" } } },
+        consultationPlan: { expertProfile: { user: { id: "u-expert" } } },
       },
     },
   };
@@ -170,7 +170,7 @@ describe("consultee appointments overflow", () => {
     mockSession = {
       id: "u-learner",
       role: "USER",
-      consulteeProfileId: "ce-learner",
+      learnerProfileId: "ce-learner",
     };
     expect(keys(overflow())).toEqual(
       expect.arrayContaining(["reschedule", "cancel"]),
@@ -193,7 +193,7 @@ describe("consultee appointments overflow", () => {
     mockSession = {
       id: "u-expert",
       role: "ADMIN",
-      consultantProfileId: "ca-expert",
+      expertProfileId: "ca-expert",
     };
     expect(keys(overflow())).toEqual(
       expect.arrayContaining(["reschedule", "cancel"]),
@@ -204,7 +204,7 @@ describe("consultee appointments overflow", () => {
     mockSession = {
       id: "u-other",
       role: "ADMIN",
-      consulteeProfileId: "ce-learner",
+      learnerProfileId: "ce-learner",
     };
     expect(keys(overflow())).not.toContain("ops-hint");
   });
@@ -220,7 +220,7 @@ describe("consultant appointments overflow", () => {
     mockSession = {
       id: "u-expert",
       role: "USER",
-      consultantProfileId: "ca-expert",
+      expertProfileId: "ca-expert",
     };
     expect(keys(overflow())).toEqual(
       expect.arrayContaining(["reschedule", "cancel"]),
@@ -259,7 +259,7 @@ describe("OrgActorDetail", () => {
       expertName: "Expert",
       learnerName: "Learner",
       learnerUserId: "u-learner",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       sessionMinutes: 60,
       sessions: [],
     },
@@ -298,7 +298,7 @@ describe("consultee reschedule page", () => {
       participants: [],
       consultation: {
         requestedBy: { id: "ce-learner", userId: "u-learner" },
-        consultationPlan: { consultantProfile: { userId: "u-expert" } },
+        consultationPlan: { expertProfile: { userId: "u-expert" } },
       },
     },
   };

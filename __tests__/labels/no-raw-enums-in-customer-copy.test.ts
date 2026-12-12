@@ -218,7 +218,7 @@ describe("the checkout details", () => {
 });
 
 describe("the one booking status", () => {
-  const KINDS = ["CONSULTATION", "SUBSCRIPTION", "WEBINAR", "CLASS", "TRIAL"];
+  const KINDS = ["CONSULTATION", "MENTORSHIP", "WEBINAR", "CLASS", "TRIAL"];
   const STATUSES = [
     "PENDING",
     "APPROVED_PENDING_PAYMENT",
@@ -232,12 +232,7 @@ describe("the one booking status", () => {
     "EXPIRED",
     "DRAFT",
   ];
-  const VIEWERS: StatusViewer[] = [
-    "CONSULTEE",
-    "CONSULTANT",
-    "ORG_ADMIN",
-    "STAFF",
-  ];
+  const VIEWERS: StatusViewer[] = ["LEARNER", "EXPERT", "ORG_ADMIN", "STAFF"];
   const EVENT_WORDS = ["Draft", "Scheduled", "Completed", "Cancelled"];
 
   it("speaks only the seven words (or a host's event words) and plain reason lines", () => {
@@ -247,8 +242,7 @@ describe("the one booking status", () => {
           for (const source of ["DIRECT_CHECKOUT", "REQUEST_SUBMITTED"]) {
             const s = bookingStatus({ kind, status, source }, viewer);
             const host =
-              viewer === "CONSULTANT" &&
-              (kind === "WEBINAR" || kind === "CLASS");
+              viewer === "EXPERT" && (kind === "WEBINAR" || kind === "CLASS");
             expect([...BOOKING_WORDS, ...(host ? EVENT_WORDS : [])]).toContain(
               s.label,
             );

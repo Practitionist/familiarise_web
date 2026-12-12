@@ -101,7 +101,7 @@ function makeWorkerPrisma(rows: Array<ReturnType<typeof makeDeliveryRow>>) {
 
   return {
     prisma: {
-      outboundWebhookDelivery: {
+      webhookOutbox: {
         findMany: jest.fn().mockResolvedValue(rows),
         updateMany: jest.fn().mockImplementation((args) => {
           if (args.data?.status !== "IN_FLIGHT") {
@@ -243,7 +243,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     });
     const claimCalls: Array<Record<string, unknown>> = [];
     const stub = makeWorkerPrisma([staleRow]);
-    stub.prisma.outboundWebhookDelivery.updateMany.mockImplementation(
+    stub.prisma.webhookOutbox.updateMany.mockImplementation(
       (args: Record<string, unknown>) => {
         const data = args.data as { status?: string };
         if (data?.status === "IN_FLIGHT") {
@@ -281,7 +281,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     });
     expect(stub.deliveryUpdates[0]).toMatchObject({
       where: { id: "del-stale-inflight", status: "IN_FLIGHT" },
-      data: expect.objectContaining({ status: "SUCCESS" }),
+      data: expect.objectContaining({ status: "SENT" }),
     });
   });
 
@@ -359,12 +359,12 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     }
   });
 
-  it("caps dispatch-outbound-webhooks batch limit at 15 in Netlify cron-tick", () => {
+  it("caps drain-webhook-outbox batch limit at 15 in Netlify cron-tick", () => {
     const cronTickSrc = readFileSync(
       path.resolve(process.cwd(), "lib/cron/schedule.ts"),
       "utf8",
     );
-    expect(cronTickSrc).toContain('"dispatch-outbound-webhooks": 15');
+    expect(cronTickSrc).toContain('"drain-webhook-outbox": 15');
   });
 
   it("includes role and previousStatus on DPDP scrubUser member.removed webhook payload", async () => {
@@ -377,26 +377,27 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     const txStub = {
       ...supportScrubModels(),
       user: {
-        findUnique: jest.fn().mockResolvedValue({ consultantProfileId: null }),
+        findUnique: jest.fn().mockResolvedValue({ expertProfileId: null }),
         update: jest.fn().mockResolvedValue({}),
       },
       membership: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       programAssignment: { ...zeroCount(), ...emptyFind() },
       payoutAccount: zeroCount(),
       // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
-      consultantProfile: {
+      expertProfile: {
         ...zeroCount(),
         findFirst: jest.fn().mockResolvedValue(null),
       },
-      consulteeProfile: zeroCount(),
+      learnerProfile: zeroCount(),
       trial: { ...zeroCount(), count: jest.fn().mockResolvedValue(0) },
       consultation: { ...zeroCount(), count: jest.fn().mockResolvedValue(0) },
-      subscription: { count: jest.fn().mockResolvedValue(0) },
+      mentorship: { count: jest.fn().mockResolvedValue(0) },
       appointment: { count: jest.fn().mockResolvedValue(0) },
       collaborator: emptyFind(),
-      erasureRequest: { findFirst: jest.fn().mockResolvedValue(null) },
+      erasureRequest: { updateManyAndReturn: jest.fn().mockResolvedValue([]) },
       session: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       account: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      passkey: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       appointmentWaitlist: {
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
@@ -408,7 +409,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
       webhookEndpoint: {
         findMany: jest.fn().mockResolvedValue([{ id: "ep-1" }]),
       },
-      outboundWebhookDelivery: {
+      webhookOutbox: {
         createMany: jest.fn().mockImplementation((args) => {
           dispatched.push(...args.data);
           return Promise.resolve({ count: args.data.length });

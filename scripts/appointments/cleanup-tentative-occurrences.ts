@@ -39,7 +39,7 @@ function releasableTentativeWhere() {
     isTentative: true,
     deletedAt: null,
     appointment: {
-      payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+      payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
       rescheduleRequests: {
         none: { status: { in: RESCHEDULE_OPEN_STATUSES } },
       },
@@ -52,8 +52,8 @@ function releasableTentativeWhere() {
         },
         {
           OR: [
-            { subscription: null },
-            { subscription: { status: { notIn: [...REVIEWING] } } },
+            { mentorship: null },
+            { mentorship: { status: { notIn: [...REVIEWING] } } },
           ],
         },
         {
@@ -169,7 +169,7 @@ async function cleanupTentativeSlotsUnlocked(
       include: {
         appointment: {
           include: {
-            payment: { select: { id: true, paymentStatus: true } },
+            payments: { select: { id: true, paymentStatus: true } },
             consultation: {
               select: {
                 id: true,
@@ -179,7 +179,7 @@ async function cleanupTentativeSlotsUnlocked(
                 },
               },
             },
-            subscription: {
+            mentorship: {
               select: {
                 id: true,
                 status: true,
@@ -218,7 +218,7 @@ async function cleanupTentativeSlotsUnlocked(
 
       // Get user info
       const consultation = slot.appointment.consultation;
-      const subscription = slot.appointment.subscription;
+      const subscription = slot.appointment.mentorship;
       const user =
         consultation?.requestedBy?.user || subscription?.requestedBy?.user;
       console.log(
@@ -226,7 +226,7 @@ async function cleanupTentativeSlotsUnlocked(
       );
 
       // Log payment status
-      const payments = slot.appointment.payment;
+      const payments = slot.appointment.payments;
       if (payments.length === 0) {
         console.log(`   Payment: None`);
       } else {
