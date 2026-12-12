@@ -592,9 +592,32 @@ Every party release opens a request and records the sessions it released in
 `releasedSessions`; a request that was withdrawn, or whose ending restored the
 booking (`restoredAt` set), moved nothing and costs nothing. A consultee may move
 each session (by ordinal) twice (`MAX_CONSULTEE_RESCHEDULES`; 422
-`MAX_RESCHEDULES_EXCEEDED`); an expert may reschedule a booking twice
-(`MAX_EXPERT_RESCHEDULES`) and the third answers 409 `EXPERT_RESCHEDULE_CAP`. Staff
-are exempt.
+`MAX_RESCHEDULES_EXCEEDED`), and so may the expert (`MAX_EXPERT_RESCHEDULES`,
+`expertCapReached`; the third move of one session answers 409
+`EXPERT_RESCHEDULE_CAP`). Staff are exempt.
+
+The plan's expert drops one upcoming session back to the plan ("I can't make this
+session") with `POST
+/api/appointments/[appointmentId]/occurrences/[occurrenceId]/drop`
+(`dropSessionToPlan` in `lib/booking/session-drop.ts`, body `{ acceptsStrike }`
+parsed by `SessionDropSchema`). It shares the return's read, guards and release
+(the appointment lock, a Serializable transaction, no open reschedule, no active
+dispute), refuses once the session has started, and spends one of two drops
+(`Mentorship.sessionsDroppedByExpert`, CHECK
+`mentorship_sessions_dropped_by_expert_range`) in the write that moves `planEndsAt`
+seven days. A drop less than 24 hours ahead records an `EXPERT_CANCEL` strike, and
+is refused (`SESSION_DROP_STRIKE_UNCONFIRMED`) unless the confirm the expert saw
+named it. Both sides get a bell and an email (`PLAN_SESSION_DROPPED`). No money
+moves; the session is undelivered and dates no tranche.
+
+An expert's confirmed no-show on a plan session (`HOST_ABSENT`, `VOIDED`, confirmed
+by the window-close pass, ops Confirm or ops set-outcome) runs `applyPlanNoShowTx`
+(`lib/booking/plan-no-show.ts`) in the confirming transaction: `planEndsAt` moves
+seven days by compare-and-set, a `CONSULTANT_NO_SHOW` strike is written, and both
+sides get a bell and an email (`PLAN_SESSION_MISSED`). It runs once per session: a
+strike already naming the session makes a later confirmation a no-op. Nothing is
+refunded then; an undelivered session is refunded by the plan-end settlement. An
+operator's later overturn undoes neither, as no door removes a consultation's strike.
 
 A trial is one session, and each side may move it once
 (`MAX_TRIAL_RESCHEDULES_PER_SIDE`, `trialCapReached`), with the same two codes. A

@@ -474,6 +474,14 @@ See `docs/booking/08-cancellation-flow.md` for full details.
 - All future `AppointmentOccurrence` records -> `completionStatus: CANCELLED`
 - Completed sessions remain marked as `COMPLETED`
 
+**One plan session, not the whole plan.** Each side has a door that sends a single placed session back to the plan, and each moves the plan's end (`planEndsAt`) 7 days later, twice per plan at most:
+
+- The learner returns a session 24 hours or more ahead (`returnSessionToPlan`, `lib/booking/session-return.ts`).
+- The expert drops a session before it starts with "I can't make this session" (`dropSessionToPlan`, `lib/booking/session-drop.ts`): no strike with 24 hours' notice or more, a strike inside 24 hours, refused while a reschedule is open.
+- An expert who does not turn up gets the same 7 days and a strike once the no-show is confirmed (`applyPlanNoShowTx`, `lib/booking/plan-no-show.ts`), once per session whichever door confirms it.
+
+Each side may also move each session twice (`lib/booking/reschedule-caps.ts`). Nothing in these three paths refunds at once; a session never retaken is refunded by the plan-end settlement.
+
 ### 8b. Refund Policy
 
 **Current:** Full or partial refund via `Refund` model, processed through original payment gateway.

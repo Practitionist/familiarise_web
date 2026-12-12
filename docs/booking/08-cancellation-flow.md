@@ -798,6 +798,20 @@ Subscriptions are recurring consultation sessions (e.g., "4 sessions per month w
 
 **Design note**: The fact that consultation and subscription cancellations are identical in structure is intentional. Both represent a committed agreement between two parties, so both require the same level of accountability and audit trail.
 
+### An expert who cannot make one plan session
+
+Cancelling a plan ends all of it. For one session the plan's expert uses "I can't make this session" on the session's row in their booking view (`useSubscriptionDropActions` in `components/appointments/detail/SubscriptionDropControls.tsx`), which posts `{ acceptsStrike }` to `POST /api/appointments/[appointmentId]/occurrences/[occurrenceId]/drop` (`dropSessionToPlan` in `lib/booking/session-drop.ts`; rules and copy in `lib/booking/session-drop-rules.ts`, shared by the route and the button).
+
+- The session goes back to the plan: it moves to `CANCELLED` (reason `DROPPED_BY_EXPERT`), the learner's allowance counts it as remaining again, the time is free for another booking and the expert's waiters for it are told. `planEndsAt` moves 7 days later. No money moves, and the session dates no earnings tranche.
+- Two drops per plan, `Mentorship.sessionsDroppedByExpert` held to 0..2 by `mentorship_sessions_dropped_by_expert_range` and spent by compare-and-set in the write that extends the plan, so two concurrent drops cannot both spend the last one (409 `SESSION_DROP_CAP_REACHED`).
+- With 24 hours' notice or more there is no strike. Less than 24 hours ahead the drop records an `EXPERT_CANCEL` strike, and the confirm says so; a drop whose confirm named no strike but would now record one is refused (409 `SESSION_DROP_STRIKE_UNCONFIRMED`). Once the session has started the drop is refused (409 `SESSION_DROP_STARTED`).
+- Refused while a reschedule is open on the plan (409 `SESSION_DROP_RESCHEDULE_OPEN`) and while a payment dispute is active (`DISPUTE_ACTIVE`), as the learner's return is.
+- Both sides get a bell and an email (`PLAN_SESSION_DROPPED`); the learner's is a required notice (`CANCELLED_BY_HOST`) and never mentions the strike.
+
+Example: on a ₹6,000 plan of 4 sessions the expert drops session 2, 30 hours ahead. The plan ends 7 days later, the learner still has 3 sessions to place, and no strike is recorded. Dropping session 3 ten hours ahead also records a strike; a third drop is refused.
+
+An expert who does not turn up is held to account the same way once the no-show is confirmed (`applyPlanNoShowTx` in `lib/booking/plan-no-show.ts`): the voided session stays on the plan, `planEndsAt` moves 7 days, one `CONSULTANT_NO_SHOW` strike is written and both sides are told (`PLAN_SESSION_MISSED`). See [the state machines doc](./18-state-machines.md).
+
 ### Webinar Cancellation (Detailed)
 
 Webinars are one-to-many events (one consultant, many attendees). Their cancellation is simpler because the business model is different.
