@@ -90,14 +90,15 @@ it.each([
   expect([...scores]).toEqual([holderNameScore(pan, bank)]);
 });
 
-it("scores two names of over twelve words each as unpaired unless they are the same", () => {
+it("scores two names of over twelve words each as unpaired unless they hold the same words, in any order", () => {
   const words =
     "Anand Bala Chandra Dev Esha Farid Gita Hari Indu Jaya Kiran Lata Mohan".split(
       " ",
     );
   const long = words.join(" ");
-  expect(holderNameScore(long, [...words].reverse().join(" "))).toBe(0);
   expect(holderNameScore(long, long.toUpperCase())).toBe(100);
+  expect(holderNameScore(long, [...words].reverse().join(" "))).toBe(100);
+  expect(holderNameScore(long, [...words.slice(1), "Nisha"].join(" "))).toBe(0);
 });
 
 describe("a joint name or a bank word the PAN lacks is never verified without a person", () => {

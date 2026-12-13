@@ -188,6 +188,8 @@ function pairedSimilarity(
  */
 function spellSame(left: string[], right: string[]): boolean {
   if (left.join("").length !== right.join("").length) return false;
+  // The same words in any order, at any length.
+  if ([...left].sort().join(" ") === [...right].sort().join(" ")) return true;
   if (Math.max(left.length, right.length) > MAX_PAIRED_WORDS) return false;
   const full = (words: string[]) => (1 << words.length) - 1;
   const seen = new Set<string>();
