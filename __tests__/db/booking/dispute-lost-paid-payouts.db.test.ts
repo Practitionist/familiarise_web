@@ -24,6 +24,7 @@ import {
 import {
   handleDisputeCreated,
   handleDisputeUpdated,
+  handleRefundCreated,
 } from "../../../app/api/webhooks/utils";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
@@ -905,4 +906,33 @@ describe("the refunds guard records what happened and still refuses issuing past
       }),
     ).rejects.toThrow(/payment_refunds_within_amount/);
   });
+});
+
+it("a refund found at the gateway after the bank took the whole sale books nothing and raises one item, however often it is delivered", async () => {
+  const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+  await loseDispute(plan, 600_000);
+  const { paymentIntent } = await prisma.payment.findUniqueOrThrow({
+    where: { id: plan.paymentId },
+    select: { paymentIntent: true },
+  });
+  const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
+  const deliver = () =>
+    handleRefundCreated(
+      gatewayRefundId,
+      paymentIntent,
+      300_000,
+      "INR",
+      "processed",
+      plan.gatewayPaymentId,
+    );
+
+  await deliver();
+  await deliver();
+
+  expect({
+    rows: await prisma.refund.count({ where: { refundId: gatewayRefundId } }),
+    items: await prisma.systemEvent.count({
+      where: { correlationId: `refund-unmatched:${gatewayRefundId}` },
+    }),
+  }).toEqual({ rows: 0, items: 1 });
 });

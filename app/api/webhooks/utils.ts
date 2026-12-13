@@ -23,7 +23,12 @@ import {
   disputeKeepsBookingFrozen,
   DISPUTE_FIGURE_MISMATCH_PREFIX,
 } from "@/lib/payments/dispute-status";
-import { settledLossPaise } from "@/lib/payments/refundable-balance";
+import {
+  disputeReturnedPaise,
+  REFUNDABLE_BALANCE_SELECT,
+  refundableBalancePaise,
+  settledLossPaise,
+} from "@/lib/payments/refundable-balance";
 import { raiseTakenTwice } from "@/lib/payments/dispute-taken-twice";
 import {
   DisputeStatus,
@@ -1285,6 +1290,30 @@ export async function handleRefundCreated(
           console.log(
             `↩️ Ignoring refund.failed for unknown refund ${refundId} (no existing row, no money movement)`,
           );
+          return;
+        }
+
+        // A refund made at the gateway after a loss took the rest returns money twice: one item per refund, nothing booked.
+        const left = await tx.payment.findUniqueOrThrow({
+          where: { id: payment.id },
+          select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
+        });
+        if (
+          amount > refundableBalancePaise(left.amountPaise, left) &&
+          left.disputes.some((d) => disputeReturnedPaise(d) > 0)
+        ) {
+          unmatched = await unrecordedUnmatchedRefund(tx, {
+            gatewayRefundId: refundId,
+            orderId: payment.paymentIntent,
+            paymentId: payment.id,
+            paymentStatus: payment.paymentStatus,
+            gatewayPaymentId: providerPaymentId ?? null,
+            capturedGatewayPaymentId: payment.gatewayPaymentId,
+            amountPaise: amount,
+            severity: "WARN",
+            reason:
+              "the bank already took this payment back on a lost dispute, so the refund returned money twice. Ask Razorpay to reverse the refund or return the chargeback",
+          });
           return;
         }
 
