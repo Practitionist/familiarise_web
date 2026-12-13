@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { Section } from "@/components/dashboard/Section";
@@ -94,18 +94,19 @@ export function EarningsSchedule({
   consultantId,
   isOwnDashboard,
 }: Readonly<{ consultantId: string; isOwnDashboard: boolean }>) {
-  // One instant per mount, so a line cannot flip its date mid-view.
-  const [now] = useState(() => new Date());
-  const { data, isLoading, error, refetch } = useQuery<EarningsScheduleRead>({
-    queryKey: earningsScheduleQueryKey(consultantId),
-    queryFn: async () => {
-      const res = await fetch("/api/consultant/earnings/schedule");
-      if (!res.ok) throw new Error("Failed to fetch the payout schedule");
-      return res.json();
-    },
-    staleTime: 30_000,
-    enabled: isOwnDashboard,
-  });
+  const { data, dataUpdatedAt, isLoading, error, refetch } =
+    useQuery<EarningsScheduleRead>({
+      queryKey: earningsScheduleQueryKey(consultantId),
+      queryFn: async () => {
+        const res = await fetch("/api/consultant/earnings/schedule");
+        if (!res.ok) throw new Error("Failed to fetch the payout schedule");
+        return res.json();
+      },
+      staleTime: 30_000,
+      enabled: isOwnDashboard,
+    });
+  // Each response is dated from when it arrived, and keeps that instant until the next one.
+  const now = useMemo(() => new Date(dataUpdatedAt), [dataUpdatedAt]);
   if (isLoading) return <Skeleton className="h-32 w-full rounded-xl" />;
   if (error && !data) {
     return (
