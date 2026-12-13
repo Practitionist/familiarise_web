@@ -527,19 +527,50 @@ describe("the sessions a seat stores at purchase", () => {
   });
 });
 
-describe("a sold session settled between checkout and capture", () => {
-  /** An ₹8,000 class of 8 sessions, none held, session 5 cancelled by the host. */
+/** How session 5 is missed, and how its make-up window is aged out so the sweep settles it. */
+const SESSION_5_MISSES = {
+  "cancelled by the host": {
+    miss: (cls: Awaited<ReturnType<typeof verifiedClass>>, id: string) =>
+      cancelClassSession(cls.hosted, id, cls.host.userId),
+    lapse: (id: string) =>
+      prisma.appointmentOccurrence.update({
+        where: { id },
+        data: { hostCancelledAt: new Date(Date.now() - 15 * DAY_MS) },
+      }),
+  },
+  "voided on a confirmed host no-show": {
+    // Hand-set: the confirmed verdict a judged session leaves.
+    miss: (_cls: unknown, id: string) =>
+      prisma.appointmentOccurrence.update({
+        where: { id },
+        data: {
+          completionStatus: "VOIDED",
+          voidedAt: new Date(),
+          outcome: "HOST_ABSENT",
+          outcomeConfirmedAt: new Date(),
+        },
+      }),
+    lapse: (id: string) =>
+      prisma.appointmentOccurrence.update({
+        where: { id },
+        data: {
+          voidedAt: new Date(Date.now() - 15 * DAY_MS),
+          outcomeConfirmedAt: new Date(Date.now() - 15 * DAY_MS),
+        },
+      }),
+  },
+};
+
+describe.each(Object.entries(SESSION_5_MISSES))(
+  "a sold session %s, settled between checkout and capture",
+  (_how, { miss, lapse }) => {
+  /** An ₹8,000 class of 8 sessions, none held, session 5 missed and owed. */
   async function classWithSession5Owed() {
     const cls = await verifiedClass(0);
     const session5 = cls.occurrenceIds[4];
-    await cancelClassSession(cls.hosted, session5, cls.host.userId);
+    await miss(cls, session5);
     return { ...cls, session5 };
   }
-  const lapse = (session5: string) =>
-    prisma.appointmentOccurrence.update({
-      where: { id: session5 },
-      data: { hostCancelledAt: new Date(Date.now() - 15 * DAY_MS) },
-    });
 
   it("the sweep settles session 5 before the capture: the capture is refused, the seat released and the ₹8,000 refunded", async () => {
     const cls = await classWithSession5Owed();
@@ -588,4 +619,5 @@ describe("a sold session settled between checkout and capture", () => {
     expect(await refundedPaise(held.order.id)).toBe(UNIT);
     expect(await refundedPaise(other.paymentId)).toBe(UNIT);
   });
-});
+},
+);

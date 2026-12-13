@@ -69,6 +69,7 @@ import {
   classEnrolmentClosesAt,
   classEnrolmentFrom,
 } from "@/lib/booking/class-enrolment";
+import { isLiveSession } from "@/lib/booking/misses";
 import { consulteeHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
 import {
   recordSystemError,
@@ -2288,10 +2289,7 @@ function settledWithoutRun(
   ordinal: number,
 ): boolean {
   const rows = sessions.filter((s) => s.ordinal === ordinal);
-  return (
-    rows.some((s) => !!s.seatsSettledAt) &&
-    !rows.some((s) => !isDeadOccurrence(s))
-  );
+  return rows.some((s) => !!s.seatsSettledAt) && !rows.some(isLiveSession);
 }
 
 /** Whether the event still has a place for this buyer, counting only seats that hold one now. */

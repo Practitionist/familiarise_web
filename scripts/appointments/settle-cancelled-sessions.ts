@@ -81,6 +81,7 @@ import {
 import {
   AWAITING_HUMAN,
   isNegativeMoneyOutcome,
+  LIVE_SESSION_STATUSES,
   SETTLEABLE_VOID_VERDICT,
   UNCONFIRMED_NEGATIVE_VOID,
   voidWindowStartedBefore,
@@ -125,11 +126,6 @@ const JOB_NAME = "settle-cancelled-sessions";
 const runFailures = createRunFailureReporter("bookings");
 const DEFAULT_LIMIT = 10;
 const DAY_MS = 86_400_000;
-const LIVE_SIBLING: OccurrenceCompletionStatus[] = [
-  "SCHEDULED",
-  "COMPLETED",
-  "UNVERIFIED",
-];
 
 type CancelledSession = Prisma.AppointmentOccurrenceGetPayload<{
   select: typeof DUE_SELECT;
@@ -391,7 +387,7 @@ async function settleOne(
       appointmentId: session.appointmentId,
       ordinal: session.ordinal,
       deletedAt: null,
-      completionStatus: { in: LIVE_SIBLING },
+      completionStatus: { in: [...LIVE_SESSION_STATUSES] },
     },
     select: { id: true },
   });

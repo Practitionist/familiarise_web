@@ -34,6 +34,7 @@
  */
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
+import { isLiveSession } from "@/lib/booking/misses";
 import {
   noticeReason,
   refundNoticeKind,
@@ -939,8 +940,6 @@ async function restoredOn(refundId: string): Promise<number> {
   return (parsed.success && parsed.data.restoredPaise) || 0;
 }
 
-const LIVE_SESSION = new Set<string>(["SCHEDULED", "COMPLETED", "UNVERIFIED"]);
-
 /**
  * #1771 owner decision — sessions a live seat may get credit back for: ones
  * it held that the host cancelled, with no live make-up and not yet settled.
@@ -972,7 +971,7 @@ async function missedUnmadeSessions(
         (m) =>
           m.id !== o.id &&
           m.ordinal === o.ordinal &&
-          LIVE_SESSION.has(m.completionStatus),
+          isLiveSession(m),
       ),
   ).length;
 }
