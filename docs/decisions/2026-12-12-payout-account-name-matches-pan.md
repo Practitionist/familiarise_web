@@ -36,6 +36,9 @@ The migration adds columns and CHECKs and changes no row: a backfill is never an
 
 - A PAN change by the expert pauses their payouts until it is verified again, and drops any earlier approval of an account's name.
 - The operator's PAN door no longer compares names; its `overrideNameMismatch` input is ignored, and it answers with the stated name for the back-office screen to show.
+- Every administrator decision is bound to what the administrator saw: the PAN door to an opaque stamp of the PAN record, and the account-name decision to a stamp of the bank's name, the score and the PAN name. A record changed since the page loaded is refused, never attested.
+- An account whose bank answer is still to come waits on one validation (`pendingValidationId`), and only that validation's answer is written, so an older validation's late answer never overrides a newer one.
+- No bank answer and no new account is written for an erased expert; the erasure clears every payout account of the expert by owner.
 
 ## Deprecated & Superseded Approaches
 
