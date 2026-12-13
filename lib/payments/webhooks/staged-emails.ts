@@ -66,6 +66,100 @@ export type StagedOutboxEmail = {
   message: RenderedEmail;
 };
 
+/** The booking with plan, host, organisation name and live occurrences (earliest first) that its notices name. */
+export const APPOINTMENT_FOR_EMAILS_INCLUDE = {
+  organization: { select: { name: true } },
+  occurrences: {
+    where: liveOccurrenceWhere,
+    orderBy: { startsAt: "asc" },
+    select: { startsAt: true, endsAt: true },
+  },
+  consultation: {
+    include: {
+      consultationPlan: {
+        include: {
+          expertProfile: {
+            include: {
+              user: true,
+            },
+          },
+        },
+      },
+    },
+  },
+  mentorship: {
+    include: {
+      mentorshipPlan: {
+        include: {
+          expertProfile: {
+            include: {
+              user: true,
+            },
+          },
+        },
+      },
+    },
+  },
+  webinar: {
+    include: {
+      webinarPlan: {
+        include: {
+          expertProfile: {
+            include: { user: { select: { id: true, name: true } } },
+          },
+          collaborators: {
+            where: {
+              status: "ACCEPTED",
+              tier: "PRESENTER",
+              expertProfile: { deletedAt: null },
+            },
+            select: {
+              expertProfile: {
+                select: { user: { select: { id: true } } },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  class: {
+    include: {
+      classPlan: {
+        include: {
+          expertProfile: {
+            include: { user: { select: { id: true, name: true } } },
+          },
+          collaborators: {
+            where: {
+              status: "ACCEPTED",
+              tier: "PRESENTER",
+              expertProfile: { deletedAt: null },
+            },
+            select: {
+              expertProfile: {
+                select: { user: { select: { id: true } } },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  trial: {
+    select: {
+      id: true,
+      mentorshipPlan: {
+        include: {
+          expertProfile: {
+            include: { user: { select: { id: true, name: true } } },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.AppointmentInclude;
+
 /**
  * Loads the appointment with plan, consultant user, organization name, and
  * live occurrences (earliest first) inside Phase 1 so both staged emails and
@@ -77,98 +171,7 @@ export async function loadAppointmentForEmails(
 ) {
   const appointment = await tx.appointment.findUnique({
     where: { id: appointmentId },
-    include: {
-      organization: { select: { name: true } },
-      occurrences: {
-        where: liveOccurrenceWhere,
-        orderBy: { startsAt: "asc" },
-        select: { startsAt: true, endsAt: true },
-      },
-      consultation: {
-        include: {
-          consultationPlan: {
-            include: {
-              expertProfile: {
-                include: {
-                  user: true,
-                },
-              },
-            },
-          },
-        },
-      },
-      mentorship: {
-        include: {
-          mentorshipPlan: {
-            include: {
-              expertProfile: {
-                include: {
-                  user: true,
-                },
-              },
-            },
-          },
-        },
-      },
-      webinar: {
-        include: {
-          webinarPlan: {
-            include: {
-              expertProfile: {
-                include: { user: { select: { id: true, name: true } } },
-              },
-              collaborators: {
-                where: {
-                  status: "ACCEPTED",
-                  tier: "PRESENTER",
-                  expertProfile: { deletedAt: null },
-                },
-                select: {
-                  expertProfile: {
-                    select: { user: { select: { id: true } } },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-      class: {
-        include: {
-          classPlan: {
-            include: {
-              expertProfile: {
-                include: { user: { select: { id: true, name: true } } },
-              },
-              collaborators: {
-                where: {
-                  status: "ACCEPTED",
-                  tier: "PRESENTER",
-                  expertProfile: { deletedAt: null },
-                },
-                select: {
-                  expertProfile: {
-                    select: { user: { select: { id: true } } },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-      trial: {
-        select: {
-          id: true,
-          mentorshipPlan: {
-            include: {
-              expertProfile: {
-                include: { user: { select: { id: true, name: true } } },
-              },
-            },
-          },
-        },
-      },
-    },
+    include: APPOINTMENT_FOR_EMAILS_INCLUDE,
   });
 
   if (!appointment) {

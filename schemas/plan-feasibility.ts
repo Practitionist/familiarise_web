@@ -10,6 +10,8 @@ export const planFeasibilitySchema = z.object({
   fullyBooked: z.boolean(),
   /** The expert's scheduling zone, which the server cuts the first cycle in. */
   zone: z.string().min(1),
+  /** A renewal's start as checkout will store it; null when not a renewal. */
+  renewalStartsAt: z.string().datetime().nullish(),
 });
 
 export type PlanFeasibility = z.infer<typeof planFeasibilitySchema>;

@@ -3,7 +3,7 @@
 import type { CheckoutInput } from "@/schemas/checkout";
 import type { calculateAmountAndValidate } from "@/lib/payments/checkout/pricing";
 import type { OrgFundingGate } from "@/lib/payments/checkout/org-funding";
-import type { PreparedSeatNotice } from "@/lib/payments/checkout/free-seat-notice";
+import type { PreparedSeatNotice } from "@/lib/payments/checkout/booked-notice";
 import type { LearnerTimeEntry, SlotBatchEntry } from "@/utils/appointmentlock";
 import type { CheckoutDeadline } from "@/lib/payments/checkout/request-deadline";
 
@@ -34,6 +34,6 @@ export interface CheckoutCommitInput {
   isZeroAmountPayment: boolean;
   exhaustedBell: { programAssignmentId: string | null };
   priced: Awaited<ReturnType<typeof calculateAmountAndValidate>>;
-  /** A free event seat's booked notice, rendered before the commit opens; null otherwise. */
+  /** An event seat's booked notice on a rail with no capture, rendered before the commit opens; null otherwise. */
   preparedSeatNotice: PreparedSeatNotice | null;
 }

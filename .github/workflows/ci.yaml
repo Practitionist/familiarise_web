@@ -436,10 +436,17 @@ jobs:
         # Same-repo only: see the note on the `checks` job. The build prerenders against
         # the throwaway database, so every database line in ENV_FILE is dropped and the
         # container's URLs are appended; no repository database secret reaches this job.
+        # The storage URL is appended only when its repository secret is set; dotenv keeps
+        # the last value, so it overrides the stale one inside ENV_FILE.
+        env:
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
         run: |
           echo "${{ secrets.ENV_FILE }}" | base64 -d | grep -Ev '^[[:space:]]*(export[[:space:]]+)?(DATABASE_URL|DIRECT_URL|SHADOW_DATABASE_URL)[[:space:]]*=' > .env
           printf '\nDATABASE_URL="%s"\nDIRECT_URL="%s"\n' \
             postgresql://postgres:postgres@localhost:5432/ci postgresql://postgres:postgres@localhost:5432/ci >> .env
+          if [ -n "$SUPABASE_URL" ]; then
+            printf 'NEXT_PUBLIC_SUPABASE_URL="%s"\n' "$SUPABASE_URL" >> .env
+          fi
 
       - name: Runner resources
         run: nproc && free -m

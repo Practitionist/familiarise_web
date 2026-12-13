@@ -464,6 +464,50 @@ describe("shared plan checkout", () => {
       await screen.findByText((text) => text.startsWith(lines.cycle)),
     ).toBeTruthy();
   });
+
+  it("a renewal shows the renewed plan's end as its start", async () => {
+    const answer = global.fetch as jest.Mock;
+    const routed = answer.getMockImplementation()!;
+    answer.mockImplementation(async (input: RequestInfo | URL) =>
+      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+        ? {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              verdict: "ok",
+              firstWeekPlaceable: 2,
+              sessionsPerWeek: 2,
+              notice: null,
+              fullyBooked: false,
+              zone: "Asia/Kolkata",
+              renewalStartsAt: "2027-01-06T18:30:00.000Z",
+            }),
+          }
+        : routed(input),
+    );
+    renderPage(
+      <SubscriptionCheckoutPage
+        params={params}
+        searchParams={search({ renewsSubscriptionId: "sub-1" })}
+      />,
+    );
+    expect(
+      await screen.findByText("7 Jan 2027 IST", {}, { timeout: 4000 }),
+    ).toBeTruthy();
+    expect(
+      await screen.findByText((text) =>
+        text.startsWith("7 Jan 2027 → 13 Jan 2027 IST"),
+      ),
+    ).toBeTruthy();
+    const urls = answer.mock.calls.map(([input]) => String(input));
+    expect(
+      urls.some(
+        (url) =>
+          url.includes("/feasibility?") &&
+          url.includes("renewsSubscriptionId=sub-1"),
+      ),
+    ).toBe(true);
+  });
   it.each([
     [
       "consultation",

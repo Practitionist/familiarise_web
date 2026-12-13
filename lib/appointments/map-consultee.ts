@@ -37,6 +37,8 @@ import {
   trialHoldFacts,
 } from "./list-status-facts";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
+import { schedulableSessionsOf } from "@/lib/booking/entitlement";
+import { openProposalTarget } from "./consultee-affordances";
 import { trialMeta } from "./trial-labels";
 import {
   toDate,
@@ -156,6 +158,22 @@ function mapConsultation(
   };
 }
 
+/** A subscription the expert approved: its sold sessions are the row's total. */
+const SOLD_SUBSCRIPTION_STATUSES = new Set([
+  "APPROVED",
+  "APPROVED_PENDING_PAYMENT",
+  "COMPLETED",
+]);
+
+/** Sold now, or before an open whole-booking move parked it at PENDING. */
+function wasSold(status: string, moveOrigin: string | null | undefined) {
+  return (
+    SOLD_SUBSCRIPTION_STATUSES.has(status) ||
+    (typeof moveOrigin === "string" &&
+      SOLD_SUBSCRIPTION_STATUSES.has(moveOrigin))
+  );
+}
+
 function mapSubscription(
   s: TSubscriptionWithPlan,
   now: Date,
@@ -191,7 +209,14 @@ function mapSubscription(
     ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
-    group: groupProgress(occurrences, now),
+    // A sold plan counts its entitlement, as on the detail page and the host's count.
+    group: {
+      ...groupProgress(occurrences, now),
+      total:
+        (wasSold(status, openProposalTarget([target])?.proposal.originStatus)
+          ? schedulableSessionsOf(s)
+          : null) ?? liveOccurrences(occurrences).length,
+    },
     meta: null,
     organizationId: target?.organizationId ?? null,
     pendingPaymentUrl: s.pendingPaymentUrl ?? null,
