@@ -4,11 +4,14 @@
  * the first two together. The loss books one receivable per payout, ₹5,000 and
  * ₹1,000, and the same verdict delivered again posts nothing more. A ₹6,000
  * plan of four weekly tranches with the first two paid out loses its unpaid
- * weeks first, newest first, as a refund does: ₹3,000 lost claws nothing back.
- * No payout withheld tax, so the cash each one paid is the share itself.
+ * weeks first, newest first, as a refund does: ₹3,000 lost claws nothing back,
+ * in one loss or in two parts, lost or refunded, in either order.
+ * Unless a case says so, no payout withheld tax, so the cash each one paid is
+ * the share itself.
  */
 import "./harness-discovery";
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
@@ -22,6 +25,7 @@ import {
   handleDisputeUpdated,
 } from "../../../app/api/webhooks/utils";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
+import { applyRefundCascade } from "../../../lib/payments/operations/refund";
 import {
   balancePaise,
   clawback,
@@ -315,5 +319,86 @@ it.each([
     await deliverLost(disputeId, `evt_dbtier_${randomUUID()}`, lostPaise);
 
     expect(await books(plan, disputeId)).toEqual(expected);
+  },
+);
+
+/** A dispute of `paise` opened and lost in full through the webhook handlers. */
+async function loseDispute(plan: SeededPlan, paise: number) {
+  const disputeId = `disp_dbtier_${randomUUID()}`;
+  await deliverOpened(disputeId, plan.gatewayPaymentId, paise);
+  await deliverLost(disputeId, `evt_dbtier_${randomUUID()}`, paise);
+}
+
+/** A gateway refund of `paise` settled and cascaded as the reconcile sweep does. */
+async function refundAtGateway(plan: SeededPlan, paise: number) {
+  const refund = await prisma.refund.create({
+    data: {
+      paymentId: plan.paymentId,
+      amountPaise: BigInt(paise),
+      status: "SUCCEEDED",
+      refundId: `rfnd_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+    },
+    select: { id: true },
+  });
+  await prisma.$transaction(
+    (tx) =>
+      applyRefundCascade(tx, {
+        paymentId: plan.paymentId,
+        refundId: refund.id,
+        amountPaise: paise,
+        reason: "Gateway refund reconciled",
+        initiatedByUserId: null,
+      }),
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+  );
+}
+
+type MoneyBack = { door: "lost" | "refund"; paise: number };
+const takeBack = (plan: SeededPlan, { door, paise }: MoneyBack) =>
+  door === "lost" ? loseDispute(plan, paise) : refundAtGateway(plan, paise);
+
+/** Each tranche in plan order, and what the expert owes back. */
+async function tranchesAndDebt(plan: SeededPlan) {
+  const earnings = await prisma.expertEarnings.findMany({
+    where: { paymentId: plan.paymentId },
+    orderBy: { cycleOrdinal: "asc" },
+    select: { status: true, refundedSharePaise: true },
+  });
+  return {
+    earnings: earnings.map((e) => ({
+      status: e.status,
+      reversedPaise: Number(e.refundedSharePaise),
+    })),
+    owedByExpertPaise: await balancePaise(
+      "EXPERT_RECEIVABLE",
+      plan.expertProfileId,
+    ),
+  };
+}
+
+const lost = (paise: number): MoneyBack => ({ door: "lost", paise });
+const refunded = (paise: number): MoneyBack => ({ door: "refund", paise });
+
+it.each<[string, MoneyBack[]]>([
+  ["₹900 lost, then ₹2,100 lost", [lost(90_000), lost(210_000)]],
+  ["₹2,100 lost, then ₹900 lost", [lost(210_000), lost(90_000)]],
+  ["₹2,100 refunded, then ₹900 lost", [refunded(210_000), lost(90_000)]],
+  ["₹2,100 lost, then ₹900 refunded", [lost(210_000), refunded(90_000)]],
+])(
+  "₹3,000 back from the ₹6,000 plan in two parts reverses the two unpaid weeks whatever the order: %s",
+  async (_case, parts) => {
+    const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+    for (const part of parts) await takeBack(plan, part);
+
+    expect(await tranchesAndDebt(plan)).toEqual({
+      earnings: [
+        { status: "PAID", reversedPaise: 0 },
+        { status: "PAID", reversedPaise: 0 },
+        { status: "REFUNDED", reversedPaise: 120_000 },
+        { status: "REFUNDED", reversedPaise: 120_000 },
+      ],
+      owedByExpertPaise: 0,
+    });
   },
 );

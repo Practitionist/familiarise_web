@@ -2121,9 +2121,9 @@ export async function settleWonDispute(
  * LOST / CHARGE_REFUNDED: settle on the lost amount, never above the disputed
  * amount, reversing that fraction of `payment.amountPaise` from every share on
  * integers, then release this dispute's hold, so a partial loss leaves the rest
- * payable. A plan's tranches bear the same total in the refund order
- * (`allocateCycleClawback`): undelivered first, paid last. A share goes
- * REFUNDED only once its whole amount is reversed.
+ * payable. A plan's tranches bear that fraction of their sold total in the
+ * refund order (`allocateCycleClawback`): undelivered first, paid last. A share
+ * goes REFUNDED only once its whole amount is reversed.
  * Callers run it once, on the CAS that moves the dispute to its verdict.
  */
 export async function settleLostDispute(
@@ -2158,11 +2158,9 @@ export async function settleLostDispute(
         )
       : sharePaise;
 
-  const lostConsultantEarnings = await tx.expertEarnings.findMany({
-    where: {
-      paymentId: dispute.paymentId,
-      status: { in: LOST_REVERSIBLE },
-    },
+  // Every share of the payment: a plan's tranche shares as sold size its loss, reversed ones included.
+  const consultantEarnings = await tx.expertEarnings.findMany({
+    where: { paymentId: dispute.paymentId },
     select: {
       id: true,
       expertSharePaise: true,
@@ -2183,6 +2181,9 @@ export async function settleLostDispute(
       },
     },
   });
+  const lostConsultantEarnings = consultantEarnings.filter((e) =>
+    LOST_REVERSIBLE.includes(e.status),
+  );
   let consultantManualRecoveryPaise = 0; // NET auto-booked (what we can actually collect)
   let consultantGrossReversedPaise = 0; // GROSS share reversed (earnings, not cash)
   let consultantManualRecoveryCount = 0;
@@ -2193,19 +2194,19 @@ export async function settleLostDispute(
     { expertProfileId: string; amountPaise: number }
   >();
   const consultantClawbackKeys: string[] = [];
-  // The per-row proportion, capped at what each row still holds, is the total a plan's tranches bear.
-  const cappedLostShareOf = (e: (typeof lostConsultantEarnings)[number]) =>
-    Math.min(
-      lostShareOf(e.expertSharePaise),
-      Math.max(0, e.expertSharePaise - e.refundedSharePaise),
-    );
-  const trancheRows = lostConsultantEarnings.filter(
-    (e) => typeof e.cycleOrdinal === "number",
-  );
+  // A plan's tranches bear the loss's share of their sold total, unpaid first, so the order of losses never changes the sum.
   const trancheAbsorb = new Map(
     allocateCycleClawback(
-      trancheRows,
-      trancheRows.reduce((total, e) => total + cappedLostShareOf(e), 0),
+      lostConsultantEarnings.filter((e) => typeof e.cycleOrdinal === "number"),
+      lostShareOf(
+        consultantEarnings.reduce(
+          (total, e) =>
+            typeof e.cycleOrdinal === "number"
+              ? total + e.expertSharePaise
+              : total,
+          0,
+        ),
+      ),
     ).map((a) => [a.id, a.absorbPaise] as const),
   );
   for (const earning of lostConsultantEarnings) {
