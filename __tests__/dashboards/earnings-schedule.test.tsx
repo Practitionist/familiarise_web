@@ -171,7 +171,8 @@ describe("deriveEarningsSchedule", () => {
     );
     expect(alone.expectedPayoutOn).toBeNull();
 
-    // ₹200 already available and ₹100 out of hold before the same batch: ₹300.
+    // Tue 12 Jan, after that week's window: ₹200 available and ₹100 out of hold
+    // before the Mon 18 Jan window, so that batch sees ₹300.
     const lines = derive(
       [
         row({ appointmentId: "a1", status: "READY", sharePaise: 20_000 }),
@@ -182,7 +183,7 @@ describe("deriveEarningsSchedule", () => {
           sharePaise: 10_000,
         }),
       ],
-      now,
+      "2027-01-12T10:00:00Z",
     ).groups.flatMap((g) => g.lines);
     expect(lines.map((l) => l.line)).toEqual(
       expect.arrayContaining([
