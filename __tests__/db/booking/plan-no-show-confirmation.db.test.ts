@@ -2,15 +2,16 @@
  * An expert's no-show on a plan session through every door that confirms it, on
  * real Postgres: a ₹6,000 plan of 4 sessions whose expert missed session 4 gets
  * one strike, a plan end 7 days later and one notice to each side, whichever
- * door confirms first, and every door run again changes nothing. A miss confirmed
- * after the plan's end reopens it until 7 days after the confirmation, and the
- * plan-end settlement waits for it; a cancelled plan, or one whose money went
- * back, is not reopened, and its notices say so. Both notices are required, so
- * a recipient's switches cannot stop them, and the window-close pass reports
- * their render failures once per run. Set outcome still records the
- * absence on a session a closed plan left for ops, moving none of its money. An
- * operator's later overturn keeps the strike and the days, as the consultation
- * path keeps its strike.
+ * door confirms first (the window-close pass also on the learner's agreeing
+ * report, before the window closes), and every door run again changes nothing.
+ * A miss confirmed after the plan's end reopens it until 7 days after the
+ * confirmation, and the plan-end settlement waits for it; a cancelled plan, or
+ * one whose money went back, is not reopened, and its notices say so. Both
+ * notices are required, so a recipient's switches cannot stop them, and the
+ * window-close pass reports their render failures once per run. Set outcome
+ * still records the absence on a session a closed plan left for ops, moving
+ * none of its money. An operator's later overturn keeps the strike and the
+ * days, as the consultation path keeps its strike.
  */
 jest.mock("../../../lib/novu", () =>
   jest.requireActual("../../fixtures/noop-module").noopModule(),
@@ -57,7 +58,12 @@ import {
   overturnSessionOutcome,
 } from "../../../lib/backoffice/session-outcomes";
 import { HOUR_MS, seedConsultee } from "./harness";
-import { confirmedAt, settledRoomWithStay } from "./harness-verdicts";
+import {
+  confirmedAt,
+  fileReport,
+  openHostVoid,
+  settledRoomWithStay,
+} from "./harness-verdicts";
 import {
   planAfter,
   seedLivePlan,
@@ -211,6 +217,36 @@ it("a window-close pass whose notice emails fail to render reports them once for
       second.plan.appointmentId,
     ]),
   );
+});
+
+it("the learner's agreeing report confirms the miss before the window closes: one strike, 7 days, both told once", async () => {
+  const plan = await seedLivePlan([24 * 21, 24 * 14, 24 * 7, 6].map(hoursAgo));
+  const missed = plan.occurrenceIds[3];
+  await prisma.appointmentOccurrence.updateMany({
+    where: { id: { in: plan.occurrenceIds.slice(0, 3) } },
+    data: { completionStatus: "COMPLETED", outcome: "HELD" },
+  });
+  // Recorded three hours ago, its window open: the learner waited the hour, then reported the expert absent.
+  await openHostVoid(missed, plan.learner.userId);
+  await fileReport(
+    plan.learner.userId,
+    { appointmentId: plan.appointmentId, occurrenceId: missed },
+    "provider_no_show",
+    new Date(Date.now() - HOUR_MS),
+  );
+  const once = {
+    extendedDays: 7,
+    dropped: 0,
+    strikes: ["CONSULTANT_NO_SHOW"],
+    ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
+  };
+
+  await DOORS["the window-close pass"](plan, missed);
+
+  expect(await confirmedAt(missed)).not.toBeNull();
+  expect(await planAfter(plan)).toEqual(once);
+  for (const again of Object.values(DOORS)) await again(plan, missed);
+  expect(await planAfter(plan)).toEqual(once);
 });
 
 it("an operator's later overturn to held leaves the strike and the 7 days, as the consultation path leaves its strike", async () => {

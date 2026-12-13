@@ -2,8 +2,9 @@
  * "I can't make this session" through the drop route on real Postgres: a drop
  * frees the time, moves the plan's end 7 days and tells both sides once; inside
  * 24 hours, on the clock reading the release lands on, it records a strike. A
- * third drop, a drop while a reschedule is open and the loser of two concurrent
- * drops at the cap are refused.
+ * third drop, a drop while a reschedule or a payment dispute is open or on a
+ * plan no longer active, and the loser of two concurrent drops at the cap are
+ * refused.
  */
 import "./harness-cancel-route";
 
@@ -26,6 +27,7 @@ jest.mock("../../../lib/booking/session-return", () => {
   return { ...actual, dbNow: jest.fn(actual.dbNow) };
 });
 
+import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { POST as dropRoute } from "../../../app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/drop/route";
@@ -167,6 +169,56 @@ it("refuses a third drop with the cap's reason, and while a reschedule is open",
   });
   expect(await planAfter(open)).toMatchObject({ extendedDays: 0, dropped: 0 });
 });
+
+it.each([
+  [
+    "while a payment dispute is open",
+    "DISPUTE_ACTIVE",
+    (plan: LivePlan) =>
+      prisma.dispute.create({
+        data: {
+          paymentId: plan.paymentId,
+          amountPaise: BigInt(600_000),
+          reason: "fraudulent",
+          status: "NEEDS_RESPONSE",
+          disputeId: `disp_dbtier_${randomUUID()}`,
+          paymentGateway: "RAZORPAY",
+        },
+      }),
+  ],
+  [
+    "on a plan that is no longer active",
+    "SESSION_NOT_DROPPABLE",
+    (plan: LivePlan) =>
+      prisma.mentorship.update({
+        where: { id: plan.mentorshipId },
+        data: { status: "CANCELLED", cancelledAt: new Date() },
+      }),
+  ],
+] as const)(
+  "refuses a drop %s and moves nothing",
+  async (_label, code, settle) => {
+    const plan = await seedLivePlan([hoursAhead(30)]);
+    await settle(plan);
+
+    const res = await drop(plan, plan.occurrenceIds[0]);
+
+    expect(res).toMatchObject({ status: 409, body: { code } });
+    expect(await planAfter(plan)).toEqual({
+      extendedDays: 0,
+      dropped: 0,
+      strikes: [],
+      bellRecipients: [],
+      emails: [],
+    });
+    expect(
+      await prisma.appointmentOccurrence.findUniqueOrThrow({
+        where: { id: plan.occurrenceIds[0] },
+        select: { completionStatus: true },
+      }),
+    ).toEqual({ completionStatus: "SCHEDULED" });
+  },
+);
 
 it("lets only one of two concurrent drops spend the last one left", async () => {
   const plan = await seedLivePlan([30, 60].map(hoursAhead));
