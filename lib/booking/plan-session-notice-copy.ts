@@ -58,9 +58,10 @@ export type MissedPlan =
 
 type Lines = Record<NoticeSide, string>;
 
+// Staged before the refund is attempted, so both sides are promised it, never told it is made.
 const LATE_REFUND: Lines = {
   learner: "Your plan has ended, so we'll refund this session instead.",
-  host: "The plan has ended, so the learner is refunded for this session.",
+  host: "The plan has ended, so we'll refund the learner for this session.",
 };
 
 const REFUNDED: Record<"cancelled" | "ended", Lines> = {
