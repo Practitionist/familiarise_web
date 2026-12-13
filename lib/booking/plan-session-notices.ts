@@ -105,6 +105,20 @@ export async function stagePlanSessionNotices(
   };
 }
 
+/** A sweep's failure goes to its run reporter (one event per run); a request's is reported once. */
+export function reportPlanSessionFailure(
+  failures: RunFailureReporter | undefined,
+  op: string,
+  error: unknown,
+  context: Record<string, unknown>,
+): void {
+  if (failures) {
+    failures.add(op, error, context);
+    return;
+  }
+  reportSentryError(error, { subsystem: "bookings", op, extra: context });
+}
+
 /**
  * Attempts the staged notices once their transaction committed; the outbox relays deliver a miss.
  * Render failures go to a sweep's run reporter (one event per run), else one report for the request.
@@ -116,22 +130,14 @@ export async function flushPlanSessionNotices(
 ): Promise<void> {
   if (!staged) return;
   if (staged.renderFailures > 0) {
-    const error = new Error(
-      `${staged.emailType} did not render for ${staged.renderFailures} recipient(s)`,
+    reportPlanSessionFailure(
+      failures,
+      `${op}.notice-render`,
+      new Error(
+        `${staged.emailType} did not render for ${staged.renderFailures} recipient(s)`,
+      ),
+      { appointmentId: staged.appointmentId, count: staged.renderFailures },
     );
-    const context = {
-      appointmentId: staged.appointmentId,
-      count: staged.renderFailures,
-    };
-    if (failures) {
-      failures.add(`${op}.notice-render`, error, context);
-    } else {
-      reportSentryError(error, {
-        subsystem: "email",
-        op: `${op}.notice-render`,
-        extra: context,
-      });
-    }
   }
   await flushNotificationsAfter(
     {

@@ -44,33 +44,56 @@ export function droppedNoticeCopy(
   };
 }
 
-/** What the confirmation did to the plan: reopened it until a new end, or left it closed and why. */
+/**
+ * What the confirmation did to the plan and the session's money: reopened the
+ * plan until a new end; refunded the session now, because the plan closed
+ * counting it as held; left it refunded by the cancel or plan end that closed
+ * the plan; or left it to plan end, less what already went back.
+ */
 export type MissedPlan =
-  | { reopened: true; newEndWhen: string }
-  | { reopened: false; because: "ended" | "returned" };
+  | { state: "reopened"; newEndWhen: string }
+  | { state: "late-refund" }
+  | { state: "refunded"; at: "cancelled" | "ended" }
+  | { state: "returned" };
 
-const CLOSED: Record<
-  "ended" | "returned",
-  Record<"learner" | "host", string>
-> = {
-  ended: {
-    learner:
-      "Your plan has already ended, so the session can't be booked again.",
-    host: "The plan has already ended, so it is not extended.",
+type Lines = Record<NoticeSide, string>;
+
+const LATE_REFUND: Lines = {
+  learner: "Your plan has ended, so we'll refund this session instead.",
+  host: "The plan has ended, so the learner is refunded for this session.",
+};
+
+const REFUNDED: Record<"cancelled" | "ended", Lines> = {
+  cancelled: {
+    learner: "This session was refunded when your plan was cancelled.",
+    host: "The plan was cancelled, and the learner was refunded for this session then.",
   },
-  returned: {
-    learner:
-      "Some or all of your plan's payment has already been returned, or is being returned, so your plan is not extended.",
-    host: "Some or all of the plan's payment has already been returned, or is being returned, so the plan is not extended.",
+  ended: {
+    learner: "This session was refunded when your plan ended.",
+    host: "The plan has ended, and the learner was refunded for this session then.",
   },
 };
 
+const RETURNED: Lines = {
+  learner:
+    "Your plan isn't extended. Any part of this session's price that hasn't already been returned is refunded when your plan is settled.",
+  host: "The plan isn't extended, and the learner is refunded for this session when the plan is settled, less anything already returned.",
+};
+
 /** The plan's line of the confirmation: the session is back on it only when it reopened. */
-function missedPlanLine(learner: boolean, plan: MissedPlan): string {
-  if (!plan.reopened) return CLOSED[plan.because][learner ? "learner" : "host"];
-  return learner
-    ? `The session went back to your plan, and your plan now runs until ${plan.newEndWhen} so it can still be held.`
-    : `The session went back to the learner's plan, and the plan now runs until ${plan.newEndWhen}.`;
+function missedPlanLine(side: NoticeSide, plan: MissedPlan): string {
+  switch (plan.state) {
+    case "reopened":
+      return side === "learner"
+        ? `The session went back to your plan, and your plan now runs until ${plan.newEndWhen} so it can still be held.`
+        : `The session went back to the learner's plan, and the plan now runs until ${plan.newEndWhen}.`;
+    case "late-refund":
+      return LATE_REFUND[side];
+    case "refunded":
+      return REFUNDED[plan.at][side];
+    case "returned":
+      return RETURNED[side];
+  }
 }
 
 /** An expert no-show on a plan session, once its verdict is confirmed. */
@@ -80,15 +103,16 @@ export function missedNoticeCopy(
   const learner = input.side === "learner";
   let subject = "Your missed session is confirmed";
   if (learner) {
-    subject = input.plan.reopened
-      ? "Your missed session is back on your plan"
-      : "Your expert's missed session is confirmed";
+    subject =
+      input.plan.state === "reopened"
+        ? "Your missed session is back on your plan"
+        : "Your expert's missed session is confirmed";
   }
   return {
     subject,
     lines: [
       `It is confirmed that ${learner ? "the expert" : "you"} didn't join your ${input.sessionWhen} session of ${input.planTitle}.`,
-      missedPlanLine(learner, input.plan),
+      missedPlanLine(input.side, input.plan),
       ...(learner ? [] : [`The miss is added to ${RECORD}.`]),
     ],
     actionLabel: ACTION,

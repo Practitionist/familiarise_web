@@ -78,13 +78,11 @@ import {
 import { recordExpertStrike } from "@/lib/booking/expert-reliability";
 import {
   applyPlanNoShowTx,
+  finishPlanNoShow,
   PlanNoShowDuringOutageError,
   PlanNoShowMovedError,
+  type PlanNoShowApplied,
 } from "@/lib/booking/plan-no-show";
-import {
-  flushPlanSessionNotices,
-  type StagedPlanSessionNotices,
-} from "@/lib/booking/plan-session-notices";
 import { readOverlappingOutages } from "@/lib/booking/outage-windows";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
@@ -443,9 +441,10 @@ async function applyPlanNoShow(
   tx: Tx,
   occurrenceId: string,
   now: Date,
-): Promise<StagedPlanSessionNotices | null> {
+  heldAtClose = false,
+): Promise<PlanNoShowApplied | null> {
   try {
-    return await applyPlanNoShowTx(tx, { occurrenceId, now });
+    return await applyPlanNoShowTx(tx, { occurrenceId, now, heldAtClose });
   } catch (error) {
     if (error instanceof PlanNoShowDuringOutageError) throw duringOutage();
     if (error instanceof PlanNoShowMovedError) throw sessionMoved();
@@ -735,8 +734,9 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   if (occ.completionStatus === "VOIDED" && to !== "VOIDED") {
     await assertUnvoidable(tx, occ);
   }
-  // A plan that has ended or been cancelled has settled its money. Only an expert absence is still
-  // recorded on it, as a void written settled, so no sweep refunds it and the plan stays closed.
+  // A plan that has ended or been cancelled has settled its money, counting this session as held.
+  // Only an expert absence is still recorded on it: the void is written settled, and its own
+  // refund (`applyPlanNoShowTx`) pays the session once, so no settlement sweep pays it again.
   const plan = occ.appointment.mentorship;
   const closedPlanVoid =
     to === "VOIDED" &&
@@ -757,9 +757,9 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   // and a session read as already confirmed expert absent carries no strike to write.
   if (strike) await recordExpertStrike(tx, strike);
   // A plan's expert absence, now confirmed by the operator, extends the plan and strikes once.
-  const planNotices =
+  const planNoShow =
     to === "VOIDED" && args.outcome === "HOST_ABSENT" && plan
-      ? await applyPlanNoShow(tx, occ.id, now)
+      ? await applyPlanNoShow(tx, occ.id, now, closedPlanVoid)
       : null;
   const driveRefund = refund
     ? await oweSessionRefund(tx, occ, refund, now)
@@ -770,10 +770,10 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
     after: { completionStatus: to, outcome: args.outcome },
     // The class void's, the cancelled make-up's and the review's notices and the owed refund's drive, once the caller's transaction commits.
     afterCommit:
-      voided || makeUp?.bells.length || driveRefund || reviewed || planNotices
+      voided || makeUp?.bells.length || driveRefund || reviewed || planNoShow
         ? async () => {
             if (voided) await flushClassVoidNotices(voided);
-            await flushPlanSessionNotices(planNotices, "plan-no-show");
+            await finishPlanNoShow(planNoShow, "plan-no-show");
             if (makeUp?.bells.length) {
               await flushNotificationsAfter(
                 { bells: makeUp.bells },
@@ -921,17 +921,17 @@ export async function confirmSessionOutcome(
         })
       : null;
   // A plan's confirmed expert absence extends the plan and strikes once.
-  const planNotices =
+  const planNoShow =
     isVoid && stamped.appointment.mentorshipId
       ? await applyPlanNoShow(tx, args.occurrenceId, now)
       : null;
   return {
     before: { outcome, outcomeConfirmedAt: null },
     after: { outcome, outcomeConfirmedAt: now.toISOString() },
-    ...((voided || planNotices) && {
+    ...((voided || planNoShow) && {
       afterCommit: async () => {
         await flushClassVoidNotices(voided);
-        await flushPlanSessionNotices(planNotices, "plan-no-show");
+        await finishPlanNoShow(planNoShow, "plan-no-show");
       },
     }),
   };

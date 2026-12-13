@@ -93,11 +93,12 @@ import {
   toOutageWindows,
 } from "./outage-windows";
 import { confirmConsultantNoShow } from "./consultant-no-show";
-import { applyPlanNoShowTx, PlanNoShowDuringOutageError } from "./plan-no-show";
 import {
-  flushPlanSessionNotices,
-  type StagedPlanSessionNotices,
-} from "./plan-session-notices";
+  applyPlanNoShowTx,
+  finishPlanNoShow,
+  PlanNoShowDuringOutageError,
+  type PlanNoShowApplied,
+} from "./plan-no-show";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
@@ -1246,7 +1247,7 @@ async function confirmPlanNoShow(
   now: Date,
   failures: RunFailureReporter,
 ): Promise<"confirmed" | "skipped" | "outage"> {
-  let staged: { notices: StagedPlanSessionNotices | null } | null;
+  let staged: { applied: PlanNoShowApplied | null } | null;
   try {
     staged = await prisma.$transaction(async (tx) => {
       const { count } = await tx.appointmentOccurrence.updateMany({
@@ -1255,7 +1256,7 @@ async function confirmPlanNoShow(
       });
       if (count === 0) return null;
       return {
-        notices: await applyPlanNoShowTx(tx, { occurrenceId: row.id, now }),
+        applied: await applyPlanNoShowTx(tx, { occurrenceId: row.id, now }),
       };
     });
   } catch (error) {
@@ -1263,7 +1264,7 @@ async function confirmPlanNoShow(
     throw error;
   }
   if (!staged) return "skipped";
-  await flushPlanSessionNotices(staged.notices, "plan-no-show", failures);
+  await finishPlanNoShow(staged.applied, "plan-no-show", failures);
   return "confirmed";
 }
 

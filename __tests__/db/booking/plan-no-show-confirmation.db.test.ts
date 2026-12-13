@@ -8,10 +8,10 @@
  * confirmation, and the plan-end settlement waits for it; a cancelled plan, or
  * one whose money went back, is not reopened, and its notices say so. Both
  * notices are required, so a recipient's switches cannot stop them, and the
- * window-close pass reports their render failures once per run. Set outcome
- * still records the absence on a session a closed plan left for ops, moving
- * none of its money. An operator's later overturn keeps the strike and the
- * days, as the consultation path keeps its strike.
+ * window-close pass reports their render failures once per run. An
+ * operator's later overturn keeps the strike and the days, as the consultation
+ * path keeps its strike. A late ruling on a closed plan is
+ * `plan-no-show-late-refund.db.test.ts`.
  */
 jest.mock("../../../lib/novu", () =>
   jest.requireActual("../../fixtures/noop-module").noopModule(),
@@ -346,11 +346,15 @@ const loseDispute = (plan: LivePlan) =>
   });
 
 describe.each([
-  ["a cancelled plan", cancelPlan, /already ended/],
+  [
+    "a plan a ban cancelled after the miss",
+    cancelPlan,
+    /refunded when your plan was cancelled|was cancelled, and the learner was refunded/,
+  ],
   [
     "a plan whose payment dispute was lost",
     loseDispute,
-    /already been returned/,
+    /already been returned|less anything already returned/,
   ],
 ] as const)("%s", (_label, settle, why) => {
   it.each(Object.keys(DOORS))(
@@ -372,95 +376,6 @@ describe.each([
         expect(bells.get(userId)).toMatch(why);
         expect(bells.get(userId)).not.toMatch(/back on your plan|went back to/);
       }
-    },
-  );
-});
-
-describe("Set outcome on a session a closed plan left parked for ops", () => {
-  /** Sessions 1 to 3 held; the expert missed session 4, which waits UNVERIFIED for ops after the plan closed around it. */
-  async function seedClosedWithParkedFourth(status: "CANCELLED" | "COMPLETED") {
-    const plan = await seedLivePlan(
-      [24 * 21, 24 * 14, 24 * 7, 52].map(hoursAgo),
-    );
-    const parked = plan.occurrenceIds[3];
-    await prisma.appointmentOccurrence.updateMany({
-      where: { id: { in: plan.occurrenceIds.slice(0, 3) } },
-      data: { completionStatus: "COMPLETED", outcome: "HELD" },
-    });
-    // A cancel leaves an UNVERIFIED session as it is: its quote counted it delivered.
-    await prisma.appointmentOccurrence.update({
-      where: { id: parked },
-      data: {
-        completionStatus: "UNVERIFIED",
-        outcome: "INCONCLUSIVE",
-        outcomeAt: hoursAgo(49),
-      },
-    });
-    await prisma.mentorship.update({
-      where: { id: plan.mentorshipId },
-      data: {
-        status,
-        ...(status === "CANCELLED" ? { cancelledAt: hoursAgo(24) } : {}),
-      },
-    });
-    return { plan, parked };
-  }
-
-  const refundsOf = (plan: LivePlan) =>
-    refundDoor.refundBookingPayment.mock.calls.filter(
-      ([args]) => (args as { paymentId?: string }).paymentId === plan.paymentId,
-    ).length;
-
-  it.each(["CANCELLED", "COMPLETED"] as const)(
-    "on a %s plan records the absence: one strike, both told, the plan stays closed and no sweep moves its money",
-    async (status) => {
-      const { plan, parked } = await seedClosedWithParkedFourth(status);
-      const before = await planOf(plan);
-
-      await DOORS["ops set-outcome"](plan, parked);
-
-      expect(
-        await prisma.appointmentOccurrence.findUniqueOrThrow({
-          where: { id: parked },
-          select: {
-            completionStatus: true,
-            outcome: true,
-            outcomeConfirmedAt: true,
-            seatsSettledAt: true,
-          },
-        }),
-      ).toEqual({
-        completionStatus: "VOIDED",
-        outcome: "HOST_ABSENT",
-        outcomeConfirmedAt: expect.any(Date),
-        seatsSettledAt: expect.any(Date),
-      });
-      expect(await planOf(plan)).toEqual(before);
-      expect(await planAfter(plan)).toEqual({
-        extendedDays: 0,
-        dropped: 0,
-        strikes: ["CONSULTANT_NO_SHOW"],
-        ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
-      });
-      expect((await bellsFor(plan)).get(plan.learner.userId)).toMatch(
-        /already ended/,
-      );
-
-      // The plan's settlement already counted the session: no sweep refunds it now.
-      const refunded = refundsOf(plan);
-      await settleCancelledSessions();
-      expect(refundsOf(plan)).toBe(refunded);
-      expect(
-        await prisma.payment.findUniqueOrThrow({
-          where: { id: plan.paymentId },
-          select: { refundOwedKey: true },
-        }),
-      ).toEqual({ refundOwedKey: null });
-      // Every door again changes nothing.
-      for (const again of Object.values(DOORS)) await again(plan, parked);
-      expect(await planAfter(plan)).toMatchObject({
-        strikes: ["CONSULTANT_NO_SHOW"],
-      });
     },
   );
 });

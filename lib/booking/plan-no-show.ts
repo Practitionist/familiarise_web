@@ -3,23 +3,36 @@
  * transaction of the door that confirmed it: the void keeps the session on the
  * plan, a live plan reopens until 7 days after the later of its end and the
  * confirmation (`plan-no-show-rules.ts`), a strike is recorded and both sides
- * are told. No money moves: a session never retaken is refunded at plan end.
+ * are told. A live plan moves no money: a session never retaken is refunded at
+ * plan end. A plan that closed counting the session as held refunds it now.
  */
 import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
+import {
+  driveRefundOwed,
+  type RefundOwedMarker,
+} from "@/lib/payments/operations/refund-owed";
+import type { RunFailureReporter } from "@/lib/observability/run-failures";
 import { recordExpertStrike } from "./expert-reliability";
 import { readOverlappingOutages } from "./outage-windows";
-import { missedNoticeCopy } from "./plan-session-notice-copy";
 import {
+  oweLateNoShowRefundTx,
+  type LateNoShowRefund,
+} from "./plan-late-no-show-refund";
+import { missedNoticeCopy, type MissedPlan } from "./plan-session-notice-copy";
+import {
+  flushPlanSessionNotices,
+  reportPlanSessionFailure,
   stagePlanSessionNotices,
   type StagedPlanSessionNotices,
 } from "./plan-session-notices";
-import { subscriptionPlanEnd } from "./entitlement";
+import { sessionsTotalOf, subscriptionPlanEnd } from "./entitlement";
 import {
   PLAN_MONEY_SELECT,
   planNoShowEffect,
   reopenedPlanEnd,
+  type PlanNoShowEffect,
 } from "./plan-no-show-rules";
 
 /** A declared incident or maintenance window overlaps the session: the miss is not the expert's. */
@@ -58,12 +71,14 @@ const PLAN_NO_SHOW_SELECT = {
           id: true,
           status: true,
           planEndsAt: true,
+          sessionsTotal: true,
           schedulingPeriodStartsAt: true,
           schedulingTimezone: true,
           requestedBy: { select: { userId: true } },
           mentorshipPlan: {
             select: {
               title: true,
+              totalSessions: true,
               durationInMonths: true,
               expertProfileId: true,
               expertProfile: { select: { userId: true } },
@@ -76,15 +91,44 @@ const PLAN_NO_SHOW_SELECT = {
 } satisfies Prisma.AppointmentOccurrenceSelect;
 
 /**
+ * What a confirmation that did not reopen the plan says about the session's money: refunded now
+ * when the plan closed counting it as held (or whatever is left of it, when nothing is), else
+ * refunded by the cancel or plan end that closed it, or at plan end less what already went back.
+ */
+function closedPlanState(
+  status: string,
+  effect: PlanNoShowEffect,
+  late: LateNoShowRefund | null,
+): Exclude<MissedPlan, { state: "reopened" }> {
+  if (late) return { state: late.owedPaise > 0 ? "late-refund" : "returned" };
+  if (effect === "returned") return { state: "returned" };
+  return {
+    state: "refunded",
+    at: status === "COMPLETED" ? "ended" : "cancelled",
+  };
+}
+
+/** What one confirmation committed: the notices to attempt and the refunds to drive after it. */
+export interface PlanNoShowApplied {
+  notices: StagedPlanSessionNotices;
+  refunds: RefundOwedMarker[];
+}
+
+/**
  * Applies the no-show's effects once its confirmation has been written in this
  * transaction. Null, and nothing written, for any session that is not a plan's
  * confirmed expert-absent void, or whose no-show an earlier confirmation applied.
  */
 export async function applyPlanNoShowTx(
   tx: Tx,
-  /** `now` is the confirmation's time, from the confirming door. */
-  args: { occurrenceId: string; now: Date },
-): Promise<StagedPlanSessionNotices | null> {
+  args: {
+    occurrenceId: string;
+    /** The confirmation's time, from the confirming door. */
+    now: Date;
+    /** This door voided a session its closed plan had counted as held, so the session is refunded now. */
+    heldAtClose?: boolean;
+  },
+): Promise<PlanNoShowApplied | null> {
   const occ = await tx.appointmentOccurrence.findUnique({
     where: { id: args.occurrenceId },
     select: PLAN_NO_SHOW_SELECT,
@@ -129,6 +173,14 @@ export async function applyPlanNoShowTx(
     });
     if (count === 0) throw new PlanNoShowMovedError(sub.id);
   }
+  const late =
+    effect === "ended" && args.heldAtClose
+      ? await oweLateNoShowRefundTx(tx, {
+          appointmentId: occ.appointmentId,
+          occurrenceId: occ.id,
+          sessionsTotal: sessionsTotalOf(sub),
+        })
+      : null;
   await recordExpertStrike(tx, {
     expertProfileId: plan.expertProfileId,
     cause: "CONSULTANT_NO_SHOW",
@@ -146,10 +198,11 @@ export async function applyPlanNoShowTx(
       correlationId: marker,
     },
   });
+  const closed = closedPlanState(sub.status, effect, late);
   const learnerUserId = sub.requestedBy?.userId;
   const expertUserId = plan.expertProfile?.userId;
   const required = "NO_SHOW_CONFIRMED" as const;
-  return stagePlanSessionNotices(tx, {
+  const notices = await stagePlanSessionNotices(tx, {
     appointmentId: occ.appointmentId,
     organizationId: occ.appointment.organizationId,
     key: marker,
@@ -168,12 +221,30 @@ export async function applyPlanNoShowTx(
         side,
         planTitle: plan.title,
         sessionWhen: when(occ.startsAt),
-        plan: newEnd
-          ? { reopened: true, newEndWhen: when(newEnd) }
-          : {
-              reopened: false,
-              because: effect === "returned" ? "returned" : "ended",
-            },
+        plan: newEnd ? { state: "reopened", newEndWhen: when(newEnd) } : closed,
       }),
   });
+  return { notices, refunds: late?.markers ?? [] };
+}
+
+/**
+ * After the confirming commit: drives the late refund it owed (a failure stays
+ * on its marker for the retry sweep), then attempts the notices.
+ */
+export async function finishPlanNoShow(
+  applied: PlanNoShowApplied | null,
+  op: string,
+  failures?: RunFailureReporter,
+): Promise<void> {
+  if (!applied) return;
+  for (const marker of applied.refunds) {
+    const outcome = await driveRefundOwed(marker);
+    if (outcome.kind === "failed") {
+      reportPlanSessionFailure(failures, `${op}.late-refund`, outcome.error, {
+        paymentId: marker.paymentId,
+        key: marker.key,
+      });
+    }
+  }
+  await flushPlanSessionNotices(applied.notices, op, failures);
 }

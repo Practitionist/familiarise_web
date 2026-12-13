@@ -6,7 +6,8 @@
  * A confirmed expert no-show reopens a live plan for 7 days after the later of
  * its stored end and the confirmation, so a miss confirmed after the end can
  * still be retaken; a plan that is not live, or whose money already went back,
- * is not extended, and the strike and the notices stand either way.
+ * is not extended, and the strike and the notices stand either way, saying
+ * what happens to the session's money.
  */
 const stagePlanSessionNotices = jest.fn(async () => ({
   emailType: "PLAN_SESSION_MISSED",
@@ -16,6 +17,12 @@ const stagePlanSessionNotices = jest.fn(async () => ({
 jest.mock("@/lib/booking/plan-session-notices", () => ({
   stagePlanSessionNotices: (...a: unknown[]) =>
     stagePlanSessionNotices(...(a as [])),
+}));
+
+// A live plan, or one whose session the close already priced, owes no late refund here.
+jest.mock("@/lib/payments/operations/refund-owed", () => ({
+  driveRefundOwed: jest.fn(),
+  stampOwedOrHeld: jest.fn(),
 }));
 
 import { applyPlanNoShowTx } from "@/lib/booking/plan-no-show";
@@ -101,7 +108,8 @@ it.each([
     end: STORED_END,
     money: clean,
     newEnd: null,
-    closed: /already ended/,
+    closed:
+      /refunded when your plan was cancelled|was cancelled, and the learner was refunded/,
   },
   {
     case: "a plan whose payment dispute was lost",
@@ -112,7 +120,7 @@ it.each([
       disputes: [{ status: "LOST", deductedAmountPaise: 600_000 }],
     },
     newEnd: null,
-    closed: /already been returned/,
+    closed: /already been returned|less anything already returned/,
   },
   {
     case: "a plan whose session refund is owed",
@@ -120,7 +128,7 @@ it.each([
     end: STORED_END,
     money: { ...clean, refundOwedKey: "plan-end:sub-1:pay:pay-1" },
     newEnd: null,
-    closed: /already been returned/,
+    closed: /already been returned|less anything already returned/,
   },
 ])(
   "$case: the plan ends at $newEnd",
