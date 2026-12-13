@@ -213,6 +213,12 @@ function txStub() {
           return matches ? PAYMENT_ROW : null;
         },
       ),
+      // The refundable balance a new refund row is checked against: no disputes here.
+      findUniqueOrThrow: jest.fn(async () => ({
+        ...PAYMENT_ROW,
+        refunds: [],
+        disputes: [],
+      })),
       // The owed-refund marker, read and moved by compare-and-set on what was read.
       findUnique: jest.fn(async () => ({ ...store.marker })),
       updateMany: mockMoveMarker,
