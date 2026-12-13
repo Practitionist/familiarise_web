@@ -12,7 +12,10 @@ import {
   refundMetadataSchema,
   type HandSettledOwed,
 } from "@/schemas/refund-metadata";
-import { recordSystemError } from "@/lib/enterprise/system-events";
+import {
+  recordSystemError,
+  recordSystemEvent,
+} from "@/lib/enterprise/system-events";
 import {
   REFUNDABLE_BALANCE_SELECT,
   owedBalancePaise,
@@ -340,4 +343,52 @@ export function nextAttempt(
     ? Math.max(attempts + 1, MAX_REFUND_OWED_ATTEMPTS)
     : attempts + 1;
   return { next, stuck: next >= MAX_REFUND_OWED_ATTEMPTS };
+}
+
+/** A door's own refund of one session unit: `occ:<occurrence>:pay:<payment>`. */
+const SESSION_UNIT_KEY = /^occ:[^:]+:pay:[^:]+$/;
+
+/**
+ * A session unit's own refund that failed after its door was answered PENDING: that door settled its session, and
+ * every door counts a sold session refunded once, so nothing re-drives it. One operator item per failed refund, in the
+ * transaction that failed it; a marker's own drive is left to the marker's retry.
+ */
+export async function reportFailedSessionRefund(
+  tx: Tx,
+  refundRowId: string,
+): Promise<void> {
+  const refund = await tx.refund.findUnique({
+    where: { id: refundRowId },
+    select: { paymentId: true, dedupeKey: true, amountPaise: true },
+  });
+  if (!refund?.dedupeKey || !SESSION_UNIT_KEY.test(refund.dedupeKey)) return;
+  const payment = await tx.payment.findUnique({
+    where: { id: refund.paymentId },
+    select: { refundOwedKey: true },
+  });
+  if (
+    payment?.refundOwedKey &&
+    owedKeyBase(payment.refundOwedKey) === refund.dedupeKey
+  ) {
+    return;
+  }
+  const correlationId = `session-refund-failed:${refundRowId}`;
+  const seen = await tx.systemEvent.findFirst({
+    where: { correlationId },
+    select: { id: true },
+  });
+  if (seen) return;
+  await recordSystemEvent({
+    db: tx,
+    strict: true,
+    category: "PAYMENT",
+    severity: "WARN",
+    message: `A ${rupees(Number(refund.amountPaise))} refund for one session (${refund.dedupeKey}) failed at the gateway after it had started, and nothing retries it. Refund it by hand.`,
+    context: {
+      paymentId: refund.paymentId,
+      refundRowId,
+      dedupeKey: refund.dedupeKey,
+    },
+    correlationId,
+  });
 }

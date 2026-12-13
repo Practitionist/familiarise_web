@@ -292,15 +292,18 @@ async function reconcilePendingRefundsUnlocked(
     if (Date.now() - refund.createdAt.getTime() <= PLACEHOLDER_FAIL_AFTER_MS) {
       return false;
     }
-    const claim = await failRefund(refund.id, (tx) =>
-      tx.refund.updateMany({
-        where: { id: refund.id, status: RefundStatus.PENDING },
-        data: {
-          status: RefundStatus.FAILED,
-          failureReason: "GATEWAY_DISABLED",
-          failedAt: new Date(),
-        },
-      }),
+    const claim = await failRefund(
+      refund.id,
+      (tx) =>
+        tx.refund.updateMany({
+          where: { id: refund.id, status: RefundStatus.PENDING },
+          data: {
+            status: RefundStatus.FAILED,
+            failureReason: "GATEWAY_DISABLED",
+            failedAt: new Date(),
+          },
+        }),
+      { afterAnswer: true },
     );
     if (claim.count !== 1) return false;
     failedCount++;
@@ -430,23 +433,26 @@ async function reconcilePendingRefundsUnlocked(
       if (isVeryOld) {
         // Only a row still PENDING under the placeholder id read above is
         // failed: one a webhook or the binder settled or bound meanwhile is not.
-        const claimed = await failRefund(refund.id, (tx) =>
-          tx.refund.updateMany({
-            where: {
-              id: refund.id,
-              status: RefundStatus.PENDING,
-              refundId: refund.refundId,
-            },
-            data: {
-              status: RefundStatus.FAILED,
-              metadata: {
-                ...refundMetadataObject(refund.metadata),
-                reconciliation_error:
-                  "No refund carrying this reservation id found at gateway after 24 hours",
-                reconciled_at: new Date().toISOString(),
+        const claimed = await failRefund(
+          refund.id,
+          (tx) =>
+            tx.refund.updateMany({
+              where: {
+                id: refund.id,
+                status: RefundStatus.PENDING,
+                refundId: refund.refundId,
               },
-            },
-          }),
+              data: {
+                status: RefundStatus.FAILED,
+                metadata: {
+                  ...refundMetadataObject(refund.metadata),
+                  reconciliation_error:
+                    "No refund carrying this reservation id found at gateway after 24 hours",
+                  reconciled_at: new Date().toISOString(),
+                },
+              },
+            }),
+          { afterAnswer: true },
         );
         if (claimed.count === 0) {
           skippedCount++;
@@ -587,15 +593,18 @@ async function reconcilePendingRefundsUnlocked(
         );
         reconciledCount++;
       } else if (gatewayRefund.status === RefundStatus.FAILED) {
-        const claimed = await failRefund(refund.id, (tx) =>
-          tx.refund.updateMany({
-            where: { id: refund.id, status: RefundStatus.PENDING },
-            data: {
-              status: RefundStatus.FAILED,
-              failureReason: "Gateway reports the refund failed",
-              failedAt: new Date(),
-            },
-          }),
+        const claimed = await failRefund(
+          refund.id,
+          (tx) =>
+            tx.refund.updateMany({
+              where: { id: refund.id, status: RefundStatus.PENDING },
+              data: {
+                status: RefundStatus.FAILED,
+                failureReason: "Gateway reports the refund failed",
+                failedAt: new Date(),
+              },
+            }),
+          { afterAnswer: true },
         );
         if (claimed.count === 0) {
           skippedCount++;

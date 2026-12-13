@@ -5,6 +5,7 @@
  */
 import "./harness-cancel-route";
 import "./harness-incident-walk";
+import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { futureAt } from "./harness";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
@@ -21,6 +22,9 @@ import {
 jest.mock("../../../lib/cron/with-cron-lock", () =>
   jest.requireActual("./harness-edges").cronLockPassThroughMock(),
 );
+jest.mock("../../../lib/payments/index", () =>
+  jest.requireActual("./harness-edges").orderGatewayMock(),
+);
 
 import {
   cancelClassSession,
@@ -31,6 +35,7 @@ import {
 } from "../../../lib/booking/class-sessions";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { assertSessionRefundable } from "../../../lib/backoffice/refund-doors";
+import { handleRefundCreated } from "../../../app/api/webhooks/utils";
 
 refundOnRowsEachTest();
 
@@ -153,4 +158,69 @@ it("an incident over session 2's make-up after the class was cancelled pays Ada 
   });
   expect(marker.refundOwedKey).toBeNull();
   expect(await refundedPaise(ada.paymentId)).toBe(UNIT);
+});
+
+it("session 2's refund is answered PENDING and later fails at the bank, after the make-up's lapse stepped aside: a person is told once", async () => {
+  const cls = await classWithSession2Owed();
+  const ada = await paidSeat(cls, 7 * UNIT, ADA_SOLD);
+  const makeUp = await makeUpOf(cls, cls.session2, 2);
+  await hostCancels(cls, makeUp.id);
+  // The gateway takes session 2's refund but has not settled it.
+  const door = jest.requireMock(
+    "../../../lib/payments/operations/booking-refund",
+  ) as { refundBookingPayment: jest.Mock };
+  door.refundBookingPayment.mockImplementationOnce(
+    async (args: {
+      paymentId: string;
+      amountPaise: number;
+      dedupeKey: string;
+    }) => {
+      const row = await prisma.refund.create({
+        data: {
+          paymentId: args.paymentId,
+          amountPaise: BigInt(args.amountPaise),
+          status: "PENDING",
+          refundId: `rfnd_pending_${randomUUID()}`,
+          dedupeKey: args.dedupeKey,
+          paymentGateway: "RAZORPAY",
+        },
+      });
+      return {
+        refundId: row.id,
+        amountRefundedPaise: args.amountPaise,
+        rail: "GATEWAY" as const,
+        status: "PENDING" as const,
+      };
+    },
+  );
+  expect((await lapse(cls.session2)).stamped).toBe(1);
+  expect((await lapse(makeUp.id)).stamped).toBe(1);
+  const pending = await prisma.refund.findFirstOrThrow({
+    where: { paymentId: ada.paymentId },
+    select: { id: true, refundId: true },
+  });
+  const order = await prisma.payment.findUniqueOrThrow({
+    where: { id: ada.paymentId },
+    select: { paymentIntent: true },
+  });
+
+  for (let i = 0; i < 2; i += 1) {
+    await handleRefundCreated(
+      pending.refundId,
+      order.paymentIntent,
+      UNIT,
+      "INR",
+      "failed",
+    );
+  }
+
+  expect(await refundedPaise(ada.paymentId)).toBe(0);
+  expect(
+    await prisma.systemEvent.count({
+      where: { correlationId: `session-refund-failed:${pending.id}` },
+    }),
+  ).toBe(1);
+  expect(
+    await prisma.refund.count({ where: { paymentId: ada.paymentId } }),
+  ).toBe(1);
 });
