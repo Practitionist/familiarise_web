@@ -2064,9 +2064,12 @@ export async function applyRefundCascade(
       // Past the s.34(2) cutoff the GST stays with the government and the platform bears it.
       const taxPaise = payment.taxAmountPaise ?? 0;
       const cutoffSourceDate = linkedOrgInvoice?.issuedAt ?? payment.createdAt;
-      const gstShare = completesFullRefund
-        ? Math.max(0, taxPaise - basis.gstReversedPaise)
-        : proportion(taxPaise);
+      // GST's floored part of the sale reversed once this refund lands, less what refunds and losses already reversed.
+      const gstShare = Math.max(
+        0,
+        prorate(taxPaise, reversedAfterPaise, payment.amountPaise) -
+          basis.gstReversedPaise,
+      );
       const gstRev =
         forgivenInvoice ||
         (taxPaise > 0 &&
@@ -2085,6 +2088,14 @@ export async function applyRefundCascade(
       // plug: no separately-signed account is a correct home for the remainder.
       const platformPlug = fundingTotal - consRev - orgRev - gstRev;
       const debits: Posting[] = [];
+      // Shares rounded on the cumulative basis can pass the funding by a paisa: the fee gives it back.
+      if (platformPlug < 0) {
+        credits.push({
+          account: { kind: "PLATFORM_FEE" },
+          direction: "CREDIT",
+          amountPaise: -platformPlug,
+        });
+      }
       if (platformPlug > 0) {
         if (overageCapture.length > 0) {
           // GST kept past the cutoff is the platform's to bear.

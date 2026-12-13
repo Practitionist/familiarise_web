@@ -1246,3 +1246,119 @@ it("a ₹4,000 refund found at the gateway after a ₹3,000 loss is recorded tho
     earnings: 480_000,
   });
 });
+
+/** A ₹118 consultation (₹100 and ₹18 GST) captured with its booking journal; the expert's ₹80 share is unpaid. */
+async function seedTaxedConsultation(): Promise<SeededPlan> {
+  const host = await seedHost();
+  const buyer = await seedConsultee();
+  const startsAt = futureAt(5, 9);
+  const booking = await seedOneToOne(
+    "consultation",
+    host,
+    buyer,
+    { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+    {
+      status: "APPROVED",
+      isTentative: false,
+      payment: { status: "SUCCEEDED", expiresAt: null, amount: 11_800 },
+    },
+  );
+  const gatewayPaymentId = `pay_dbtier_${randomUUID()}`;
+  const payment = await prisma.payment.update({
+    where: { id: booking.payment!.id },
+    data: {
+      gatewayPaymentId,
+      originalAmountPaise: BigInt(10_000),
+      taxAmountPaise: BigInt(1_800),
+    },
+    select: { id: true },
+  });
+  await postLedgerTxn(prisma, {
+    idempotencyKey: `booking:${payment.id}`,
+    kind: "BOOKING",
+    paymentId: payment.id,
+    postings: [
+      {
+        account: { kind: "GATEWAY_CLEARING" },
+        direction: "DEBIT",
+        amountPaise: 11_800,
+      },
+      {
+        account: { kind: "PLATFORM_FEE" },
+        direction: "CREDIT",
+        amountPaise: 2_000,
+      },
+      {
+        account: {
+          kind: "EXPERT_PAYABLE",
+          expertProfileId: host.expertProfileId,
+        },
+        direction: "CREDIT",
+        amountPaise: 8_000,
+      },
+      {
+        account: { kind: "GST_PAYABLE" },
+        direction: "CREDIT",
+        amountPaise: 1_800,
+      },
+    ],
+  });
+  await prisma.expertEarnings.create({
+    data: {
+      expertProfileId: host.expertProfileId,
+      paymentId: payment.id,
+      grossAmountPaise: BigInt(10_000),
+      platformFeePaise: BigInt(2_000),
+      expertSharePaise: BigInt(8_000),
+      status: "PENDING",
+    },
+  });
+  return {
+    expertProfileId: host.expertProfileId,
+    paymentId: payment.id,
+    gatewayPaymentId,
+    payoutIds: [],
+  };
+}
+
+/** Each account's net debit across the payment's refund and chargeback journals. */
+async function netByAccount(paymentId: string) {
+  const entries = await prisma.ledgerEntry.findMany({
+    where: {
+      transaction: {
+        paymentId,
+        NOT: { idempotencyKey: { startsWith: "booking:" } },
+      },
+    },
+    select: {
+      direction: true,
+      amountPaise: true,
+      account: { select: { kind: true } },
+    },
+  });
+  const net: Record<string, number> = {};
+  for (const e of entries) {
+    net[e.account.kind] =
+      (net[e.account.kind] ?? 0) +
+      (e.direction === "DEBIT" ? 1 : -1) * Number(e.amountPaise);
+  }
+  return net;
+}
+
+it.each<[string, MoneyBack[]]>([
+  ["₹117.97 lost, then ₹0.03 refunded", [lost(11_797), refunded(3)]],
+  ["₹0.03 refunded, then ₹117.97 lost", [refunded(3), lost(11_797)]],
+])(
+  "a ₹118 consultation with ₹18 GST reversed in full gives back exactly ₹18 of GST and ₹20 of fee: %s",
+  async (_case, parts) => {
+    const sale = await seedTaxedConsultation();
+    for (const part of parts) await takeBack(sale, part);
+
+    expect(await netByAccount(sale.paymentId)).toEqual({
+      GATEWAY_CLEARING: -11_800,
+      EXPERT_PAYABLE: 8_000,
+      GST_PAYABLE: 1_800,
+      PLATFORM_FEE: 2_000,
+    });
+  },
+);
