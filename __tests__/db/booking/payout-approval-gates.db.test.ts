@@ -384,6 +384,34 @@ describe("the risk gates at mint", () => {
     });
   });
 
+  it("a bank change committing just before the mint's transaction holds a ₹2,000 payout with ACCOUNT_CHANGED", async () => {
+    const cp = await seedExpert();
+    await earlierPayout(cp, 1_000, "COMPLETED");
+    await earning(cp, 2_000);
+    // The batch reads the controls once before it mints; the change commits at the mint's own read, three days back.
+    mockBeforeControlsRead = {
+      skip: 1,
+      run: async () => {
+        await prisma.payoutAccount.updateMany({
+          where: { expertProfileId: cp },
+          data: {
+            payoutsAllowedFromAt: new Date(
+              Date.now() - 3 * DAY_MS + COOLING_OFF_MS,
+            ),
+          },
+        });
+      },
+    };
+
+    const payout = await mint(cp);
+
+    expect(payout).toMatchObject({
+      status: "PENDING",
+      approvedBy: null,
+      holdGates: ["ACCOUNT_CHANGED"],
+    });
+  });
+
   it("a first payout of ₹6,000 records FIRST_PAYOUT and ABOVE_AUTO_LIMIT", async () => {
     await setControls({ perPayoutCapPaise: rupees(10_000) });
     const cp = await seedExpert();

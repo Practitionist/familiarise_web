@@ -573,39 +573,7 @@ async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
 } | null> {
   const { expertProfileId: consultantProfileId, batchId } = draft;
 
-  const account = await prisma.payoutAccount.findFirst({
-    where: {
-      expertProfileId: consultantProfileId,
-      isDefault: true,
-      isVerified: true,
-    },
-  });
-
-  if (!account) {
-    console.warn(
-      `No verified payout account for consultant ${consultantProfileId}`,
-    );
-    return null;
-  }
-
-  const hold = payoutAccountHold(account);
-  if (hold) {
-    console.warn(`Skipping consultant ${consultantProfileId}: ${hold}`);
-    return null;
-  }
-
-  // Skip unimplemented gateways before claiming earnings into BATCHED.
-  if (isUnimplementedGateway(account.provider)) {
-    console.warn(
-      `Skipping consultant ${consultantProfileId}: payout account is on ` +
-        `"${account.provider}", which has no implementation.`,
-    );
-    return null;
-  }
-
-  const method = resolvePayoutMethodFromAccountType(account.accountType);
-
-  // Serializable: a clawback committing after the pause read conflicts and retries.
+  // Serializable: a clawback or a bank change committing after these reads conflicts and retries.
   return withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
@@ -624,6 +592,34 @@ async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
         if (msmeProfile?.payoutsPausedAt) {
           throw new PayoutExpertPausedError(consultantProfileId);
         }
+        // The account and its change time are read with the other gates, so a change committed first is seen.
+        const account = await tx.payoutAccount.findFirst({
+          where: {
+            expertProfileId: consultantProfileId,
+            isDefault: true,
+            isVerified: true,
+          },
+        });
+        if (!account) {
+          console.warn(
+            `No verified payout account for consultant ${consultantProfileId}`,
+          );
+          return null;
+        }
+        const hold = payoutAccountHold(account);
+        if (hold) {
+          console.warn(`Skipping consultant ${consultantProfileId}: ${hold}`);
+          return null;
+        }
+        // Skip unimplemented gateways before claiming earnings into BATCHED.
+        if (isUnimplementedGateway(account.provider)) {
+          console.warn(
+            `Skipping consultant ${consultantProfileId}: payout account is on ` +
+              `"${account.provider}", which has no implementation.`,
+          );
+          return null;
+        }
+        const method = resolvePayoutMethodFromAccountType(account.accountType);
         const resolvedCreatedBy = resolveMintedPayoutCreator(
           draft,
           msmeProfile?.userId,
