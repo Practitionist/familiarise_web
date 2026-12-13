@@ -257,6 +257,7 @@ function occ(
       class: null,
       participants: [
         {
+          id: "seat-1",
           userId: "u1",
           paymentId: "pay-1",
           createdAt: at(-60),
@@ -351,6 +352,7 @@ describe("remedy rows", () => {
       webinarId: "w",
       participants: [
         {
+          id: "seat-1",
           userId: "u1",
           paymentId: "pay-1",
           createdAt: at(5),

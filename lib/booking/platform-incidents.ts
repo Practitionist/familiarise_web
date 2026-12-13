@@ -165,6 +165,7 @@ const RETRO_SELECT = {
       participants: {
         where: { role: "LEARNER", status: { in: LIVE_PARTICIPANT_STATUSES } },
         select: {
+          id: true,
           userId: true,
           paymentId: true,
           createdAt: true,
@@ -208,39 +209,40 @@ function remedyKindFor(
   return null;
 }
 
-/** One row per live seat that held the session; pure. */
+/** One row per live seat that held the session; pure. A paid class seat with no stored list is refused, never guessed. */
 export function remedyRowsFor(
   occ: RetroOccurrence,
   incidentId: string,
   now: Date,
 ): Prisma.IncidentRemedyCreateManyInput[] {
   const appt = occ.appointment;
-  return appt.participants
-    .filter((seat) =>
-      seatHeldSession(seat, { ...occ, isClass: !!appt.classId }),
-    )
-    .flatMap((seat) => {
-      const paymentId =
-        appt.trial?.paymentId ??
-        seat.paymentId ??
-        appt.payments.find((p) => p.userId === seat.userId)?.id ??
-        null;
-      const kind = remedyKindFor(occ, paymentId);
-      if (!kind) return [];
-      return [
-        {
-          incidentId,
-          occurrenceId: occ.id,
-          userId: seat.userId,
-          paymentId,
-          kind,
-          dueAt:
-            kind === "REFUND_AT_DUE"
-              ? new Date(now.getTime() + INCIDENT_REFUND_DELAY_MS)
-              : now,
-        },
-      ];
-    });
+  return appt.participants.flatMap((seat) => {
+    const paymentId =
+      appt.trial?.paymentId ??
+      seat.paymentId ??
+      appt.payments.find((p) => p.userId === seat.userId)?.id ??
+      null;
+    const held =
+      appt.classId && paymentId
+        ? storedSessionsSold(seat).includes(occ.ordinal)
+        : seatHeldSession(seat, { ...occ, isClass: !!appt.classId });
+    if (!held) return [];
+    const kind = remedyKindFor(occ, paymentId);
+    if (!kind) return [];
+    return [
+      {
+        incidentId,
+        occurrenceId: occ.id,
+        userId: seat.userId,
+        paymentId,
+        kind,
+        dueAt:
+          kind === "REFUND_AT_DUE"
+            ? new Date(now.getTime() + INCIDENT_REFUND_DELAY_MS)
+            : now,
+      },
+    ];
+  });
 }
 
 type RetroOutcome = "voided" | "relabelled" | "kept" | "skipped" | "lost";

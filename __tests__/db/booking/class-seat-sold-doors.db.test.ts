@@ -56,6 +56,33 @@ const incidentOver = (startsAt: Date, userId: string) =>
     userId,
   );
 
+/** Walks an incident over the session that started at `startsAt`, collecting the sessions it could not decide. */
+async function walkRecordingFailures(startsAt: Date, userId: string) {
+  const incident = await prisma.platformIncident.create({
+    data: {
+      startsAt: new Date(startsAt.getTime() + 60_000),
+      endsAt: new Date(startsAt.getTime() + 2 * 60_000),
+      reason: `db tier ${randomUUID()}`,
+      declaredByUserId: userId,
+    },
+  });
+  const failures: unknown[] = [];
+  const complete = await enumerateIncident(
+    incident,
+    {
+      limit: 10,
+      pastDeadline: () => false,
+      now: new Date(Date.now() + 2 * HOUR_MS),
+    },
+    {
+      voided: 0,
+      remediesCreated: 0,
+      failed: (_id, error) => failures.push(error),
+    },
+  );
+  return { complete, failures };
+}
+
 describe("the operator's refund of one session", () => {
   it("admits Ada's session 2 though it predates her purchase, refuses Ben session 2's make-up, and refuses Cy's seat, telling the team once", async () => {
     const cls = await classWithSession2Owed();
@@ -121,28 +148,9 @@ describe("an incident over session 2's make-up after the class was cancelled", (
       where: { id: cls.classId },
       data: { status: "CANCELLED" },
     });
-    const incident = await prisma.platformIncident.create({
-      data: {
-        startsAt: new Date(makeUp.startsAt.getTime() + 60_000),
-        endsAt: new Date(makeUp.startsAt.getTime() + 2 * 60_000),
-        reason: `db tier ${randomUUID()}`,
-        declaredByUserId: cls.host.userId,
-      },
-    });
-    const failures: unknown[] = [];
-
-    const complete = await enumerateIncident(
-      incident,
-      {
-        limit: 10,
-        pastDeadline: () => false,
-        now: new Date(Date.now() + 2 * HOUR_MS),
-      },
-      {
-        voided: 0,
-        remediesCreated: 0,
-        failed: (_id, error) => failures.push(error),
-      },
+    const { complete, failures } = await walkRecordingFailures(
+      makeUp.startsAt,
+      cls.host.userId,
     );
 
     expect(complete).toBe(false);
@@ -209,7 +217,8 @@ it("a released seat's share nets an incident's refund for a session it was sold 
 describe("an incident on a live class", () => {
   it("owes session 2's make-up to Ada alone", async () => {
     const cls = await classWithSession2Owed();
-    const { ada } = await seatsOn(cls);
+    const ada = await paidSeat(cls, 7 * UNIT, ADA_SOLD);
+    await paidSeat(cls, 6 * UNIT, BEN_SOLD);
     const makeUp = await makeUpHeld(cls);
 
     await incidentOver(makeUp.startsAt, cls.host.userId);
@@ -219,5 +228,33 @@ describe("an incident on a live class", () => {
       select: { userId: true, kind: true },
     });
     expect(remedies).toEqual([{ userId: ada.userId, kind: "CLASS_EXISTING" }]);
+  });
+
+  it("keeps the session for a person when a paid seat stores no list: nothing voided, no remedy, the team told once", async () => {
+    const cls = await classWithSession2Owed();
+    await paidSeat(cls, 7 * UNIT, ADA_SOLD);
+    const cy = await paidSeat(cls, 8 * UNIT, [], 20);
+    const makeUp = await makeUpHeld(cls);
+
+    for (let run = 0; run < 2; run += 1) {
+      const { complete, failures } = await walkRecordingFailures(
+        makeUp.startsAt,
+        cls.host.userId,
+      );
+      expect(complete).toBe(false);
+      expect(failures).toEqual([
+        expect.objectContaining({ code: "SEAT_SESSIONS_UNKNOWN" }),
+      ]);
+    }
+
+    const row = await prisma.appointmentOccurrence.findUniqueOrThrow({
+      where: { id: makeUp.id },
+      select: { completionStatus: true },
+    });
+    expect(row.completionStatus).toBe("COMPLETED");
+    expect(
+      await prisma.incidentRemedy.count({ where: { occurrenceId: makeUp.id } }),
+    ).toBe(0);
+    expect(await itemsFor(cy.seatId)).toBe(1);
   });
 });

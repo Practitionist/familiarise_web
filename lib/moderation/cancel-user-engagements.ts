@@ -188,6 +188,7 @@ export async function cancelFutureEngagementsForUser(
     );
   }
 
+  const itemWriteFailures: unknown[] = [];
   for (let i = 0; i < work.length; i++) {
     if (Date.now() > deadline) {
       summary.remaining = work.slice(i);
@@ -201,7 +202,16 @@ export async function cancelFutureEngagementsForUser(
       initiatedByUserId,
       notes,
       summary,
+      itemWriteFailures,
     });
+  }
+  if (itemWriteFailures.length > 0) {
+    captureModerationError(
+      new AggregateError(
+        itemWriteFailures,
+        `[moderation] ${itemWriteFailures.length} operator item(s) for seats with no stored sessions could not be written for user ${targetUserId}`,
+      ),
+    );
   }
 
   return summary;
@@ -327,6 +337,7 @@ async function runWorkItem(
     initiatedByUserId: string;
     notes?: string;
     summary: BulkCancelSummary;
+    itemWriteFailures: unknown[];
   },
 ): Promise<void> {
   const { initiatedByUserId, notes, summary } = ctx;
@@ -367,7 +378,10 @@ async function runWorkItem(
     // A held refund marker refused the cancel with nothing committed; a re-run retries it.
     if (isRefusal(error)) await recordRefundNeedsSupport(error);
     else captureModerationError(error);
-    await reportSeatSessionsUnknownFrom(error);
+    // A failed operator-item write is collected and reported once; the bulk cancel moves on.
+    await reportSeatSessionsUnknownFrom(error).catch((itemError: unknown) =>
+      ctx.itemWriteFailures.push(itemError),
+    );
   }
 }
 

@@ -34,6 +34,23 @@ jest.mock("../../../lib/auth-helpers", () => ({
 jest.mock("../../../lib/stream/access-revocation", () =>
   jest.requireActual("../../fixtures/noop-module").noopModule(),
 );
+/** How many of the next operator-item writes for a seat with no list fail. */
+const mockItemWrite = { failNext: 0 };
+jest.mock("../../../lib/booking/seat-sessions-unknown", () => {
+  const actual = jest.requireActual(
+    "../../../lib/booking/seat-sessions-unknown",
+  );
+  return {
+    ...actual,
+    reportSeatSessionsUnknownFrom: async (error: unknown) => {
+      if (mockItemWrite.failNext > 0) {
+        mockItemWrite.failNext -= 1;
+        throw new Error("the operator item could not be written");
+      }
+      return actual.reportSeatSessionsUnknownFrom(error);
+    },
+  };
+});
 
 import { POST as adminRefund } from "../../../app/api/admin/refunds/route";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
@@ -123,6 +140,24 @@ it("a moderation ban of Cy leaves the seat for a person: the seat stays, nothing
   expect(payment.refundOwedKey).toBeNull();
   expect(await refundedPaise(cy.paymentId)).toBe(0);
   expect(await itemsFor(cy.seatId)).toBe(1);
+});
+
+it("a ban whose first operator-item write fails still works through the learner's other class: both are listed, the second item is written", async () => {
+  const first = await classWithUnlistedSeat();
+  const { cls: other } = await paidClassSeat(SHAPE);
+  const second = await paidSeat(other, SHAPE.price, [], 20, first.cy);
+  mockItemWrite.failNext = 1;
+
+  const summary = await banLearner(first.cy.userId);
+
+  expect(summary.failures.map((f) => f.kind)).toEqual([
+    "class-attendance",
+    "class-attendance",
+  ]);
+  expect(
+    (await itemsFor(first.cy.seatId)) + (await itemsFor(second.seatId)),
+  ).toBe(1);
+  expect(await seatStatus(second.seatId)).toBe("CONFIRMED");
 });
 
 it("class end does not complete the class while a seat stores no list, and refunds nobody", async () => {

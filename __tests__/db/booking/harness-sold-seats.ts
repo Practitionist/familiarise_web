@@ -35,14 +35,15 @@ export async function classWithSession2Owed() {
 
 export type Cls = Awaited<ReturnType<typeof classWithSession2Owed>>;
 
-/** A card seat paid `joinedDaysAgo` back that stores `sold`; an empty list is a seat stored before lists were. */
+/** A card seat paid `joinedDaysAgo` back that stores `sold`, for a new buyer or `buyer`; an empty list is a seat stored before lists were. */
 export async function paidSeat(
   cls: { appointmentId: string },
   amount: number,
   sold: number[],
   joinedDaysAgo = 8.5,
+  buyer?: { userId: string },
 ) {
-  const buyer = await seedSeatBuyer();
+  buyer ??= await seedSeatBuyer();
   const joinedAt = daysAgo(joinedDaysAgo);
   const payment = await prisma.payment.create({
     data: {
