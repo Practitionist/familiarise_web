@@ -789,14 +789,23 @@ export async function approvePayout(
     });
   }
 
-  // CAS on PENDING so a concurrent reject cannot interleave into an unbacked APPROVED payout.
-  const claimed = await prisma.expertPayout.updateMany({
-    where: { id: payoutId, status: PayoutStatus.PENDING },
-    data: {
-      status: PayoutStatus.APPROVED,
-      approvedAt: new Date(),
-      approvedBy: adminUserId,
-    },
+  // CAS on PENDING so a concurrent reject cannot interleave into an unbacked APPROVED payout; the pause is
+  // read again under the expert row's lock, which a pause's write also takes, so neither lands between.
+  const claimed = await prisma.$transaction(async (tx) => {
+    const [expert] = await tx.$queryRaw<
+      Array<{ payoutsPausedAt: Date | null }>
+    >`SELECT "payoutsPausedAt" FROM "ExpertProfile" WHERE "id" = ${existing.expertProfileId} FOR SHARE`;
+    if (expert?.payoutsPausedAt) {
+      throw new PayoutExpertPausedError(existing.expertProfileId);
+    }
+    return tx.expertPayout.updateMany({
+      where: { id: payoutId, status: PayoutStatus.PENDING },
+      data: {
+        status: PayoutStatus.APPROVED,
+        approvedAt: new Date(),
+        approvedBy: adminUserId,
+      },
+    });
   });
   if (claimed.count === 0) {
     casMiss();

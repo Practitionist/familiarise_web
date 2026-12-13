@@ -82,6 +82,18 @@ jest.mock("../../../lib/payments/payouts/payout-controls", () => {
   };
 });
 
+/** Runs once, while approval counts the active administrators: after its first read and before its write. */
+let mockBeforeAdminCount: (() => Promise<void>) | null = null;
+jest.mock("../../../lib/backoffice/ops-proposals", () => ({
+  ...jest.requireActual("../../../lib/backoffice/ops-proposals"),
+  countActiveAdmins: async () => {
+    const hook = mockBeforeAdminCount;
+    mockBeforeAdminCount = null;
+    await hook?.();
+    return 1;
+  },
+}));
+
 import { createRunFailureReporter } from "../../../lib/observability/run-failures";
 import { debitAccountFingerprint } from "../../../lib/payments/payouts/razorpay-payouts";
 import {
@@ -154,6 +166,7 @@ afterAll(async () => {
 beforeEach(async () => {
   jest.clearAllMocks();
   mockBeforeControlsRead = null;
+  mockBeforeAdminCount = null;
   createPayout.mockImplementation(async () => ({ id: `pout_${randomUUID()}` }));
   await setControls();
 });
@@ -1176,6 +1189,29 @@ describe("a paused expert", () => {
         where: { id: ready.id },
       }),
     ).toMatchObject({ status: "READY", payoutId: null });
+  });
+
+  it("a pause that commits between approval's read and its write refuses the approval", async () => {
+    const cp = await seedExpert();
+    await earning(cp, 1_000);
+    const pending = await mint(cp);
+    expect(pending.status).toBe("PENDING");
+    // Its own creator approves it, so approval counts the administrators between its read and its write.
+    await prisma.expertPayout.update({
+      where: { id: pending.id },
+      data: { createdBy: adminId },
+    });
+    mockBeforeAdminCount = async () => {
+      await prisma.$transaction((tx) => pauseExpertPayouts(tx, cp, new Date()));
+    };
+
+    await expect(approvePayout(pending.id, adminId)).rejects.toBeInstanceOf(
+      PayoutExpertPausedError,
+    );
+    expect(await payoutOf(pending.id)).toMatchObject({
+      status: "PENDING",
+      approvedBy: null,
+    });
   });
 
   it("is skipped by the batch, refused Get paid now and approval, held at the send, and paid what accrued after resume", async () => {
