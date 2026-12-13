@@ -958,6 +958,7 @@ type ReleasedSeatFacts = {
 type ReleasedSeatsFacts = {
   byPayment: Map<string, ReleasedSeatFacts>;
   seats: {
+    id: string;
     appointmentId: string;
     userId: string;
     createdAt: Date;
