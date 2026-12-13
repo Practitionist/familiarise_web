@@ -1236,10 +1236,12 @@ export async function processApprovedPayouts(
       );
     let plannedCapWaits = await planCapWaits(disbursable);
     // The balance must cover what this run can disburse: the oldest `limit` rows the caps let go, or all of them.
-    const batchTotalPaise = disbursable
-      .filter((p) => !plannedCapWaits.has(p.id))
-      .slice(0, opts.limit)
-      .reduce((s, p) => s + p.amountPaise, 0);
+    const goingPaise = (rest: typeof disbursable, starts: number | undefined) =>
+      rest
+        .filter((p) => !plannedCapWaits.has(p.id))
+        .slice(0, starts)
+        .reduce((s, p) => s + p.amountPaise, 0);
+    let batchTotalPaise = goingPaise(disbursable, opts.limit);
     const preflight = await assertPayoutBalance(batchTotalPaise);
     if (!preflight.ok) {
       console.warn(`[Payouts] Holding approved batch — ${preflight.reason}`);
@@ -1287,10 +1289,25 @@ export async function processApprovedPayouts(
         capWaits.push({ payoutId: payout.id, amountPaise: payout.amountPaise });
         for (const cap of result.capWait.caps) capsBiting.add(cap);
       }
-      // A payout that did not go gives back the headroom the plan gave it: the rest are planned again from the day's totals.
+      // A payout that did not go gives back the headroom the plan gave it: the rest are planned again from the day's totals,
+      // and a larger total they may now start is checked against the balance before it counts.
       const rest = disbursable.slice(index + 1);
       if (!result.success && rest.some((p) => plannedCapWaits.has(p.id))) {
         plannedCapWaits = await planCapWaits(rest);
+        const starts =
+          opts.limit === undefined
+            ? undefined
+            : Math.max(
+                opts.limit - results.filter((r) => !r.skipped).length,
+                0,
+              );
+        const wantedPaise = startedPaise + goingPaise(rest, starts);
+        if (
+          wantedPaise > batchTotalPaise &&
+          (await assertPayoutBalance(wantedPaise)).ok
+        ) {
+          batchTotalPaise = wantedPaise;
+        }
       }
     }
 

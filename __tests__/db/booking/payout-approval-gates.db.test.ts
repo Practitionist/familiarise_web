@@ -913,6 +913,39 @@ describe("the daily caps", () => {
     ]);
   });
 
+  it("a one-send run whose oldest ₹500 is skipped at its claim starts the ₹6,000 behind it under ₹6,000 of headroom", async () => {
+    atTime(TEN_AM_IST);
+    const already = await sentTodayPaise(prisma, new Date());
+    await setControls({
+      autoApproveLimitPaise: rupees(1_00_000),
+      perPayoutCapPaise: null,
+      platformDailyCapPaise: already + rupees(6_000),
+    });
+    const first = await trustedExpert();
+    const small = await approved(first, 500);
+    const large = await approved(await trustedExpert(), 6_000);
+    await approvedInOrder([small, large]);
+    await onlyInTheRun([small, large]);
+    createPayout.mockClear();
+    // The plan admits the ₹500 and holds the ₹6,000; the ₹500's expert is paused before its claim.
+    mockBeforeControlsRead = {
+      skip: 1,
+      run: async () => {
+        await prisma.$transaction((tx) =>
+          pauseExpertPayouts(tx, first, new Date()),
+        );
+      },
+    };
+
+    await processApprovedPayouts({ limit: 1 });
+
+    expect(await status(small)).toBe("APPROVED");
+    expect(await status(large)).toBe("PROCESSING");
+    expect(createPayout.mock.calls.map(([body]) => body.referenceId)).toEqual([
+      large,
+    ]);
+  });
+
   it("one instant decides the day a payout is checked against and the day it is recorded on", async () => {
     atTime(BEFORE_IST_MIDNIGHT);
     await setControls({
