@@ -16,7 +16,10 @@ import {
   takingBatchAt,
   weeklyPayoutLine,
 } from "@/lib/dashboard/earnings-state";
-import { MINIMUM_PAYOUT_TEXT } from "@/lib/dashboard/hold-copy";
+import {
+  MINIMUM_PAYOUT_TEXT,
+  newExpertHoldCopy,
+} from "@/lib/dashboard/hold-copy";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 
 export const SCHEDULE_PLAN_TYPES = [
@@ -454,5 +457,10 @@ export function deriveEarningsSchedule(
       `Weekly payouts start once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`,
     );
   }
+  // A week's line counts the standard hold; a new expert's holds run longer.
+  const undeliveredWeek = ordered.some((g) =>
+    g.lines.some((l) => l.state === "NOT_DELIVERED" && l.partLabel !== null),
+  );
+  if (undeliveredWeek) notes.push(newExpertHoldCopy());
   return { groups: ordered, notes };
 }

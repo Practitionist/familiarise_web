@@ -83,6 +83,16 @@ describe("deriveEarningsSchedule", () => {
     expect(week2.expectedPayoutOn).toBeNull();
   });
 
+  it("an undelivered week sits beside the new-expert hold sentence", () => {
+    const { notes } = derive(mentorship({}), "2027-01-10T10:00:00Z");
+    expect(notes).toContain(
+      "New experts have 3 extra days added to each hold, until 30 days have passed since your first paid booking and you have earned ₹10,000.",
+    );
+    expect(
+      derive([row({ status: "READY" })], "2027-01-13T14:20:00Z").notes,
+    ).toEqual([]);
+  });
+
   it("an available week goes out in the next Tuesday batch", () => {
     const [week1] = derive(
       mentorship({ status: "READY" }),
@@ -331,7 +341,10 @@ describe("deriveEarningsSchedule", () => {
         "Reserved for you until payouts begin",
       ]),
     );
-    expect(schedule.notes).toEqual([]);
+    // No payout note while payouts are off; only the hold sentence for the undelivered weeks.
+    expect(schedule.notes).toEqual([
+      "New experts have 3 extra days added to each hold, until 30 days have passed since your first paid booking and you have earned ₹10,000.",
+    ]);
   });
 
   it("below the minimum payout, an available line names no Tuesday and the note says why", () => {
