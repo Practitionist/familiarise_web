@@ -316,7 +316,7 @@ async function lockOutSendStarts(tx: Pick<Tx, "$executeRaw">): Promise<void> {
 }
 
 /** Why a gateway request did not start; the payout stays where it was and a later pass sends it. */
-export type SendStartRefusal = "STOPPED" | "PAUSED" | "MOVED";
+export type SendStartRefusal = "STOPPED" | "PAUSED" | "DESTINATION" | "MOVED";
 
 export type SendStart =
   { kind: "start"; at: Date } | { kind: "refused"; why: SendStartRefusal };
@@ -325,6 +325,7 @@ export type SendStart =
 export const SEND_START_REASONS: Record<SendStartRefusal, string> = {
   STOPPED: "payouts are stopped",
   PAUSED: "this expert's payouts are paused",
+  DESTINATION: "its destination account can no longer be paid",
   MOVED: "it moved or was held before its gateway request started",
 };
 
@@ -334,23 +335,30 @@ const SEND_START_TX = {
 } as const;
 
 /**
- * Marks an expert payout's gateway request as starting, under the send-start lock and the expert row's share
- * lock (a pause's write takes it too); refused when payouts are stopped, the expert is paused or the row moved.
+ * Marks an expert payout's gateway request as starting, under the send-start lock, the expert row's share lock
+ * (a pause's write takes it too) and the expert's account rows' share lock (every freeze, unverify, change or
+ * removal writes one); refused when payouts are stopped, the expert is paused, the destination can no longer
+ * be paid or the row moved.
  */
 export async function markExpertSendStarting(
   db: Pick<Db, "$transaction">,
   payout: { id: string; expertProfileId: string },
   where: Prisma.ExpertPayoutWhereInput,
+  destinationPayable: (tx: Tx) => Promise<boolean>,
 ): Promise<SendStart> {
   return db.$transaction(async (tx): Promise<SendStart> => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${SEND_START_LOCK}, 42))`;
     if ((await readPayoutControls(tx)).payoutsStopped) {
       return { kind: "refused", why: "STOPPED" };
     }
+    await tx.$executeRaw`SELECT 1 FROM "PayoutAccount" WHERE "expertProfileId" = ${payout.expertProfileId} FOR SHARE`;
     const [expert] = await tx.$queryRaw<
       Array<{ payoutsPausedAt: Date | null }>
     >`SELECT "payoutsPausedAt" FROM "ExpertProfile" WHERE "id" = ${payout.expertProfileId} FOR SHARE`;
     if (expert?.payoutsPausedAt) return { kind: "refused", why: "PAUSED" };
+    if (!(await destinationPayable(tx))) {
+      return { kind: "refused", why: "DESTINATION" };
+    }
     const at = new Date();
     const marked = await tx.expertPayout.updateMany({
       where: { ...where, id: payout.id },
@@ -362,16 +370,24 @@ export async function markExpertSendStarting(
   }, SEND_START_TX);
 }
 
-/** The organisation rail's mark: the stop switch under the send-start lock, and no administrator hold on the row. */
+/**
+ * The organisation rail's mark: the stop switch under the send-start lock, the organisation's account row under
+ * a share lock its freeze, change and verification writes wait for, and no administrator hold on the row.
+ */
 export async function markOrgSendStarting(
   db: Pick<Db, "$transaction">,
   payoutId: string,
   where: Prisma.OrganizationPayoutWhereInput,
+  destinationPayable: (tx: Tx) => Promise<boolean>,
 ): Promise<SendStart> {
   return db.$transaction(async (tx): Promise<SendStart> => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${SEND_START_LOCK}, 42))`;
     if ((await readPayoutControls(tx)).payoutsStopped) {
       return { kind: "refused", why: "STOPPED" };
+    }
+    await tx.$executeRaw`SELECT 1 FROM "OrganizationPayoutAccount" WHERE "organizationId" = (SELECT "organizationId" FROM "OrganizationPayout" WHERE "id" = ${payoutId}) FOR SHARE`;
+    if (!(await destinationPayable(tx))) {
+      return { kind: "refused", why: "DESTINATION" };
     }
     const at = new Date();
     const marked = await tx.organizationPayout.updateMany({

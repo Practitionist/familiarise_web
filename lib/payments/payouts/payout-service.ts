@@ -2341,10 +2341,12 @@ async function processSinglePayout(
     const stopped = leaseLost();
     if (stopped) return stopped;
     // The last step before the gateway: a stop or a pause committed since the staging holds the payout here.
-    const start = await markExpertSendStarting(prisma, payout, {
-      ...PROCESSING_UNSENT,
-      ...NOT_PARKED,
-    });
+    const start = await markExpertSendStarting(
+      prisma,
+      payout,
+      { ...PROCESSING_UNSENT, ...NOT_PARKED },
+      (tx) => stagedDestinationPayable(tx, payout.id, false),
+    );
     if (start.kind === "refused") {
       return sendNotStarted(payout.id, start.why, failures);
     }
@@ -2403,6 +2405,47 @@ function sendNotStarted(
     why === "MOVED" ? { level: "warning" } : { expected: true },
   );
   return { payoutId, success: false, skipped: true };
+}
+
+/** An account can receive a transfer now: the account gates of payoutEligibilityReason, every other gate held open. */
+function accountGatesPass(account: PayoutDestination): boolean {
+  return (
+    payoutEligibilityReason({
+      livePayoutsEnabled: true,
+      isIndianResident: true,
+      defaultAccount: account,
+      readyAmount: PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
+      minimumAmount: PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
+      outstandingClawbackPaise: 0,
+      clawbackPausePaise: 0,
+    }) === null
+  );
+}
+
+/**
+ * The staged destination can still be paid, read again under the account rows' share lock: the account the
+ * send goes to passes the account gates and is the fund account the first send recorded; a retry's account
+ * has also not been written since that first send.
+ */
+async function stagedDestinationPayable(
+  tx: Tx,
+  payoutId: string,
+  retry: boolean,
+): Promise<boolean> {
+  const current = await tx.expertPayout.findUnique({
+    where: { id: payoutId },
+    include: APPROVED_PAYOUT_INCLUDE,
+  });
+  if (!current) return false;
+  const account = payableDestination(current);
+  if (!account || !accountGatesPass(account)) return false;
+  if (
+    current.sentFundAccountId !== null &&
+    account.razorpayFundAccId !== current.sentFundAccountId
+  ) {
+    return false;
+  }
+  return !retry || stagedRetryDestination(current).kind === "ok";
 }
 
 /** Clears the start mark of a request the transport never started. */
@@ -2988,7 +3031,9 @@ export async function retryStagedConsultantPayout(
       where: thisAttempt,
       data: { retryCount: row.retryCount, sendStartedAt: null },
     });
-  const start = await markExpertSendStarting(prisma, row, thisAttempt);
+  const start = await markExpertSendStarting(prisma, row, thisAttempt, (tx) =>
+    stagedDestinationPayable(tx, payoutId, true),
+  );
   if (start.kind === "refused") {
     await handBack();
     return start.why === "MOVED"
@@ -2996,7 +3041,10 @@ export async function retryStagedConsultantPayout(
       : {
           kind: "held",
           reason: SEND_START_REASONS[start.why],
-          hold: "PLATFORM_HOLD",
+          hold:
+            start.why === "DESTINATION"
+              ? "DESTINATION_CHANGED"
+              : "PLATFORM_HOLD",
         };
   }
   let providerPayoutId: string | undefined;

@@ -1038,10 +1038,12 @@ async function processOrgPayoutClaim(
       return { status: "PROCESSING", submittedToGateway: false, claimed: true };
     }
     // The last step before the gateway: a stop or a hold committed since the dating leaves it to the stuck-payout job.
-    const start = await markOrgSendStarting(prisma, payoutId, {
-      ...ORG_PROCESSING_UNSENT,
-      ...NOT_PARKED,
-    });
+    const start = await markOrgSendStarting(
+      prisma,
+      payoutId,
+      { ...ORG_PROCESSING_UNSENT, ...NOT_PARKED },
+      (tx) => orgDestinationPayable(tx, payoutId),
+    );
     if (start.kind === "refused") {
       const reason = SEND_START_REASONS[start.why];
       console.warn(
@@ -1094,6 +1096,23 @@ async function processOrgPayoutClaim(
     reportSentryError(err, { subsystem: "payments" });
     throw err;
   }
+}
+
+/**
+ * The payout's destination can still be paid, read again under its account row's share lock: the account passes
+ * its refusals, is the fund account the claim recorded, and has not been written since the first submission's date.
+ */
+async function orgDestinationPayable(
+  tx: Tx,
+  payoutId: string,
+): Promise<boolean> {
+  const row = await readOrgPayoutDestinationRow(tx, payoutId);
+  const check = await orgPayoutAccountRefusal(tx, row);
+  return (
+    check.kind === "ok" &&
+    check.destination.fundAccountId === row.sentFundAccountId &&
+    (row.tdsDeductedAt === null || check.accountUpdatedAt <= row.tdsDeductedAt)
+  );
 }
 
 /** What the transaction that dates a payout's first submission decided. */
@@ -1675,7 +1694,9 @@ export async function retryStagedOrgPayout(
       where: { id: payoutId, ...thisAttempt },
       data: { retryCount: decision.retryCount, sendStartedAt: null },
     });
-  const start = await markOrgSendStarting(prisma, payoutId, thisAttempt);
+  const start = await markOrgSendStarting(prisma, payoutId, thisAttempt, (tx) =>
+    orgDestinationPayable(tx, payoutId),
+  );
   if (start.kind === "refused") {
     await handBack();
     return start.why === "MOVED"
@@ -1683,7 +1704,10 @@ export async function retryStagedOrgPayout(
       : {
           kind: "held",
           reason: SEND_START_REASONS[start.why],
-          hold: "PLATFORM_HOLD",
+          hold:
+            start.why === "DESTINATION"
+              ? "DESTINATION_CHANGED"
+              : "PLATFORM_HOLD",
         };
   }
 

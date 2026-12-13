@@ -1507,6 +1507,119 @@ describe("the stop switch", () => {
     }
   });
 
+  /** A brake that can make a staged payout's destination unpayable: the account's freeze, on either rail. */
+  const freezeExpertAccount = (cp: string) =>
+    prisma.payoutAccount.updateMany({
+      where: { expertProfileId: cp },
+      data: { payoutsFrozenAt: new Date() },
+    });
+  const freezeOrgAccountOf = async (orgPayoutId: string) => {
+    const { organizationId } = await orgPayoutOf(orgPayoutId);
+    await prisma.organizationPayoutAccount.updateMany({
+      where: { organizationId },
+      data: { payoutsFrozenAt: new Date() },
+    });
+  };
+
+  it("a freeze committed after an expert payout's staging and before its request: nothing is sent", async () => {
+    const { cp, id } = await readyToSend();
+    mockAtSendBoundary = async () => {
+      await freezeExpertAccount(cp);
+    };
+
+    expect(await processPayoutById(id)).toMatchObject({ skipped: true });
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(await payoutOf(id)).toMatchObject({
+      status: "PROCESSING",
+      sendStartedAt: null,
+    });
+  });
+
+  it("a freeze committed during an expert payout's retry in place: nothing is sent and the attempt is handed back", async () => {
+    const { cp, id } = await stagedYesterday();
+    mockAtSendBoundary = async () => {
+      await freezeExpertAccount(cp);
+    };
+
+    expect(
+      await retryStagedConsultantPayout(
+        id,
+        createRunFailureReporter("payments"),
+      ),
+    ).toMatchObject({ kind: "held", hold: "DESTINATION_CHANGED" });
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(await payoutOf(id)).toMatchObject({
+      retryCount: 0,
+      sendStartedAt: null,
+    });
+  });
+
+  it("a freeze committed after an organisation payout's dating and before its request: nothing is sent", async () => {
+    const id = await orgPayout(false);
+    mockAtSendBoundary = async () => {
+      await freezeOrgAccountOf(id);
+    };
+
+    expect(await processOrgPayout(id)).toMatchObject({
+      status: "PROCESSING",
+      submittedToGateway: false,
+    });
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(await orgPayoutOf(id)).toMatchObject({ sendStartedAt: null });
+  });
+
+  it("a freeze committed during an organisation payout's retry in place: nothing is sent and the attempt is handed back", async () => {
+    const id = await orgPayout(true);
+    mockAtSendBoundary = async () => {
+      await freezeOrgAccountOf(id);
+    };
+
+    expect(await retryStagedOrgPayout(id)).toMatchObject({
+      kind: "held",
+      hold: "DESTINATION_CHANGED",
+    });
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(await orgPayoutOf(id)).toMatchObject({
+      retryCount: 0,
+      sendStartedAt: null,
+    });
+  });
+
+  it("the send's start first: the payout is sent and a freeze of its account waits behind the short step", async () => {
+    const { cp, id } = await readyToSend();
+    const watch = await holder();
+    const { rows } = await watch.client.query<{ pid: number }>(
+      "SELECT pg_backend_pid() AS pid",
+    );
+    const holderPid = rows[0].pid;
+    await watch.client.query("BEGIN");
+    try {
+      // The start holds the account rows' share lock and waits for the expert row, which the test holds as a pause's write does.
+      await watch.client.query(
+        `SELECT 1 FROM "ExpertProfile" WHERE id = $1 FOR NO KEY UPDATE`,
+        [cp],
+      );
+      const sending = processPayoutById(id);
+      await watch.queuesBehind(holderPid, "the send's start behind the row");
+      const freezing = freezeExpertAccount(cp);
+      await watch.queuesTwoBehind(
+        holderPid,
+        "the freeze behind the send's start",
+      );
+      await watch.client.query("ROLLBACK");
+
+      expect(await sending).toMatchObject({ success: true });
+      await freezing;
+      expect(createPayout.mock.calls.map(([body]) => body.referenceId)).toEqual(
+        [id],
+      );
+    } finally {
+      await watch.client.query("ROLLBACK").catch(() => undefined);
+      await watch.end();
+    }
+  });
+
   it("mints nothing on either rail, holds APPROVED payouts on both rails at the claim, and rejects nothing", async () => {
     const cp = await seedExpert();
     await earlierPayout(cp, 2_000, "COMPLETED");
