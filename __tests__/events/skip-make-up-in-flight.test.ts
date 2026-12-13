@@ -90,6 +90,8 @@ jest.mock("../../lib/prisma", () => ({
         createdAt: new Date(Date.now() - 30 * DAY),
         paymentIntent: "pay_rzp",
       }),
+      // No refund on the payment yet for any occurrence of the session.
+      findUnique: async () => ({ refundOwedKey: null, refunds: [] }),
     },
   },
 }));
