@@ -618,11 +618,14 @@ money for the session is still held (`planNoShowEffect`, `lib/booking/plan-no-sh
 reopens until 7 days after the later of its end and the confirmation, by
 compare-and-set; a `CONSULTANT_NO_SHOW` strike is written, and both
 sides get a required bell and email (`PLAN_SESSION_MISSED`, kind `NO_SHOW_CONFIRMED`)
-that says the plan's new end, or that it stays closed and why. Ops Set outcome
-records the absence on a session a cancelled or completed plan left parked, as
-a void stamped `seatsSettledAt`, so no settlement moves that plan's money. It runs once per session: a
-strike already naming the session makes a later confirmation a no-op. Nothing is
-refunded then; an undelivered session is refunded by the plan-end settlement. An
+that says the plan's new end, or what happens to the session's money. Ops Set outcome
+records the absence on a session a cancelled or completed plan counted as held, as
+a void stamped `seatsSettledAt`, and owes that session's share once, less any refund
+naming it, capped at the balance, under `expert-absent:<occurrence>:pay:<payment>`
+(`oweLateNoShowRefundTx`), so neither settlement sweep pays it again. It runs once per session: a
+`plan-no-show:<occurrenceId>` event written with the strike, which the event purge
+keeps, makes a later confirmation a no-op. On a live plan nothing is refunded then;
+an undelivered session is refunded by the plan-end settlement. An
 operator's later overturn undoes neither, as no door removes a consultation's strike.
 
 A trial is one session, and each side may move it once
