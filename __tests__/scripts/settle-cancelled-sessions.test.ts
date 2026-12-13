@@ -77,6 +77,7 @@ jest.mock("../../lib/prisma", () => {
           .map((id) => ({
             id,
             amountPaise: 80_000,
+            paymentIntent: `order_${id}`,
             currency: "INR",
             userId: `u-${id}`,
             createdAt: new Date("2026-08-01T00:00:00Z"),

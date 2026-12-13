@@ -54,6 +54,7 @@ import {
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { seatLedger } from "@/lib/booking/class-series";
+import { recordPartialCreditTx } from "@/lib/payments/operations/event-refunds";
 import {
   seatJoinedAt,
   seatSessionClaim,
@@ -367,7 +368,11 @@ const paidSeatPaymentWhere = (session: CancelledSession) =>
     appointmentId: session.appointmentId,
     paymentStatus: "SUCCEEDED",
     deletedAt: null,
-    amountPaise: { gt: 0 },
+    // Paid in money, or a list price paid in referral credit.
+    OR: [
+      { amountPaise: { gt: 0 } },
+      { paymentIntent: { startsWith: "free_" }, originalAmountPaise: { gt: 0 } },
+    ],
   }) satisfies Prisma.PaymentWhereInput;
 
 /**
@@ -400,6 +405,7 @@ async function settleOne(
       amountPaise: true,
       userId: true,
       createdAt: true,
+      paymentIntent: true,
     },
   });
   let pending = 0;
@@ -419,13 +425,15 @@ type SeatPayment = {
   userId: string;
 };
 
+type SweptPayment = SeatPayment & { createdAt: Date; paymentIntent: string };
+
 /**
  * One payment's share of a missed session: true refunded, false nothing owed
  * or sent to ops, null to retry on the next run.
  */
 async function settleSeat(
   session: CancelledSession,
-  payment: SeatPayment & { createdAt: Date },
+  payment: SweptPayment,
 ): Promise<boolean | null> {
   const seat = await prisma.appointmentParticipant.findFirst({
     where: {
@@ -463,6 +471,11 @@ async function settleSeat(
   }
   const claim = seatSessionClaim({ ...session, isClass }, seat, payment);
   if (claim === "none") return false;
+  // Credits restore whole or not at all, so a credit seat's missed session is a partial return for a person.
+  if (isFreeCreditIntent(payment.paymentIntent)) {
+    await queueCreditSeatSession(session, payment, { ...seat, joinedAt });
+    return false;
+  }
   if (claim === "human") {
     // #1834 owner decision — a paid seat still HELD is a human's call, never
     // skipped silently nor auto-refunded; the session settles for the rest.
@@ -477,6 +490,41 @@ async function settleSeat(
     return false;
   }
   return refundSeatForSession(session, payment, joinedAt, seat.sessionsSold);
+}
+
+/** The credit seat's review item for this session, written once per seat and session. */
+async function queueCreditSeatSession(
+  session: CancelledSession,
+  payment: SweptPayment,
+  seat: { joinedAt: Date; sessionsSold: number[] },
+): Promise<void> {
+  const correlationId = `partial-credit:${payment.id}`;
+  await prisma.$transaction(async (tx) => {
+    const seen = await tx.systemEvent.findFirst({
+      where: {
+        correlationId,
+        context: { path: ["occurrenceId"], equals: session.id },
+      },
+      select: { id: true },
+    });
+    if (seen) return;
+    const ledger = await seatLedger(
+      tx,
+      {
+        appointmentId: session.appointmentId,
+        createdAt: seat.joinedAt,
+        sessionsSold: seat.sessionsSold,
+      },
+      payment.amountPaise,
+    );
+    await recordPartialCreditTx(tx, {
+      paymentId: payment.id,
+      appointmentId: session.appointmentId,
+      delivered: ledger.deliveredHeld,
+      cause: `session ${session.ordinal} missed and not made up`,
+      occurrenceId: session.id,
+    });
+  });
 }
 
 /** A keyed refund that already moved (or is moving) money for this seat. */

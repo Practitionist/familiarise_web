@@ -916,6 +916,8 @@ export async function recordPartialCreditTx(
     cause: string;
     /** An operator already returned part of the credit. */
     partlyReturned?: true;
+    /** The missed session the settle sweep queued it for. */
+    occurrenceId?: string;
   },
 ): Promise<void> {
   await recordSystemEvent({

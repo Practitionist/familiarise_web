@@ -245,6 +245,34 @@ describe("inside session 5's make-up window", () => {
     expect(await refundedPaise(order.id)).toBe(6 * UNIT);
   });
 
+  it("when the window lapses a seat paid in referral credit is queued once for a person's partial credit return, and nothing is sent", async () => {
+    const cls = await classWithSession5Cancelled({ lapsed: false });
+    const credit = await seatPaidWith(cls.appointmentId, {
+      amount: 0,
+      originalAmount: 8 * UNIT,
+      paymentIntent: `free_${randomUUID()}`,
+      creditPaise: 8 * UNIT,
+      sessionsPurchased: 8,
+    });
+
+    expect((await lapseSession5(cls)).stamped).toBe(1);
+    expect((await settleCancelledSessionForOne(cls.session5)).scanned).toBe(0);
+
+    const items = await prisma.systemEvent.findMany({
+      where: { correlationId: `partial-credit:${credit.paymentId}` },
+      select: { context: true },
+    });
+    expect(items).toEqual([
+      {
+        context: expect.objectContaining({
+          occurrenceId: cls.session5,
+          delivered: 2,
+        }),
+      },
+    ]);
+    expect(await refundedPaise(credit.paymentId)).toBe(0);
+  });
+
   it("a leave before the lapse refunds the owed session with the rest, and the sweep then refunds nothing more", async () => {
     const cls = await classWithSession5Cancelled({ lapsed: false });
     const { buyer, order } = await buySeat(cls);
