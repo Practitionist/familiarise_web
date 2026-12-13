@@ -69,7 +69,7 @@ import {
   classEnrolmentClosesAt,
   classEnrolmentFrom,
 } from "@/lib/booking/class-enrolment";
-import { isLiveSession } from "@/lib/booking/misses";
+import { isLiveSession, missedAt } from "@/lib/booking/misses";
 import { consulteeHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
 import {
   recordSystemError,
@@ -2283,17 +2283,24 @@ async function heldSeatRefusal(
   return null;
 }
 
-/** A missed session number whose settlement finished with no live row to run it. */
+/** A missed session number whose settlement finished: a miss row settled, and no live row or miss still owed for it. */
 function settledWithoutRun(
   sessions: readonly {
     ordinal: number;
     completionStatus: string;
+    hostCancelledAt: Date | null;
+    voidedAt: Date | null;
     seatsSettledAt: Date | null;
   }[],
   ordinal: number,
 ): boolean {
   const rows = sessions.filter((s) => s.ordinal === ordinal);
-  return rows.some((s) => !!s.seatsSettledAt) && !rows.some(isLiveSession);
+  const owedMiss = rows.some((s) => missedAt(s) !== null && !s.seatsSettledAt);
+  return (
+    rows.some((s) => !!s.seatsSettledAt) &&
+    !rows.some(isLiveSession) &&
+    !owedMiss
+  );
 }
 
 /** Whether the event still has a place for this buyer, counting only seats that hold one now. */

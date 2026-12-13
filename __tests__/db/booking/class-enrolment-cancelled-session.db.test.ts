@@ -726,3 +726,56 @@ describe.each(Object.entries(SESSION_5_MISSES))(
     });
   },
 );
+
+describe("a sold session missed twice, its first miss settled between checkout and capture", () => {
+  /** An ₹8,000 class of 8 sessions, none held; the host cancels session 5, then its make-up. */
+  async function classWithSession5MissedTwice() {
+    const cls = await verifiedClass(0);
+    const session5 = cls.occurrenceIds[4];
+    await cancelClassSession(cls.hosted, session5, cls.host.userId);
+    await scheduleClassMakeUp(cls.hosted, session5, futureAt(1, 3));
+    const makeUp = await prisma.appointmentOccurrence.findFirstOrThrow({
+      where: {
+        appointmentId: cls.appointmentId,
+        ordinal: 5,
+        completionStatus: "SCHEDULED",
+      },
+      select: { id: true },
+    });
+    await cancelClassSession(cls.hosted, makeUp.id, cls.host.userId);
+    return { ...cls, session5, makeUp: makeUp.id };
+  }
+  /** Ages the host's cancel of `occurrenceId` past its window and runs the sweep for it. */
+  const lapse = async (occurrenceId: string) => {
+    await prisma.appointmentOccurrence.update({
+      where: { id: occurrenceId },
+      data: { hostCancelledAt: new Date(Date.now() - 15 * DAY_MS) },
+    });
+    return settleCancelledSessionForOne(occurrenceId);
+  };
+
+  it("with the make-up's miss still owed, the capture confirms the seat, and the make-up's lapse refunds it ₹1,000 once", async () => {
+    const cls = await classWithSession5MissedTwice();
+    const held = await holdSeat(cls);
+    expect(held.quoted).toMatchObject({ amount: 8 * UNIT });
+    expect((await lapse(cls.session5)).stamped).toBe(1);
+
+    const seat = await captureSeat(cls, held);
+    expect(seat.status).toBe("CONFIRMED");
+
+    expect((await lapse(cls.makeUp)).stamped).toBe(1);
+    expect(await refundedPaise(held.order.id)).toBe(UNIT);
+  });
+
+  it("with both misses settled before the capture, the capture is refused, the seat released and the ₹8,000 refunded", async () => {
+    const cls = await classWithSession5MissedTwice();
+    const held = await holdSeat(cls);
+    await lapse(cls.session5);
+    await lapse(cls.makeUp);
+
+    const seat = await captureSeat(cls, held);
+
+    expect(seat.status).toBe("CANCELLED");
+    expect(await refundedPaise(held.order.id)).toBe(8 * UNIT);
+  });
+});
