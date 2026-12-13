@@ -1,7 +1,8 @@
 /**
  * The payout accounts whose holder name waits for an administrator, and the decision on one.
- * GET lists those under review or refused; POST approves or refuses one by compare-and-set
- * on its name check. ADMIN, step-up, a reason and an ops log row for every decision.
+ * GET lists those under review or refused, each with the stamp of its evidence; POST approves or
+ * refuses one by compare-and-set on its name check and that evidence. ADMIN, step-up, a reason
+ * and an ops log row for every decision.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -15,9 +16,16 @@ import { reportSentryError } from "@/lib/observability/report";
 import { lockExpertPayoutDefault } from "@/lib/payments/payouts/payout-account-change";
 import { confirmedPanName } from "@/lib/payments/payouts/payout-account-name-check";
 import { NAME_MATCH_REVIEW_MIN } from "@/lib/payments/payouts/holder-name-match";
+import {
+  accountNameEvidenceVersion,
+  REVIEW_VERSION,
+} from "@/lib/payments/payouts/review-versions";
 import { idSchema } from "@/schemas/common/id";
 
 const AWAITING_DECISION = ["NEEDS_REVIEW", "REFUSED"] as const;
+
+const NAME_CHECK_CHANGED_COPY =
+  "This account's name check changed while you were reviewing it. Reload and check again.";
 
 export async function GET(req: NextRequest) {
   const auth = await requireBackofficeSurface("payouts.manage");
@@ -65,12 +73,20 @@ export async function GET(req: NextRequest) {
     const total = await prisma.payoutAccount.count({ where });
     return NextResponse.json({
       total,
-      accounts: rows.map(({ expertProfile, ...row }) => ({
-        ...row,
-        userId: expertProfile.userId,
-        panHolderName: expertProfile.taxInfo?.panHolderName ?? null,
-        panLast4: expertProfile.taxInfo?.panLast4 ?? null,
-      })),
+      accounts: rows.map(({ expertProfile, ...row }) => {
+        const panHolderName = expertProfile.taxInfo?.panHolderName ?? null;
+        return {
+          ...row,
+          userId: expertProfile.userId,
+          panHolderName,
+          panLast4: expertProfile.taxInfo?.panLast4 ?? null,
+          // Sent back with the decision, so evidence changed since this list loaded is refused.
+          evidenceVersion: accountNameEvidenceVersion({
+            ...row,
+            panHolderName,
+          }),
+        };
+      }),
     });
   } catch (error) {
     reportSentryError(error, {
@@ -120,6 +136,7 @@ export const POST = withOpsAction(
   {
     payoutAccountId: idSchema,
     decision: z.enum(["APPROVE", "REFUSE"]),
+    reviewedEvidenceVersion: z.string().regex(REVIEW_VERSION),
     documentId: idSchema.optional(),
   },
   {
@@ -157,6 +174,12 @@ export const POST = withOpsAction(
           "The expert's PAN is not confirmed, so there is no name to decide against.",
         );
       }
+      if (
+        accountNameEvidenceVersion({ ...account, panHolderName: panName }) !==
+        body.reviewedEvidenceVersion
+      ) {
+        throw new OpsRefusal("NAME_CHECK_CHANGED", NAME_CHECK_CHANGED_COPY);
+      }
       const approve = body.decision === "APPROVE";
       const belowReview =
         account.nameMatchScore !== null &&
@@ -171,7 +194,12 @@ export const POST = withOpsAction(
             )
           : null;
       const decided = await tx.payoutAccount.updateMany({
-        where: { id: body.payoutAccountId, nameCheck: from },
+        where: {
+          id: body.payoutAccountId,
+          nameCheck: from,
+          bankRegisteredName: account.bankRegisteredName,
+          nameMatchScore: account.nameMatchScore,
+        },
         data: {
           nameCheck: approve ? "APPROVED" : "REFUSED",
           isVerified: approve,
@@ -182,10 +210,7 @@ export const POST = withOpsAction(
         },
       });
       if (decided.count === 0) {
-        throw new OpsRefusal(
-          "NAME_CHECK_CHANGED",
-          "This account's name check changed while you were reviewing it. Reload and check again.",
-        );
+        throw new OpsRefusal("NAME_CHECK_CHANGED", NAME_CHECK_CHANGED_COPY);
       }
       const after = approve ? "APPROVED" : "REFUSED";
       return {

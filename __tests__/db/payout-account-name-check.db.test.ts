@@ -204,12 +204,35 @@ async function paid(): Promise<boolean> {
   return run.minted === 1;
 }
 
-const decide = (body: Record<string, unknown>) => {
+/** The administrator's queue as it lists one account, with the stamp of its evidence. */
+async function listed(id: string) {
   actAs("admin");
-  return decideName(post({ reason: "Cheque checked by phone", ...body }), {
-    params: Promise.resolve({}),
-  });
-};
+  const res = await listNameChecks(
+    new NextRequest("http://localhost/api/admin/payout-accounts/name-checks"),
+  );
+  const { accounts } = (await res.json()) as {
+    accounts: { id: string; evidenceVersion: string }[];
+  };
+  const row = accounts.find((account) => account.id === id);
+  if (!row) throw new Error("the queue does not list the account");
+  return row;
+}
+
+/** A decision on an account as the queue listed it now, unless the body names what was reviewed. */
+async function decide(body: Record<string, unknown>) {
+  const reviewedEvidenceVersion =
+    body.reviewedEvidenceVersion ??
+    (await listed(String(body.payoutAccountId))).evidenceVersion;
+  actAs("admin");
+  return decideName(
+    post({
+      reason: "Cheque checked by phone",
+      reviewedEvidenceVersion,
+      ...body,
+    }),
+    { params: Promise.resolve({}) },
+  );
+}
 
 /** The expert asks the bank to check the account again. */
 function reverify(id: string) {
@@ -297,10 +320,10 @@ it("an approval below the review line needs the expert's own document, and then 
   const id = await addBankAccount("SUNITA DEVI");
 
   actAs("admin");
-  const listed = await listNameChecks(
+  const queue = await listNameChecks(
     new NextRequest("http://localhost/api/admin/payout-accounts/name-checks"),
   );
-  expect(await listed.json()).toMatchObject({
+  expect(await queue.json()).toMatchObject({
     accounts: expect.arrayContaining([
       expect.objectContaining({
         id,
@@ -554,4 +577,32 @@ it("a different PAN with the same last four and the same name, stored after the 
       select: { isPanVerified: true },
     }),
   ).toEqual({ isPanVerified: false });
+});
+
+it("an approval of evidence that changed within the review band after the queue loaded is refused", async () => {
+  await confirmPan();
+  const id = await addBankAccount("R KUMAR");
+  const { evidenceVersion } = await listed(id);
+
+  // The bank now holds the account under another name that scores the same.
+  mockBank.registeredName = "RAJ KUMAR";
+  expect((await reverify(id)).status).toBe(200);
+  expect(await accountRow(id)).toEqual({
+    nameCheck: "NEEDS_REVIEW",
+    isVerified: false,
+    nameMatchScore: 75,
+  });
+
+  const res = await decide({
+    payoutAccountId: id,
+    decision: "APPROVE",
+    reviewedEvidenceVersion: evidenceVersion,
+  });
+
+  expect(res.status).toBe(409);
+  expect((await res.json()).code).toBe("NAME_CHECK_CHANGED");
+  expect(await accountRow(id)).toMatchObject({
+    nameCheck: "NEEDS_REVIEW",
+    isVerified: false,
+  });
 });
