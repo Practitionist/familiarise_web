@@ -23,8 +23,45 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
 }));
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
-  getRazorpayPayoutsService: () => ({
-    deactivateFundAccount: async () => undefined,
-    deactivateContact: async () => undefined,
-  }),
+  isRazorpayPayoutsConfigured: () => true,
+  getRazorpayPayoutsService: () => mockRazorpayX,
 }));
+
+/**
+ * A RazorpayX double that keeps the contacts and fund accounts it holds active, so a test can see
+ * what an erasure leaves behind. `beforeCreate` runs inside the next create, before it answers.
+ */
+export const mockRazorpayX = {
+  active: new Set<string>(),
+  created: 0,
+  validations: new Map<string, unknown>(),
+  beforeCreate: undefined as (() => Promise<void>) | undefined,
+  /** While true, deactivation is refused as RazorpayX would refuse it when unreachable. */
+  refuseDeactivation: false,
+  async create(prefix: string) {
+    const before = this.beforeCreate;
+    this.beforeCreate = undefined;
+    if (before) await before();
+    this.created += 1;
+    const id = `${prefix}_${this.created}_${Date.now()}`;
+    this.active.add(id);
+    return { id };
+  },
+  createContact() {
+    return this.create("cont");
+  },
+  createFundAccount() {
+    return this.create("fa");
+  },
+  async fetchFundAccountValidation(id: string) {
+    return this.validations.get(id);
+  },
+  async deactivateFundAccount(id: string) {
+    if (this.refuseDeactivation) throw new Error("RazorpayX is unreachable");
+    this.active.delete(id);
+  },
+  async deactivateContact(id: string) {
+    if (this.refuseDeactivation) throw new Error("RazorpayX is unreachable");
+    this.active.delete(id);
+  },
+};

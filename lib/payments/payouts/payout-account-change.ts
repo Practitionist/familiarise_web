@@ -51,14 +51,17 @@ async function requireLiveExpert(tx: Tx, expertProfileId: string) {
   const live = await tx.expertProfile.count({
     where: { id: expertProfileId, user: { erasedAt: null } },
   });
-  if (live === 0) {
-    throw new Refusal({
-      code: EXPERT_ERASED,
-      httpStatus: 410,
-      userMessage:
-        "This account has been deleted, so no payout details were saved.",
-    });
-  }
+  if (live === 0) throw expertErasedRefusal();
+}
+
+/** The refusal to save payout details, or make vendor objects, for an erased expert. */
+export function expertErasedRefusal(): Refusal {
+  return new Refusal({
+    code: EXPERT_ERASED,
+    httpStatus: 410,
+    userMessage:
+      "This account has been deleted, so no payout details were saved.",
+  });
 }
 
 /**

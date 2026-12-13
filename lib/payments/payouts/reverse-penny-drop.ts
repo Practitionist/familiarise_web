@@ -26,9 +26,12 @@ import {
 } from "@/lib/data/consultant-payout-setup";
 import {
   EXPERT_ERASED,
+  expertErasedRefusal,
   recordAccountValidation,
   saveExpertPayoutAccount,
 } from "./payout-account-change";
+import { recordVendorStep } from "@/lib/compliance/erasure/vendor-step";
+import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import {
   getRazorpayPayoutsService,
   isRazorpayPayoutsConfigured,
@@ -173,7 +176,7 @@ async function persistVerifiedAccount(
     where: { id: consultantProfileId },
     select: {
       userId: true,
-      user: { select: { name: true, email: true } },
+      user: { select: { name: true, email: true, erasedAt: true } },
       payoutAccounts: {
         select: { razorpayContactId: true },
         where: { razorpayContactId: { not: null } },
@@ -181,11 +184,14 @@ async function persistVerifiedAccount(
       },
     },
   });
+  // No vendor object is made for an erased expert.
+  if (profile.user.erasedAt) throw expertErasedRefusal();
   const holderName =
     validation.registeredName ?? profile.user.name ?? "Consultant";
 
+  const existingContactId = profile.payoutAccounts[0]?.razorpayContactId;
   const contactId =
-    profile.payoutAccounts[0]?.razorpayContactId ??
+    existingContactId ??
     (
       await razorpayX.createContact({
         name: holderName,
@@ -218,12 +224,94 @@ async function persistVerifiedAccount(
     validation: { valid: true, registeredName: validation.registeredName },
     // Otherwise a pending manual entry would keep payouts blocked after the expert proved a working account.
     replacesUnverifiedDefault: true,
+  }).catch(async (error: unknown) => {
+    // An erasure that won while the objects were made leaves them with no row to find, so they go now.
+    if (isRefusal(error) && error.code === EXPERT_ERASED) {
+      await retireVendorObjects(razorpayX, profile.userId, {
+        razorpayContactId: existingContactId ? null : contactId,
+        razorpayFundAccId: fundAccount.id,
+      });
+    }
+    throw error;
   });
   const account = await prisma.payoutAccount.findUniqueOrThrow({
     where: { id },
     select: PAYOUT_ACCOUNT_READ,
   });
   return { status: "verified", account: expertAccountView(account) };
+}
+
+/**
+ * Deactivates RazorpayX objects made for an expert erased meanwhile. The step is first queued on the
+ * expert's erasure request, which the erasure retry sweep drains, so a failure here is retried.
+ */
+async function retireVendorObjects(
+  razorpayX: ReturnType<typeof getRazorpayPayoutsService>,
+  userId: string,
+  objects: { razorpayContactId: string | null; razorpayFundAccId: string },
+): Promise<void> {
+  const now = new Date();
+  const request = await prisma.erasureRequest.findFirst({
+    where: { userId },
+    orderBy: { requestedAt: "desc" },
+    select: { id: true },
+  });
+  const key = request
+    ? {
+        erasureRequestId: request.id,
+        vendor: "RAZORPAY" as const,
+        vendorRef: objects.razorpayFundAccId,
+      }
+    : null;
+  if (key) {
+    await prisma.vendorErasureOutbox.createMany({
+      data: [
+        { ...key, payload: { customerId: null, payoutAccounts: [objects] } },
+      ],
+      skipDuplicates: true,
+    });
+  }
+  const failures: string[] = [];
+  const steps: [string, string | null, (id: string) => Promise<unknown>][] = [
+    [
+      "fund account",
+      objects.razorpayFundAccId,
+      (id) => razorpayX.deactivateFundAccount(id),
+    ],
+    [
+      "contact",
+      objects.razorpayContactId,
+      (id) => razorpayX.deactivateContact(id),
+    ],
+  ];
+  for (const [label, id, deactivate] of steps) {
+    if (!id) continue;
+    try {
+      await deactivate(id);
+    } catch (error) {
+      failures.push(
+        `razorpayx_${label.replace(" ", "_")}:${id}: ${String(error)}`,
+      );
+    }
+  }
+  if (key) {
+    await recordVendorStep(
+      prisma,
+      key,
+      failures.length > 0
+        ? { kind: "failed", error: failures.join("; ") }
+        : { kind: "sent" },
+      now,
+    );
+  } else if (failures.length > 0) {
+    await recordSystemErrorSafe({
+      category: "COMPLIANCE",
+      summary:
+        "RazorpayX objects made for an erased expert could not be deactivated",
+      err: new Error(failures.join("; ")),
+      context: { userId, ...objects },
+    });
+  }
 }
 
 async function accountForValidation(

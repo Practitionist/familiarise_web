@@ -5,12 +5,18 @@
  * reply) writes nothing back, nor can new payout details be saved for the erased expert, and an
  * add that commits while the erasure waits for it is scrubbed with the rest.
  */
-import "../fixtures/erasure-vendors-succeed";
+import { mockRazorpayX } from "../fixtures/erasure-vendors-succeed";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import prisma from "../../lib/prisma";
-import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
-import { handleFundAccountValidationWebhook } from "../../lib/payments/payouts/reverse-penny-drop";
+import {
+  offboardPaymentVendors,
+  scrubUser,
+} from "../../lib/compliance/erasure/scrub-user";
+import {
+  handleFundAccountValidationWebhook,
+  settleReversePennyDrop,
+} from "../../lib/payments/payouts/reverse-penny-drop";
 import {
   recordAccountValidation,
   saveExpertPayoutAccount,
@@ -18,6 +24,11 @@ import {
 
 jest.mock("../../lib/email/senders/security", () => ({
   sendSecurityNoticeEmail: async () => undefined,
+}));
+jest.mock("../../lib/redis", () => ({
+  ...jest.requireActual("../../lib/redis"),
+  acquireLock: async () => "token",
+  releaseLock: async () => undefined,
 }));
 
 beforeAll(() => assertDisposableDatabase());
@@ -253,4 +264,113 @@ it("an add that holds the expert's payout lock when the erasure starts is scrubb
   ).toEqual([
     { accountHolderName: null, accountNumberLast4: null, ifscCode: null },
   ]);
+});
+
+/** A completed ₹1 from the expert's own account, as RazorpayX reports it. */
+function completedReversePennyDrop(expertProfileId: string): string {
+  const validationId = `fav_${randomUUID().slice(0, 12)}`;
+  mockRazorpayX.validations.set(validationId, {
+    id: validationId,
+    status: "completed",
+    referenceId: expertProfileId,
+    accountStatus: "valid",
+    registeredName: "ASHA RAO",
+    bankAccount: {
+      accountNumber: "555566667777",
+      ifsc: "HDFC0000001",
+      bankName: "HDFC Bank",
+    },
+  });
+  return validationId;
+}
+
+it("a ₹1 that settles after the erasure creates nothing at RazorpayX", async () => {
+  const host = await seedHost();
+  const validationId = completedReversePennyDrop(host.expertProfileId);
+  await scrubUser(prisma, host.userId, { selfService: true });
+  const createdBefore = mockRazorpayX.created;
+
+  await expect(
+    settleReversePennyDrop(host.expertProfileId, validationId),
+  ).rejects.toMatchObject({ code: "EXPERT_ERASED" });
+
+  expect(mockRazorpayX.created).toBe(createdBefore);
+});
+
+it("a ₹1 whose RazorpayX objects are made while the erasure commits leaves none of them active", async () => {
+  const host = await seedHost();
+  const validationId = completedReversePennyDrop(host.expertProfileId);
+  const activeBefore = new Set(mockRazorpayX.active);
+  mockRazorpayX.beforeCreate = async () => {
+    await scrubUser(prisma, host.userId, { selfService: true });
+  };
+
+  await expect(
+    settleReversePennyDrop(host.expertProfileId, validationId),
+  ).rejects.toMatchObject({ code: "EXPERT_ERASED" });
+
+  expect(
+    [...mockRazorpayX.active].filter((id) => !activeBefore.has(id)),
+  ).toEqual([]);
+  expect(
+    await prisma.payoutAccount.count({
+      where: { expertProfileId: host.expertProfileId },
+    }),
+  ).toBe(0);
+});
+
+it("RazorpayX objects it cannot deactivate at once are queued on the erasure request for the retry sweep", async () => {
+  const host = await seedHost();
+  const request = await prisma.erasureRequest.create({
+    data: { userId: host.userId, status: "IN_PROGRESS" },
+  });
+  const validationId = completedReversePennyDrop(host.expertProfileId);
+  const activeBefore = new Set(mockRazorpayX.active);
+  mockRazorpayX.beforeCreate = async () => {
+    await scrubUser(prisma, host.userId, { selfService: true });
+  };
+  mockRazorpayX.refuseDeactivation = true;
+  try {
+    await expect(
+      settleReversePennyDrop(host.expertProfileId, validationId),
+    ).rejects.toMatchObject({ code: "EXPERT_ERASED" });
+  } finally {
+    mockRazorpayX.refuseDeactivation = false;
+  }
+  const left = [...mockRazorpayX.active].filter((id) => !activeBefore.has(id));
+  expect(left).toHaveLength(2);
+
+  const queued = await prisma.vendorErasureOutbox.findMany({
+    where: { erasureRequestId: request.id, vendor: "RAZORPAY" },
+    select: { status: true, payload: true },
+  });
+  expect(queued).toEqual([
+    {
+      status: "RETRY",
+      payload: {
+        customerId: null,
+        payoutAccounts: [
+          {
+            razorpayContactId: expect.stringMatching(/^cont_/),
+            razorpayFundAccId: expect.stringMatching(/^fa_/),
+          },
+        ],
+      },
+    },
+  ]);
+
+  // The retry sweep hands that payload to the erasure's own off-boarding, which retires both.
+  const payload = queued[0].payload as {
+    payoutAccounts: { razorpayContactId: string; razorpayFundAccId: string }[];
+  };
+  expect(
+    await offboardPaymentVendors(prisma, {
+      userId: host.userId,
+      razorpayCustomerId: null,
+      payoutAccounts: payload.payoutAccounts,
+    }),
+  ).toEqual([]);
+  expect(
+    [...mockRazorpayX.active].filter((id) => !activeBefore.has(id)),
+  ).toEqual([]);
 });
