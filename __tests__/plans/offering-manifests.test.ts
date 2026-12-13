@@ -305,3 +305,12 @@ describe("slot status tokens", () => {
   // for #1064 live in __tests__/schedule/slot-palette.test.ts, alongside a
   // source scan for the retired hardcoded classes.
 });
+
+it("the subscription price hint is true for a new expert's longer hold", () => {
+  const price = SUBSCRIPTION_MANIFEST.sections
+    .flatMap((section) => section.fields)
+    .find((field) => field.name === "price");
+  expect(price?.description).toBe(
+    "Use ₹0 for a free offering. You're paid for each week after its sessions are delivered and a 7-day hold, in the Tuesday payout after that. New experts have 3 extra days added to each hold, during the first 30 days after your first paid booking or until you have earned ₹10,000.",
+  );
+});
