@@ -60,7 +60,11 @@ export async function sessionNumberRefunded(
   );
 }
 
-/** Whether the payment's owed marker or live refunds return a session that any of `carried` ran or missed; pure. */
+/**
+ * Whether the payment's owed marker or live refunds return a session that any of `carried` ran or missed; pure.
+ * `exceptKey` leaves out only the refund and the marker under that key itself, never another refund's record of
+ * paying it.
+ */
 export function paymentReturnsSession(
   payment: {
     id: string;
@@ -70,13 +74,21 @@ export function paymentReturnsSession(
   carried: ReadonlySet<string>,
   exceptKey?: string,
 ): boolean {
+  const base = (key: string) => key.split(":restored:")[0];
+  const own = (key: string | null) =>
+    !!exceptKey && !!key && base(key) === base(exceptKey);
   const names = (key: string) => {
-    if (key.split(":restored:")[0] === exceptKey) return false;
     const occurrenceId = sessionKeyOccurrence(key, payment.id);
     return occurrenceId !== null && carried.has(occurrenceId);
   };
-  if (payment.refundOwedKey && names(payment.refundOwedKey)) return true;
+  if (
+    payment.refundOwedKey &&
+    !own(payment.refundOwedKey) &&
+    names(payment.refundOwedKey)
+  ) {
+    return true;
+  }
   return payment.refunds.some(
-    (r) => refundPaidForPaise(r, payment.id, names) > 0,
+    (r) => !own(r.dedupeKey) && refundPaidForPaise(r, payment.id, names) > 0,
   );
 }

@@ -291,3 +291,44 @@ it("session 2's refund is answered PENDING and later fails at the bank, after th
   expect(await listed(ada.paymentId)).toEqual([]);
   expect(await listed(heldSeat.paymentId)).toHaveLength(1);
 });
+
+it("an operator's general hand refund recorded as paying session 2's owed refund keeps session 2 refunded at the session's own door and at its skip", async () => {
+  const cls = await classWithSession2Owed();
+  const ada = await paidSeat(cls, 7 * UNIT, ADA_SOLD);
+  await makeUpOf(cls, cls.session2, 2);
+  const key = occurrenceRefundKey(cls.session2, ada.paymentId);
+  // Hand-set: the sweep's owed ₹1,000 for session 2 was paid by a general hand refund that recorded it, and its marker cleared.
+  await prisma.refund.create({
+    data: {
+      paymentId: ada.paymentId,
+      amountPaise: BigInt(UNIT),
+      status: "SUCCEEDED",
+      refundId: `rfnd_hand_${randomUUID()}`,
+      dedupeKey: `admin-refund:ops:${ada.paymentId}:${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      metadata: {
+        settledOwed: {
+          key,
+          reason: "database tier",
+          owedPaise: UNIT,
+          settledPaise: UNIT,
+          stillOwedPaise: 0,
+          note: "The owed ₹1,000.00 is fully settled.",
+        },
+      },
+    },
+  });
+
+  await expect(
+    assertSessionRefundable({
+      paymentId: ada.paymentId,
+      occurrenceId: cls.session2,
+      dedupeKey: key,
+      amountPaise: UNIT,
+    }),
+  ).rejects.toMatchObject({ code: "SESSION_ALREADY_REFUNDED" });
+  await expect(skip(cls, ada.userId, cls.session2)).rejects.toMatchObject({
+    code: "MAKEUP_NOT_SKIPPABLE",
+  });
+  expect(await refundedPaise(ada.paymentId)).toBe(UNIT);
+});
