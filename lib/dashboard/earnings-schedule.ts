@@ -206,7 +206,7 @@ function wordsFor(
         label: "Pending",
         tone: "neutral",
         line: payable
-          ? `${available} Goes out in the weekly payout on ${payoutDay(batch)}.`
+          ? `${available} Goes into the weekly payout on ${payoutDay(batch)}.`
           : `${available} ${BELOW_MINIMUM_PAYOUT_LINE}`,
         expectedPayoutOn: payable ? batch : null,
       };

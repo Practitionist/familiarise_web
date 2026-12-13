@@ -134,13 +134,13 @@ export const payoutDay = (d: Date) =>
   formatInTimeZone(d, PAYOUT_ZONE, "EEE d MMM");
 
 /** No batch takes a balance below the minimum, so this line names no day. */
-export const BELOW_MINIMUM_PAYOUT_LINE = `Goes out in a weekly payout once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`;
+export const BELOW_MINIMUM_PAYOUT_LINE = `Goes into a weekly payout once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`;
 
 /** The line under a READY earning while payouts are live; a balance below the minimum names no day. */
 export const weeklyPayoutLine = (now: Date, readyPaise: number) =>
   readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
     ? BELOW_MINIMUM_PAYOUT_LINE
-    : `Goes out in the weekly payout on ${payoutDay(nextPayoutBatchAt(now))}, or use Get paid now.`;
+    : `Goes into the weekly payout on ${payoutDay(nextPayoutBatchAt(now))}, or use Get paid now.`;
 
 /** Which of the three consultant-facing buckets a status belongs to. */
 export function bucketOf(status: EarningStatus): EarningBucket {

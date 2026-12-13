@@ -111,7 +111,7 @@ it("below ₹250 the page names no Tuesday and the batch mints nothing", async (
   const { expertProfileId } = await seedReadyEarning(20_000);
   const line = await scheduleLine(expertProfileId, now);
   expect(line.line).toBe(
-    "Goes out in a weekly payout once your available balance reaches ₹250.",
+    "Goes into a weekly payout once your available balance reaches ₹250.",
   );
   expect(line.expectedPayoutOn).toBeNull();
 

@@ -116,6 +116,6 @@ it("dates a retried read from the response, not from the failed first request", 
   );
 
   expect(container.textContent).toContain(
-    "Goes out in the weekly payout on Tue 26 Jan, or use Get paid now.",
+    "Goes into the weekly payout on Tue 26 Jan, or use Get paid now.",
   );
 });

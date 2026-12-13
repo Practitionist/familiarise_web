@@ -66,7 +66,7 @@ describe("deriveEarningsSchedule", () => {
     ]);
     const [week1, week2] = group.lines;
     expect(week1.line).toBe(
-      "Available on Wed 13 Jan. Goes out in the weekly payout on Tue 19 Jan.",
+      "Available on Wed 13 Jan. Goes into the weekly payout on Tue 19 Jan.",
     );
     expect(week1.availableOn).toEqual(new Date(WEEK_ONE_DATED));
     expect(week1.expectedPayoutOn).toEqual(TUE_19_JAN_BATCH);
@@ -84,7 +84,7 @@ describe("deriveEarningsSchedule", () => {
     ).groups[0].lines;
     expect(week1.state).toBe("AVAILABLE");
     expect(week1.line).toBe(
-      "Goes out in the weekly payout on Tue 19 Jan, or use Get paid now.",
+      "Goes into the weekly payout on Tue 19 Jan, or use Get paid now.",
     );
     expect(week1.expectedPayoutOn).toEqual(TUE_19_JAN_BATCH);
   });
@@ -167,7 +167,7 @@ describe("deriveEarningsSchedule", () => {
       now,
     ).groups[0].lines;
     expect(alone.line).toBe(
-      "Available on Wed 13 Jan. Goes out in a weekly payout once your available balance reaches ₹250.",
+      "Available on Wed 13 Jan. Goes into a weekly payout once your available balance reaches ₹250.",
     );
     expect(alone.expectedPayoutOn).toBeNull();
 
@@ -186,8 +186,8 @@ describe("deriveEarningsSchedule", () => {
     ).groups.flatMap((g) => g.lines);
     expect(lines.map((l) => l.line)).toEqual(
       expect.arrayContaining([
-        "Goes out in the weekly payout on Tue 19 Jan, or use Get paid now.",
-        "Available on Wed 13 Jan. Goes out in the weekly payout on Tue 19 Jan.",
+        "Goes into the weekly payout on Tue 19 Jan, or use Get paid now.",
+        "Available on Wed 13 Jan. Goes into the weekly payout on Tue 19 Jan.",
       ]),
     );
   });
@@ -238,7 +238,7 @@ describe("deriveEarningsSchedule", () => {
     const now = "2027-01-13T14:20:00Z";
     const below = derive([row({ status: "READY", sharePaise: 20_000 })], now);
     expect(below.groups[0].lines[0]).toMatchObject({
-      line: "Goes out in a weekly payout once your available balance reaches ₹250.",
+      line: "Goes into a weekly payout once your available balance reaches ₹250.",
       expectedPayoutOn: null,
     });
     expect(below.minimumNote).toBe(
@@ -268,7 +268,7 @@ it("renders the section with each line's state, amount and sentence", () => {
   expect(html).toContain("6 Jan 2027");
   expect(html).toContain("₹2,400.00");
   expect(html).toContain(
-    "Available on Wed 13 Jan. Goes out in the weekly payout on Tue 19 Jan.",
+    "Available on Wed 13 Jan. Goes into the weekly payout on Tue 19 Jan.",
   );
   expect(html).toContain("Not delivered yet");
   expect(html).toContain("Weekly payouts start once your available balance");

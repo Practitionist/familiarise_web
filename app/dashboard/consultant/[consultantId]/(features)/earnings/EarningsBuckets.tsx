@@ -827,7 +827,7 @@ function EligibilityBar({
   if (eligibility.isEligible) {
     return (
       <p className="mt-1 text-xs text-muted-foreground">
-        {inr(eligibility.readyAmount)} ready. Goes out in Tuesday&apos;s weekly
+        {inr(eligibility.readyAmount)} ready. Goes into Tuesday&apos;s weekly
         payout.
       </p>
     );

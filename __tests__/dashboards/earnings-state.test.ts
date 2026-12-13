@@ -65,7 +65,7 @@ describe("deriveEarningPresentation — every EarningStatus lands in one bucket"
       "READY",
       "AVAILABLE",
       "Available",
-      /^Goes out in the weekly payout on Tue 22 Sep, or use Get paid now\.$/,
+      /^Goes into the weekly payout on Tue 22 Sep, or use Get paid now\.$/,
     ],
     ["BATCHED", "AVAILABLE", "In this week's payout", /this week/],
     ["PENDING", "PENDING", "Pending", /^available on 25 Sep$/],
@@ -118,7 +118,7 @@ describe("deriveEarningPresentation — every EarningStatus lands in one bucket"
       readyPaise: 24_999,
     });
     expect(below.line).toBe(
-      "Goes out in a weekly payout once your available balance reaches ₹250.",
+      "Goes into a weekly payout once your available balance reaches ₹250.",
     );
   });
 

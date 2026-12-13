@@ -199,9 +199,23 @@ it("an Available row names no Tuesday while the ready balance is below the minim
       />,
     );
   expect(live(20_000)).toContain(
-    "Goes out in a weekly payout once your available balance reaches ₹250.",
+    "Goes into a weekly payout once your available balance reaches ₹250.",
   );
   expect(live(25_000)).toContain(
-    "Goes out in the weekly payout on Tue 22 Sep, or use Get paid now.",
+    "Goes into the weekly payout on Tue 22 Sep, or use Get paid now.",
   );
+});
+
+it("the eligibility bar says the ready money goes into Tuesday's weekly payout", () => {
+  const html = render(
+    <EarningsSummary
+      consultantId="c_1"
+      data={{
+        ...data,
+        eligibility: { ...data.eligibility, isEligible: true, reason: null },
+      }}
+      now={NOW}
+    />,
+  );
+  expect(html).toContain("₹750.00 ready. Goes into Tuesday's weekly payout.");
 });
