@@ -79,6 +79,7 @@ import { POST as addAccount } from "../../app/api/consultant/payout-accounts/rou
 import { PATCH as changeAccount } from "../../app/api/consultant/payout-accounts/[id]/route";
 import { POST as verifyPan } from "../../app/api/admin/users/[userId]/tax-info/verify-pan/route";
 import { PUT as saveTaxInfo } from "../../app/api/consultant/tax-info/route";
+import { readUser360 } from "../../lib/backoffice/user-360";
 import {
   GET as listNameChecks,
   POST as decideName,
@@ -132,8 +133,18 @@ function statePan(panHolderName = PAN_NAME) {
   });
 }
 
-/** An administrator verifies the PAN through the door, naming the PAN ending and name they reviewed. */
-function verifyReviewed(reviewedPanHolderName: string) {
+/** The PAN panel as the administrator's User 360 page loads it. */
+async function panPanel() {
+  const view = await readUser360(expert.userId);
+  if (!view?.pan) throw new Error("the page shows no PAN");
+  return view.pan;
+}
+
+/** An administrator verifies the PAN through the door, sending back what the page showed. */
+function verifyReviewed(
+  reviewedPanHolderName: string,
+  shown: { reviewVersion: string | null },
+) {
   actAs("admin");
   return verifyPan(
     post({
@@ -141,6 +152,7 @@ function verifyReviewed(reviewedPanHolderName: string) {
       reason: "Checked on the IT portal",
       reviewedPanLast4: "234F",
       reviewedPanHolderName,
+      reviewedPanVersion: shown.reviewVersion,
     }),
     { params: Promise.resolve({ userId: expert.userId }) },
   );
@@ -149,7 +161,9 @@ function verifyReviewed(reviewedPanHolderName: string) {
 /** The expert states the PAN name, and an administrator verifies what the page showed. */
 async function confirmPan(panHolderName = PAN_NAME) {
   await statePan(panHolderName);
-  expect((await verifyReviewed(panHolderName)).status).toBe(200);
+  expect((await verifyReviewed(panHolderName, await panPanel())).status).toBe(
+    200,
+  );
 }
 
 const accountRow = (id: string) =>
@@ -464,6 +478,7 @@ it("a reverify of an account an administrator decided is refused, and the decisi
 it("a name the expert changed after the administrator's page loaded is not verified", async () => {
   await statePan();
   const id = await addBankAccount("RAJESH KUMAR");
+  const shown = await panPanel();
 
   actAs("expert");
   const changed = await saveTaxInfo(
@@ -473,7 +488,7 @@ it("a name the expert changed after the administrator's page loaded is not verif
     }),
   );
   expect(changed.status).toBe(200);
-  const res = await verifyReviewed(PAN_NAME);
+  const res = await verifyReviewed(PAN_NAME, shown);
 
   expect(res.status).toBe(409);
   expect((await res.json()).code).toBe("PAN_CHANGED");
@@ -493,7 +508,7 @@ it("the name the administrator reviewed is verified, and the waiting account is 
   await statePan();
   const id = await addBankAccount("R KUMAR");
 
-  const res = await verifyReviewed(PAN_NAME);
+  const res = await verifyReviewed(PAN_NAME, await panPanel());
 
   expect(res.status).toBe(200);
   expect(await res.json()).toMatchObject({ panHolderName: PAN_NAME });
@@ -519,3 +534,24 @@ it.each([
     expect(await paid()).toBe(false);
   },
 );
+
+it("a different PAN with the same last four and the same name, stored after the page loaded, is not verified", async () => {
+  await statePan();
+  const shown = await panPanel();
+  // The expert replaces the PAN: another number, the same ending, the same stated name.
+  await prisma.expertTaxInfo.update({
+    where: { expertProfileId: expert.expertProfileId },
+    data: { panEncrypted: new Uint8Array([9, 8, 7]), panLast4: "234F" },
+  });
+
+  const res = await verifyReviewed(PAN_NAME, shown);
+
+  expect(res.status).toBe(409);
+  expect((await res.json()).code).toBe("PAN_CHANGED");
+  expect(
+    await prisma.expertTaxInfo.findUniqueOrThrow({
+      where: { expertProfileId: expert.expertProfileId },
+      select: { isPanVerified: true },
+    }),
+  ).toEqual({ isPanVerified: false });
+});

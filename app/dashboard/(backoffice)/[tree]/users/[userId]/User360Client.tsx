@@ -134,6 +134,7 @@ function PanDoor({
           // What this page showed, so a change since it loaded is refused, never attested.
           reviewedPanLast4: pan.panLast4,
           reviewedPanHolderName: pan.panHolderName,
+          reviewedPanVersion: pan.reviewVersion,
           ...(verify && override ? { overrideNameMismatch: true } : {}),
         });
         router.refresh();

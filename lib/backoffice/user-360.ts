@@ -7,6 +7,7 @@ import {
   personNamesMatch,
   verifiedPayoutHolderName,
 } from "@/lib/payments/tax/pan-verification";
+import { panReviewVersion } from "@/lib/payments/payouts/review-versions";
 
 /**
  * User 360: one person across every back-office queue. Ten rows per section,
@@ -60,7 +61,7 @@ async function readProfile(userId: string) {
   });
 }
 
-/** The PAN state the 194-O rate reads, the name stated on the PAN, and the names the Verify PAN door compares. */
+/** The PAN state the 194-O rate reads, the name stated on the PAN with the record's review stamp, and the names the Verify PAN door compares. */
 async function readPanState(consultantProfileId: string, name: string) {
   const taxInfo = await prisma.expertTaxInfo.findUnique({
     where: { expertProfileId: consultantProfileId },
@@ -82,6 +83,7 @@ async function readPanState(consultantProfileId: string, name: string) {
     state,
     panLast4: taxInfo?.panLast4 ?? null,
     panHolderName: taxInfo?.panHolderName ?? null,
+    reviewVersion: taxInfo ? panReviewVersion(taxInfo) : null,
     payoutHolderName,
     namesMatch: personNamesMatch(name, payoutHolderName),
   };

@@ -3,7 +3,8 @@
  */
 /**
  * The User 360 PAN panel shows the name the consultant stated on their PAN, and its Verify
- * PAN door sends the PAN ending and that name as the reviewed values, parsed by the route's schema.
+ * PAN door sends the PAN ending, that name and the record's stamp as the reviewed values, parsed by
+ * the route's schema.
  */
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -84,6 +85,7 @@ function user360(panHolderName: string | null): User360 {
       state: "PENDING",
       panLast4: "234F",
       panHolderName,
+      reviewVersion: "a".repeat(64),
       payoutHolderName: null,
       namesMatch: false,
     },
@@ -127,5 +129,6 @@ it("Verify PAN sends the PAN ending and the name the panel showed", async () => 
     decision: "VERIFY",
     reviewedPanLast4: "234F",
     reviewedPanHolderName: "Asha Rao",
+    reviewedPanVersion: "a".repeat(64),
   });
 });

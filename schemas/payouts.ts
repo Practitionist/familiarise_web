@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { PayoutStatus } from "@prisma/client";
 import { normalisePanHolderName } from "@/lib/payments/payouts/holder-name-match";
+import { REVIEW_VERSION } from "@/lib/payments/payouts/review-versions";
 
 /** POST /api/admin/payouts — batch creation moves real money, so the id
  *  list is closed-shape: a non-empty array of id strings, capped so one
@@ -87,4 +88,6 @@ export const verifyPanShape = {
   reviewedPanLast4: z.string().length(4),
   // Null when no name is stated beside the PAN; such a PAN can be rejected but not verified.
   reviewedPanHolderName: z.string().nullable(),
+  // The stamp of the PAN record the page showed (`panReviewVersion`), so a replaced PAN is never attested.
+  reviewedPanVersion: z.string().regex(REVIEW_VERSION),
 };

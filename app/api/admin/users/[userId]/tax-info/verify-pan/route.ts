@@ -2,8 +2,9 @@
  * POST /api/admin/users/[userId]/tax-info/verify-pan — an admin verifies or
  * rejects a consultant's PAN. Verifying attests the name the consultant stated
  * is on it, which every payout account's holder name is then checked against.
- * The request names the PAN ending and the stated name the admin reviewed, so
- * a change after the page loaded is refused rather than attested.
+ * The request names the PAN ending, the stated name and the stamp of the PAN
+ * record the admin reviewed, so a change after the page loaded is refused
+ * rather than attested.
  * ADMIN, step-up, a reason and an ops log row.
  */
 
@@ -12,6 +13,7 @@ import { verifyPanShape } from "@/schemas/payouts";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
 import { normalisePanHolderName } from "@/lib/payments/payouts/holder-name-match";
 import { lockExpertPayoutDefault } from "@/lib/payments/payouts/payout-account-change";
+import { panReviewVersion } from "@/lib/payments/payouts/review-versions";
 import {
   returnAccountsToAwaitingPan,
   scoreAccountsAwaitingPan,
@@ -57,6 +59,7 @@ export const POST = withOpsAction(
       const stated = (name: string | null) =>
         name === null ? null : normalisePanHolderName(name);
       if (
+        panReviewVersion(taxInfo) !== body.reviewedPanVersion ||
         taxInfo.panLast4 !== body.reviewedPanLast4 ||
         stated(taxInfo.panHolderName) !== stated(body.reviewedPanHolderName)
       ) {
