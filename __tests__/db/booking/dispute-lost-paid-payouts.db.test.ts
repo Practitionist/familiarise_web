@@ -28,6 +28,7 @@ import {
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
 import { refundEarnings } from "../../../lib/payments/payouts/earnings-service";
+import { DISPUTE_FIGURE_MISMATCH_PREFIX } from "../../../lib/payments/dispute-status";
 import {
   balancePaise,
   clawback,
@@ -388,8 +389,10 @@ it.each([
 /** A dispute of `paise` opened and lost in full through the webhook handlers. */
 async function loseDispute(plan: SeededPlan, paise: number) {
   const disputeId = `disp_dbtier_${randomUUID()}`;
+  const lostEventId = `evt_dbtier_${randomUUID()}`;
   await deliverOpened(disputeId, plan.gatewayPaymentId, paise);
-  await deliverLost(disputeId, `evt_dbtier_${randomUUID()}`, paise);
+  await deliverLost(disputeId, lostEventId, paise);
+  return { disputeId, lostEventId };
 }
 
 /** A gateway refund of `paise` settled and cascaded as the reconcile sweep does. */
@@ -418,8 +421,10 @@ async function refundAtGateway(plan: SeededPlan, paise: number) {
 }
 
 type MoneyBack = { door: "lost" | "refund"; paise: number };
-const takeBack = (plan: SeededPlan, { door, paise }: MoneyBack) =>
-  door === "lost" ? loseDispute(plan, paise) : refundAtGateway(plan, paise);
+const takeBack = async (plan: SeededPlan, { door, paise }: MoneyBack) => {
+  if (door === "lost") await loseDispute(plan, paise);
+  else await refundAtGateway(plan, paise);
+};
 
 /** Each tranche in plan order, and what the expert owes back. */
 async function tranchesAndDebt(plan: SeededPlan) {
@@ -521,3 +526,171 @@ it.each<[string, MoneyBack]>([
     expect({ owed, taxBack }).toEqual({ owed: 112_500, taxBack: 7_500 });
   },
 );
+
+/**
+ * What the refunds and losses left: the earnings reversed and owed, the tax
+ * given back, each refund and chargeback journal as its sorted lines (in a
+ * fixed order, so two event orders compare), and the operator items raised
+ * for money the bank took twice.
+ */
+async function moneyBack(plan: SeededPlan) {
+  const state = await tranchesAndDebt(plan);
+  const txns = await prisma.ledgerTransaction.findMany({
+    where: {
+      paymentId: plan.paymentId,
+      NOT: { idempotencyKey: { startsWith: "booking:" } },
+    },
+    select: {
+      idempotencyKey: true,
+      entries: {
+        select: {
+          direction: true,
+          amountPaise: true,
+          account: { select: { kind: true } },
+        },
+      },
+    },
+  });
+  const items = await prisma.systemEvent.findMany({
+    where: { correlationId: { startsWith: DISPUTE_FIGURE_MISMATCH_PREFIX } },
+    select: { context: true },
+  });
+  return {
+    earningsReversedPaise: state.earnings.reduce(
+      (total, e) => total + e.reversedPaise,
+      0,
+    ),
+    owedByExpertPaise: state.owedByExpertPaise,
+    taxBackPaise: await tdsReversedPaise(plan.payoutIds[0]),
+    expertPayableDebitedPaise: txns
+      .flatMap((t) => t.entries)
+      .filter(
+        (e) => e.account.kind === "EXPERT_PAYABLE" && e.direction === "DEBIT",
+      )
+      .reduce((total, e) => total + Number(e.amountPaise), 0),
+    journals: txns
+      .map((t) => [
+        t.idempotencyKey.split(":")[0],
+        ...t.entries
+          .map(
+            (e) => `${e.direction} ${e.account.kind} ${Number(e.amountPaise)}`,
+          )
+          .sort(),
+      ])
+      .sort((a, b) => a.join().localeCompare(b.join())),
+    takenTwice: items
+      .map((i) => i.context as { paymentId?: string; takenTwicePaise?: number })
+      .filter((c) => c.paymentId === plan.paymentId)
+      .map((c) => c.takenTwicePaise),
+  };
+}
+
+const chargeback = (paise: number) => [
+  "chargeback",
+  `CREDIT GATEWAY_CLEARING ${paise}`,
+  `DEBIT EXPERT_PAYABLE ${(paise * 4) / 5}`,
+  `DEBIT PLATFORM_FEE ${paise / 5}`,
+];
+
+it.each<
+  [string, MoneyBack[], MoneyBack[], Awaited<ReturnType<typeof moneyBack>>]
+>([
+  [
+    "₹2,100 refunded and ₹900 lost: the loss books its whole ₹900",
+    [refunded(210_000), lost(90_000)],
+    [lost(90_000), refunded(210_000)],
+    {
+      earningsReversedPaise: 240_000,
+      owedByExpertPaise: 0,
+      taxBackPaise: 0,
+      expertPayableDebitedPaise: 240_000,
+      journals: [
+        chargeback(90_000),
+        [
+          "refund",
+          "CREDIT GATEWAY_CLEARING 210000",
+          "DEBIT EXPERT_PAYABLE 120000",
+          "DEBIT EXPERT_PAYABLE 48000",
+          "DEBIT PLATFORM_FEE 42000",
+        ],
+      ],
+      takenTwice: [],
+    },
+  ],
+  [
+    "₹3,000 refunded and ₹3,000 lost: every week reversed and the paid two owed back",
+    [refunded(300_000), lost(300_000)],
+    [lost(300_000), refunded(300_000)],
+    {
+      earningsReversedPaise: 480_000,
+      owedByExpertPaise: 240_000,
+      taxBackPaise: 0,
+      expertPayableDebitedPaise: 480_000,
+      journals: [
+        chargeback(300_000),
+        [
+          "refund",
+          "CREDIT GATEWAY_CLEARING 300000",
+          "DEBIT EXPERT_PAYABLE 120000",
+          "DEBIT EXPERT_PAYABLE 120000",
+          "DEBIT PLATFORM_FEE 60000",
+        ],
+      ],
+      takenTwice: [],
+    },
+  ],
+])(
+  "a loss counts in full up to what is left of the sale, in either order: %s",
+  async (_case, oneOrder, otherOrder, expected) => {
+    const first = await seedPlan(600_000, HALF_PAID_WEEKS);
+    for (const part of oneOrder) await takeBack(first, part);
+    const second = await seedPlan(600_000, HALF_PAID_WEEKS);
+    for (const part of otherOrder) await takeBack(second, part);
+
+    expect(await moneyBack(first)).toEqual(expected);
+    expect(await moneyBack(second)).toEqual(expected);
+  },
+);
+
+it("the bank taking the whole ₹6,000 after ₹3,000 was refunded reverses only the ₹3,000 left and raises the other ₹3,000 once for a person", async () => {
+  const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+  await refundAtGateway(plan, 300_000);
+  const { disputeId, lostEventId } = await loseDispute(plan, 600_000);
+  const expected = {
+    earningsReversedPaise: 480_000,
+    owedByExpertPaise: 240_000,
+    taxBackPaise: 0,
+    expertPayableDebitedPaise: 480_000,
+    journals: [
+      chargeback(300_000),
+      [
+        "refund",
+        "CREDIT GATEWAY_CLEARING 300000",
+        "DEBIT EXPERT_PAYABLE 120000",
+        "DEBIT EXPERT_PAYABLE 120000",
+        "DEBIT PLATFORM_FEE 60000",
+      ],
+    ],
+    takenTwice: [300_000],
+  };
+  expect(await moneyBack(plan)).toEqual(expected);
+
+  await deliverLost(disputeId, lostEventId, 600_000);
+
+  expect(await moneyBack(plan)).toEqual(expected);
+});
+
+it("two losses of ₹4,000 on the ₹6,000 plan: the second reverses only the ₹2,000 left and raises the other ₹2,000 for a person", async () => {
+  const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+  await loseDispute(plan, 400_000);
+  await loseDispute(plan, 400_000);
+
+  expect(await moneyBack(plan)).toEqual({
+    earningsReversedPaise: 480_000,
+    owedByExpertPaise: 240_000,
+    taxBackPaise: 0,
+    expertPayableDebitedPaise: 480_000,
+    journals: [chargeback(200_000), chargeback(400_000)],
+    takenTwice: [200_000],
+  });
+});

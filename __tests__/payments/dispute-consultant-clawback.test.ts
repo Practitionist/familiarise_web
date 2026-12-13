@@ -199,6 +199,8 @@ function makeTxStub() {
         store.payments.get(where.id ?? "") ?? null,
     },
     dispute: {
+      // The payment's other settled losses: none.
+      findMany: async () => [],
       findUnique: async ({ where }: { where: { disputeId: string } }) => {
         const row = store.disputes.find((d) => d.disputeId === where.disputeId);
         if (!row) return null;
@@ -635,8 +637,11 @@ describe("LOST dispute on an org-funded payment", () => {
     seedPayment(10_000);
     store.payments.get("pay_db_1")!.organizationId = "org_1";
     store.orgRailLegs = 1;
-    // Prior refunds cover the dispute, so applyOrgChargeback no-ops here.
-    tx.refund.aggregate = async () => ({ _sum: { amountPaise: 10_000 } });
+    // The organisation's chargeback journal is already posted, so applyOrgChargeback no-ops here.
+    (tx.ledgerTransaction as { findUnique: unknown }).findUnique =
+      async () => ({
+        id: "chargeback_posted",
+      });
     seedEarning({ id: "ce_paid", expertSharePaise: 6_000 });
     seedOpenDispute(10_000);
 

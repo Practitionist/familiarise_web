@@ -91,6 +91,11 @@ const txStub = {
     }),
   },
   ledgerTransaction: { findUnique: jest.fn().mockResolvedValue({ id: "lt" }) },
+  // Nothing refunded and no other loss: the whole sale is left.
+  refund: {
+    aggregate: jest.fn().mockResolvedValue({ _sum: { amountPaise: null } }),
+  },
+  dispute: { findMany: jest.fn().mockResolvedValue([]) },
 };
 const tx = txStub as unknown as Tx;
 

@@ -2121,12 +2121,84 @@ export async function settleWonDispute(
 }
 
 /**
- * LOST / CHARGE_REFUNDED: settle on the lost amount, never above the disputed
- * amount, reversing that fraction of `payment.amountPaise` from every share on
- * integers, then release this dispute's hold, so a partial loss leaves the rest
- * payable. A plan's tranches bear that fraction of their sold total in the
- * refund order (`allocateCycleClawback`): undelivered first, paid last. A share
- * goes REFUNDED only once its whole amount is reversed.
+ * What is left of the sale for a loss to reverse: the payment less its
+ * succeeded refunds and what the bank took on its other settled disputes (the
+ * recorded figure; the whole amount on a row settled before figures existed).
+ */
+async function saleLeftPaise(
+  tx: Tx,
+  dispute: DisputeSettlementInput,
+): Promise<number> {
+  const refunded = await tx.refund.aggregate({
+    where: { paymentId: dispute.paymentId, status: "SUCCEEDED" },
+    _sum: { amountPaise: true },
+  });
+  const otherLosses = await tx.dispute.findMany({
+    where: {
+      paymentId: dispute.paymentId,
+      id: { not: dispute.id },
+      status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
+    },
+    select: { amountPaise: true, deductedAmountPaise: true, decidedAt: true },
+  });
+  // A decided row with no figure is still waiting for it and has reversed nothing.
+  const lostEarlier = otherLosses.reduce(
+    (total, d) =>
+      total +
+      (d.deductedAmountPaise !== null
+        ? d.deductedAmountPaise
+        : d.decidedAt === null
+          ? d.amountPaise
+          : 0),
+    0,
+  );
+  return Math.max(
+    0,
+    dispute.payment.amountPaise -
+      sumPaise(refunded._sum.amountPaise) -
+      lostEarlier,
+  );
+}
+
+/**
+ * What the bank took beyond what was left of the sale never falls on the sale or
+ * the expert: it is listed once per dispute for a person to recover from the
+ * gateway. No ledger account holds money the gateway owes back, so none is booked.
+ */
+async function raiseTakenTwice(
+  tx: Tx,
+  dispute: DisputeSettlementInput,
+  { lostPaise, salePaise }: { lostPaise: number; salePaise: number },
+): Promise<void> {
+  const takenTwicePaise = lostPaise - salePaise;
+  await recordSystemEvent({
+    db: tx,
+    strict: true,
+    category: "PAYMENT",
+    severity: "WARN",
+    message: `Dispute ${dispute.disputeId}: the bank took ${formatCurrencyAmount(lostPaise, "INR")}, but only ${formatCurrencyAmount(salePaise, "INR")} of the sale was left after its refunds and earlier losses. Ask Razorpay to return the other ${formatCurrencyAmount(takenTwicePaise, "INR")}, with proof of the earlier refund or loss.`,
+    context: {
+      disputeRowId: dispute.id,
+      disputeId: dispute.disputeId,
+      paymentId: dispute.paymentId,
+      lostPaise,
+      salePaise,
+      takenTwicePaise,
+    },
+    correlationId: `${DISPUTE_FIGURE_MISMATCH_PREFIX}${dispute.id}`,
+  });
+}
+
+/**
+ * LOST / CHARGE_REFUNDED: a loss counts in full up to what is left of the sale
+ * (`saleLeftPaise`), never above the disputed amount; that one figure reverses
+ * its fraction of `payment.amountPaise` from every share on integers, sizes the
+ * chargeback journal and the credit notes, then this dispute's hold is
+ * released, so a partial loss leaves the rest payable. What the bank took
+ * beyond it never falls on the sale: it is raised once for a person to recover
+ * from the gateway. A plan's tranches bear the fraction of their sold total in
+ * the refund order (`allocateCycleClawback`): undelivered first, paid last. A
+ * share goes REFUNDED only once its whole amount is reversed.
  * Callers run it once, on the CAS that moves the dispute to its verdict.
  */
 export async function settleLostDispute(
@@ -2139,6 +2211,10 @@ export async function settleLostDispute(
   if (lostPaise <= 0) {
     await releaseDisputeHolds(tx, dispute);
     return NO_CLAWBACK_PAGE;
+  }
+  const salePaise = Math.min(lostPaise, await saleLeftPaise(tx, dispute));
+  if (lostPaise > salePaise) {
+    await raiseTakenTwice(tx, dispute, { lostPaise, salePaise });
   }
   let consultantClawbackPage: LostDisputeSettlement["consultantClawbackPage"] =
     null;
@@ -2154,16 +2230,16 @@ export async function settleLostDispute(
   // Floored per share on integers; a loss of the whole payment takes the whole share.
   const lostShareOf = (sharePaise: number): number =>
     dispute.payment.amountPaise > 0
-      ? prorate(
-          sharePaise,
-          Math.min(lostPaise, dispute.payment.amountPaise),
-          dispute.payment.amountPaise,
-        )
+      ? prorate(sharePaise, salePaise, dispute.payment.amountPaise)
       : sharePaise;
 
   // Every share of the payment: a plan's tranche shares as sold size its loss, reversed ones included.
   const consultantEarnings = await tx.expertEarnings.findMany({
-    where: { paymentId: dispute.paymentId },
+    // Nothing left of the sale reverses no share.
+    where: {
+      paymentId: dispute.paymentId,
+      ...(salePaise > 0 ? {} : { id: { in: [] } }),
+    },
     select: {
       id: true,
       expertSharePaise: true,
@@ -2225,7 +2301,7 @@ export async function settleLostDispute(
             expertProfileId: earning.expertProfileId,
             earningsId: earning.id,
             ...tdsReversalBasis(earning, reversalNow, {
-              refundAmountPaise: lostPaise,
+              refundAmountPaise: salePaise,
               paymentAmountPaise: dispute.payment.amountPaise,
             }),
           })
@@ -2305,6 +2381,7 @@ export async function settleLostDispute(
     where: {
       paymentId: dispute.paymentId,
       status: { in: LOST_REVERSIBLE },
+      ...(salePaise > 0 ? {} : { id: { in: [] } }),
     },
     select: {
       id: true,
@@ -2363,26 +2440,28 @@ export async function settleLostDispute(
       paymentId: disputedPayment.id,
       organizationId: disputedPayment.organizationId,
       billingAccountId: disputedPayment.billingAccountId,
-      amountPaise: lostPaise,
+      amountPaise: salePaise,
       disputeId,
     });
   } else if (disputedPayment) {
     await applyB2cChargebackReversal(tx, {
       paymentId: disputedPayment.id,
       disputeId,
-      amountPaise: lostPaise,
+      amountPaise: salePaise,
       paymentAmountPaise: disputedPayment.amountPaise,
     });
   }
 
   // A lost chargeback reverses the sale: a s.34 credit note, idempotent on
   // CreditNote.disputeId; a no-op for a payment with no org invoice.
-  await mintRefundCreditNote(tx, {
-    paymentId: dispute.paymentId,
-    disputeId: dispute.id,
-    amountPaise: lostPaise,
-    reason: `chargeback lost (dispute ${disputeId})`,
-  });
+  if (salePaise > 0) {
+    await mintRefundCreditNote(tx, {
+      paymentId: dispute.paymentId,
+      disputeId: dispute.id,
+      amountPaise: salePaise,
+      reason: `chargeback lost (dispute ${disputeId})`,
+    });
+  }
 
   // A lost chargeback on a standalone sale revokes the entitlement it granted.
   if (disputedPayment?.appointmentId === null) {
@@ -2398,12 +2477,14 @@ export async function settleLostDispute(
 
   // The consumer invoice's own s.34 credit note; idempotent on
   // ConsumerCreditNote.disputeId, a no-op when none was issued.
-  await mintConsumerCreditNote(tx, {
-    paymentId: dispute.paymentId,
-    disputeId: dispute.id,
-    amountPaise: lostPaise,
-    reason: `chargeback lost (dispute ${disputeId})`,
-  });
+  if (salePaise > 0) {
+    await mintConsumerCreditNote(tx, {
+      paymentId: dispute.paymentId,
+      disputeId: dispute.id,
+      amountPaise: salePaise,
+      reason: `chargeback lost (dispute ${disputeId})`,
+    });
+  }
 
   return { consultantClawbackPage };
 }
@@ -2859,30 +2940,12 @@ async function applyOrgChargeback(
   });
   if (alreadyPosted) return;
 
-  const priorRefundAgg = await tx.refund.aggregate({
-    where: {
-      paymentId: params.paymentId,
-      status: { in: ["SUCCEEDED"] },
-    },
-    _sum: { amountPaise: true },
-  });
-  const settlePaise = Math.max(
-    0,
-    amountPaise - sumPaise(priorRefundAgg._sum.amountPaise),
-  );
-  if (settlePaise <= 0) {
-    console.log(
-      `[Webhook] Chargeback ${disputeId} fully covered by prior refund(s) — no additional org debit`,
-    );
-    return;
-  }
-
   let recoveredFromWallet = false;
   if (billingAccountId) {
     try {
       await walletDebit(tx, {
         billingAccountId,
-        amountPaise: settlePaise,
+        amountPaise,
         reason: "ADJUSTMENT",
         paymentId: params.paymentId,
         notes: `Chargeback recovery: dispute ${disputeId}`,
@@ -2905,12 +2968,12 @@ async function applyOrgChargeback(
           ? { kind: "WALLET", organizationId }
           : { kind: "ORG_RECEIVABLE", organizationId },
         direction: "DEBIT",
-        amountPaise: settlePaise,
+        amountPaise,
       },
       {
         account: gatewayCashAccount(),
         direction: "CREDIT",
-        amountPaise: settlePaise,
+        amountPaise,
       },
     ],
   });
@@ -2953,21 +3016,6 @@ export async function applyB2cChargebackReversal(
   });
   if (alreadyPosted) return;
 
-  const priorRefundAgg = await tx.refund.aggregate({
-    where: { paymentId, status: { in: ["SUCCEEDED"] } },
-    _sum: { amountPaise: true },
-  });
-  const settlePaise = Math.max(
-    0,
-    amountPaise - sumPaise(priorRefundAgg._sum.amountPaise),
-  );
-  if (settlePaise <= 0) {
-    console.log(
-      `[Webhook] B2C chargeback ${disputeId} fully covered by prior refund(s) — no ledger reversal`,
-    );
-    return;
-  }
-
   // Mirror the original booking journal. Reading the posted entries (rather than
   // recomputing the split) keeps the reversal correct for every funding mix.
   const booking = await tx.ledgerTransaction.findUnique({
@@ -2994,7 +3042,7 @@ export async function applyB2cChargebackReversal(
   const gstStays = !!supply && isPastGstCreditNoteCutoff(supply.createdAt);
 
   // Proportional inverse: flip each leg's direction and floor-scale by the
-  // settled fraction (== the whole booking for a full chargeback, no prior refund).
+  // settled fraction (== the whole booking for a loss of the whole sale).
   const postings: Posting[] = booking.entries
     .filter((e) => !(gstStays && e.account.kind === "GST_PAYABLE"))
     .map((e): Posting => ({
@@ -3009,7 +3057,7 @@ export async function applyB2cChargebackReversal(
       // precision on large paise values; BigInt division truncates toward zero
       // == Math.floor for these non-negative operands.
       amountPaise: Number(
-        (BigInt(e.amountPaise) * BigInt(settlePaise)) /
+        (BigInt(e.amountPaise) * BigInt(amountPaise)) /
           BigInt(paymentAmountPaise),
       ),
     }))

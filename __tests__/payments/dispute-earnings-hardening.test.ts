@@ -278,6 +278,8 @@ function makeTxStub() {
       },
     },
     dispute: {
+      // The payment's other settled losses: none unless a test adds one.
+      findMany: async () => [],
       findUnique: async ({ where }: { where: { disputeId: string } }) => {
         const row = store.disputes.find((d) => d.disputeId === where.disputeId);
         if (!row) return null;

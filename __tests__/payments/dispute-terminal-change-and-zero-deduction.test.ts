@@ -328,6 +328,8 @@ function makeTx(): Tx {
       }),
     },
     dispute: {
+      // The payment's other settled losses: none.
+      findMany: jest.fn(async () => []),
       findUnique: jest.fn(
         async (a: {
           where: Where;
