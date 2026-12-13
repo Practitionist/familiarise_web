@@ -110,8 +110,53 @@ function closedPlanState(
 
 /** What one confirmation committed: the notices to attempt and the refunds to drive after it. */
 export interface PlanNoShowApplied {
-  notices: StagedPlanSessionNotices;
+  notices: StagedPlanSessionNotices | null;
   refunds: RefundOwedMarker[];
+}
+
+type PlanNoShowRow = NonNullable<
+  Prisma.AppointmentOccurrenceGetPayload<{ select: typeof PLAN_NO_SHOW_SELECT }>
+>;
+type PlanNoShowPlan = NonNullable<PlanNoShowRow["appointment"]["mentorship"]>;
+
+/**
+ * A later ruling on a session whose no-show was already applied, after its plan closed counting it
+ * as held: no second strike or extension, only the session's refund if it is still owed, and one
+ * notice telling the learner it is refunded.
+ */
+async function owedAgainTx(
+  tx: Tx,
+  occ: PlanNoShowRow,
+  sub: PlanNoShowPlan,
+): Promise<PlanNoShowApplied | null> {
+  const late = await oweLateNoShowRefundTx(tx, {
+    appointmentId: occ.appointmentId,
+    occurrenceId: occ.id,
+    sessionsTotal: sessionsTotalOf(sub),
+  });
+  const learnerUserId = sub.requestedBy?.userId;
+  if (!late.owes || !learnerUserId) {
+    return late.markers.length > 0
+      ? { notices: null, refunds: late.markers }
+      : null;
+  }
+  const notices = await stagePlanSessionNotices(tx, {
+    appointmentId: occ.appointmentId,
+    organizationId: occ.appointment.organizationId,
+    key: `${PLAN_NO_SHOW_MARKER_PREFIX}${occ.id}:refund`,
+    emailType: "PLAN_SESSION_MISSED",
+    parties: [
+      { userId: learnerUserId, side: "learner", required: "NO_SHOW_CONFIRMED" },
+    ],
+    copyFor: (side, when) =>
+      missedNoticeCopy({
+        side,
+        planTitle: sub.mentorshipPlan.title,
+        sessionWhen: when(occ.startsAt),
+        plan: { state: "late-refund" },
+      }),
+  });
+  return { notices, refunds: late.markers };
 }
 
 /**
@@ -144,7 +189,9 @@ export async function applyPlanNoShowTx(
     return null;
   }
   const plan = sub.mentorshipPlan;
-  // Every effect commits with the marker, so a marker on this session means all of them were applied.
+  // The strike, the extension and the notices commit with the marker, so a marker means they were
+  // applied. The money is the refund key's to decide: a later ruling that voids a session a closed
+  // plan counted as held still owes it.
   const marker = `${PLAN_NO_SHOW_MARKER_PREFIX}${occ.id}`;
   if (
     await tx.systemEvent.findFirst({
@@ -152,7 +199,7 @@ export async function applyPlanNoShowTx(
       select: { id: true },
     })
   ) {
-    return null;
+    return args.heldAtClose ? owedAgainTx(tx, occ, sub) : null;
   }
   if ((await readOverlappingOutages(tx, [occ])).length > 0) {
     throw new PlanNoShowDuringOutageError(occ.id);

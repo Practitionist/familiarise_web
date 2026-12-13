@@ -4,10 +4,11 @@
  * session's ₹1,500 once, under the session's own key, less what already went
  * back for it, and the reversal comes off the expert's earning, clawed back
  * from a payout already paid. The strike and both notices land; a second ruling
- * and the settlement sweep move nothing more. A refund naming the session
- * still in flight holds the debt until it settles: failed, the ₹1,500 is paid
- * once; succeeded, nothing more. A plan paid wholly in referral credit goes to
- * an operator's credit return.
+ * and the settlement sweep move nothing more. A ruling corrected to held and
+ * made again after the plan closed still refunds the session, with no second
+ * strike. A refund naming the session still in flight holds the debt until it
+ * settles: failed, the ₹1,500 is paid once; succeeded, nothing more. A plan
+ * paid wholly in referral credit goes to an operator's credit return.
  */
 jest.mock("../../../lib/novu", () =>
   jest.requireActual("../../fixtures/noop-module").noopModule(),
@@ -45,10 +46,11 @@ import {
   markerFromRow,
   REFUND_OWED_SELECT,
 } from "../../../lib/payments/operations/refund-owed";
+import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
 import { refundDoor } from "./harness-edges";
 import { refundOnRows } from "./harness-refunds";
-import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
 import { HOUR_MS, seedConsultee } from "./harness";
+import { settledRoomWithStay } from "./harness-verdicts";
 import {
   planAfter,
   seedLivePlan,
@@ -408,6 +410,78 @@ async function redrive(plan: LivePlan) {
   const marker = markerFromRow(row);
   return marker ? driveRefundOwed(marker) : null;
 }
+
+describe("a ruling corrected to held, then made again after the plan closed", () => {
+  it("refunds ₹1,500 once with no second strike, and tells the learner the session is refunded", async () => {
+    // Session 4 missed and confirmed while the plan was live: strike, 7 days, both told.
+    const plan = await seedLivePlan(
+      [24 * 21, 24 * 14, 24 * 7, 52].map(hoursAgo),
+    );
+    const missed = plan.occurrenceIds[3];
+    await prisma.appointmentOccurrence.updateMany({
+      where: { id: { in: plan.occurrenceIds.slice(0, 3) } },
+      data: { completionStatus: "COMPLETED", outcome: "HELD" },
+    });
+    await prisma.appointmentOccurrence.update({
+      where: { id: missed },
+      data: {
+        completionStatus: "VOIDED",
+        outcome: "HOST_ABSENT",
+        outcomeAt: hoursAgo(49),
+        voidedAt: hoursAgo(49),
+      },
+    });
+    await settledRoomWithStay(missed, plan.learner.userId, hoursAgo(50));
+    await confirmAbsent(missed);
+    // Corrected to held, then the plan ends counting it delivered.
+    await overturnSessionOutcome({
+      occurrenceId: missed,
+      outcome: "HELD",
+      actorUserId: (await seedConsultee()).userId,
+    });
+    await prisma.mentorship.update({
+      where: { id: plan.mentorshipId },
+      data: { planEndsAt: new Date(Date.now() - 60_000) },
+    });
+    await settleCancelledSessions();
+    expect(
+      await prisma.mentorship.findUniqueOrThrow({
+        where: { id: plan.mentorshipId },
+        select: { status: true },
+      }),
+    ).toEqual({ status: "COMPLETED" });
+    expect(await refundsOf(plan)).toEqual([]);
+    const key = expertAbsentRefundKey(missed, plan.paymentId);
+
+    await ruleAbsent(missed);
+    await ruleAbsent(missed);
+    await settleCancelledSessions();
+
+    expect(await refundsOf(plan)).toEqual([`${key}=150000`]);
+    expect((await planAfter(plan)).strikes).toEqual(["CONSULTANT_NO_SHOW"]);
+    const bells = await prisma.notificationOutbox.findMany({
+      where: {
+        entityRef: `appointment:${plan.appointmentId}`,
+        workflowId: "general-announcement",
+      },
+      select: { recipients: true },
+    });
+    expect(bells.flatMap((b) => b.recipients).sort()).toEqual(
+      [plan.host.userId, plan.learner.userId, plan.learner.userId].sort(),
+    );
+    const learnerBells = await prisma.notificationOutbox.findMany({
+      where: {
+        entityRef: `appointment:${plan.appointmentId}`,
+        workflowId: "general-announcement",
+        recipients: { has: plan.learner.userId },
+      },
+      orderBy: { createdAt: "asc" },
+      select: { payload: true },
+    });
+    const latest = learnerBells.at(-1)?.payload as { content: string };
+    expect(latest.content).toMatch(LATE_REFUND_LINE);
+  });
+});
 
 describe("a refund naming the session still in flight when the late ruling lands", () => {
   async function seedInFlight() {
