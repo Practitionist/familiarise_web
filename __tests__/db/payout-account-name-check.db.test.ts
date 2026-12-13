@@ -632,7 +632,7 @@ it("a reverify the bank answers later is scored when its answer arrives, though 
 
 it("a reverify of an account an administrator decided is refused, and the decision stands", async () => {
   await confirmPan();
-  const id = await addBankAccount("R KUMAR");
+  const id = await addProvenAccount("R KUMAR");
   expect(
     (await decide({ payoutAccountId: id, decision: "APPROVE" })).status,
   ).toBe(200);
@@ -1096,4 +1096,61 @@ it("a reservation left by a reverify that never finished is taken over, and a ba
   mockBank.registeredName = "RAJESH KUMAR";
   expect((await reverify(id)).status).toBe(200);
   expect(await accountRow(id)).toEqual(TYPED_MATCH);
+});
+
+it.each([
+  ["a typed account whose name is close", "R KUMAR"],
+  ["a typed account whose name matches", "RAJESH KUMAR"],
+  ["a typed account the bank gave no name for", ""],
+])(
+  "an approval of %s needs a document: only the ₹1 proves whose account it is",
+  async (_case, registeredName) => {
+    await confirmPan();
+    const id = await addBankAccount(registeredName);
+    expect(await accountRow(id)).toMatchObject({ nameCheck: "NEEDS_REVIEW" });
+
+    const res = await decide({ payoutAccountId: id, decision: "APPROVE" });
+
+    expect(res.status).toBe(422);
+    expect((await res.json()).code).toBe("DOCUMENT_REQUIRED");
+    expect(await accountRow(id)).toMatchObject({
+      nameCheck: "NEEDS_REVIEW",
+      isVerified: false,
+    });
+  },
+);
+
+it("an account the ₹1 proved, whose name is close, is approved without a document", async () => {
+  await confirmPan();
+  const id = await addProvenAccount("R KUMAR");
+  expect(await accountRow(id)).toEqual({
+    nameCheck: "NEEDS_REVIEW",
+    isVerified: false,
+    nameMatchScore: 75,
+  });
+
+  const res = await decide({ payoutAccountId: id, decision: "APPROVE" });
+
+  expect(res.status).toBe(200);
+  expect(await accountRow(id)).toMatchObject({
+    nameCheck: "APPROVED",
+    isVerified: true,
+  });
+});
+
+it("the database refuses an approval with neither a document nor the ₹1's proof", async () => {
+  await confirmPan();
+  const id = await addBankAccount("R KUMAR");
+  await expect(
+    prisma.payoutAccount.update({
+      where: { id },
+      data: {
+        nameCheck: "APPROVED",
+        isVerified: true,
+        nameDecidedById: adminId,
+        nameDecidedAt: new Date(),
+        nameDecisionReason: "Checked by phone",
+      },
+    }),
+  ).rejects.toThrow(/payout_account_name_approval_supported/);
 });

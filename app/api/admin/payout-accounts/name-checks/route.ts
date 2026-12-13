@@ -171,6 +171,7 @@ export const POST = withOpsAction(
           nameMatchScore: true,
           bankRegisteredName: true,
           nameEvidenceCaseId: true,
+          fundAccountValidationId: true,
           expertProfile: { select: { userId: true } },
         },
       });
@@ -196,12 +197,14 @@ export const POST = withOpsAction(
         throw new OpsRefusal("NAME_CHECK_CHANGED", NAME_CHECK_CHANGED_COPY);
       }
       const approve = body.decision === "APPROVE";
-      const belowReview =
+      // Without a document, only the ₹1 the expert sent from the account, with a name at or above
+      // the review line, shows whose account it is; a document is recorded whenever one is named.
+      const provenClose =
+        account.fundAccountValidationId !== null &&
         account.nameMatchScore !== null &&
-        account.nameMatchScore < NAME_MATCH_REVIEW_MIN;
-      // A document is needed below the review line, and recorded whenever one is named.
+        account.nameMatchScore >= NAME_MATCH_REVIEW_MIN;
       const nameDocumentId =
-        approve && (belowReview || body.documentId)
+        approve && (!provenClose || body.documentId)
           ? await requireExpertDocument(
               tx,
               body.documentId,
@@ -223,6 +226,7 @@ export const POST = withOpsAction(
           nameCheck: from,
           bankRegisteredName: account.bankRegisteredName,
           nameMatchScore: account.nameMatchScore,
+          fundAccountValidationId: account.fundAccountValidationId,
         },
         data: {
           nameCheck: approve ? "APPROVED" : "REFUSED",

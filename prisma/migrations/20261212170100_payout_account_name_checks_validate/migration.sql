@@ -8,4 +8,5 @@ ALTER TABLE "PayoutAccount" VALIDATE CONSTRAINT "PayoutAccount_nameEvidenceCaseI
 ALTER TABLE "PayoutAccount" VALIDATE CONSTRAINT "payout_account_verified_name_passed";
 ALTER TABLE "PayoutAccount" VALIDATE CONSTRAINT "payout_account_name_match_score_range";
 ALTER TABLE "PayoutAccount" VALIDATE CONSTRAINT "payout_account_name_approval_recorded";
+ALTER TABLE "PayoutAccount" VALIDATE CONSTRAINT "payout_account_name_approval_supported";
 COMMIT;

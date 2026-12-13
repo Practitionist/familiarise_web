@@ -34,4 +34,8 @@ ALTER TABLE "PayoutAccount" ADD CONSTRAINT "payout_account_name_match_score_rang
 ALTER TABLE "PayoutAccount" ADD CONSTRAINT "payout_account_name_approval_recorded"
   CHECK ("nameCheck" IS DISTINCT FROM 'APPROVED' OR ("nameDecidedById" IS NOT NULL AND "nameDecisionReason" IS NOT NULL)) NOT VALID;
 
+-- An approval rests on a document, or on the ₹1 the expert sent from the account with a name at 60 or above.
+ALTER TABLE "PayoutAccount" ADD CONSTRAINT "payout_account_name_approval_supported"
+  CHECK ("nameCheck" IS DISTINCT FROM 'APPROVED' OR "nameDocumentId" IS NOT NULL OR ("fundAccountValidationId" IS NOT NULL AND "nameMatchScore" IS NOT NULL AND "nameMatchScore" >= 60)) NOT VALID;
+
 COMMIT;

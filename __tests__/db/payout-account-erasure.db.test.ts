@@ -108,6 +108,7 @@ it("an administrator's reason on an erased expert's account reads Erased, and th
       razorpayFundAccId: `fa_${randomUUID()}`,
       bankRegisteredName: "R KUMAR",
       nameMatchScore: 75,
+      fundAccountValidationId: `fav_${randomUUID().slice(0, 12)}`,
       nameCheck: "APPROVED",
       isVerified: true,
       nameDecidedById: adminId,
