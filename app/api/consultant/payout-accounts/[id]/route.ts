@@ -6,7 +6,11 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { newId } from "@/lib/ids/new-id";
+import {
+  isLiveValidationReservation,
+  isValidationReservation,
+  newValidationReservation,
+} from "@/lib/payments/payouts/validation-reservation";
 import type { Prisma } from "@prisma/client";
 
 import { getSession } from "@/lib/auth-server";
@@ -73,10 +77,14 @@ async function handleReverify(account: PayoutAccountRecord) {
       { status: 409 },
     );
   }
+  // Another reverify is asking the bank; its answer stands, so this one waits its turn.
+  const observed = account.pendingValidationId;
+  if (isLiveValidationReservation(observed)) return accountChanged();
   // The wait the account holds is swapped, never cleared: a reservation takes its place by
   // compare-and-set on the state read, so an earlier answer writes nothing while the bank is asked.
-  const observed = account.pendingValidationId;
-  const reservation = newId().replaceAll("-", "");
+  const reservation = newValidationReservation();
+  // Only a validation the bank issued is ever waited on again; an abandoned reservation is not.
+  const earlier = isValidationReservation(observed) ? null : observed;
   const reserved = await prisma.payoutAccount.updateMany({
     where: {
       id: account.id,
@@ -109,14 +117,14 @@ async function handleReverify(account: PayoutAccountRecord) {
     // No replacement exists, so the earlier wait comes back, and an answer it missed is read once.
     await prisma.payoutAccount.updateMany({
       where: held,
-      data: { pendingValidationId: observed },
+      data: { pendingValidationId: earlier },
     });
-    if (observed) {
+    if (earlier) {
       await applyAwaitedAnswerIfReady(
         readValidation,
         account.expertProfileId,
         account.id,
-        observed,
+        earlier,
       );
     }
     console.error("[payout-account] reverify failed:", err);

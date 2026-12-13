@@ -117,6 +117,7 @@ import {
 import { readConsultantPayoutSetup } from "../../lib/data/consultant-payout-setup";
 import { Client } from "pg";
 import { assertDisposableDatabase } from "./guard";
+import { newValidationReservation } from "../../lib/payments/payouts/validation-reservation";
 import { PATCH as changeAccount } from "../../app/api/consultant/payout-accounts/[id]/route";
 import { POST as verifyPan } from "../../app/api/admin/users/[userId]/tax-info/verify-pan/route";
 import { PUT as saveTaxInfo } from "../../app/api/consultant/tax-info/route";
@@ -1036,6 +1037,62 @@ it("an answer missed while the read-back fails is recovered by Check again", asy
 
   mockBank.answersLater = false;
   mockBank.readFails = false;
+  mockBank.registeredName = "RAJESH KUMAR";
+  expect((await reverify(id)).status).toBe(200);
+  expect(await accountRow(id)).toEqual(TYPED_MATCH);
+});
+
+it("a reverify that starts while another is asking the bank is refused, and the first one's answer is written", async () => {
+  await confirmPan();
+  const id = await addBankAccount("SUNITA DEVI");
+  mockBank.answersLater = false;
+  mockBank.registeredName = "RAJESH KUMAR";
+
+  // A's bank call is held until B has answered or reached its own bank call, which is held until A answers; then B's fails.
+  let finishA!: () => void;
+  const aAnswered = new Promise<void>((resolve) => (finishA = resolve));
+  let reachB!: () => void;
+  const bAtTheBank = new Promise<void>((resolve) => (reachB = resolve));
+  let second: Promise<Response> | undefined;
+  mockBank.duringCall = async () => {
+    mockBank.duringCall = async () => {
+      reachB();
+      await aAnswered;
+      mockBank.failNext = true;
+    };
+    second = reverify(id);
+    await Promise.race([bAtTheBank, second]);
+  };
+  try {
+    const first = await reverify(id);
+    finishA();
+    const b = await second;
+
+    expect(await waitOf(id)).toBeNull();
+    expect(first.status).toBe(200);
+    expect(b?.status).toBe(409);
+    expect(await accountRow(id)).toEqual(TYPED_MATCH);
+  } finally {
+    finishA();
+    mockBank.duringCall = undefined;
+  }
+});
+
+it("a reservation left by a reverify that never finished is taken over, and a bank error then leaves no wait on it", async () => {
+  await confirmPan();
+  const id = await addBankAccount("SUNITA DEVI");
+  const abandoned = newValidationReservation(
+    new Date(Date.now() - 10 * 60_000),
+  );
+  await prisma.payoutAccount.update({
+    where: { id },
+    data: { pendingValidationId: abandoned },
+  });
+
+  mockBank.failNext = true;
+  expect((await reverify(id)).status).toBe(502);
+  expect(await waitOf(id)).toBeNull();
+
   mockBank.registeredName = "RAJESH KUMAR";
   expect((await reverify(id)).status).toBe(200);
   expect(await accountRow(id)).toEqual(TYPED_MATCH);
