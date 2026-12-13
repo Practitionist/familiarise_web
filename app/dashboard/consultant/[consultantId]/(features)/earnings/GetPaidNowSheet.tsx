@@ -40,31 +40,43 @@ interface InstantPreview {
 }
 
 interface InstantOutcome {
+  amountPaise: number;
   status: "SENDING" | "AWAITING_APPROVAL" | "WAITING_TO_SEND" | "NOT_SENT";
 }
 
-/** The toast for each place the payout can be after the request. */
-const OUTCOME_TOAST: Record<
-  InstantOutcome["status"],
-  { title: string; description?: string; destructive?: boolean }
-> = {
-  SENDING: {
-    title: "Payout on its way",
-    description: "Your available balance is being sent to your bank now.",
-  },
-  AWAITING_APPROVAL: {
-    title: "Payout requested",
-    description:
-      "This amount needs a quick approval from our team before it is sent.",
-  },
-  WAITING_TO_SEND: {
-    title: "Payout requested",
-    description: "Approved and waiting to be sent.",
-  },
-  NOT_SENT: { title: "Could not pay you now", destructive: true },
-};
-
 const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
+
+/** The toast for each place the payout can be after the request. */
+function outcomeToast(outcome: InstantOutcome): {
+  title: string;
+  description: string;
+  destructive?: boolean;
+} {
+  switch (outcome.status) {
+    case "SENDING":
+      return {
+        title: "Payout on its way",
+        description: `${inr(outcome.amountPaise)} is being sent to your bank now.`,
+      };
+    case "AWAITING_APPROVAL":
+      return {
+        title: "Payout requested",
+        description:
+          "This amount needs a quick approval from our team before it is sent.",
+      };
+    case "WAITING_TO_SEND":
+      return {
+        title: "Payout requested",
+        description: "Approved and waiting to be sent.",
+      };
+    case "NOT_SENT":
+      return {
+        title: "Could not pay you now",
+        description: "Nothing was sent. Your balance is back in Available.",
+        destructive: true,
+      };
+  }
+}
 
 async function readJson<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
@@ -100,7 +112,7 @@ export function GetPaidNowSheet({
       ),
     onSuccess: (outcome) => {
       setOpen(false);
-      const shown = OUTCOME_TOAST[outcome.status];
+      const shown = outcomeToast(outcome);
       toast({
         title: shown.title,
         description: shown.description,
