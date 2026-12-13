@@ -29,6 +29,7 @@ const read: EarningsScheduleRead = {
       holdUntilAt: "2027-01-13T13:30:00.000Z",
       wasPaid: false,
       payoutStatus: null,
+      payoutSubmitted: false,
       disputeHold: false,
       sharePaise: 300_000,
       refundedPaise: 0,

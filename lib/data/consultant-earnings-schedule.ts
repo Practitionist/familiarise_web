@@ -23,6 +23,7 @@ const rawRowSchema = z.object({
   holdUntilAt: z.date().nullable(),
   wasPaid: z.boolean(),
   payoutStatus: z.nativeEnum(PayoutStatus).nullable(),
+  payoutSubmitted: z.boolean(),
   disputeHold: z.boolean(),
   sharePaise: z.bigint(),
   refundedPaise: z.bigint(),
@@ -58,6 +59,7 @@ export async function readEarningsSchedule(
       e."holdUntilAt"                                        AS "holdUntilAt",
       (e."paidAt" IS NOT NULL)                               AS "wasPaid",
       po."status"::text                                      AS "payoutStatus",
+      (po."providerPayoutId" IS NOT NULL)                    AS "payoutSubmitted",
       (dh."held" IS NOT NULL)                                AS "disputeHold",
       SUM(e."expertSharePaise")::bigint                      AS "sharePaise",
       SUM(e."refundedSharePaise")::bigint                    AS "refundedPaise",
@@ -100,7 +102,7 @@ export async function readEarningsSchedule(
                    THEN e."updatedAt"
                    ELSE COALESCE(e."paidAt", e."updatedAt") END
               >= ${now}::timestamptz - make_interval(days => ${SCHEDULE_SETTLED_DAYS}::int))
-    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11`;
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12`;
   return raw.map((value) => {
     const row = rawRowSchema.parse(value);
     return {

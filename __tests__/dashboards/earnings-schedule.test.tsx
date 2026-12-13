@@ -32,6 +32,7 @@ const row = (over: Partial<EarningsScheduleRow>): EarningsScheduleRow => ({
   holdUntilAt: null,
   wasPaid: false,
   payoutStatus: null,
+  payoutSubmitted: false,
   disputeHold: false,
   sharePaise: PART,
   refundedPaise: 0,
@@ -92,7 +93,7 @@ describe("deriveEarningsSchedule", () => {
     const states = (["PENDING", "APPROVED", "PROCESSING"] as const).map(
       (payoutStatus) =>
         derive(
-          [row({ status: "BATCHED", payoutStatus })],
+          [row({ status: "BATCHED", payoutStatus, payoutSubmitted: true })],
           "2027-01-13T14:20:00Z",
         ).groups[0].lines[0],
     );
@@ -104,6 +105,18 @@ describe("deriveEarningsSchedule", () => {
       ],
       ["APPROVED", "Approved", "Approved and waiting to be sent."],
       ["ON_ITS_WAY", "On its way", "Sent to your bank"],
+    ]);
+  });
+
+  it("a claimed payout the gateway has not acknowledged reads as being sent", () => {
+    const [line] = derive(
+      [row({ status: "BATCHED", payoutStatus: "PROCESSING" })],
+      "2027-01-13T14:20:00Z",
+    ).groups[0].lines;
+    expect([line.state, line.label, line.line]).toEqual([
+      "ON_ITS_WAY",
+      "Being sent",
+      "Being sent to your bank.",
     ]);
   });
 

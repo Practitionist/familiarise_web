@@ -41,6 +41,8 @@ export interface EarningsScheduleRow {
   holdUntilAt: Date | string | null;
   wasPaid: boolean;
   payoutStatus: PayoutStatus | null;
+  /** The payout carries the gateway's reference, so the bank has been asked to pay it. */
+  payoutSubmitted: boolean;
   disputeHold: boolean;
   sharePaise: number;
   refundedPaise: number;
@@ -208,7 +210,15 @@ function wordsFor(
     case "APPROVED":
       return { ...UNSENT_PAYOUT_WORDS.APPROVED, expectedPayoutOn: null };
     case "ON_ITS_WAY":
-      return { ...UNSENT_PAYOUT_WORDS.PROCESSING, expectedPayoutOn: null };
+      // A claimed payout may not have reached the gateway yet; only its reference proves it did.
+      return row.payoutSubmitted
+        ? { ...UNSENT_PAYOUT_WORDS.PROCESSING, expectedPayoutOn: null }
+        : {
+            label: "Being sent",
+            tone: "info",
+            line: "Being sent to your bank.",
+            expectedPayoutOn: null,
+          };
     case "PAID": {
       const at = toDate(row.paidAt);
       return {
