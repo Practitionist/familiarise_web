@@ -688,7 +688,7 @@ export function unsentSessionsOwedPaiseFrom(
 }
 
 /** The session an incident's refund key names (`incident:<incident>:<occurrence>:<user>`, its `:restored:` form included), or null. */
-function incidentSessionOf(
+export function incidentSessionOf(
   dedupeKey: string | null | undefined,
 ): string | null {
   if (!dedupeKey) return null;

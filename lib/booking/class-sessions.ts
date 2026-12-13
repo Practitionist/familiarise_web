@@ -103,6 +103,7 @@ import {
   type SeriesLedger,
 } from "./class-series";
 import { reportSeatSessionsUnknown } from "./seat-sessions-unknown";
+import { sessionNumberRefunded } from "./session-number-refunds";
 
 // Lives with the miss predicates so light readers (Home, #1527) skip this module.
 export { MAKEUP_WINDOW_DAYS };
@@ -1314,6 +1315,21 @@ async function skipUnderLock(args: {
     select: { id: true },
   });
   if (!makeUp) throw notSkippable();
+  const dedupeKey = occurrenceRefundKey(args.sourceOccurrenceId, payment.id);
+  // A sold session is refunded once, whichever of its occurrences the refund named.
+  if (
+    await sessionNumberRefunded(prisma, {
+      appointmentId: args.appointmentId,
+      paymentId: payment.id,
+      ordinal: source.ordinal,
+      exceptKey: dedupeKey,
+    })
+  ) {
+    throw new BookingRuleError(
+      "MAKEUP_NOT_SKIPPABLE",
+      "This session can no longer be refunded.",
+    );
+  }
   if (ledger.unitPaise <= BigInt(0)) {
     // A credit-funded seat: the credits rail restores whole or not at all.
     await recordSystemErrorSafe({
@@ -1324,7 +1340,6 @@ async function skipUnderLock(args: {
     });
     return { refundId: null, amountRefundedPaise: 0, rail: "CREDITS" as const };
   }
-  const dedupeKey = occurrenceRefundKey(args.sourceOccurrenceId, payment.id);
   if (pending) {
     throw new BookingRuleError("MAKEUP_SKIP_WAITS_FOR_VERDICT", pending);
   }

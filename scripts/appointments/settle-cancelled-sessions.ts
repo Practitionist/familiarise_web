@@ -55,6 +55,7 @@ import {
 } from "@/lib/payments/refundable-balance";
 import { seatLedger } from "@/lib/booking/class-series";
 import { recordPartialCreditTx } from "@/lib/payments/operations/partial-credit";
+import { sessionNumberRefunded } from "@/lib/booking/session-number-refunds";
 import {
   seatJoinedAt,
   seatSessionClaim,
@@ -617,6 +618,18 @@ async function refundSeatForSession(
   const dedupeKey = occurrenceRefundKey(session.id, payment.id);
   // A seat that skipped the make-up (E-3b) or a prior tick already carries it.
   if (await alreadySpent(dedupeKey)) return false;
+  // A class seat's sold session is refunded once, whichever of its occurrences the refund named.
+  if (
+    session.appointment.class &&
+    (await sessionNumberRefunded(prisma, {
+      appointmentId: session.appointmentId,
+      paymentId: payment.id,
+      ordinal: session.ordinal,
+      exceptKey: dedupeKey,
+    }))
+  ) {
+    return false;
+  }
   const unitPaise = await seatUnitPaise(
     session,
     payment,

@@ -41,6 +41,7 @@ import {
 } from "./incident-keys";
 import { isDelivered, storedSessionsSold } from "./class-series";
 import { reportSeatSessionsUnknownFrom } from "./seat-sessions-unknown";
+import { sessionNumberRefunded } from "./session-number-refunds";
 import { seatReleasedAt } from "./seat-history";
 import { onClassSessionVoided } from "./class-sessions";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
@@ -393,6 +394,18 @@ async function stampSettledParentRefunds(
         (s.paymentId === null && s.userId === payment.userId),
     );
     if (!seat || !seatHeldBy(occ, seat, payment)) continue;
+    // A class seat's sold session is refunded once, whichever of its occurrences the refund named.
+    if (
+      occ.appointment.classId &&
+      (await sessionNumberRefunded(tx, {
+        appointmentId: occ.appointmentId,
+        paymentId: payment.id,
+        ordinal: occ.ordinal,
+        exceptKey: incidentRefundKey(incidentId, occ.id, payment.userId),
+      }))
+    ) {
+      continue;
+    }
     if (LIVE_PARTICIPANT_STATUSES.includes(seat.status)) {
       held.push({ payment, seat });
     } else if (!occ.appointment.classId) {

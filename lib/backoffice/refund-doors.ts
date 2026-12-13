@@ -6,6 +6,7 @@
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { storedSessionsSold } from "@/lib/booking/class-series";
 import { reportSeatSessionsUnknown } from "@/lib/booking/seat-sessions-unknown";
+import { sessionNumberRefunded } from "@/lib/booking/session-number-refunds";
 
 import prisma from "@/lib/prisma";
 import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
@@ -142,7 +143,11 @@ export async function refundInFlightOr(
 }
 
 /** #1834 — the occurrence must sit on the payment's booking under a live seat it funds. */
-async function assertSessionOnPayment(paymentId: string, occurrenceId: string) {
+async function assertSessionOnPayment(
+  paymentId: string,
+  occurrenceId: string,
+  dedupeKey: string,
+) {
   const payment = await prisma.payment.findUnique({
     where: { id: paymentId, deletedAt: null },
     select: {
@@ -197,6 +202,20 @@ async function assertSessionOnPayment(paymentId: string, occurrenceId: string) {
         "This seat was not sold that session, so it was never owed it.",
       );
     }
+    // A sold session is refunded once, whichever of its occurrences the refund named.
+    if (
+      await sessionNumberRefunded(prisma, {
+        appointmentId: occurrence.appointmentId,
+        paymentId,
+        ordinal: occurrence.ordinal,
+        exceptKey: dedupeKey,
+      })
+    ) {
+      throw new OpsRefusal(
+        "SESSION_ALREADY_REFUNDED",
+        "This session can no longer be refunded.",
+      );
+    }
     return payment;
   }
   // The ledger's join time: the paid hold, or the later of the seat and payment rows on an unstamped seat.
@@ -224,7 +243,11 @@ export async function assertSessionRefundable(args: {
     select: { paymentId: true, amountPaise: true, status: true },
   });
   if (!prior || prior.status === "FAILED" || prior.status === "CANCELLED") {
-    await assertSessionOnPayment(args.paymentId, args.occurrenceId);
+    await assertSessionOnPayment(
+      args.paymentId,
+      args.occurrenceId,
+      args.dedupeKey,
+    );
     return;
   }
   // The key names the session and payment, so the stored refund is judged without the seat.
