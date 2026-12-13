@@ -447,6 +447,7 @@ it("an approval below the review line needs the expert's own document, and then 
   expect(stray.status).toBe(422);
   expect((await stray.json()).code).toBe("DOCUMENT_NOT_FROM_ACCOUNT_CASE");
 
+  const reviewed = await listed(id);
   const linkedCase = await openEvidenceCase(id);
   expect(linkedCase.status).toBe(200);
   const cheque = { id: await uploadTo(await linkedCaseId(id)) };
@@ -494,7 +495,12 @@ it("an approval below the review line needs the expert's own document, and then 
   });
   expect(await paid()).toBe(true);
 
-  const again = await decide({ payoutAccountId: id, decision: "REFUSE" });
+  // A decided account leaves the queue, so this is a decision sent from the stale page.
+  const again = await decide({
+    payoutAccountId: id,
+    decision: "REFUSE",
+    reviewedEvidenceVersion: reviewed.evidenceVersion,
+  });
   expect((await again.json()).code).toBe("NOT_AWAITING_DECISION");
 });
 
