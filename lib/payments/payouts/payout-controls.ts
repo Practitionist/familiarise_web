@@ -2,12 +2,13 @@
  * The administrator-set payout controls, one row read through the caller's transaction: a missing row
  * reads as the starting values, and a read error propagates, so no payout moves on an unread control.
  */
-import { PayoutStatus, type Prisma } from "@prisma/client";
+import { PayoutStatus, Prisma } from "@prisma/client";
 
-import type { Tx } from "@/lib/prisma";
+import type { Db, Tx } from "@/lib/prisma";
 import { Refusal } from "@/lib/errors/refusal";
 import { istDayStart } from "@/lib/compliance/ist-period";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import {
   PAYOUT_CAP_FLOOR_PAISE,
   PAYOUT_CONTROLS_START,
@@ -280,11 +281,143 @@ export async function updatePayoutControls(
   return { before, after };
 }
 
-/** Turns the stop switch on or off; refuses a switch already in that position. */
+/**
+ * Orders Stop against every gateway request: a request starts only after marking its payout in a short
+ * transaction that holds this lock shared and reads the brakes, and Stop holds it exclusively. No lock is
+ * held across a gateway call, so Stop waits only for marks in progress.
+ */
+const SEND_START_LOCK = "payouts:send-start";
+
+/** Stop waits here for the marks in progress; once it commits, no payout it did not list starts a request. */
+async function lockOutSendStarts(tx: Pick<Tx, "$executeRaw">): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${SEND_START_LOCK}, 42))`;
+}
+
+/** Why a gateway request did not start; the payout stays where it was and a later pass sends it. */
+export type SendStartRefusal = "STOPPED" | "PAUSED" | "MOVED";
+
+export type SendStart =
+  { kind: "start"; at: Date } | { kind: "refused"; why: SendStartRefusal };
+
+/** What the server log and the run reports say about a request that did not start. */
+export const SEND_START_REASONS: Record<SendStartRefusal, string> = {
+  STOPPED: "payouts are stopped",
+  PAUSED: "this expert's payouts are paused",
+  MOVED: "it moved or was held before its gateway request started",
+};
+
+/** Read committed, so each read after the lock sees a brake committed while the mark waited for it. */
+const SEND_START_TX = {
+  isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+} as const;
+
+/**
+ * Marks an expert payout's gateway request as starting, under the send-start lock and the expert row's share
+ * lock (a pause's write takes it too); refused when payouts are stopped, the expert is paused or the row moved.
+ */
+export async function markExpertSendStarting(
+  db: Pick<Db, "$transaction">,
+  payout: { id: string; expertProfileId: string },
+  where: Prisma.ExpertPayoutWhereInput,
+): Promise<SendStart> {
+  return db.$transaction(async (tx): Promise<SendStart> => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${SEND_START_LOCK}, 42))`;
+    if ((await readPayoutControls(tx)).payoutsStopped) {
+      return { kind: "refused", why: "STOPPED" };
+    }
+    const [expert] = await tx.$queryRaw<
+      Array<{ payoutsPausedAt: Date | null }>
+    >`SELECT "payoutsPausedAt" FROM "ExpertProfile" WHERE "id" = ${payout.expertProfileId} FOR SHARE`;
+    if (expert?.payoutsPausedAt) return { kind: "refused", why: "PAUSED" };
+    const at = new Date();
+    const marked = await tx.expertPayout.updateMany({
+      where: { ...where, id: payout.id },
+      data: { sendStartedAt: at },
+    });
+    return marked.count === 1
+      ? { kind: "start", at }
+      : { kind: "refused", why: "MOVED" };
+  }, SEND_START_TX);
+}
+
+/** The organisation rail's mark: the stop switch under the send-start lock, and no administrator hold on the row. */
+export async function markOrgSendStarting(
+  db: Pick<Db, "$transaction">,
+  payoutId: string,
+  where: Prisma.OrganizationPayoutWhereInput,
+): Promise<SendStart> {
+  return db.$transaction(async (tx): Promise<SendStart> => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${SEND_START_LOCK}, 42))`;
+    if ((await readPayoutControls(tx)).payoutsStopped) {
+      return { kind: "refused", why: "STOPPED" };
+    }
+    const at = new Date();
+    const marked = await tx.organizationPayout.updateMany({
+      where: { ...where, id: payoutId, platformHeldAt: null },
+      data: { sendStartedAt: at },
+    });
+    return marked.count === 1
+      ? { kind: "start", at }
+      : { kind: "refused", why: "MOVED" };
+  }, SEND_START_TX);
+}
+
+/** Payouts whose gateway request has started and that have not settled: they cannot be recalled. */
+export interface PayoutsOnTheirWay {
+  count: number;
+  totalPaise: number;
+  expertPayoutIds: string[];
+  orgPayoutIds: string[];
+  /** For the administrator; null when there are none. */
+  notice: string | null;
+}
+
+/** The payouts already on their way when a brake commits: both rails, or one expert's. */
+export async function payoutsOnTheirWay(
+  tx: Pick<Tx, "expertPayout" | "organizationPayout">,
+  expertProfileId?: string,
+): Promise<PayoutsOnTheirWay> {
+  const started = {
+    status: PayoutStatus.PROCESSING,
+    sendStartedAt: { not: null },
+  } as const;
+  const experts = await tx.expertPayout.findMany({
+    where: { ...started, ...(expertProfileId ? { expertProfileId } : {}) },
+    select: { id: true, amountPaise: true },
+    orderBy: { id: "asc" },
+  });
+  const orgs = expertProfileId
+    ? []
+    : await tx.organizationPayout.findMany({
+        where: started,
+        select: { id: true, amountPaise: true },
+        orderBy: { id: "asc" },
+      });
+  const count = experts.length + orgs.length;
+  const totalPaise = [...experts, ...orgs].reduce(
+    (sum, p) => sum + p.amountPaise,
+    0,
+  );
+  return {
+    count,
+    totalPaise,
+    expertPayoutIds: experts.map((p) => p.id),
+    orgPayoutIds: orgs.map((p) => p.id),
+    notice:
+      count === 0
+        ? null
+        : count === 1
+          ? `1 payout was already on its way to the bank: ${formatCurrencyAmount(totalPaise, "INR")}.`
+          : `${count} payouts were already on their way to the bank: ${formatCurrencyAmount(totalPaise, "INR")}.`,
+  };
+}
+
+/** Turns the stop switch on or off; refuses a switch already in that position. Stopping waits for marks in progress. */
 export async function setPayoutsStopped(
-  tx: Pick<Tx, "platformPayoutConfig">,
+  tx: Pick<Tx, "platformPayoutConfig" | "$executeRaw">,
   stopped: boolean,
 ): Promise<{ before: PayoutControlValues; after: PayoutControlValues }> {
+  if (stopped) await lockOutSendStarts(tx);
   const current = await readPayoutControls(tx);
   if (current.payoutsStopped === stopped) {
     throw stopped

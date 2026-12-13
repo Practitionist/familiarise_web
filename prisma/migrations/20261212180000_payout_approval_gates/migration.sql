@@ -1,5 +1,6 @@
--- Records which risk gate held an expert payout for a person and who let one go over the day's caps,
--- adds a per-expert payout pause and the one-row payout controls. Additive.
+-- Records which risk gate held an expert payout for a person, who let one go over the day's caps, when its
+-- send was admitted under them and when a gateway request started on either rail; adds a per-expert payout
+-- pause and the one-row payout controls. Additive.
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -9,7 +10,11 @@ CREATE TYPE "PayoutHoldGate" AS ENUM ('FIRST_PAYOUT', 'ACCOUNT_CHANGED', 'ABOVE_
 ALTER TABLE "ExpertPayout" ADD COLUMN "holdGates" "PayoutHoldGate"[] DEFAULT ARRAY[]::"PayoutHoldGate"[],
 ADD COLUMN "dailyCapBypassedAt" TIMESTAMPTZ(3),
 ADD COLUMN "dailyCapBypassedBy" TEXT,
-ADD COLUMN "dailyCapAdmittedAt" TIMESTAMPTZ(3);
+ADD COLUMN "dailyCapAdmittedAt" TIMESTAMPTZ(3),
+ADD COLUMN "sendStartedAt" TIMESTAMPTZ(3);
+
+-- When the latest gateway request of an organisation payout started, marked after the brakes are read.
+ALTER TABLE "OrganizationPayout" ADD COLUMN "sendStartedAt" TIMESTAMPTZ(3);
 
 -- A payout a gate held is approved only by a person; automatic approval needs a recorded, empty gate list.
 -- Added NOT VALID here and validated in the next folder.

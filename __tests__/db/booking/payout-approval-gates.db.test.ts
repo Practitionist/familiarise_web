@@ -9,6 +9,7 @@
  * minted, approved nor sent; a missing settings row holds everything.
  */
 import { randomUUID } from "node:crypto";
+import { Client } from "pg";
 import prisma from "../../../lib/prisma";
 import { seedConsultee, seedHost } from "./harness";
 
@@ -82,6 +83,23 @@ jest.mock("../../../lib/payments/payouts/payout-controls", () => {
   };
 });
 
+/** Runs once, inside a send's last gate transaction after its gate read: a brake committing before the send starts. */
+let mockAtSendBoundary: (() => Promise<void>) | null = null;
+jest.mock("../../../lib/payments/payouts/shared-lifecycle", () => {
+  const actual = jest.requireActual(
+    "../../../lib/payments/payouts/shared-lifecycle",
+  );
+  return {
+    ...actual,
+    lockMemberOveragesForSend: async (...a: unknown[]) => {
+      const hook = mockAtSendBoundary;
+      mockAtSendBoundary = null;
+      await hook?.();
+      return actual.lockMemberOveragesForSend(...a);
+    },
+  };
+});
+
 /** Runs once, while approval counts the active administrators: after its first read and before its write. */
 let mockBeforeAdminCount: (() => Promise<void>) | null = null;
 jest.mock("../../../lib/backoffice/ops-proposals", () => ({
@@ -112,6 +130,7 @@ import {
   PayoutCreationStoppedError,
   PayoutExpertPausedError,
   pauseExpertPayouts,
+  payoutsOnTheirWay,
   resumeExpertPayouts,
   sentTodayPaise,
   setPayoutsStopped,
@@ -122,6 +141,7 @@ import { formatNotificationMoney } from "../../../lib/novu/humanize";
 import {
   createOrgPayoutBatch,
   processOrgPayout,
+  retryStagedOrgPayout,
 } from "../../../lib/payments/payouts/org-payout-service";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 
@@ -167,6 +187,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   mockBeforeControlsRead = null;
   mockBeforeAdminCount = null;
+  mockAtSendBoundary = null;
   createPayout.mockImplementation(async () => ({ id: `pout_${randomUUID()}` }));
   await setControls();
 });
@@ -1091,6 +1112,264 @@ describe("the stop switch", () => {
       },
     });
   }
+
+  /** Stop as its door runs it: the switch, then the payouts already on their way, in one read-committed transaction. */
+  const stop = () =>
+    prisma.$transaction(async (tx) => {
+      await setPayoutsStopped(tx, true);
+      return payoutsOnTheirWay(tx);
+    });
+  const resume = () =>
+    prisma.$transaction((tx) => setPayoutsStopped(tx, false));
+  const orgPayoutOf = (id: string) =>
+    prisma.organizationPayout.findUniqueOrThrow({ where: { id } });
+
+  /** An approved ₹1,000 payout of an established expert, ready to send. */
+  async function readyToSend() {
+    const cp = await seedExpert();
+    await earlierPayout(cp, 2_000, "COMPLETED");
+    await earning(cp, 1_000);
+    const payout = await mint(cp);
+    expect(payout.status).toBe("APPROVED");
+    return { cp, id: payout.id };
+  }
+
+  /** A ₹1,000 payout staged yesterday whose first answer was lost: the stuck-payout job retries it in place. */
+  async function stagedYesterday() {
+    const { cp, id } = await readyToSend();
+    await prisma.expertPayout.update({
+      where: { id },
+      data: {
+        status: "PROCESSING",
+        netAmountPaise: BigInt(rupees(1_000)),
+        tdsAmountPaise: BigInt(0),
+        tdsDeductedAt: new Date(Date.now() - DAY_MS),
+        debitAccountHash: debitAccountFingerprint(),
+      },
+    });
+    await prisma.$executeRaw`UPDATE "ExpertPayout" p SET "sentFundAccountId" = acc."razorpayFundAccId" FROM "PayoutAccount" acc WHERE acc.id = p."payoutAccountId" AND p.id = ${id}`;
+    await prisma.$executeRaw`UPDATE "PayoutAccount" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE "expertProfileId" = ${cp}`;
+    return { cp, id };
+  }
+
+  /** An organisation payout of ₹400, approved, or staged yesterday for a retry in place. */
+  async function orgPayout(staged: boolean) {
+    const { orgId, accountId } = await seedOrg();
+    const account = await prisma.organizationPayoutAccount.findUniqueOrThrow({
+      where: { id: accountId },
+    });
+    const payout = await prisma.organizationPayout.create({
+      data: {
+        organizationId: orgId,
+        orgPayoutAccountId: accountId,
+        amountPaise: BigInt(40_000),
+        netPayoutPaise: BigInt(40_000),
+        grossRevenuePaise: BigInt(50_000),
+        platformFeePaise: BigInt(10_000),
+        status: staged ? "PROCESSING" : "APPROVED",
+        paymentGateway: "RAZORPAY",
+        periodStart: new Date(Date.now() - 3 * DAY_MS),
+        periodEnd: new Date(Date.now() - 2 * DAY_MS),
+        idempotencyKey: `dbtier_${randomUUID()}`,
+        ...(staged
+          ? {
+              tdsDeductedAt: new Date(Date.now() - DAY_MS),
+              debitAccountHash: debitAccountFingerprint(),
+              sentFundAccountId: account.razorpayFundAccountId,
+            }
+          : {}),
+      },
+    });
+    await orgEarning(orgId, payout.id);
+    await prisma.$executeRaw`UPDATE "OrganizationPayoutAccount" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${accountId}`;
+    return payout.id;
+  }
+
+  /** Stop commits after a send's last gate read and before its gateway request. */
+  const stopAtTheSendBoundary = () => {
+    mockAtSendBoundary = async () => {
+      await stop();
+    };
+  };
+
+  it("Stop committed after an expert payout's staging and before its request: nothing is sent, and it goes after resume", async () => {
+    const { id } = await readyToSend();
+    stopAtTheSendBoundary();
+
+    expect(await processPayoutById(id)).toMatchObject({ skipped: true });
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(await payoutOf(id)).toMatchObject({
+      status: "PROCESSING",
+      tdsDeductedAt: expect.any(Date),
+      sendStartedAt: null,
+    });
+    await resume();
+    expect(
+      await retryStagedConsultantPayout(
+        id,
+        createRunFailureReporter("payments"),
+      ),
+    ).toMatchObject({ kind: "sent" });
+    expect(createPayout.mock.calls.map(([body]) => body.referenceId)).toEqual([
+      id,
+    ]);
+  });
+
+  it("Stop committed during an expert payout's retry in place: nothing is sent and the attempt is handed back", async () => {
+    const { id } = await stagedYesterday();
+    stopAtTheSendBoundary();
+
+    const retry = await retryStagedConsultantPayout(
+      id,
+      createRunFailureReporter("payments"),
+    );
+
+    expect(retry).toMatchObject({ kind: "held", hold: "PLATFORM_HOLD" });
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(await payoutOf(id)).toMatchObject({
+      status: "PROCESSING",
+      retryCount: 0,
+      sendStartedAt: null,
+    });
+  });
+
+  it("Stop committed after an organisation payout's dating and before its request: nothing is sent", async () => {
+    const id = await orgPayout(false);
+    stopAtTheSendBoundary();
+
+    expect(await processOrgPayout(id)).toMatchObject({
+      status: "PROCESSING",
+      submittedToGateway: false,
+    });
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(await orgPayoutOf(id)).toMatchObject({
+      status: "PROCESSING",
+      tdsDeductedAt: expect.any(Date),
+      sendStartedAt: null,
+    });
+  });
+
+  it("Stop committed during an organisation payout's retry in place: nothing is sent and the attempt is handed back", async () => {
+    const id = await orgPayout(true);
+    stopAtTheSendBoundary();
+
+    expect(await retryStagedOrgPayout(id)).toMatchObject({
+      kind: "held",
+      hold: "PLATFORM_HOLD",
+    });
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(await orgPayoutOf(id)).toMatchObject({
+      status: "PROCESSING",
+      retryCount: 0,
+      sendStartedAt: null,
+    });
+  });
+
+  /** A connection the test holds, and a wait for a backend to queue behind `pid`'s locks, or behind one that does. */
+  async function holder() {
+    const client = new Client({ connectionString: process.env.DATABASE_URL });
+    await client.connect();
+    const waitFor = async (sql: string, args: unknown[], what: string) => {
+      for (let i = 0; i < 1_000; i += 1) {
+        if ((await client.query(sql, args)).rows.length > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`nothing came to wait: ${what}`);
+    };
+    return {
+      client,
+      queuesBehind: (pid: number, what: string) =>
+        waitFor(
+          "SELECT pid FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))",
+          [pid],
+          what,
+        ),
+      queuesTwoBehind: (pid: number, what: string) =>
+        waitFor(
+          `SELECT s.pid FROM pg_stat_activity s, pg_stat_activity m
+           WHERE $1::int = ANY(pg_blocking_pids(m.pid)) AND m.pid = ANY(pg_blocking_pids(s.pid))`,
+          [pid],
+          what,
+        ),
+      end: () => client.end(),
+    };
+  }
+
+  it("Stop racing a send's start, Stop first: the start waits for Stop and sends nothing", async () => {
+    const { id } = await readyToSend();
+    const watch = await holder();
+    let commitStop!: () => void;
+    const stopHeld = new Promise<void>((resolve) => {
+      commitStop = resolve;
+    });
+    let stopPid!: number;
+    let stopLocked!: () => void;
+    const locked = new Promise<void>((resolve) => {
+      stopLocked = resolve;
+    });
+    try {
+      const stopping = prisma.$transaction(
+        async (tx) => {
+          [{ pid: stopPid }] = await tx.$queryRaw<
+            Array<{ pid: number }>
+          >`SELECT pg_backend_pid() AS pid`;
+          await setPayoutsStopped(tx, true);
+          stopLocked();
+          await stopHeld;
+          return payoutsOnTheirWay(tx);
+        },
+        { timeout: 30_000 },
+      );
+      await locked;
+      const sending = processPayoutById(id);
+      await watch.queuesBehind(stopPid, "the send's start behind Stop");
+      commitStop();
+      const listed = await stopping;
+
+      expect(await sending).toMatchObject({ skipped: true });
+      expect(createPayout).not.toHaveBeenCalled();
+      expect(listed.expertPayoutIds).not.toContain(id);
+    } finally {
+      commitStop();
+      await watch.end();
+    }
+  });
+
+  it("Stop racing a send's start, the start first: Stop waits for it and lists the payout it lets go", async () => {
+    const { cp, id } = await readyToSend();
+    const watch = await holder();
+    const { rows } = await watch.client.query<{ pid: number }>(
+      "SELECT pg_backend_pid() AS pid",
+    );
+    const holderPid = rows[0].pid;
+    await watch.client.query("BEGIN");
+    try {
+      // The start holds the send-start lock and waits for the expert row, which the test holds.
+      await watch.client.query(
+        `SELECT 1 FROM "ExpertProfile" WHERE id = $1 FOR UPDATE`,
+        [cp],
+      );
+      const sending = processPayoutById(id);
+      await watch.queuesBehind(holderPid, "the send's start behind the row");
+      const stopping = stop();
+      await watch.queuesTwoBehind(holderPid, "Stop behind the send's start");
+      await watch.client.query("COMMIT");
+
+      expect(await sending).toMatchObject({ success: true });
+      const listed = await stopping;
+      expect(createPayout.mock.calls.map(([body]) => body.referenceId)).toEqual(
+        [id],
+      );
+      expect(listed.expertPayoutIds).toContain(id);
+      expect(listed.notice).toMatch(/on (its|their) way to the bank/);
+    } finally {
+      await watch.client.query("ROLLBACK").catch(() => undefined);
+      await watch.end();
+    }
+  });
 
   it("mints nothing on either rail, holds APPROVED payouts on both rails at the claim, and rejects nothing", async () => {
     const cp = await seedExpert();

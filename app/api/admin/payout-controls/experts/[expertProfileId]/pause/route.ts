@@ -4,7 +4,10 @@
  */
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import { pauseExpertPayouts } from "@/lib/payments/payouts/payout-controls";
+import {
+  pauseExpertPayouts,
+  payoutsOnTheirWay,
+} from "@/lib/payments/payouts/payout-controls";
 import { isId } from "@/schemas/common/id";
 
 export const POST = withOpsAction(
@@ -20,11 +23,18 @@ export const POST = withOpsAction(
       }
       const pausedAt = new Date();
       const open = await pauseExpertPayouts(tx, expertProfileId, pausedAt);
+      // The pause's write waited for this expert's marks in progress, so the list holds every one before it.
+      const onTheirWay = await payoutsOnTheirWay(tx, expertProfileId);
       return {
         target: { kind: "ExpertProfile", id: expertProfileId },
         before: { paused: false, ...open },
-        after: { paused: true, pausedAt: pausedAt.toISOString(), ...open },
-        response: { expertProfileId, pausedAt, ...open },
+        after: {
+          paused: true,
+          pausedAt: pausedAt.toISOString(),
+          ...open,
+          onTheirWay: { ...onTheirWay },
+        },
+        response: { expertProfileId, pausedAt, ...open, onTheirWay },
       };
     },
   },

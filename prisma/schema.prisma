@@ -2226,6 +2226,8 @@ model OrganizationPayout {
   platformApprovalRequiredAt DateTime? @db.Timestamptz(3)
   /// A Familiarise hold: processing never sends this payout while set.
   platformHeldAt             DateTime? @db.Timestamptz(3)
+  /// When its latest gateway request started, marked after the stop switch was read under the send-start lock.
+  sendStartedAt              DateTime? @db.Timestamptz(3)
 
   /// A1: live RazorpayX submission response.
   /// `gatewayPayoutId` is the RazorpayX payout id. UTR — Unique Transaction Reference; the bank/RBI
@@ -6648,6 +6650,8 @@ model ExpertPayout {
   dailyCapBypassedBy String?
   /// The instant its send was admitted under the daily caps, set at the claim; an unstaged claim counts on that IST day only.
   dailyCapAdmittedAt DateTime? @db.Timestamptz(3)
+  /// When its latest gateway request started, marked after the stop switch and the pause were read under the send-start lock.
+  sendStartedAt      DateTime? @db.Timestamptz(3)
 
   expertProfile ExpertProfile    @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payoutAccount     PayoutAccount?       @relation(fields: [payoutAccountId], references: [id], onDelete: SetNull)

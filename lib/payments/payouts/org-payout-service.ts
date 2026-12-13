@@ -31,8 +31,10 @@ import { assertPayoutBalance, reportPayoutBalance } from "./balance-preflight";
 import { PAYOUT_CONSTANTS } from "./constants";
 import { isMakerCheckerDisbursementBlocked } from "./maker-checker";
 import {
+  markOrgSendStarting,
   PayoutCreationStoppedError,
   readPayoutControls,
+  SEND_START_REASONS,
 } from "./payout-controls";
 import { debitAccountFingerprint } from "./razorpay-payouts";
 import {
@@ -1026,12 +1028,31 @@ async function processOrgPayoutClaim(
   if (atSend.kind === "moved") {
     return { status: "PROCESSING", submittedToGateway: false, claimed: true };
   }
+  let sendStartedAt: Date | null = null;
   try {
     const sdk = await loadPayoutSdk();
     // Unsent, a run that lost its lease leaves the claimed payout to the stuck-payout job.
     if (signal?.aborted) {
       return { status: "PROCESSING", submittedToGateway: false, claimed: true };
     }
+    // The last step before the gateway: a stop or a hold committed since the dating leaves it to the stuck-payout job.
+    const start = await markOrgSendStarting(prisma, payoutId, {
+      ...ORG_PROCESSING_UNSENT,
+      ...NOT_PARKED,
+    });
+    if (start.kind === "refused") {
+      const reason = SEND_START_REASONS[start.why];
+      console.warn(
+        `[OrgPayoutService] payout ${payoutId} not sent — ${reason}`,
+      );
+      return {
+        status: "PROCESSING",
+        submittedToGateway: false,
+        claimed: true,
+        heldAtSend: reason,
+      };
+    }
+    sendStartedAt = start.at;
     await submitOrgPayoutToGateway(
       sdk,
       payoutId,
@@ -1047,6 +1068,12 @@ async function processOrgPayoutClaim(
   } catch (err) {
     // The transport refused to start the request after the lease was lost: the claimed payout stays unsent.
     if (signal?.aborted && err === signal.reason) {
+      if (sendStartedAt) {
+        await prisma.organizationPayout.updateMany({
+          where: { id: payoutId, ...ORG_PROCESSING_UNSENT, sendStartedAt },
+          data: { sendStartedAt: null },
+        });
+      }
       return { status: "PROCESSING", submittedToGateway: false, claimed: true };
     }
     const cls = classifyGatewaySubmissionError(err);
@@ -1635,6 +1662,29 @@ export async function retryStagedOrgPayout(
     return decision.kind === "moved" ? moved : decision;
   }
 
+  const thisAttempt = {
+    ...ORG_PROCESSING_UNSENT,
+    ...NOT_PARKED,
+    retryCount: decision.retryCount + 1,
+  } satisfies Prisma.OrganizationPayoutWhereInput;
+  // An attempt that never started is handed back, so the payout stays retryable.
+  const handBack = () =>
+    prisma.organizationPayout.updateMany({
+      where: { id: payoutId, ...thisAttempt },
+      data: { retryCount: decision.retryCount, sendStartedAt: null },
+    });
+  const start = await markOrgSendStarting(prisma, payoutId, thisAttempt);
+  if (start.kind === "refused") {
+    await handBack();
+    return start.why === "MOVED"
+      ? moved
+      : {
+          kind: "held",
+          reason: SEND_START_REASONS[start.why],
+          hold: "PLATFORM_HOLD",
+        };
+  }
+
   try {
     const providerPayoutId = await submitOrgPayoutToGateway(
       await loadPayoutSdk(),
@@ -1647,15 +1697,7 @@ export async function retryStagedOrgPayout(
   } catch (error) {
     // The transport refused to start the request after the lease was lost: nothing was sent, so the attempt is handed back.
     if (opts.signal?.aborted && error === opts.signal.reason) {
-      await prisma.organizationPayout.updateMany({
-        where: {
-          id: payoutId,
-          ...ORG_PROCESSING_UNSENT,
-          ...NOT_PARKED,
-          retryCount: decision.retryCount + 1,
-        },
-        data: { retryCount: decision.retryCount },
-      });
+      await handBack();
       return { kind: "moved" };
     }
     const message = error instanceof Error ? error.message : String(error);

@@ -41,9 +41,12 @@ import {
   dailyCapsCrossed,
   plannedDailyCapWaits,
   PAYOUTS_PAUSED_MESSAGE,
+  markExpertSendStarting,
   PayoutCreationStoppedError,
   PayoutExpertPausedError,
   readPayoutControls,
+  SEND_START_REASONS,
+  type SendStartRefusal,
   type DailyPayoutCap,
   type PayoutControls,
 } from "./payout-controls";
@@ -1976,6 +1979,7 @@ async function processSinglePayout(
       : null;
   let providerPayoutId: string | undefined;
   let submittedToGateway = false;
+  let sendStartedAt: Date | null = null;
   const markSubmitted = () => {
     submittedToGateway = true;
   };
@@ -2205,6 +2209,15 @@ async function processSinglePayout(
     const payoutForGateway = { ...payout, amountPaise: payoutAmountAfterTDS };
     const stopped = leaseLost();
     if (stopped) return stopped;
+    // The last step before the gateway: a stop or a pause committed since the staging holds the payout here.
+    const start = await markExpertSendStarting(prisma, payout, {
+      ...PROCESSING_UNSENT,
+      ...NOT_PARKED,
+    });
+    if (start.kind === "refused") {
+      return sendNotStarted(payout.id, start.why, failures);
+    }
+    sendStartedAt = start.at;
 
     if (payout.provider === PaymentGateway.RAZORPAY) {
       providerPayoutId = await processRazorpayPayout(
@@ -2229,8 +2242,9 @@ async function processSinglePayout(
       providerPayoutId,
     };
   } catch (error) {
-    // The transport refused to start the request: nothing was sent, so nothing is marked.
+    // The transport refused to start the request: nothing was sent, so its start mark is cleared.
     if (signal?.aborted && error === signal.reason) {
+      if (sendStartedAt) await clearExpertSendStart(payout.id, sendStartedAt);
       return { payoutId: payout.id, success: false, skipped: true };
     }
     return handleProcessSinglePayoutError(
@@ -2241,6 +2255,31 @@ async function processSinglePayout(
       failures,
     );
   }
+}
+
+/** A staged payout whose gateway request did not start stays PROCESSING; the stuck-payout job sends it once the brake lifts. */
+function sendNotStarted(
+  payoutId: string,
+  why: SendStartRefusal,
+  failures: RunFailureReporter,
+): PayoutResult {
+  const reason = SEND_START_REASONS[why];
+  console.warn(`[Payouts] Payout ${payoutId} not sent — ${reason}`);
+  failures.add(
+    why === "MOVED" ? "payout.moved-before-submission" : "payout.held-at-send",
+    new Error("Payout not sent: its gateway request did not start"),
+    { payoutId, reason },
+    why === "MOVED" ? { level: "warning" } : { expected: true },
+  );
+  return { payoutId, success: false, skipped: true };
+}
+
+/** Clears the start mark of a request the transport never started. */
+async function clearExpertSendStart(payoutId: string, at: Date): Promise<void> {
+  await prisma.expertPayout.updateMany({
+    where: { id: payoutId, ...PROCESSING_UNSENT, sendStartedAt: at },
+    data: { sendStartedAt: null },
+  });
 }
 
 /**
@@ -2806,6 +2845,29 @@ export async function retryStagedConsultantPayout(
     await completeZeroCashConsultantPayout(payoutId);
     return { kind: "completed" };
   }
+  const thisAttempt = {
+    id: payoutId,
+    ...PROCESSING_UNSENT,
+    ...NOT_PARKED,
+    retryCount: row.retryCount + 1,
+  } satisfies Prisma.ExpertPayoutWhereInput;
+  // An attempt that never started is handed back, so the payout stays retryable.
+  const handBack = () =>
+    prisma.expertPayout.updateMany({
+      where: thisAttempt,
+      data: { retryCount: row.retryCount, sendStartedAt: null },
+    });
+  const start = await markExpertSendStarting(prisma, row, thisAttempt);
+  if (start.kind === "refused") {
+    await handBack();
+    return start.why === "MOVED"
+      ? { kind: "moved" }
+      : {
+          kind: "held",
+          reason: SEND_START_REASONS[start.why],
+          hold: "PLATFORM_HOLD",
+        };
+  }
   let providerPayoutId: string | undefined;
   try {
     const account = payableDestination(row);
@@ -2835,15 +2897,7 @@ export async function retryStagedConsultantPayout(
     }
     // The transport refused to start the request after the lease was lost: nothing was sent, so the attempt is handed back.
     if (opts.signal?.aborted && error === opts.signal.reason) {
-      await prisma.expertPayout.updateMany({
-        where: {
-          id: payoutId,
-          ...PROCESSING_UNSENT,
-          ...NOT_PARKED,
-          retryCount: row.retryCount + 1,
-        },
-        data: { retryCount: row.retryCount },
-      });
+      await handBack();
       return { kind: "moved" };
     }
     const message = error instanceof Error ? error.message : String(error);
