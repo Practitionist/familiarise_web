@@ -32,7 +32,7 @@ const rawRowSchema = z.object({
 /**
  * Every earning of one expert, personal and organisation-funded (one payout
  * carries both), summed per booking, part and state in one statement: every
- * unsettled earning, and the paid or refunded ones of the last 90 days.
+ * unsettled earning, and those paid or refunded in the last 90 days.
  */
 export async function readEarningsSchedule(
   expertProfileId: string,
@@ -95,7 +95,10 @@ export async function readEarningsSchedule(
     ) dh ON TRUE
     WHERE e."expertProfileId" = ${expertProfileId}::uuid
       AND (e."status" NOT IN ('PAID', 'REFUNDED')
-           OR COALESCE(e."paidAt", e."updatedAt")
+           -- A refund leaves paidAt as it was, so a refunded row counts from its last write.
+           OR CASE WHEN e."status" = 'REFUNDED' OR e."refundedSharePaise" > 0
+                   THEN e."updatedAt"
+                   ELSE COALESCE(e."paidAt", e."updatedAt") END
               >= ${now}::timestamptz - make_interval(days => ${SCHEDULE_SETTLED_DAYS}::int))
     GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11`;
   return raw.map((value) => {

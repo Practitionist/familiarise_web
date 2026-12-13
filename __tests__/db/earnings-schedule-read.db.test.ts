@@ -208,3 +208,60 @@ it("groups a class and a mentorship by booking, part and state in one statement"
     Number(perRow._sum.refundedSharePaise),
   );
 });
+
+it("keeps an earning paid long ago while its refund is recent", async () => {
+  const now = new Date();
+  const host = await seedHost();
+  const buyer = await seedConsultee();
+  const plan = await seedPaidSubscription(host, buyer, now, {
+    sessionsPerWeek: 1,
+    totalSessions: 3,
+  });
+  const { id: paymentId } = await prisma.payment.findFirstOrThrow({
+    where: { appointmentId: plan.appointmentId },
+    select: { id: true },
+  });
+  const paidLongAgo = new Date(now.getTime() - 100 * DAY_MS);
+  const refundedLately = new Date(now.getTime() - 5 * DAY_MS);
+  // Week 1 paid long ago; week 2 paid then refunded in full lately; week 3 paid then partly refunded lately.
+  const weeks = [
+    { status: "PAID" as const, refunded: 0, updatedAt: paidLongAgo },
+    {
+      status: "REFUNDED" as const,
+      refunded: 80_000,
+      updatedAt: refundedLately,
+    },
+    { status: "PAID" as const, refunded: 20_000, updatedAt: refundedLately },
+  ];
+  for (const [cycleOrdinal, week] of weeks.entries()) {
+    await prisma.expertEarnings.create({
+      data: {
+        expertProfileId: host.expertProfileId,
+        paymentId,
+        grossAmountPaise: BigInt(100_000),
+        platformFeePaise: BigInt(20_000),
+        expertSharePaise: BigInt(80_000),
+        refundedSharePaise: BigInt(week.refunded),
+        cycleOrdinal,
+        status: week.status,
+        paidAt: paidLongAgo,
+        updatedAt: week.updatedAt,
+      },
+    });
+  }
+
+  await readEarningsSchedule(host.expertProfileId, now); // warm the connection
+  let rows: Awaited<ReturnType<typeof readEarningsSchedule>> = [];
+  const statements = await statementsOf(async () => {
+    rows = await readEarningsSchedule(host.expertProfileId, now);
+  });
+  expect(statements).toBe(1);
+  expect(
+    rows
+      .sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
+      .map((r) => [r.ordinal, r.status, r.wasPaid, r.refundedPaise]),
+  ).toEqual([
+    [1, "REFUNDED", true, 80_000],
+    [2, "PAID", true, 20_000],
+  ]);
+});
