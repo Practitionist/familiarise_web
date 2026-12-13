@@ -16,8 +16,11 @@ import {
 signWebhooksWithSuiteSecret();
 
 /** Delivers RazorpayX's confirmation of a UPI fund account and answers the stored event. */
-async function deliverUpiConfirmed(fundAccountId: string, referenceId: string) {
-  const validationId = gatewayId("fav");
+async function deliverUpiConfirmed(
+  fundAccountId: string,
+  referenceId: string,
+  validationId = gatewayId("fav"),
+) {
   await deliverSigned({
     entity: "event",
     account_id: "acc_dbtier",
@@ -60,18 +63,22 @@ it("verifies an expert's UPI account held in the name on their confirmed PAN", a
       isPanVerified: true,
     },
   });
+  // The account waits on the validation the UPI id check started.
+  const validationId = gatewayId("fav");
   const account = await prisma.payoutAccount.create({
     data: {
       expertProfileId: host.expertProfileId,
       provider: "RAZORPAY",
       accountType: "UPI",
       razorpayFundAccId: gatewayId("fa"),
+      pendingValidationId: validationId,
     },
   });
 
   const event = await deliverUpiConfirmed(
     account.razorpayFundAccId ?? "",
     host.expertProfileId,
+    validationId,
   );
 
   expect(event).toEqual({ isProcessed: true, error: null });

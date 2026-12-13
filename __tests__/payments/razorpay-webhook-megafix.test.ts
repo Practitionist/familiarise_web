@@ -181,7 +181,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
   });
 
   describe("2. Reverse Penny Drop Webhook Handler", () => {
-    it("verifies an organisation's account, and looks only for an expert's account the bank has not answered for", async () => {
+    it("verifies an organisation's account, and looks only for an expert's account waiting on this validation", async () => {
       const db = getMockDb();
       const findFirst = jest.fn(async () => null);
       db.payoutAccount = { updateMany: jest.fn(), findFirst };
@@ -203,6 +203,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       expect(findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
+            pendingValidationId: "fav_123",
             nameCheck: null,
             razorpayFundAccId: "fa_456",
             expertProfile: { user: { erasedAt: null } },

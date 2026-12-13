@@ -6,6 +6,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 
 import { getSession } from "@/lib/auth-server";
 import { parseJsonRequest } from "@/lib/api/parse";
@@ -17,6 +18,7 @@ import {
 import { requireFreshSession } from "@/lib/auth/step-up";
 import {
   consultantDefaultSwitchStamp,
+  awaitAccountValidation,
   consultantPayoutFreezeUrl,
   emailPayoutAccountChanged,
   lockExpertPayoutDefault,
@@ -32,8 +34,8 @@ type PayoutAccountRecord = NonNullable<
 >;
 
 /**
- * Asks the bank about an account again. An automatic name check goes back to no answer first;
- * one an administrator decided is never re-scored here.
+ * Asks the bank about an account again. An automatic name check is replaced by the answer, or by
+ * a wait on this validation alone; one an administrator decided is never re-scored here.
  */
 async function handleReverify(account: PayoutAccountRecord) {
   if (account.provider !== "RAZORPAY" || !account.razorpayFundAccId) {
@@ -65,46 +67,37 @@ async function handleReverify(account: PayoutAccountRecord) {
       { status: 409 },
     );
   }
-  // Back to no answer yet, so a completion the bank sends later by webhook is scored like a first one.
-  const reopened = await prisma.payoutAccount.updateMany({
-    where: {
-      id: account.id,
-      nameCheck: account.nameCheck,
-      nameDecidedById: null,
-    },
-    data: {
-      isVerified: false,
-      nameCheck: null,
-      nameMatchScore: null,
-      bankRegisteredName: null,
-    },
+  // Every write below applies only while the account still holds the automatic check read here.
+  const asRead: Prisma.PayoutAccountWhereInput = {
+    id: account.id,
+    nameCheck: account.nameCheck,
+    nameDecidedById: null,
+  };
+  // An earlier validation's wait ends before the bank is asked again, so its late answer writes nothing.
+  const ended = await prisma.payoutAccount.updateMany({
+    where: asRead,
+    data: { pendingValidationId: null },
   });
-  if (reopened.count === 0) {
-    return NextResponse.json(
-      {
-        error:
-          "This account changed while we were checking it. Reload the page and try again.",
-        code: "PAYOUT_ACCOUNT_CHANGED",
-      },
-      { status: 409 },
-    );
-  }
+  if (ended.count === 0) return accountChanged();
+  const unawaited = { ...asRead, pendingValidationId: null };
   try {
     const validation = await getRazorpayPayoutsService().validateBankAccount(
       account.razorpayFundAccId,
       { accountType: account.accountType === "UPI" ? "vpa" : "bank_account" },
     );
-    // An async "created" reply is not an answer; a definite one is scored against the PAN name.
-    if (validation.accountStatus !== "unknown") {
-      await recordAccountValidation(
-        account.expertProfileId,
-        { id: account.id, nameCheck: null },
-        {
-          valid: validation.accountStatus === "valid",
-          registeredName: validation.registeredName,
-        },
-      );
-    }
+    // A definite answer is scored at once; an async one leaves the account waiting on this validation only.
+    const written =
+      validation.accountStatus === "unknown"
+        ? await awaitAccountValidation(
+            account.expertProfileId,
+            unawaited,
+            validation.id,
+          )
+        : await recordAccountValidation(account.expertProfileId, unawaited, {
+            valid: validation.accountStatus === "valid",
+            registeredName: validation.registeredName,
+          });
+    if (written === 0) return accountChanged();
     return NextResponse.json({
       success: true,
       accountStatus: validation.accountStatus,
@@ -121,6 +114,17 @@ async function handleReverify(account: PayoutAccountRecord) {
       { status: 502 },
     );
   }
+}
+
+function accountChanged() {
+  return NextResponse.json(
+    {
+      error:
+        "This account changed while we were checking it. Reload the page and try again.",
+      code: "PAYOUT_ACCOUNT_CHANGED",
+    },
+    { status: 409 },
+  );
 }
 
 /** What the expert may see of their own account. */

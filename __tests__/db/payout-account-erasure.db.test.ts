@@ -31,6 +31,7 @@ it("a validation answered after the erasure leaves the erased account's bank fie
     },
   });
   const fundAccountId = `fa_${randomUUID()}`;
+  const validationId = `fav_${randomUUID().slice(0, 14)}`;
   const account = await prisma.payoutAccount.create({
     data: {
       expertProfileId: host.expertProfileId,
@@ -38,6 +39,7 @@ it("a validation answered after the erasure leaves the erased account's bank fie
       accountType: "UPI",
       upiId: "asha@upi",
       razorpayFundAccId: fundAccountId,
+      pendingValidationId: validationId,
     },
   });
 
@@ -45,7 +47,7 @@ it("a validation answered after the erasure leaves the erased account's bank fie
   await handleFundAccountValidationWebhook(
     "fund_account.validation.completed",
     {
-      id: `fav_${randomUUID()}`,
+      id: validationId,
       status: "completed",
       reference_id: host.expertProfileId,
       fund_account: {

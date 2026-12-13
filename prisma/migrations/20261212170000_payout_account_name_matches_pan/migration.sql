@@ -15,7 +15,8 @@ ADD COLUMN "nameCheck" "PayoutAccountNameCheck",
 ADD COLUMN "nameDecidedById" UUID,
 ADD COLUMN "nameDecidedAt" TIMESTAMPTZ(3),
 ADD COLUMN "nameDecisionReason" TEXT,
-ADD COLUMN "nameDocumentId" UUID;
+ADD COLUMN "nameDocumentId" UUID,
+ADD COLUMN "pendingValidationId" VARCHAR(32);
 
 ALTER TABLE "PayoutAccount" ADD CONSTRAINT "PayoutAccount_nameDocumentId_fkey" FOREIGN KEY ("nameDocumentId") REFERENCES "SupportCaseAttachment"("id") ON DELETE RESTRICT ON UPDATE CASCADE NOT VALID;
 

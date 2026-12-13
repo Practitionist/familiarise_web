@@ -6675,6 +6675,8 @@ model PayoutAccount {
   razorpayFundAccId       String? @unique
   /// The RazorpayX reverse-penny-drop validation (fav_…) that proved this account; one account per validation.
   fundAccountValidationId String? @unique @db.VarChar(32)
+  /// The validation (fav_…) this account waits on; only that validation's answer is written, and the write clears it.
+  pendingValidationId     String? @db.VarChar(32)
 
   /// The one payout gate: the bank validated the account and its name check is MATCHED or APPROVED (`payout_account_verified_name_passed`).
   isVerified Boolean @default(false)

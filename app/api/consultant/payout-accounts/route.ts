@@ -143,6 +143,8 @@ export async function POST(req: NextRequest) {
     let razorpayFundAccId: string;
     // Null until RazorpayX answers; the webhook or the PATCH reverify action records the answer then.
     let pennyDrop: ValidationAnswer | null = null;
+    // Without a definite answer, the validation whose webhook answer the account waits for.
+    let pendingValidationId: string | null = null;
 
     const razorpayPayouts = getRazorpayPayoutsService();
 
@@ -193,7 +195,9 @@ export async function POST(req: NextRequest) {
         razorpayFundAccId,
         { accountType: data.accountType === "UPI" ? "vpa" : "bank_account" },
       );
-      if (validation.accountStatus !== "unknown") {
+      if (validation.accountStatus === "unknown") {
+        pendingValidationId = validation.id;
+      } else {
         pennyDrop = {
           valid: validation.accountStatus === "valid",
           registeredName: validation.registeredName,
@@ -219,6 +223,7 @@ export async function POST(req: NextRequest) {
         razorpayFundAccId,
       },
       validation: pennyDrop,
+      pendingValidationId,
       replacesUnverifiedDefault: false,
     });
     const payoutAccount = await prisma.payoutAccount.findUniqueOrThrow({

@@ -290,14 +290,22 @@ function resolveValidationSummary(
 }
 
 async function applyVerifiedFundAccountUpdate(params: {
+  validationId: string;
   fundAccountId: string;
   referenceId: string | null;
   vpaAddress?: string;
   registeredName: string | null;
 }): Promise<void> {
-  const { fundAccountId, referenceId, vpaAddress, registeredName } = params;
-  // Only an account the bank has not answered for yet, of an expert not erased; the typed holder name stays as typed.
+  const {
+    validationId,
+    fundAccountId,
+    referenceId,
+    vpaAddress,
+    registeredName,
+  } = params;
+  // Only an account waiting on this very validation, of an expert not erased; the typed holder name stays as typed.
   const unanswered: Prisma.PayoutAccountWhereInput = {
+    pendingValidationId: validationId,
     nameCheck: null,
     razorpayFundAccId: fundAccountId,
     expertProfile: { user: { erasedAt: null } },
@@ -385,6 +393,7 @@ export async function handleFundAccountValidationWebhook(
   if (isCompletedAndActive) {
     if (fundAccountId) {
       await applyVerifiedFundAccountUpdate({
+        validationId: entity.id,
         fundAccountId,
         referenceId,
         vpaAddress,

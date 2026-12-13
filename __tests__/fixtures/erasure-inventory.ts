@@ -268,7 +268,7 @@ export const COLUMNS: Record<string, Columns> = {
   PayoutAccount: {
     row: byExpert,
     cleared:
-      "accountHolderName bankName accountNumberLast4 ifscCode upiId bankRegisteredName nameDecisionReason",
+      "accountHolderName bankName accountNumberLast4 ifscCode upiId bankRegisteredName nameDecisionReason pendingValidationId",
     kept: {
       "razorpayContactId razorpayFundAccId fundAccountValidationId":
         "Payouts and tax records name these",

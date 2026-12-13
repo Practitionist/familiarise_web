@@ -1389,6 +1389,7 @@ export async function scrubUser(
           ifscCode: null,
           upiId: null,
           bankRegisteredName: null,
+          pendingValidationId: null,
         },
       });
       // An administrator's free text may quote names; the decision, who made it and when stay as the money record.

@@ -112,12 +112,15 @@ interface ExpertAccountSubmission {
     | "bankRegisteredName"
     | "nameCheck"
     | "nameMatchScore"
+    | "pendingValidationId"
     | "isDefault"
     | "payoutsAllowedFromAt"
     | "payoutsFrozenAt"
   > & { razorpayFundAccId: string };
   /** The bank's answer, or null when it has not answered. */
   validation: ValidationAnswer | null;
+  /** With no answer yet, the validation (fav_…) whose answer the account waits for. */
+  pendingValidationId?: string | null;
   /** True when the account also takes the default slot from an unverified default. */
   replacesUnverifiedDefault: boolean;
 }
@@ -148,7 +151,7 @@ export async function saveExpertPayoutAccount(
           await confirmedPanName(tx, expertProfileId),
           validation,
         )
-      : {};
+      : { pendingValidationId: submission.pendingValidationId ?? null };
     const accounts = await tx.payoutAccount.findMany({
       where: { expertProfileId },
       select: { isDefault: true, isVerified: true },
@@ -211,6 +214,35 @@ export async function recordAccountValidation(
         expertProfile: { user: { erasedAt: null } },
       },
       data: { ...extra, ...validationFields(panName, answer) },
+    });
+    return count;
+  });
+}
+
+/**
+ * Starts a wait on `validationId` for the account `where` names, as it was read: no answer yet,
+ * so only that validation's answer is written. Under the expert's payout lock; never for an erased expert.
+ */
+export async function awaitAccountValidation(
+  expertProfileId: string,
+  where: Prisma.PayoutAccountWhereInput,
+  validationId: string,
+): Promise<number> {
+  return prisma.$transaction(async (tx) => {
+    await lockExpertPayoutDefault(tx, expertProfileId);
+    const { count } = await tx.payoutAccount.updateMany({
+      where: {
+        ...where,
+        expertProfileId,
+        expertProfile: { user: { erasedAt: null } },
+      },
+      data: {
+        isVerified: false,
+        nameCheck: null,
+        nameMatchScore: null,
+        bankRegisteredName: null,
+        pendingValidationId: validationId,
+      },
     });
     return count;
   });

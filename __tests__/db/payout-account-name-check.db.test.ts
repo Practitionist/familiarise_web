@@ -50,6 +50,11 @@ const mockBank = {
   registeredName: "",
   askedAs: undefined as string | undefined,
   answersLater: false,
+  /** The id of the validation the last request started. */
+  lastValidationId: "",
+  validations: 0,
+  /** Runs while the bank holds the next request, before it answers. */
+  duringCall: undefined as (() => Promise<void>) | undefined,
 };
 const mockValidations = new Map<string, unknown>();
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
@@ -63,9 +68,21 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
       options?: { accountType?: string },
     ) => {
       mockBank.askedAs = options?.accountType;
+      mockBank.validations += 1;
+      const id = `fav_test_${mockBank.validations}`;
+      mockBank.lastValidationId = id;
+      const during = mockBank.duringCall;
+      mockBank.duringCall = undefined;
+      if (during) await during();
       return mockBank.answersLater
-        ? { status: "created", accountStatus: "unknown", registeredName: null }
+        ? {
+            id,
+            status: "created",
+            accountStatus: "unknown",
+            registeredName: null,
+          }
         : {
+            id,
             status: "completed",
             accountStatus: "valid",
             registeredName: mockBank.registeredName,
@@ -231,6 +248,34 @@ async function decide(body: Record<string, unknown>) {
       ...body,
     }),
     { params: Promise.resolve({}) },
+  );
+}
+
+/** RazorpayX's `fund_account.validation.completed` for `validationId` on the account's fund account. */
+async function webhookAnswers(
+  accountId: string,
+  validationId: string,
+  registeredName: string,
+) {
+  const { razorpayFundAccId } = await prisma.payoutAccount.findUniqueOrThrow({
+    where: { id: accountId },
+    select: { razorpayFundAccId: true },
+  });
+  await handleFundAccountValidationWebhook(
+    "fund_account.validation.completed",
+    {
+      id: validationId,
+      status: "completed",
+      reference_id: expert.expertProfileId,
+      fund_account: {
+        id: razorpayFundAccId ?? "",
+        account_type: "bank_account",
+      },
+      validation_results: {
+        account_status: "active",
+        registered_name: registeredName,
+      },
+    },
   );
 }
 
@@ -469,26 +514,7 @@ it("a reverify the bank answers later is scored when its answer arrives, though 
 
   mockBank.answersLater = true;
   expect((await reverify(id)).status).toBe(200);
-  const { razorpayFundAccId } = await prisma.payoutAccount.findUniqueOrThrow({
-    where: { id },
-    select: { razorpayFundAccId: true },
-  });
-  await handleFundAccountValidationWebhook(
-    "fund_account.validation.completed",
-    {
-      id: `fav_${randomUUID()}`,
-      status: "completed",
-      reference_id: expert.expertProfileId,
-      fund_account: {
-        id: razorpayFundAccId ?? "",
-        account_type: "bank_account",
-      },
-      validation_results: {
-        account_status: "active",
-        registered_name: "RAJESH KUMAR",
-      },
-    },
-  );
+  await webhookAnswers(id, mockBank.lastValidationId, "RAJESH KUMAR");
 
   expect(await accountRow(id)).toEqual({
     nameCheck: "MATCHED",
@@ -621,5 +647,43 @@ it("an approval of evidence that changed within the review band after the queue 
   expect(await accountRow(id)).toMatchObject({
     nameCheck: "NEEDS_REVIEW",
     isVerified: false,
+  });
+});
+
+it("an older validation's late answer writes nothing once a newer reverify has started, and the newer answer stands", async () => {
+  await confirmPan();
+  const id = await addBankAccount("SUNITA DEVI");
+  mockBank.answersLater = true;
+  expect((await reverify(id)).status).toBe(200);
+  const older = mockBank.lastValidationId;
+
+  // The newer reverify's bank call is held while the older validation's webhook lands.
+  mockBank.answersLater = false;
+  mockBank.registeredName = "SUNITA DEVI";
+  mockBank.duringCall = () => webhookAnswers(id, older, "RAJESH KUMAR");
+  expect((await reverify(id)).status).toBe(200);
+
+  expect(await accountRow(id)).toEqual({
+    nameCheck: "REFUSED",
+    isVerified: false,
+    nameMatchScore: 0,
+  });
+  expect(await paid()).toBe(false);
+});
+
+it("an answer to a validation the account no longer waits on writes nothing", async () => {
+  await confirmPan();
+  const id = await addBankAccount("SUNITA DEVI");
+  mockBank.answersLater = true;
+  expect((await reverify(id)).status).toBe(200);
+  const older = mockBank.lastValidationId;
+  expect((await reverify(id)).status).toBe(200);
+
+  await webhookAnswers(id, older, "RAJESH KUMAR");
+  expect(await accountRow(id)).toMatchObject({ nameCheck: null });
+  await webhookAnswers(id, mockBank.lastValidationId, "RAJESH KUMAR");
+  expect(await accountRow(id)).toMatchObject({
+    nameCheck: "MATCHED",
+    isVerified: true,
   });
 });

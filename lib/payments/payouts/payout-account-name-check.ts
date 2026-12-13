@@ -39,8 +39,10 @@ export function validationFields(
   panName: string | null,
   answer: ValidationAnswer,
 ) {
+  // Any answer ends the wait on a validation.
   if (!answer.valid) {
     return {
+      pendingValidationId: null,
       isVerified: false,
       bankRegisteredName: null,
       nameCheck: null,
@@ -50,6 +52,7 @@ export function validationFields(
   }
   const decided = decideHolderNameCheck(panName, answer.registeredName);
   return {
+    pendingValidationId: null,
     isVerified: decided.nameCheck === "MATCHED",
     bankRegisteredName: answer.registeredName,
     ...decided,
