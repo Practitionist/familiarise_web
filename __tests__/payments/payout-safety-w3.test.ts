@@ -31,6 +31,9 @@ const db = {
   $transaction: runTx,
 };
 runTx.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
   stageClawbackNotice: jest.fn(),
   stageRaisedClawback: jest.fn(),

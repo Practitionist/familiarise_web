@@ -104,6 +104,9 @@ function makeTx() {
   return { tx, commit: () => store.payouts.push(...created) };
 }
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {

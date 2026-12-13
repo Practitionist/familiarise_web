@@ -21,6 +21,9 @@ const earning = {
 type Range = { gte?: Date; lt: Date };
 const inRange = (at: Date, r: Range) => (!r.gte || at >= r.gte) && at < r.lt;
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => {
   const client = {
     platformPayoutConfig: {

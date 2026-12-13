@@ -14,7 +14,7 @@ const billedOrgs = new Set<string>();
 const ORGS = ["org-a", "org-b", "org-c", "org-d"];
 
 jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/send-start-open").sendStartsOpen(),
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
 );
 jest.mock("../../lib/prisma", () => {
   const readyFor = (consultantProfileId: string) =>

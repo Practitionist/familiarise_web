@@ -25,6 +25,9 @@ let stale: Record<string, unknown>[] = [];
 let approvalRow: Record<string, unknown> | null = null;
 const recordEvent = jest.fn(async (..._args: unknown[]) => undefined);
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => {
   const client = {
     platformPayoutConfig: {

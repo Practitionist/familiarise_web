@@ -46,7 +46,7 @@ const mockPayoutCreate = jest.fn();
 const mockEarningsUpdateMany = jest.fn();
 
 jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/send-start-open").sendStartsOpen(),
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
 );
 jest.mock("../../lib/prisma", () => {
   const controls = jest.requireActual("../fixtures/payout-controls-open");

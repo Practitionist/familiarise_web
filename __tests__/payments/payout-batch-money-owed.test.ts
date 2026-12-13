@@ -18,6 +18,9 @@ const CP = "cp_1";
 const ORG = "org_1";
 const CREATED = new Date("2026-11-01T00:00:00.000Z");
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => {
   const mem = jest.requireActual("../fixtures/mem-db");
   const sum = (rows: Row[], key: string) =>

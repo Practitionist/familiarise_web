@@ -92,7 +92,7 @@ type PrismaStub = {
 };
 
 jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/send-start-open").sendStartsOpen(),
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
 );
 jest.mock("../../lib/prisma", () => {
   const prismaStub: PrismaStub = {
