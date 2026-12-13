@@ -372,7 +372,10 @@ describe("the risk gates at mint", () => {
     });
 
     const held = await createInstantPayout(await expert(2_600));
-    expect(held).toMatchObject({ awaitingApproval: true, processed: null });
+    expect(held).toMatchObject({
+      awaitingApproval: true,
+      status: "AWAITING_APPROVAL",
+    });
     expect(await payoutOf(held.payoutId)).toMatchObject({
       status: "PENDING",
       isInstant: true,
@@ -1347,9 +1350,9 @@ describe("the stop switch", () => {
     const holderPid = rows[0].pid;
     await watch.client.query("BEGIN");
     try {
-      // The start holds the send-start lock and waits for the expert row, which the test holds.
+      // The test holds the expert row as a pause's write does; the start holds the send-start lock and waits for it.
       await watch.client.query(
-        `SELECT 1 FROM "ExpertProfile" WHERE id = $1 FOR UPDATE`,
+        `SELECT 1 FROM "ExpertProfile" WHERE id = $1 FOR NO KEY UPDATE`,
         [cp],
       );
       const sending = processPayoutById(id);
