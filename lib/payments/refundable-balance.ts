@@ -96,8 +96,9 @@ export function settledLossPaise(dispute: {
   decidedAt?: Date | null;
 }): number {
   if (!RETURNED_DISPUTE_STATUSES.has(dispute.status)) return 0;
-  if (dispute.deductedAmountPaise != null) return dispute.deductedAmountPaise;
-  return dispute.decidedAt == null ? dispute.amountPaise : 0;
+  const figure = dispute.deductedAmountPaise ?? null;
+  if (figure !== null) return figure;
+  return (dispute.decidedAt ?? null) === null ? dispute.amountPaise : 0;
 }
 
 export function refundableBalancePaise(
