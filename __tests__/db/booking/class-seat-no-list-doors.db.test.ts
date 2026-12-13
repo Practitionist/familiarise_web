@@ -53,7 +53,7 @@ jest.mock("../../../lib/booking/seat-sessions-unknown", () => {
 });
 
 import { POST as adminRefund } from "../../../app/api/admin/refunds/route";
-import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
+import { stampClassEndRefundsOwed } from "../../../lib/payments/operations/event-refunds";
 
 const NO_LIST =
   "We can't work out this seat's refund automatically. Our team has been told and will sort it out.";
@@ -160,15 +160,18 @@ it("a ban whose first operator-item write fails still works through the learner'
   expect(await seatStatus(second.seatId)).toBe("CONFIRMED");
 });
 
-it("class end does not complete the class while a seat stores no list, and refunds nobody", async () => {
+it("class-end settlement refuses a class while a seat stores no list, and owes nobody anything", async () => {
   const { cls, seat, cy } = await classWithUnlistedSeat();
-  // Sessions 3 to 6 held, 7 and 8 never scheduled: the listed seat is owed ₹2,000 at class end.
+  // Sessions 3 to 6 held, 7 and 8 never scheduled: the listed seat would be owed ₹2,000 at class end.
   await holdNextSessions(cls.appointmentId, 4);
   await prisma.appointmentOccurrence.deleteMany({
     where: { appointmentId: cls.appointmentId, completionStatus: "SCHEDULED" },
   });
 
-  await autoCompleteAppointments({ startedAt: Date.now() });
+  // The completing transaction's own settlement; the class-end sweep runs it for every finished class at once.
+  await expect(
+    prisma.$transaction((tx) => stampClassEndRefundsOwed(tx, cls.classId)),
+  ).rejects.toMatchObject({ code: "SEAT_SESSIONS_UNKNOWN" });
 
   expect(await statusOf(cls.classId)).toBe("SCHEDULED");
   const owed = await prisma.payment.findMany({
