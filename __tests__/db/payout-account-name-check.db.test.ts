@@ -55,6 +55,10 @@ const mockBank = {
   validations: 0,
   /** Runs while the bank holds the next request, before it answers. */
   duringCall: undefined as (() => Promise<void>) | undefined,
+  /** The next validation request fails, after `duringCall` has run. */
+  failNext: false,
+  /** Reading a validation back fails, as an unreachable RazorpayX would. */
+  readFails: false,
 };
 const mockValidations = new Map<string, unknown>();
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
@@ -74,6 +78,10 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
       const during = mockBank.duringCall;
       mockBank.duringCall = undefined;
       if (during) await during();
+      if (mockBank.failNext) {
+        mockBank.failNext = false;
+        throw new Error("RazorpayX is unreachable");
+      }
       return mockBank.answersLater
         ? {
             id,
@@ -88,13 +96,17 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
             registeredName: mockBank.registeredName,
           };
     },
-    fetchFundAccountValidation: async (id: string) =>
-      mockValidations.get(id) ?? {
-        id,
-        status: "created",
-        accountStatus: "unknown",
-        registeredName: null,
-      },
+    fetchFundAccountValidation: async (id: string) => {
+      if (mockBank.readFails) throw new Error("RazorpayX is unreachable");
+      return (
+        mockValidations.get(id) ?? {
+          id,
+          status: "created",
+          accountStatus: "unknown",
+          registeredName: null,
+        }
+      );
+    },
   }),
 }));
 
@@ -103,6 +115,8 @@ import {
   POST as addAccount,
 } from "../../app/api/consultant/payout-accounts/route";
 import { readConsultantPayoutSetup } from "../../lib/data/consultant-payout-setup";
+import { Client } from "pg";
+import { assertDisposableDatabase } from "./guard";
 import { PATCH as changeAccount } from "../../app/api/consultant/payout-accounts/[id]/route";
 import { POST as verifyPan } from "../../app/api/admin/users/[userId]/tax-info/verify-pan/route";
 import { PUT as saveTaxInfo } from "../../app/api/consultant/tax-info/route";
@@ -369,6 +383,8 @@ function reverify(id: string) {
 
 beforeEach(async () => {
   mockBank.answersLater = false;
+  mockBank.failNext = false;
+  mockBank.readFails = false;
   expert = await seedHost();
   adminId = (await seedUser("ADMIN")).userId;
 });
@@ -906,4 +922,121 @@ it("no response or read the expert gets carries the name the bank holds a strang
       select: { bankRegisteredName: true },
     }),
   ).toEqual({ bankRegisteredName: "SUNITA DEVI" });
+});
+
+/** The wait the account holds now. */
+const waitOf = async (id: string) =>
+  (
+    await prisma.payoutAccount.findUniqueOrThrow({
+      where: { id },
+      select: { pendingValidationId: true },
+    })
+  ).pendingValidationId;
+
+describe("a reverify swaps the account's wait, never clears it", () => {
+  beforeAll(() => assertDisposableDatabase());
+
+  it("an older reverify does not clear a wait a newer one installed after it read the account", async () => {
+    await confirmPan();
+    const id = await addBankAccount("SUNITA DEVI");
+    mockBank.answersLater = true;
+    expect((await reverify(id)).status).toBe(200);
+    expect(await accountRow(id)).toMatchObject({ nameCheck: null });
+
+    // The older request reads the account, then waits for the row a newer request holds.
+    const newer = new Client({ connectionString: process.env.DATABASE_URL });
+    await newer.connect();
+    let older: Promise<Response> | undefined;
+    try {
+      await newer.query("BEGIN");
+      await newer.query(
+        'SELECT 1 FROM "PayoutAccount" WHERE "id" = $1 FOR UPDATE',
+        [id],
+      );
+      older = reverify(id);
+      const deadline = Date.now() + 5_000;
+      let waiting = false;
+      while (!waiting && Date.now() < deadline) {
+        const { rows } = await newer.query<{ waiting: boolean }>(`
+          SELECT EXISTS (
+            SELECT 1 FROM pg_locks
+            WHERE NOT granted AND pid <> pg_backend_pid()
+              AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+          ) AS waiting`);
+        waiting = rows[0]?.waiting === true;
+        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(waiting).toBe(true);
+      await newer.query(
+        'UPDATE "PayoutAccount" SET "pendingValidationId" = $2 WHERE "id" = $1',
+        [id, "fav_newer_v2"],
+      );
+      await newer.query("COMMIT");
+      expect((await older).status).toBe(409);
+    } finally {
+      await newer.query("ROLLBACK").catch(() => undefined);
+      await older?.catch(() => undefined);
+      await newer.end();
+    }
+
+    expect(await waitOf(id)).toBe("fav_newer_v2");
+  });
+
+  it("a bank error leaves the earlier wait as it was", async () => {
+    await confirmPan();
+    const id = await addBankAccount("SUNITA DEVI");
+    mockBank.answersLater = true;
+    expect((await reverify(id)).status).toBe(200);
+    const earlier = mockBank.lastValidationId;
+
+    mockBank.failNext = true;
+    expect((await reverify(id)).status).toBe(502);
+
+    expect(await waitOf(id)).toBe(earlier);
+    await webhookAnswers(id, earlier, "RAJESH KUMAR");
+    expect(await accountRow(id)).toEqual(TYPED_MATCH);
+  });
+
+  it("an earlier wait's answer that lands during a failed reverify is still written", async () => {
+    await confirmPan();
+    const id = await addBankAccount("SUNITA DEVI");
+    mockBank.answersLater = true;
+    expect((await reverify(id)).status).toBe(200);
+    const earlier = mockBank.lastValidationId;
+    mockValidations.set(earlier, {
+      id: earlier,
+      status: "completed",
+      referenceId: null,
+      accountStatus: "valid",
+      registeredName: "RAJESH KUMAR",
+      nameMatchScore: null,
+      failureReason: null,
+      bankAccount: null,
+      upiIntent: null,
+    });
+
+    mockBank.duringCall = () => webhookAnswers(id, earlier, "RAJESH KUMAR");
+    mockBank.failNext = true;
+    expect((await reverify(id)).status).toBe(502);
+
+    expect(await accountRow(id)).toEqual(TYPED_MATCH);
+    expect(await waitOf(id)).toBeNull();
+  });
+});
+
+it("an answer missed while the read-back fails is recovered by Check again", async () => {
+  await confirmPan();
+  const id = await addBankAccount("SUNITA DEVI");
+  mockBank.answersLater = true;
+  mockBank.readFails = true;
+  bankAnswersDuringTheCall(async () => id, "RAJESH KUMAR");
+  expect((await reverify(id)).status).toBe(200);
+  // The webhook landed before the wait and the read-back failed: the account still waits.
+  expect(await accountRow(id)).toMatchObject({ nameCheck: null });
+
+  mockBank.answersLater = false;
+  mockBank.readFails = false;
+  mockBank.registeredName = "RAJESH KUMAR";
+  expect((await reverify(id)).status).toBe(200);
+  expect(await accountRow(id)).toEqual(TYPED_MATCH);
 });

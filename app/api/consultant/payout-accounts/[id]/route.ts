@@ -6,6 +6,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { newId } from "@/lib/ids/new-id";
 import type { Prisma } from "@prisma/client";
 
 import { getSession } from "@/lib/auth-server";
@@ -39,7 +40,8 @@ type PayoutAccountRecord = NonNullable<
 
 /**
  * Asks the bank about an account again. An automatic name check is replaced by the answer, or by
- * a wait on this validation alone; one an administrator decided is never re-scored here.
+ * a wait on this validation alone; one an administrator decided is never re-scored here. A bank
+ * error leaves the earlier wait as it was.
  */
 async function handleReverify(account: PayoutAccountRecord) {
   if (account.provider !== "RAZORPAY" || !account.razorpayFundAccId) {
@@ -71,52 +73,52 @@ async function handleReverify(account: PayoutAccountRecord) {
       { status: 409 },
     );
   }
-  // Every write below applies only while the account still holds the automatic check read here.
-  const asRead: Prisma.PayoutAccountWhereInput = {
-    id: account.id,
-    nameCheck: account.nameCheck,
-    nameDecidedById: null,
-  };
-  // An earlier validation's wait ends before the bank is asked again, so its late answer writes nothing.
-  const ended = await prisma.payoutAccount.updateMany({
-    where: asRead,
-    data: { pendingValidationId: null },
+  // The wait the account holds is swapped, never cleared: a reservation takes its place by
+  // compare-and-set on the state read, so an earlier answer writes nothing while the bank is asked.
+  const observed = account.pendingValidationId;
+  const reservation = newId().replaceAll("-", "");
+  const reserved = await prisma.payoutAccount.updateMany({
+    where: {
+      id: account.id,
+      nameCheck: account.nameCheck,
+      nameDecidedById: null,
+      pendingValidationId: observed,
+    },
+    data: { pendingValidationId: reservation },
   });
-  if (ended.count === 0) return accountChanged();
-  const unawaited = { ...asRead, pendingValidationId: null };
+  if (reserved.count === 0) return accountChanged();
+  const held: Prisma.PayoutAccountWhereInput = {
+    id: account.id,
+    nameDecidedById: null,
+    pendingValidationId: reservation,
+  };
+  const readValidation = (id: string) =>
+    getRazorpayPayoutsService().fetchFundAccountValidation(id);
+
+  let validation: Awaited<
+    ReturnType<
+      ReturnType<typeof getRazorpayPayoutsService>["validateBankAccount"]
+    >
+  >;
   try {
-    const validation = await getRazorpayPayoutsService().validateBankAccount(
+    validation = await getRazorpayPayoutsService().validateBankAccount(
       account.razorpayFundAccId,
       { accountType: account.accountType === "UPI" ? "vpa" : "bank_account" },
     );
-    // A definite answer is scored at once; an async one leaves the account waiting on this validation only.
-    const written =
-      validation.accountStatus === "unknown"
-        ? await awaitAccountValidation(
-            account.expertProfileId,
-            unawaited,
-            validation.id,
-          )
-        : await recordAccountValidation(account.expertProfileId, unawaited, {
-            valid: validation.accountStatus === "valid",
-            registeredName: validation.registeredName,
-          });
-    if (written === 0) return accountChanged();
-    if (validation.accountStatus === "unknown") {
+  } catch (err) {
+    // No replacement exists, so the earlier wait comes back, and an answer it missed is read once.
+    await prisma.payoutAccount.updateMany({
+      where: held,
+      data: { pendingValidationId: observed },
+    });
+    if (observed) {
       await applyAwaitedAnswerIfReady(
-        (id) => getRazorpayPayoutsService().fetchFundAccountValidation(id),
+        readValidation,
         account.expertProfileId,
         account.id,
-        validation.id,
+        observed,
       );
     }
-    return NextResponse.json({
-      success: true,
-      accountStatus: validation.accountStatus,
-      verification: validation.status,
-      account: await safeAccount(account.id),
-    });
-  } catch (err) {
     console.error("[payout-account] reverify failed:", err);
     return NextResponse.json(
       {
@@ -125,6 +127,33 @@ async function handleReverify(account: PayoutAccountRecord) {
       { status: 502 },
     );
   }
+  // A definite answer is scored at once; an async one leaves the account waiting on this validation only.
+  const written =
+    validation.accountStatus === "unknown"
+      ? await awaitAccountValidation(
+          account.expertProfileId,
+          held,
+          validation.id,
+        )
+      : await recordAccountValidation(account.expertProfileId, held, {
+          valid: validation.accountStatus === "valid",
+          registeredName: validation.registeredName,
+        });
+  if (written === 0) return accountChanged();
+  if (validation.accountStatus === "unknown") {
+    await applyAwaitedAnswerIfReady(
+      readValidation,
+      account.expertProfileId,
+      account.id,
+      validation.id,
+    );
+  }
+  return NextResponse.json({
+    success: true,
+    accountStatus: validation.accountStatus,
+    verification: validation.status,
+    account: await safeAccount(account.id),
+  });
 }
 
 function accountChanged() {
