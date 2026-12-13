@@ -886,6 +886,23 @@ describe("the refunds guard records what happened and still refuses issuing past
     );
   });
 
+  it("refuses a succeeded refund on our own rail with no gateway refund id once the bank took the whole ₹6,000", async () => {
+    const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+    await lostDisputeRow(plan, 600_000);
+
+    await expect(
+      prisma.refund.create({
+        data: {
+          paymentId: plan.paymentId,
+          amountPaise: BigInt(100),
+          status: "SUCCEEDED",
+          refundId: `internal_${randomUUID()}`,
+          paymentGateway: "RAZORPAY",
+        },
+      }),
+    ).rejects.toThrow(/payment_refunds_within_amount/);
+  });
+
   it("refuses moving a failed ₹3,000 refund back to pending once the bank took the whole ₹6,000", async () => {
     const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
     await lostDisputeRow(plan, 600_000);
@@ -1204,4 +1221,28 @@ describe("money taken twice is what settled refunds and losses took beyond the p
       }).toEqual(expected);
     },
   );
+});
+
+it("a ₹4,000 refund found at the gateway after a ₹3,000 loss is recorded though our ₹1,000 refund is still pending, and that refund later lands as taken twice", async () => {
+  const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+  const ours = await reserveRefund(plan, 100_000);
+  await loseDispute(plan, 300_000);
+  const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
+
+  await deliverGatewayRefund(plan, gatewayRefundId, 400_000, "processed");
+  await settleReserved(plan, ours.id, 100_000, "SUCCEEDED");
+
+  // ₹3,000 + ₹4,000 + ₹1,000 against a ₹6,000 sale: ₹2,000 taken twice, ₹1,000 by each refund.
+  expect({
+    booked: await prisma.refund.findMany({
+      where: { refundId: gatewayRefundId },
+      select: { amountPaise: true, status: true },
+    }),
+    takenTwice: await takenTwiceTotal(plan),
+    earnings: (await moneyBack(plan)).earningsReversedPaise,
+  }).toEqual({
+    booked: [{ amountPaise: 300_000, status: "SUCCEEDED" }],
+    takenTwice: 200_000,
+    earnings: 480_000,
+  });
 });

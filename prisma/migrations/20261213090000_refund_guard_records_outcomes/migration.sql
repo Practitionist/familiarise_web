@@ -1,6 +1,10 @@
 -- The refunds guard refuses issuing a refund that would take refunds plus lost disputes past
--- the payment, and never refuses recording what happened to a refund already issued: an
--- update that keeps its amount and payment and moves it to SUCCEEDED, FAILED or CANCELLED.
+-- the payment, and never refuses recording a refund that already happened:
+--   an UPDATE that keeps "amountPaise" and "paymentId" and sets "status" to SUCCEEDED, FAILED
+--   or CANCELLED; or an INSERT with "status" SUCCEEDED and a Razorpay refund id
+--   ("refundId" LIKE 'rfnd\_%'), which the gateway has already paid.
+-- Every other insert (PENDING, or SUCCEEDED on our own credits_/internal_ rails or a pending_
+-- placeholder), an amount or payment change, and any move into PENDING is checked.
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -11,6 +15,11 @@ BEGIN
      AND NEW."amountPaise" = OLD."amountPaise"
      AND NEW."paymentId" = OLD."paymentId"
      AND NEW."status" IN ('SUCCEEDED', 'FAILED', 'CANCELLED') THEN
+    RETURN NULL;
+  END IF;
+  IF TG_OP = 'INSERT'
+     AND NEW."status" = 'SUCCEEDED'
+     AND NEW."refundId" LIKE 'rfnd\_%' THEN
     RETURN NULL;
   END IF;
   IF TG_OP = 'UPDATE' AND NEW."paymentId" IS DISTINCT FROM OLD."paymentId" THEN
