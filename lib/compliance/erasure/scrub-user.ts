@@ -1378,29 +1378,25 @@ export async function scrubUser(
       );
     }
 
-    if (payoutAccounts.length > 0) {
-      // By owner, not the ids read before: the expert row above waited on any payout write, whose account is scrubbed too.
-      await tx.payoutAccount.updateMany({
-        where: { expertProfile: { userId } },
-        data: {
-          accountHolderName: null,
-          bankName: null,
-          accountNumberLast4: null,
-          ifscCode: null,
-          upiId: null,
-          bankRegisteredName: null,
-          pendingValidationId: null,
-        },
-      });
-      // An administrator's free text may quote names; the decision, who made it and when stay as the money record.
-      await tx.payoutAccount.updateMany({
-        where: {
-          expertProfile: { userId },
-          nameDecisionReason: { not: null },
-        },
-        data: { nameDecisionReason: "Erased" },
-      });
-    }
+    // Always, and by owner rather than the ids read before: the expert row above waited on any
+    // payout write, so an account saved during the erasure is scrubbed too.
+    await tx.payoutAccount.updateMany({
+      where: { expertProfile: { userId } },
+      data: {
+        accountHolderName: null,
+        bankName: null,
+        accountNumberLast4: null,
+        ifscCode: null,
+        upiId: null,
+        bankRegisteredName: null,
+        pendingValidationId: null,
+      },
+    });
+    // An administrator's free text may quote names; the decision, who made it and when stay as the money record.
+    await tx.payoutAccount.updateMany({
+      where: { expertProfile: { userId }, nameDecisionReason: { not: null } },
+      data: { nameDecisionReason: "Erased" },
+    });
 
     await tx.learnerProfile.updateMany({
       where: { userId },

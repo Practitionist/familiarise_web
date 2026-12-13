@@ -2,10 +2,12 @@
  * What the real erasure leaves on an expert's payout accounts, on Postgres: an administrator's
  * free-text reason reads "Erased" while the decision stays, and a bank answer that arrives
  * afterwards (RazorpayX's late `fund_account.validation.completed`, or a reverify's synchronous
- * reply) writes nothing back, nor can new payout details be saved for the erased expert.
+ * reply) writes nothing back, nor can new payout details be saved for the erased expert, and an
+ * add that commits while the erasure waits for it is scrubbed with the rest.
  */
 import "../fixtures/erasure-vendors-succeed";
 import { randomUUID } from "node:crypto";
+import { Client } from "pg";
 import prisma from "../../lib/prisma";
 import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
 import { handleFundAccountValidationWebhook } from "../../lib/payments/payouts/reverse-penny-drop";
@@ -17,7 +19,10 @@ import {
 jest.mock("../../lib/email/senders/security", () => ({
   sendSecurityNoticeEmail: async () => undefined,
 }));
+
+beforeAll(() => assertDisposableDatabase());
 import { seedHost } from "./booking/harness";
+import { assertDisposableDatabase } from "./guard";
 import { seedUser } from "./seed";
 
 it("a validation answered after the erasure leaves the erased account's bank fields empty", async () => {
@@ -194,4 +199,58 @@ it("no payout details are saved for an expert erased while they were on the way"
       where: { expertProfileId: host.expertProfileId },
     }),
   ).toBe(0);
+});
+
+it("an add that holds the expert's payout lock when the erasure starts is scrubbed with the rest", async () => {
+  const host = await seedHost();
+  // The add, on its own connection, holds the payout lock and saves its row while the erasure waits.
+  const add = new Client({ connectionString: process.env.DATABASE_URL });
+  await add.connect();
+  let erasure: Promise<unknown> | undefined;
+  try {
+    await add.query("BEGIN");
+    await add.query(
+      'SELECT 1 FROM "ExpertProfile" WHERE "id" = $1 FOR UPDATE',
+      [host.expertProfileId],
+    );
+    erasure = scrubUser(prisma, host.userId, { selfService: true });
+    const deadline = Date.now() + 5_000;
+    let waiting = false;
+    while (!waiting && Date.now() < deadline) {
+      const { rows } = await add.query<{ waiting: boolean }>(`
+        SELECT EXISTS (
+          SELECT 1 FROM pg_locks
+          WHERE NOT granted AND pid <> pg_backend_pid()
+            AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        ) AS waiting`);
+      waiting = rows[0]?.waiting === true;
+      if (!waiting) await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(waiting).toBe(true);
+    await add.query(
+      `INSERT INTO "PayoutAccount" ("id", "expertProfileId", "provider", "accountType",
+         "accountHolderName", "accountNumberLast4", "ifscCode", "razorpayFundAccId", "updatedAt")
+       VALUES (uuidv7(), $1, 'RAZORPAY', 'BANK_ACCOUNT', 'Asha Rao', '4321', 'HDFC0000001', $2, now())`,
+      [host.expertProfileId, `fa_${randomUUID()}`],
+    );
+    await add.query("COMMIT");
+    await erasure;
+  } finally {
+    await add.query("ROLLBACK").catch(() => undefined);
+    await erasure?.catch(() => undefined);
+    await add.end();
+  }
+
+  expect(
+    await prisma.payoutAccount.findMany({
+      where: { expertProfileId: host.expertProfileId },
+      select: {
+        accountHolderName: true,
+        accountNumberLast4: true,
+        ifscCode: true,
+      },
+    }),
+  ).toEqual([
+    { accountHolderName: null, accountNumberLast4: null, ifscCode: null },
+  ]);
 });
