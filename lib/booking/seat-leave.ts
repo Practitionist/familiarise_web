@@ -53,7 +53,7 @@ import {
   revokeEndedSeatAccess,
 } from "@/lib/stream/access-revocation";
 import { scheduleAfter } from "@/lib/api/after-safe";
-import { recordSystemEvent } from "@/lib/enterprise/system-events";
+import { reportSeatSessionsUnknown } from "./seat-sessions-unknown";
 import { notifySeatRemoved } from "./seat-removed-notice";
 import { refundStartedText } from "@/lib/notifications/refund-wording";
 import { BookingRuleError } from "./booking-rule-error";
@@ -475,23 +475,6 @@ export async function quoteSeatLeave(
   });
   if (unknownSeat) await reportSeatSessionsUnknown(unknownSeat);
   return quote;
-}
-
-/** The one ops item for a paid class seat that stores no sessions sold: a person sizes its refund. */
-async function reportSeatSessionsUnknown(seatId: string): Promise<void> {
-  const correlationId = `seat-sessions-unknown:${seatId}`;
-  const seen = await prisma.systemEvent.findFirst({
-    where: { correlationId },
-    select: { id: true },
-  });
-  if (seen) return;
-  await recordSystemEvent({
-    category: "BOOKING",
-    severity: "WARN",
-    message: `Class seat ${seatId} stores no sessions sold; its refund needs a person`,
-    context: { seatId },
-    correlationId,
-  });
 }
 
 /**

@@ -189,7 +189,10 @@ export async function buildSupportContext(
     (run) =>
       !learnerSeat ||
       sessionHostUserIds(appt, run).includes(userId) ||
-      seatHeldSession(learnerSeat, run),
+      seatHeldSession(learnerSeat, {
+        ...run,
+        isClass: appt.appointmentType === "CLASS",
+      }),
   );
   // A named session is reportable only once it has ended; otherwise every reportable one is.
   const reportSessions = occurrenceId

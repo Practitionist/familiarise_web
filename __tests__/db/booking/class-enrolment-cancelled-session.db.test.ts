@@ -490,6 +490,21 @@ describe("the sessions a seat stores at purchase", () => {
     ).rejects.toThrow(/participant_sessions_sold_match_count/);
   });
 
+  it("a held class seat whose list is missing at its capture is refused, released and refunded whole", async () => {
+    const cls = await classWithSession5Cancelled({ lapsed: false });
+    const held = await holdSeat(cls);
+    // Hand-set: a hold taken before seats stored their list.
+    await prisma.appointmentParticipant.updateMany({
+      where: { appointmentId: cls.appointmentId, userId: held.buyer.userId },
+      data: { sessionsSold: [] },
+    });
+
+    const seat = await captureSeat(cls, held);
+
+    expect(seat.status).toBe("CANCELLED");
+    expect(await refundedPaise(held.order.id)).toBe(6 * UNIT);
+  });
+
   it("a paid class seat that stores no list is refused at the leave and left unpaid by the sweep, reported once", async () => {
     const cls = await verifiedClass(2);
     const session5 = cls.occurrenceIds[4];

@@ -53,6 +53,7 @@ import {
   SEAT_HELD_SESSION_SELECT,
   seatHeldSession,
   seatSessionClaim,
+  type HeldSessionOf,
   sessionRefundSpent,
 } from "./seat-session";
 import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
@@ -184,7 +185,7 @@ function seatRefundOf(
   row: OutcomePartiesRow,
   booking: NoticeBooking,
   seat: Seat,
-  session: { occurrenceId: string; startsAt: Date },
+  session: HeldSessionOf & { occurrenceId: string },
 ): { refund: SeatRefund | null; priorRefund: PriorRefund | null } {
   if (
     booking !== "consultation" &&
@@ -245,7 +246,6 @@ async function readParties(
   appointmentId: string,
   session: { occurrenceId: string; startsAt: Date; endsAt: Date },
 ) {
-  const { startsAt } = session;
   const row = await readPartiesRow(appointmentId);
   const shape = row ? bookingOf(row) : null;
   if (!row || !shape) return null;
@@ -255,10 +255,13 @@ async function readParties(
     where: { id: session.occurrenceId },
     select: { ordinal: true },
   });
+  const held = {
+    ...session,
+    ordinal: occurrence?.ordinal,
+    isClass: shape.booking === "class",
+  };
   const heldSeats = row.participants.filter(
-    (p) =>
-      !hosts.includes(p.userId) &&
-      seatHeldSession(p, { startsAt, ordinal: occurrence?.ordinal }),
+    (p) => !hosts.includes(p.userId) && seatHeldSession(p, held),
   );
   const learners = heldSeats.map((p) => p.userId);
   const ids = [...new Set([...hosts, ...learners])];
@@ -275,7 +278,7 @@ async function readParties(
   const parties: Party[] = ids.map((userId) => {
     const seat = hosts.includes(userId) ? undefined : seats.get(userId);
     const owed = seat
-      ? seatRefundOf(row, shape.booking, seat, session)
+      ? seatRefundOf(row, shape.booking, seat, held)
       : { refund: null, priorRefund: null };
     return {
       userId,

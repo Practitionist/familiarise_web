@@ -2233,6 +2233,10 @@ async function heldSeatRefusal(
       where: { appointmentId: args.appointmentId, userId: args.userId },
       select: { sessionsSold: true },
     });
+    // A class seat is confirmed only with the sessions it was sold stored on it.
+    if (seat && seat.sessionsSold.length === 0) {
+      return "the seat stores no sessions sold";
+    }
     if (seat?.sessionsSold.some((n) => settledWithoutRun(sessions, n))) {
       return "a session the seat was sold was settled before the capture";
     }

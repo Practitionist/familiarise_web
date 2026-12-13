@@ -25,13 +25,22 @@ export function seatJoinedAt(
   );
 }
 
-/** {@link seatHeldSession} as a filter on a seat row, for a write that must re-decide it. */
-export function seatHeldSessionWhere(session: {
+/** The session a held-seat test judges: a class session's number decides it; any other session, its start. */
+export interface HeldSessionOf {
   startsAt: Date;
   ordinal?: number;
-}): Prisma.AppointmentParticipantWhereInput {
+  isClass?: boolean;
+}
+
+/** {@link seatHeldSession} as a filter on a seat row, for a write that must re-decide it. */
+export function seatHeldSessionWhere(
+  session: HeldSessionOf,
+): Prisma.AppointmentParticipantWhereInput {
+  if (session.isClass && session.ordinal !== undefined) {
+    return { sessionsSold: { has: session.ordinal } };
+  }
   const before = { lt: session.startsAt };
-  const joinedBefore: Prisma.AppointmentParticipantWhereInput = {
+  return {
     OR: [
       { holdStartedAt: before },
       {
@@ -41,29 +50,23 @@ export function seatHeldSessionWhere(session: {
       },
     ],
   };
-  if (session.ordinal === undefined) return joinedBefore;
-  return {
-    OR: [
-      { sessionsSold: { has: session.ordinal } },
-      { AND: [{ sessionsSold: { isEmpty: true } }, joinedBefore] },
-    ],
-  };
 }
 
 /**
- * A seat held a session: a class seat when the sessions it was sold name the
- * session's number; a seat with no list when it joined before the session
- * started. The seats a session's notices, reports and verdict count.
+ * A seat held a session: a class seat when its stored list names the
+ * session's number, so a class seat with no list holds none; any other seat
+ * when it joined before the session started. A class session read without its
+ * number falls back to the join time.
  */
 export function seatHeldSession(
   seat: SeatTimes & {
     payment?: { createdAt: Date } | null;
     sessionsSold?: readonly number[];
   },
-  session: { startsAt: Date; ordinal?: number },
+  session: HeldSessionOf,
 ): boolean {
-  if (seat.sessionsSold?.length && session.ordinal !== undefined) {
-    return seat.sessionsSold.includes(session.ordinal);
+  if (session.isClass && session.ordinal !== undefined) {
+    return (seat.sessionsSold ?? []).includes(session.ordinal);
   }
   return session.startsAt > seatJoinedAt(seat, seat.payment);
 }
@@ -77,15 +80,15 @@ export const SEAT_HELD_SESSION_SELECT = {
 } satisfies Prisma.AppointmentParticipantSelect;
 
 /**
- * Only a seat that held the session is owed for it: one that joined after it
- * started is owed nothing, and a paid seat still HELD is a human's call.
+ * Only a seat that held the session is owed for it ({@link seatHeldSession}),
+ * and a paid seat still HELD is a human's call.
  */
 export function seatSessionClaim(
-  session: { startsAt: Date },
-  seat: SeatTimes & { status: string },
+  session: HeldSessionOf,
+  seat: SeatTimes & { status: string; sessionsSold?: readonly number[] },
   payment: { createdAt: Date },
 ): "none" | "human" | "refund" {
-  if (session.startsAt <= seatJoinedAt(seat, payment)) return "none";
+  if (!seatHeldSession({ ...seat, payment }, session)) return "none";
   return seat.status === "HELD" ? "human" : "refund";
 }
 

@@ -461,10 +461,7 @@ async function settleSeat(
     );
     return null;
   }
-  // A class seat is owed the session only when it was sold it.
-  const claim = isClass
-    ? soldSessionClaim(seat.sessionsSold.includes(session.ordinal), seat.status)
-    : seatSessionClaim(session, seat, payment);
+  const claim = seatSessionClaim({ ...session, isClass }, seat, payment);
   if (claim === "none") return false;
   if (claim === "human") {
     // #1834 owner decision — a paid seat still HELD is a human's call, never
@@ -480,15 +477,6 @@ async function settleSeat(
     return false;
   }
   return refundSeatForSession(session, payment, joinedAt, seat.sessionsSold);
-}
-
-/** A seat sold the session is owed it; a paid seat still HELD is a human's call. */
-function soldSessionClaim(
-  sold: boolean,
-  status: string,
-): ReturnType<typeof seatSessionClaim> {
-  if (!sold) return "none";
-  return status === "HELD" ? "human" : "refund";
 }
 
 /** A keyed refund that already moved (or is moving) money for this seat. */

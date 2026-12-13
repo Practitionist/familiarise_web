@@ -109,7 +109,7 @@ const txStub = {
     // A seat row always carries its sold list; these seats are sold no settled session.
     findFirst: async (args: unknown) => {
       const row = (await participantFindFirst(args)) as object | null;
-      return row && { sessionsSold: [], ...row };
+      return row && { sessionsSold: [1], ...row };
     },
   },
   appointmentOccurrence: {
