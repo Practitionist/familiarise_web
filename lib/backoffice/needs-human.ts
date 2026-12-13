@@ -63,11 +63,20 @@ import {
 /** #1834 — the settle sweep's key for a paid seat still HELD at settle time. */
 export const HELD_PAID_SEAT_PREFIX = "held-paid-seat:";
 
+const partialReturnSessions = z.object({
+  sessions: z.number().int().positive(),
+});
+
+/** How many sessions' credit a partial return gave back; one when it does not say. */
+const sessionsReturned = (metadata: unknown): number => {
+  const parsed = partialReturnSessions.safeParse(metadata);
+  return parsed.success ? parsed.data.sessions : 1;
+};
+
 /**
- * #1771 K-5 — a seat leaves the needs-human queue only when the escalation was
- * answered: an ops credit return or an ops "no credit owed" after its event,
- * or no credit still consumed. Any other refund on the payment leaves it
- * queued (PR #1824 review).
+ * A partial-credit item leaves the needs-human queue only when it was answered: an ops credit return after it,
+ * each return answering the oldest unanswered items it postdates (as many as the sessions it returned; a return
+ * names no session), an ops "no credit owed" close of the payment after it, or no credit still consumed.
  */
 export async function dropSettled<
   T extends { createdAt: Date; paymentId: string | null },
@@ -101,14 +110,29 @@ export async function dropSettled<
       (stillUsed.get(u.paymentId) ?? 0) + Number(u.amountPaise),
     );
   }
+  const answered = new Set<T>();
+  const byAge = <R extends { createdAt: Date }>(rows: R[]) =>
+    [...rows].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  for (const id of ids) {
+    const open = byAge(items.filter((i) => i.paymentId === id));
+    const partial = byAge(
+      returns.filter(
+        (r) => r.paymentId === id && isPartialCreditReturn(r.metadata),
+      ),
+    );
+    for (const r of partial) {
+      let sessions = sessionsReturned(r.metadata);
+      for (const item of open) {
+        if (sessions === 0) break;
+        if (answered.has(item) || item.createdAt >= r.createdAt) continue;
+        answered.add(item);
+        sessions -= 1;
+      }
+    }
+  }
   return items.filter((item) => {
     if (!item.paymentId) return true;
-    const returnedSince = returns.some(
-      (r) =>
-        r.paymentId === item.paymentId &&
-        r.createdAt > item.createdAt &&
-        isPartialCreditReturn(r.metadata),
-    );
+    const returnedSince = answered.has(item);
     const closedSince = closes.some(
       (c) =>
         c.correlationId ===
