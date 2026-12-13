@@ -803,8 +803,9 @@ async function bindGatewayRefundToPlaceholder(
 
   try {
     if (nextStatus === RefundStatus.FAILED) {
-      // A failed refund gives back what its hand refund settled and counts its marker's drive, as every failure does.
-      await failRefund(placeholderRowId, bind);
+      // A failed refund gives back what its hand refund settled and counts its marker's drive, as every failure does;
+      // its door was answered pending, so a session unit's own refund is left to a person.
+      await failRefund(placeholderRowId, bind, { afterAnswer: true });
       return "bound";
     }
     await withSerializableRetry(() =>
