@@ -57,6 +57,7 @@ export type ReversePennyDropOutcome =
         ifscCode: string | null;
         isVerified: boolean;
         nameCheck: PayoutAccountNameCheck | null;
+        bankRegisteredName: string | null;
         isDefault: boolean;
       };
     };
