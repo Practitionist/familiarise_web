@@ -77,6 +77,7 @@ const payout = (status: Payout["status"]): Payout => ({
   tdsFinancialYear: "2026-27",
   processedAt: "2026-09-14T20:05:00Z",
   gatewayUtr: "UTR9",
+  submitted: true,
   failureReason: null,
   mustPayByAt: null,
   createdAt: "2026-09-14T20:00:00Z",

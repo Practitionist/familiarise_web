@@ -99,7 +99,10 @@ import {
   type StagedRecipientEmail,
 } from "@/lib/email/send-to-recipients";
 import { getAppUrl } from "@/lib/url";
-import { PAYOUT_ACCOUNT_PAUSED_NOTICE } from "@/lib/dashboard/earnings-state";
+import {
+  PAYOUT_ACCOUNT_PAUSED_NOTICE,
+  withSubmittedFlag,
+} from "@/lib/dashboard/earnings-state";
 import { goHref } from "@/lib/dashboard/go";
 import { formatNotificationMoney } from "@/lib/novu/humanize";
 import { sumPaise } from "@/lib/payments/utils/money";
@@ -3557,12 +3560,13 @@ export async function getConsultantPayouts(
   options: { take?: number } = {},
 ) {
   const { take = 50 } = options;
-  return prisma.expertPayout.findMany({
+  const rows = await prisma.expertPayout.findMany({
     where: { expertProfileId: consultantProfileId },
-    select: CONSULTANT_PAYOUT_SELECT,
+    select: { ...CONSULTANT_PAYOUT_SELECT, providerPayoutId: true },
     orderBy: { createdAt: "desc" },
     take,
   });
+  return rows.map(withSubmittedFlag);
 }
 
 export type ConsultantPayoutRow = Awaited<

@@ -231,12 +231,7 @@ function wordsFor(
       // A claimed payout may not have reached the gateway yet; only its reference proves it did.
       return row.payoutSubmitted
         ? { ...UNSENT_PAYOUT_WORDS.PROCESSING, expectedPayoutOn: null }
-        : {
-            label: "Being sent",
-            tone: "info",
-            line: "Being sent to your bank.",
-            expectedPayoutOn: null,
-          };
+        : { ...UNSENT_PAYOUT_WORDS.SENDING, expectedPayoutOn: null };
     case "PAID": {
       const at = toDate(row.paidAt);
       return {

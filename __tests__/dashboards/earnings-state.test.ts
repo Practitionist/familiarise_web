@@ -24,6 +24,7 @@ import {
   type EarningRowInput,
   type PayoutRowInput,
   shownToExpert,
+  withSubmittedFlag,
 } from "@/lib/dashboard/earnings-state";
 
 const NOW = new Date("2026-09-20T09:12:00Z"); // a Sunday
@@ -54,6 +55,7 @@ const payout = (
   tdsRateAppliedBps: 10,
   processedAt: "2026-09-14T20:05:00Z",
   gatewayUtr: "UTR123",
+  submitted: true,
   failureReason: null,
   createdAt: "2026-09-14T20:00:00Z",
   ...over,
@@ -157,6 +159,16 @@ describe("derivePayoutPresentation — every PayoutStatus has one label and one 
 
   it("covers the whole enum", () => {
     expect(Object.values(PayoutStatus)).toHaveLength(7);
+  });
+
+  it("a claimed payout the gateway has not acknowledged is being sent, not sent", () => {
+    const p = derivePayoutPresentation(
+      payout("PROCESSING", { submitted: false }),
+    );
+    expect([p.label, p.line]).toEqual([
+      "Being sent",
+      "Being sent to your bank.",
+    ]);
   });
 
   it("a failure reason is plain words, never the gateway's text or its ids", () => {
@@ -281,14 +293,30 @@ describe("nextPayoutCopy and the tile sums", () => {
 });
 
 describe("the consultant payout read never names gateway internals", () => {
-  it("getConsultantPayouts selects the money walk, the dates and the UTR only", () => {
+  it("selects the money walk, the dates and the UTR, and turns the gateway id into a flag", () => {
     const src = readFileSync(
       join(process.cwd(), "lib/payments/payouts/payout-service.ts"),
       "utf8",
     );
-    const block = src.slice(src.indexOf("CONSULTANT_PAYOUT_SELECT"));
-    expect(block).toContain("gatewayUtr: true");
-    expect(block).not.toMatch(/providerPayoutId|idempotencyKey|batchId/);
+    const start = src.indexOf("export const CONSULTANT_PAYOUT_SELECT");
+    const select = src.slice(start, src.indexOf("} as const;", start));
+    expect(select).toContain("gatewayUtr: true");
+    expect(select).not.toMatch(/providerPayoutId|idempotencyKey|batchId/);
+    const reader = src.slice(
+      src.indexOf("export async function getConsultantPayouts"),
+    );
+    expect(reader.slice(0, reader.indexOf("\n}\n"))).toContain(
+      "withSubmittedFlag",
+    );
+  });
+
+  it("keeps whether the gateway holds the payout, never its id", () => {
+    const row = withSubmittedFlag({ id: "po-1", providerPayoutId: "pout_ABC" });
+    expect(row).toEqual({ id: "po-1", submitted: true });
+    expect(withSubmittedFlag({ id: "po-2", providerPayoutId: null })).toEqual({
+      id: "po-2",
+      submitted: false,
+    });
   });
 });
 

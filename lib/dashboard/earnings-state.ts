@@ -79,6 +79,8 @@ export interface PayoutRowInput {
   tdsRateAppliedBps: number | null;
   processedAt: Date | string | null;
   gatewayUtr: string | null;
+  /** The gateway holds the payout; until then a PROCESSING payout is only claimed for sending. */
+  submitted: boolean;
   failureReason: string | null;
   createdAt: Date | string;
 }
@@ -304,7 +306,20 @@ export const UNSENT_PAYOUT_WORDS = {
     line: "Approved and waiting to be sent.",
   },
   PROCESSING: { label: "On its way", tone: "info", line: "Sent to your bank" },
+  SENDING: {
+    label: "Being sent",
+    tone: "info",
+    line: "Being sent to your bank.",
+  },
 } as const satisfies Record<string, PayoutPresentation>;
+
+/** A payout row as the expert reads it: whether the gateway holds it, never the gateway's id. */
+export function withSubmittedFlag<
+  T extends { providerPayoutId: string | null },
+>(row: T): Omit<T, "providerPayoutId"> & { submitted: boolean } {
+  const { providerPayoutId, ...rest } = row;
+  return { ...rest, submitted: providerPayoutId !== null };
+}
 
 /** What a payout row says to the consultant it pays. */
 export function derivePayoutPresentation(
@@ -313,8 +328,11 @@ export function derivePayoutPresentation(
   switch (p.status) {
     case "PENDING":
     case "APPROVED":
-    case "PROCESSING":
       return UNSENT_PAYOUT_WORDS[p.status];
+    case "PROCESSING":
+      return p.submitted
+        ? UNSENT_PAYOUT_WORDS.PROCESSING
+        : UNSENT_PAYOUT_WORDS.SENDING;
     case "COMPLETED": {
       const at = toDateOrNull(p.processedAt) ?? toDate(p.createdAt);
       const utr = p.gatewayUtr ? ` · UTR ${p.gatewayUtr}` : "";

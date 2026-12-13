@@ -13,6 +13,7 @@ import { toPlain } from "@/lib/data/serialize";
 import {
   sanitizePayoutFailure,
   shownToExpert,
+  withSubmittedFlag,
 } from "@/lib/dashboard/earnings-state";
 import {
   RECOVERY_RELEASING_STATUSES,
@@ -39,6 +40,8 @@ export interface ConsultantPayoutDetail {
   netPaise: number;
   /** Set only for a COMPLETED payout. */
   utr: string | null;
+  /** The gateway holds the payout; a PROCESSING one without it is only claimed for sending. */
+  submitted: boolean;
   /** Plain words, never the gateway's raw text. */
   failure: string | null;
   createdAt: Date;
@@ -80,6 +83,7 @@ export async function readConsultantPayoutDetail(args: {
       tdsRateAppliedBps: true,
       tdsFinancialYear: true,
       gatewayUtr: true,
+      providerPayoutId: true,
       failureReason: true,
       createdAt: true,
       approvedAt: true,
@@ -117,7 +121,7 @@ export async function readConsultantPayoutDetail(args: {
     },
   });
   if (!row) return null;
-  const payout = shownToExpert(row);
+  const payout = shownToExpert(withSubmittedFlag(row));
   const recoveredPaise = RECOVERY_RELEASING_STATUSES.includes(payout.status)
     ? 0
     : await clawbackRecoveredPaise(prisma, payout.id);
@@ -128,7 +132,10 @@ export async function readConsultantPayoutDetail(args: {
   if (payout.approvedAt) {
     timeline.push({ label: "Approved", at: payout.approvedAt });
   }
-  const final = FINAL_STEP[payout.status];
+  const final =
+    payout.status === "PROCESSING" && !payout.submitted
+      ? "Being sent"
+      : FINAL_STEP[payout.status];
   if (final) {
     timeline.push({
       label: final,
@@ -150,6 +157,7 @@ export async function readConsultantPayoutDetail(args: {
       payout.netAmountPaise ??
       payout.amountPaise - payout.tdsAmountPaise - recoveredPaise,
     utr: payout.status === "COMPLETED" ? payout.gatewayUtr : null,
+    submitted: payout.submitted,
     failure:
       payout.status === "FAILED"
         ? sanitizePayoutFailure(payout.failureReason)
