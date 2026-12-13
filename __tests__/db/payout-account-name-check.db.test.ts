@@ -1154,3 +1154,53 @@ it("the database refuses an approval with neither a document nor the ₹1's proo
     }),
   ).rejects.toThrow(/payout_account_name_approval_supported/);
 });
+
+/** What the Get-paid page and the account list say about an account, as the expert reads them. */
+async function expertReview(id: string) {
+  const setup = await readConsultantPayoutSetup(expert.expertProfileId);
+  actAs("expert");
+  const listed = (await (await listAccounts()).json()) as {
+    accounts: { id: string; nameReview: string | null }[];
+  };
+  const fromSetup = setup.accounts.find((a) => a.id === id)?.nameReview;
+  const fromList = listed.accounts.find((a) => a.id === id)?.nameReview;
+  expect(fromList).toEqual(fromSetup);
+  return fromSetup;
+}
+
+it.each([
+  ["R KUMAR", "PROOF_OR_DOCUMENT"],
+  ["", "NO_BANK_NAME_PROOF_OR_DOCUMENT"],
+  ["RAJESH KUMAR", "PROOF_OF_CONTROL"],
+])(
+  "a typed account the bank holds as %j asks the expert for %s",
+  async (registeredName, nameReview) => {
+    await confirmPan();
+    const id = await addBankAccount(registeredName);
+    expect(await expertReview(id)).toBe(nameReview);
+  },
+);
+
+it("once the expert's cheque is on the account's case, the page stops asking for it", async () => {
+  await confirmPan();
+  const close = await addBankAccount("R KUMAR");
+  const unnamed = await addBankAccount("");
+  for (const id of [close, unnamed]) {
+    expect((await openEvidenceCase(id)).status).toBe(200);
+    await uploadTo(await linkedCaseId(id));
+  }
+  expect(await expertReview(close)).toBeNull();
+  expect(await expertReview(unnamed)).toBe("NO_BANK_NAME");
+});
+
+it("once the ₹1 proves the account, the page stops asking for it: a close name waits for the team, and no name still needs a document", async () => {
+  await confirmPan();
+  const close = await addProvenAccount("R KUMAR");
+  const unnamed = await addProvenAccount("");
+  expect(await accountRow(close)).toMatchObject({
+    nameCheck: "NEEDS_REVIEW",
+    nameMatchScore: 75,
+  });
+  expect(await expertReview(close)).toBeNull();
+  expect(await expertReview(unnamed)).toBe("NO_BANK_NAME_DOCUMENT");
+});

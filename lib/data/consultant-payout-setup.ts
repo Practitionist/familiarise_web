@@ -44,6 +44,16 @@ export const PAYOUT_ACCOUNT_READ = {
   bankRegisteredName: true,
   nameMatchScore: true,
   fundAccountValidationId: true,
+  // Whether the expert's cheque or statement is on the account's case yet.
+  nameEvidenceCase: {
+    select: {
+      attachments: {
+        where: { completedAt: { not: null }, deletedAt: null },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  },
 } as const;
 
 /**
@@ -58,12 +68,16 @@ export function expertAccountView(
     nameMatchScore: _score,
     fundAccountValidationId,
     accountHolderName,
+    nameEvidenceCase,
     ...shown
   } = row;
   return {
     ...shown,
     accountHolderName: fundAccountValidationId ? null : accountHolderName,
-    nameReview: nameReviewNote(row),
+    nameReview: nameReviewNote({
+      ...row,
+      documentSent: (nameEvidenceCase?.attachments.length ?? 0) > 0,
+    }),
   };
 }
 
@@ -138,6 +152,7 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
         orderBy: { createdAt: "desc" },
       },
     },
+    relationLoadStrategy: "join",
   });
   const readyAgg = await prisma.expertEarnings.aggregate({
     where: {

@@ -62,6 +62,7 @@ import {
   NAME_CHECK_LINE,
   NO_BANK_NAME_LINE,
   PROOF_OF_CONTROL_LINE,
+  PROOF_OR_DOCUMENT_LINE,
   PAYOUT_ACCOUNT_WAIT_COPY,
   payoutRequirements,
 } from "@/lib/payments/payouts/payout-requirements";
@@ -289,7 +290,35 @@ describe("Y2-2 Get-paid page faces", () => {
     expect(html).not.toContain("close to the name on your PAN");
   });
 
-  it("only a refused account offers the cheque, and its case parses as the case route parses it", () => {
+  it.each([
+    ["PROOF_OR_DOCUMENT", PROOF_OR_DOCUMENT_LINE, true, true],
+    ["NO_BANK_NAME_PROOF_OR_DOCUMENT", NO_BANK_NAME_LINE, true, true],
+    ["NO_BANK_NAME_DOCUMENT", NO_BANK_NAME_LINE, false, true],
+    ["NO_BANK_NAME", NO_BANK_NAME_LINE, false, false],
+    ["PROOF_OF_CONTROL", PROOF_OF_CONTROL_LINE, true, false],
+    [null, NAME_CHECK_LINE.NEEDS_REVIEW, false, false],
+  ] as const)(
+    "an account under review noted %s shows %j, with the ₹1 panel %s and the cheque button %s",
+    (nameReview, line, rupee, cheque) => {
+      const html = render(
+        setup({
+          accounts: [
+            account({
+              isVerified: false,
+              nameCheck: "NEEDS_REVIEW",
+              nameReview,
+            }),
+          ],
+          eligibilityReason: "NAME_UNDER_REVIEW",
+        }),
+      );
+      expect(html).toContain(line.replaceAll("'", "&#x27;"));
+      expect(html.includes("Show the ₹1 request")).toBe(rupee);
+      expect(html.includes("Send a cancelled cheque")).toBe(cheque);
+    },
+  );
+
+  it("a refused account offers the cheque, an account the team is checking does not, and the case parses as the case route parses it", () => {
     const shown = (nameCheck: "REFUSED" | "NEEDS_REVIEW") =>
       render(
         setup({ accounts: [account({ isVerified: false, nameCheck })] }),

@@ -70,6 +70,7 @@ const ACCOUNT = {
   bankRegisteredName: "ASHA RAO",
   nameMatchScore: 100,
   fundAccountValidationId: VALIDATION,
+  nameEvidenceCase: null,
 };
 /** The same account as its expert receives it: no bank name, no score, no holder name from the bank. */
 const EXPERT_ACCOUNT = {

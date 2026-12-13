@@ -15,6 +15,8 @@ import { newExpertHoldCopy } from "@/lib/dashboard/hold-copy";
 import {
   heldNameCheck,
   nameCheckLine,
+  noteOffersDocument,
+  noteOffersRupee,
   PAYOUT_ACCOUNT_WAIT_COPY,
   type PayoutEligibilityReason,
   type Requirement,
@@ -227,7 +229,7 @@ function AccountCard({
               nameReview: defaultAccount.nameReview,
             })}
           </p>
-          {defaultAccount.nameReview === "PROOF_OF_CONTROL" && (
+          {noteOffersRupee(defaultAccount.nameReview) && (
             <div className="pt-1">
               <ReversePennyDrop
                 consultantId={consultantId}
@@ -235,7 +237,8 @@ function AccountCard({
               />
             </div>
           )}
-          {heldFace === "REFUSED" && (
+          {(heldFace === "REFUSED" ||
+            noteOffersDocument(defaultAccount.nameReview)) && (
             <div className="pt-1">
               <SendChequeButton
                 key={defaultAccount.id}

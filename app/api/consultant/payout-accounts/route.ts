@@ -56,6 +56,7 @@ export async function GET() {
           orderBy: { createdAt: "desc" },
         },
       },
+      relationLoadStrategy: "join",
     });
 
     if (!expertProfile) {

@@ -127,8 +127,28 @@ export const NO_BANK_NAME_LINE =
 export const PROOF_OF_CONTROL_LINE =
   "The name on this account matches your PAN. Send ₹1 from this account with your UPI app to start payouts now, or our team will check it.";
 
-/** Why an account held for review waits, as the expert may read it: never the bank's name or the score. */
-export type NameReviewNote = "NO_BANK_NAME" | "PROOF_OF_CONTROL";
+/**
+ * Under a held account nobody has proven: a close name, or none from the bank, still needs the ₹1
+ * from it or a document before the team can approve it.
+ */
+export const PROOF_OR_DOCUMENT_LINE =
+  "We couldn't confirm the name on this account against your PAN. Send ₹1 from this account with your UPI app, or send us a cancelled cheque or bank statement, and our team will check it.";
+
+/**
+ * Why an account held for review waits and what the expert can still send, as the expert may read
+ * it: never the bank's name or the score.
+ * - `PROOF_OF_CONTROL`: the name matches, and only the ₹1 from the account is missing.
+ * - `PROOF_OR_DOCUMENT`: a close name, and neither the ₹1 nor a document yet.
+ * - `NO_BANK_NAME_PROOF_OR_DOCUMENT`: no name from the bank, and neither the ₹1 nor a document yet.
+ * - `NO_BANK_NAME_DOCUMENT`: no name from the bank on an account the ₹1 proved; a document is missing.
+ * - `NO_BANK_NAME`: no name from the bank, and the expert's document is on its case.
+ */
+export type NameReviewNote =
+  | "PROOF_OF_CONTROL"
+  | "PROOF_OR_DOCUMENT"
+  | "NO_BANK_NAME_PROOF_OR_DOCUMENT"
+  | "NO_BANK_NAME_DOCUMENT"
+  | "NO_BANK_NAME";
 
 /** The note for an account in review, from what only the server reads. */
 export function nameReviewNote(row: {
@@ -136,14 +156,44 @@ export function nameReviewNote(row: {
   bankRegisteredName: string | null;
   nameMatchScore: number | null;
   fundAccountValidationId: string | null;
+  documentSent: boolean;
 }): NameReviewNote | null {
   if (row.nameCheck !== "NEEDS_REVIEW") return null;
-  if (!/[\p{L}\p{N}]/u.test(row.bankRegisteredName ?? ""))
-    return "NO_BANK_NAME";
-  const matched = (row.nameMatchScore ?? 0) >= NAME_MATCH_AUTO_VERIFY_MIN;
-  return matched && row.fundAccountValidationId === null
-    ? "PROOF_OF_CONTROL"
-    : null;
+  const proven = row.fundAccountValidationId !== null;
+  if (!/[\p{L}\p{N}]/u.test(row.bankRegisteredName ?? "")) {
+    if (row.documentSent) return "NO_BANK_NAME";
+    return proven ? "NO_BANK_NAME_DOCUMENT" : "NO_BANK_NAME_PROOF_OR_DOCUMENT";
+  }
+  if (proven) return null;
+  if ((row.nameMatchScore ?? 0) >= NAME_MATCH_AUTO_VERIFY_MIN)
+    return "PROOF_OF_CONTROL";
+  return row.documentSent ? null : "PROOF_OR_DOCUMENT";
+}
+
+const LINE_FOR_NOTE: Record<NameReviewNote, string> = {
+  PROOF_OF_CONTROL: PROOF_OF_CONTROL_LINE,
+  PROOF_OR_DOCUMENT: PROOF_OR_DOCUMENT_LINE,
+  NO_BANK_NAME_PROOF_OR_DOCUMENT: NO_BANK_NAME_LINE,
+  NO_BANK_NAME_DOCUMENT: NO_BANK_NAME_LINE,
+  NO_BANK_NAME: NO_BANK_NAME_LINE,
+};
+
+/** True when the page offers the ₹1 from the account under it. */
+export function noteOffersRupee(note: NameReviewNote | null): boolean {
+  return (
+    note === "PROOF_OF_CONTROL" ||
+    note === "PROOF_OR_DOCUMENT" ||
+    note === "NO_BANK_NAME_PROOF_OR_DOCUMENT"
+  );
+}
+
+/** True when the page offers the cancelled cheque or bank statement under it. */
+export function noteOffersDocument(note: NameReviewNote | null): boolean {
+  return (
+    note === "PROOF_OR_DOCUMENT" ||
+    note === "NO_BANK_NAME_PROOF_OR_DOCUMENT" ||
+    note === "NO_BANK_NAME_DOCUMENT"
+  );
 }
 
 /** The line under an account its name check holds back, or null when none does. */
@@ -153,10 +203,8 @@ export function nameCheckLine(account: {
 }): string | null {
   const held = heldNameCheck(account.nameCheck);
   if (!held) return null;
-  if (held === "NEEDS_REVIEW" && account.nameReview === "NO_BANK_NAME")
-    return NO_BANK_NAME_LINE;
-  if (held === "NEEDS_REVIEW" && account.nameReview === "PROOF_OF_CONTROL")
-    return PROOF_OF_CONTROL_LINE;
+  if (held === "NEEDS_REVIEW" && account.nameReview)
+    return LINE_FOR_NOTE[account.nameReview];
   return NAME_CHECK_LINE[held];
 }
 
