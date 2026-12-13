@@ -315,6 +315,9 @@ export function quoteClassSeatRefund(input: {
   policy: CancellationPolicyTerms | null;
   isConsultantInitiated: boolean;
   unitPaise: bigint;
+  /** With `heldCount`, a return of every held session at 100 % is this whole amount, the unit's remainder included. */
+  amountPaise?: bigint | number;
+  heldCount?: number;
   remainingStartsMs: number[];
   neverScheduled: number;
   /** Starts (epoch ms) the host moved after this seat was bought. */
@@ -337,6 +340,14 @@ export function quoteClassSeatRefund(input: {
   perBps.forEach((n, bps) => {
     owed += (input.unitPaise * BigInt(n) * BigInt(bps)) / BigInt(10_000);
   });
+  if (
+    input.amountPaise !== undefined &&
+    input.heldCount !== undefined &&
+    perBps.size === 1 &&
+    perBps.get(10_000) === input.heldCount
+  ) {
+    owed = BigInt(input.amountPaise);
+  }
   const net = Number(owed) - (input.alreadyRefundedPaise ?? 0);
   const noticeHours =
     starts.length > 0

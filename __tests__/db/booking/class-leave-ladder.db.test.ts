@@ -20,6 +20,15 @@ import {
   type SeatRef,
 } from "./harness-seat-leave-route";
 
+jest.mock("../../../lib/cron/with-cron-lock", () =>
+  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+);
+jest.mock("../../../lib/novu/stage-then-attempt", () =>
+  jest.requireActual("./harness-edges").noFlushMock(),
+);
+
+import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
+
 refundOnRowsEachTest();
 afterEach(() => jest.useRealTimers());
 
@@ -120,4 +129,60 @@ it("a late joiner who paid ₹6,000 for sessions 3 to 8 and leaves with notice b
   expect((await leaveSeat(seat, shown)).status).toBe(200);
 
   expect(await refundedPaise(paymentId)).toBe(600_000);
+});
+
+describe("a ₹1,000 class of three sessions, a price three does not divide", () => {
+  /** The class, nothing held, and a card seat for all three sessions. */
+  async function threeSessionSeat() {
+    const host = await seedHost();
+    const cls = await seedClassUnderWay(host, {
+      price: 100_000,
+      sessions: 3,
+      delivered: 0,
+    });
+    const paid = await seatPaidWith(cls.appointmentId, {
+      amount: 100_000,
+      originalAmount: 100_000,
+      paymentIntent: `order_dbtier_third_${cls.appointmentId}`,
+      sessionsPurchased: 3,
+    });
+    const seat: SeatRef = {
+      kind: "class",
+      eventId: cls.classId,
+      userId: paid.userId,
+    };
+    return { cls, seat, paymentId: paid.paymentId };
+  }
+
+  it("a leave with every session 24 hours or more away returns the whole ₹1,000, not ₹999.99", async () => {
+    const { cls, seat, paymentId } = await threeSessionSeat();
+    atClock((await startOf(cls.occurrenceIds[0])).getTime() - 30 * HOUR_MS);
+
+    const shown = await shownSeatTerms(seat);
+    expect(shown.expectedRefundPaise).toBe(100_000);
+    expect((await leaveSeat(seat, shown)).status).toBe(200);
+
+    expect(await refundedPaise(paymentId)).toBe(100_000);
+  });
+
+  it("session 2 refunded its ₹333.33 when its make-up lapsed, then a leave with notice: ₹1,000 in all, paid once", async () => {
+    const { cls, seat, paymentId } = await threeSessionSeat();
+    const session2 = cls.occurrenceIds[1];
+    // Hand-set: the host cancelled session 2 fifteen days back, so its make-up window has lapsed.
+    await prisma.appointmentOccurrence.update({
+      where: { id: session2 },
+      data: {
+        completionStatus: "CANCELLED",
+        hostCancelledAt: new Date(Date.now() - 15 * DAY_MS),
+      },
+    });
+    expect((await settleCancelledSessionForOne(session2)).stamped).toBe(1);
+    expect(await refundedPaise(paymentId)).toBe(33_333);
+    atClock((await startOf(cls.occurrenceIds[0])).getTime() - 30 * HOUR_MS);
+
+    const shown = await shownSeatTerms(seat);
+    expect((await leaveSeat(seat, shown)).status).toBe(200);
+
+    expect(await refundedPaise(paymentId)).toBe(100_000);
+  });
 });

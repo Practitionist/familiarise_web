@@ -201,6 +201,8 @@ export function classSeatQuote(
     policy: PLATFORM_DEFAULT_TERMS,
     isConsultantInitiated: false,
     unitPaise: ledger.unitPaise,
+    amountPaise: payment.amountPaise,
+    heldCount: ledger.heldCount,
     remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
     neverScheduled: ledger.neverScheduled,
     movedStartsMs:
@@ -362,6 +364,8 @@ function fullUndeliveredQuote(
     policy: termsFromPolicyRow(payment.appointment?.cancellationPolicy),
     isConsultantInitiated: true,
     unitPaise: ledger.unitPaise,
+    amountPaise: payment.amountPaise,
+    heldCount: ledger.heldCount,
     remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
     neverScheduled: ledger.neverScheduled,
     refundablePaise: Number(payment.amountPaise),
