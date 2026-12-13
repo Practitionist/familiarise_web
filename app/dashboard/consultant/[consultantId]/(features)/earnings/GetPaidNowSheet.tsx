@@ -47,6 +47,63 @@ interface InstantOutcome {
 
 const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
 
+/** The preview's money rows; "This payout" shows only when the cap per payout leaves part of the balance for later. */
+export function GetPaidNowRows({
+  preview,
+}: Readonly<{
+  preview: Pick<
+    InstantPreview,
+    | "readyPaise"
+    | "payoutPaise"
+    | "tdsEstimatePaise"
+    | "recoveryPaise"
+    | "netPaise"
+  >;
+}>) {
+  const partWaits =
+    preview.payoutPaise > 0 && preview.payoutPaise < preview.readyPaise;
+  return (
+    <dl className="mt-6 space-y-3 text-sm">
+      <div className="flex items-center justify-between">
+        <dt className="text-muted-foreground">Available</dt>
+        <dd className="font-medium text-foreground">
+          {inr(preview.readyPaise)}
+        </dd>
+      </div>
+      {partWaits && (
+        <div className="flex items-center justify-between">
+          <dt className="text-muted-foreground">This payout</dt>
+          <dd className="font-medium text-foreground">
+            {inr(preview.payoutPaise)}
+          </dd>
+        </div>
+      )}
+      <div className="flex items-center justify-between">
+        <dt className="text-muted-foreground">TDS (estimate)</dt>
+        <dd className="font-medium text-foreground">
+          −{inr(preview.tdsEstimatePaise)}
+        </dd>
+      </div>
+      {preview.recoveryPaise > 0 && (
+        <div className="flex items-center justify-between">
+          <dt className="text-muted-foreground">
+            Owed back from an earlier refund
+          </dt>
+          <dd className="font-medium text-foreground">
+            −{inr(preview.recoveryPaise)}
+          </dd>
+        </div>
+      )}
+      <div className="flex items-center justify-between border-t border-border pt-3">
+        <dt className="font-medium text-foreground">To your bank</dt>
+        <dd className="text-base font-semibold text-foreground">
+          {inr(preview.netPaise)}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
 /** The toast for each place the payout can be after the request. */
 function outcomeToast(outcome: InstantOutcome): {
   title: string;
@@ -154,36 +211,7 @@ export function GetPaidNowSheet({
           </SheetDescription>
         </SheetHeader>
         {data ? (
-          <dl className="mt-6 space-y-3 text-sm">
-            <div className="flex items-center justify-between">
-              <dt className="text-muted-foreground">Available</dt>
-              <dd className="font-medium text-foreground">
-                {inr(data.readyPaise)}
-              </dd>
-            </div>
-            <div className="flex items-center justify-between">
-              <dt className="text-muted-foreground">TDS (estimate)</dt>
-              <dd className="font-medium text-foreground">
-                −{inr(data.tdsEstimatePaise)}
-              </dd>
-            </div>
-            {data.recoveryPaise > 0 && (
-              <div className="flex items-center justify-between">
-                <dt className="text-muted-foreground">
-                  Owed back from an earlier refund
-                </dt>
-                <dd className="font-medium text-foreground">
-                  −{inr(data.recoveryPaise)}
-                </dd>
-              </div>
-            )}
-            <div className="flex items-center justify-between border-t border-border pt-3">
-              <dt className="font-medium text-foreground">To your bank</dt>
-              <dd className="text-base font-semibold text-foreground">
-                {inr(data.netPaise)}
-              </dd>
-            </div>
-          </dl>
+          <GetPaidNowRows preview={data} />
         ) : (
           <p className="mt-6 text-sm text-muted-foreground">
             {preview.error instanceof Error
