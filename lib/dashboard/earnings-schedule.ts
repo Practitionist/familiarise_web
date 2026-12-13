@@ -77,7 +77,7 @@ export interface ScheduleLine {
   label: string;
   tone: Tone;
   line: string;
-  /** Share less refunds, never below 0. */
+  /** Share less refunds, never below 0; on a refunded or taken-back line, the amount reversed. */
   amountPaise: number;
   /** The instant the hold ends, for money still in it. */
   availableOn: Date | null;
@@ -310,7 +310,10 @@ export function deriveEarningsSchedule(
     const state = scheduleStateOf(row);
     const partLabel = row.ordinal === null ? null : `Week ${row.ordinal + 1}`;
     const words = wordsFor(state, row, partLabel, wordOpts);
-    const amountPaise = net(row);
+    const amountPaise =
+      state === "CLAWED_BACK" || state === "REFUNDED"
+        ? row.refundedPaise
+        : net(row);
     lastPaidMs.set(
       key,
       Math.max(lastPaidMs.get(key) ?? 0, toDate(row.paidAt)?.getTime() ?? 0),

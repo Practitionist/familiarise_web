@@ -120,6 +120,40 @@ describe("deriveEarningsSchedule", () => {
     ]);
   });
 
+  it("a reversal line shows the amount reversed; a part refund of a paid earning shows what was paid", () => {
+    const now = "2027-01-13T14:20:00Z";
+    const lines = derive(
+      [
+        // ₹2,400 paid, then reversed in full.
+        row({
+          appointmentId: "a1",
+          status: "REFUNDED",
+          wasPaid: true,
+          refundedPaise: PART,
+        }),
+        // ₹2,400 refunded in full before any payout.
+        row({ appointmentId: "a2", status: "REFUNDED", refundedPaise: PART }),
+        // ₹2,400 paid, ₹900 of it reversed.
+        row({
+          appointmentId: "a3",
+          status: "PAID",
+          wasPaid: true,
+          refundedPaise: 90_000,
+          paidAt: "2027-01-12T06:00:00.000Z",
+        }),
+      ],
+      now,
+    ).groups.flatMap((g) => g.lines);
+    expect(lines.map((l) => [l.label, l.amountPaise, l.line])).toEqual(
+      expect.arrayContaining([
+        ["Taken back", PART, "Taken back after a refund."],
+        ["Refunded", PART, "Refunded to the learner."],
+        ["Paid", 150_000, "Paid on Tue 12 Jan."],
+      ]),
+    );
+    expect(lines).toHaveLength(3);
+  });
+
   it("names a Tuesday for money in hold only when that batch would see ₹250", () => {
     const now = "2027-01-10T10:00:00Z";
     const [alone] = derive(
