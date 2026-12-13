@@ -69,7 +69,7 @@ import { payoutSetupNeeded } from "@/lib/data/needs-you";
 import { deriveConsultantActionItems } from "@/lib/dashboard/action-items";
 import { GetPaidView } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/GetPaidClient";
 import { verifiedAccountMessage } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/ReversePennyDrop";
-import { chequeCaseDefaults } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/SendChequeButton";
+import { chequeCaseDefaults } from "@/lib/payments/payouts/evidence-case";
 import {
   CreateSupportCaseObjectSchema,
   refineCreateSupportCaseInput,

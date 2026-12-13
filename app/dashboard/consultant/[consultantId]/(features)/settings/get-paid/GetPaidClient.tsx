@@ -29,6 +29,7 @@ import {
 import { PayoutAccountForm, ReverifyAccountButton } from "./PayoutAccountForm";
 import { ReversePennyDrop } from "./ReversePennyDrop";
 import { SendChequeButton } from "./SendChequeButton";
+import { maskedAccountLabel } from "@/lib/payments/payouts/evidence-case";
 import { TaxInfoForm } from "./TaxInfoForm";
 
 /** The account card's faces; the step list and the badge read the same word. */
@@ -100,16 +101,6 @@ function describeReverifyResult(r: {
     return `Bank has this account under "${r.registeredName}".`;
   }
   return null;
-}
-
-/** `•••• 1234` for a bank account, `ab••@upi` for a UPI id — never the whole thing. */
-export function maskedAccountLabel(account: PayoutAccountView): string {
-  if (account.accountType === "UPI" && account.upiId) {
-    const [user, handle] = account.upiId.split("@");
-    return `${user.slice(0, 2)}••••${handle ? `@${handle}` : ""}`;
-  }
-  const ifscSuffix = account.ifscCode ? ` · ${account.ifscCode}` : "";
-  return `•••• ${account.accountNumberLast4 ?? "????"}${ifscSuffix}`;
 }
 
 function StepList({
@@ -252,7 +243,6 @@ function AccountCard({
               <SendChequeButton
                 key={defaultAccount.id}
                 accountId={defaultAccount.id}
-                accountLabel={maskedAccountLabel(defaultAccount)}
               />
             </div>
           )}

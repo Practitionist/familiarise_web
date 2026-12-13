@@ -1,42 +1,46 @@
 "use client";
 
+import { useMutation } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/use-toast";
 import {
-  CreateTicketDialog,
-  type CreateTicketDefaults,
-} from "@/components/dashboard/shared/support/CreateTicketDialog";
-import { caseKeyOf } from "@/lib/support/case-key";
+  isExpectedRefusal,
+  userMessageFrom,
+} from "@/lib/errors/client-refusal";
+
+import { openEvidenceCase } from "./get-paid-api";
 
 /**
- * The support case the cheque or statement goes to: a personal case (the account scope) naming
- * the payout account, prefilled in the existing intake; the request page takes the upload.
+ * Opens the support case for this account's cheque or statement, linked to the account so an
+ * administrator's approval accepts a file from it, and lands on its page, which takes the upload.
  */
-export function chequeCaseDefaults(
-  accountId: string,
-  accountLabel: string,
-): CreateTicketDefaults {
-  return {
-    issueType: "PAN_CARD_MISMATCH",
-    title: `Payout account name check: ${accountLabel}`,
-    description: `The name on my payout account ${accountLabel} doesn't match the name on my PAN. I will attach a cancelled cheque or bank statement for this account to this case.\n\nPayout account reference: ${accountId}`,
-  };
-}
-
 export function SendChequeButton({
   accountId,
-  accountLabel,
-}: Readonly<{ accountId: string; accountLabel: string }>) {
+}: Readonly<{ accountId: string }>) {
+  const router = useRouter();
+  const { toast } = useToast();
+  const mutation = useMutation({
+    mutationFn: () => openEvidenceCase(accountId),
+    onSuccess: ({ caseKey }) => router.push(`/dashboard/support/${caseKey}`),
+    onError: (error) =>
+      toast({
+        title: "Could not open the case",
+        description: isExpectedRefusal(error)
+          ? userMessageFrom(error)
+          : "Could not open the case for this account. Try again.",
+        variant: "destructive",
+      }),
+  });
   return (
-    <CreateTicketDialog
-      trigger={
-        <Button variant="outline" size="sm">
-          Send a cancelled cheque
-        </Button>
-      }
-      defaults={chequeCaseDefaults(accountId, accountLabel)}
-      requestHref={(id) =>
-        `/dashboard/support/${caseKeyOf({ kind: "case", id })}`
-      }
-    />
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={mutation.isPending}
+      onClick={() => mutation.mutate()}
+    >
+      Send a cancelled cheque
+    </Button>
   );
 }

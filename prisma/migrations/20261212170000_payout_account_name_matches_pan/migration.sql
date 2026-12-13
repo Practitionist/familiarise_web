@@ -16,9 +16,12 @@ ADD COLUMN "nameDecidedById" UUID,
 ADD COLUMN "nameDecidedAt" TIMESTAMPTZ(3),
 ADD COLUMN "nameDecisionReason" TEXT,
 ADD COLUMN "nameDocumentId" UUID,
-ADD COLUMN "pendingValidationId" VARCHAR(32);
+ADD COLUMN "pendingValidationId" VARCHAR(32),
+ADD COLUMN "nameEvidenceCaseId" UUID;
 
 ALTER TABLE "PayoutAccount" ADD CONSTRAINT "PayoutAccount_nameDocumentId_fkey" FOREIGN KEY ("nameDocumentId") REFERENCES "SupportCaseAttachment"("id") ON DELETE RESTRICT ON UPDATE CASCADE NOT VALID;
+
+ALTER TABLE "PayoutAccount" ADD CONSTRAINT "PayoutAccount_nameEvidenceCaseId_fkey" FOREIGN KEY ("nameEvidenceCaseId") REFERENCES "SupportCase"("id") ON DELETE SET NULL ON UPDATE CASCADE NOT VALID;
 
 -- IS NOT NULL first: a NULL name check would make the IN unknown, which a CHECK accepts.
 ALTER TABLE "PayoutAccount" ADD CONSTRAINT "payout_account_verified_name_passed"

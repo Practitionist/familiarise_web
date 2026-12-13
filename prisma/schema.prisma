@@ -441,6 +441,7 @@ model SupportCase {
   moderationReportId         String?                          @unique @db.Uuid
   moderationReport           ModerationReport?                @relation(fields: [moderationReportId], references: [id], onDelete: SetNull)
 
+  payoutAccountsAwaitingEvidence PayoutAccount[] @relation("PayoutAccountEvidenceCase")
   subjects SupportCaseSubject[]
   messages SupportCaseMessage[]
   events   SupportCaseEvent[]
@@ -6694,6 +6695,8 @@ model PayoutAccount {
   nameDecisionReason String?
   /// The cheque or statement the approval relied on.
   nameDocumentId     String?                 @db.Uuid
+  /// The support case the expert opened for this account's document; an approval accepts only a file from it.
+  nameEvidenceCaseId String?                 @db.Uuid
 
   /// Mint skips this account as the default until then; stamped when the default changes.
   payoutsAllowedFromAt DateTime? @db.Timestamptz(3)
@@ -6705,6 +6708,7 @@ model PayoutAccount {
 
   expertProfile ExpertProfile  @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   nameDocument  SupportCaseAttachment? @relation(fields: [nameDocumentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  nameEvidenceCase SupportCase?        @relation("PayoutAccountEvidenceCase", fields: [nameEvidenceCaseId], references: [id], onUpdate: Cascade, onDelete: SetNull)
   payouts           ExpertPayout[]
 
   @@index([expertProfileId])

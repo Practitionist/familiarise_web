@@ -52,6 +52,7 @@ export async function GET(req: NextRequest) {
         nameMatchScore: true,
         nameCheck: true,
         nameDecidedAt: true,
+        nameEvidenceCaseId: true,
         isDefault: true,
         updatedAt: true,
         expertProfile: {
@@ -100,11 +101,15 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** The cheque or statement must be the expert's own upload, still on file. */
+/**
+ * The cheque or statement must be the expert's own upload, still on file, in the case the expert
+ * opened for this account.
+ */
 async function requireExpertDocument(
   tx: Tx,
   documentId: string | undefined,
   expertUserId: string,
+  evidenceCaseId: string | null,
 ): Promise<string> {
   const document = documentId
     ? await tx.supportCaseAttachment.findFirst({
@@ -114,13 +119,20 @@ async function requireExpertDocument(
           completedAt: { not: null },
           deletedAt: null,
         },
-        select: { id: true },
+        select: { id: true, caseId: true },
       })
     : null;
   if (!document) {
     throw new OpsRefusal(
       "DOCUMENT_REQUIRED",
       "Approving this name needs a cancelled cheque or bank statement the expert uploaded to a support case.",
+      422,
+    );
+  }
+  if (document.caseId !== evidenceCaseId) {
+    throw new OpsRefusal(
+      "DOCUMENT_NOT_FROM_ACCOUNT_CASE",
+      "This document is not from the case opened for this payout account.",
       422,
     );
   }
@@ -158,6 +170,7 @@ export const POST = withOpsAction(
           nameCheck: true,
           nameMatchScore: true,
           bankRegisteredName: true,
+          nameEvidenceCaseId: true,
           expertProfile: { select: { userId: true } },
         },
       });
@@ -193,6 +206,7 @@ export const POST = withOpsAction(
               tx,
               body.documentId,
               account.expertProfile.userId,
+              account.nameEvidenceCaseId,
             )
           : null;
       if (nameDocumentId && !body.documentType) {

@@ -2,10 +2,9 @@
  * @jest-environment jsdom
  */
 /**
- * "Send a cancelled cheque" opens the existing support intake prefilled for the refused account,
- * sends a personal case naming it, and lands on the request page that takes the upload. The case
- * route's parse of that body is pinned in get-paid-page.test.tsx, which runs where its schema loads.
- * When the default refused account changes, the case names the new one.
+ * "Send a cancelled cheque" asks the account's evidence-case route to open, or return, the case
+ * linked to that account, and lands on its request page, which takes the upload. When the default
+ * refused account changes, the request names the new one.
  */
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -15,7 +14,7 @@ const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
 }));
-jest.mock("@/hooks/use-toast", () => ({
+jest.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
 }));
 
@@ -41,9 +40,8 @@ beforeEach(() => {
   fetchMock.mockResolvedValue({
     ok: true,
     status: 200,
-    json: async () => ({
-      data: { id: CASE_ID, referenceNumber: "FS-1", ackDueAt: null },
-    }),
+    headers: new Headers({ "Content-Type": "application/json" }),
+    json: async () => ({ caseKey: `c_${CASE_ID}`, reused: false }),
   });
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   container = document.createElement("div");
@@ -63,32 +61,23 @@ function buttonNamed(label: string): HTMLButtonElement {
   return found;
 }
 
-it("sends a personal case naming the account, then opens its request page", async () => {
+it("asks the account's evidence-case route for its case, then opens that case's page", async () => {
   act(() =>
     root.render(
       <QueryClientProvider client={new QueryClient()}>
-        <SendChequeButton accountId={ACCOUNT_ID} accountLabel="•••• 6789" />
+        <SendChequeButton accountId={ACCOUNT_ID} />
       </QueryClientProvider>,
     ),
   );
   await act(async () => buttonNamed("Send a cancelled cheque").click());
-  await act(async () => buttonNamed("Create support case").click());
 
-  const [url, init] = fetchMock.mock.calls.find(
-    ([u]) => u === "/api/support/cases",
-  ) as [string, RequestInit];
-  expect(url).toBe("/api/support/cases");
-  expect(JSON.parse(String(init.body))).toEqual({
-    issueType: "PAN_CARD_MISMATCH",
-    category: "PAN_CARD_MISMATCH",
-    ownershipScope: "PERSONAL",
-    clientIntakeId: expect.any(String),
-    title: "Payout account name check: •••• 6789",
-    description: expect.stringContaining(ACCOUNT_ID),
-  });
-  expect(mockPush).toHaveBeenCalledWith(
-    expect.stringMatching(/^\/dashboard\/support\/.+/),
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+  expect(url).toBe(
+    `/api/consultant/payout-accounts/${ACCOUNT_ID}/evidence-case`,
   );
+  expect(init.method).toBe("POST");
+  expect(mockPush).toHaveBeenCalledWith(`/dashboard/support/c_${CASE_ID}`);
 });
 
 /** The page with one refused default account, whose last four digits are `last4`. */
@@ -159,13 +148,9 @@ it("a new default refused account gets a case naming it, not the one shown befor
   show(refusedSetup("01a26b24-394c-728c-ba28-7c9d32e27bd5", "1111"));
   show(refusedSetup(ACCOUNT_ID, "6789"));
   await act(async () => buttonNamed("Send a cancelled cheque").click());
-  await act(async () => buttonNamed("Create support case").click());
 
-  const [, init] = fetchMock.mock.calls.find(
-    ([u]) => u === "/api/support/cases",
-  ) as [string, RequestInit];
-  expect(JSON.parse(String(init.body))).toMatchObject({
-    title: "Payout account name check: •••• 6789 · HDFC0000053",
-    description: expect.stringContaining(ACCOUNT_ID),
-  });
+  const urls = fetchMock.mock.calls.map(([u]) => u as string);
+  expect(urls.filter((u) => u.endsWith("/evidence-case"))).toEqual([
+    `/api/consultant/payout-accounts/${ACCOUNT_ID}/evidence-case`,
+  ]);
 });

@@ -88,7 +88,13 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
             registeredName: mockBank.registeredName,
           };
     },
-    fetchFundAccountValidation: async (id: string) => mockValidations.get(id),
+    fetchFundAccountValidation: async (id: string) =>
+      mockValidations.get(id) ?? {
+        id,
+        status: "created",
+        accountStatus: "unknown",
+        registeredName: null,
+      },
   }),
 }));
 
@@ -96,6 +102,7 @@ import { POST as addAccount } from "../../app/api/consultant/payout-accounts/rou
 import { PATCH as changeAccount } from "../../app/api/consultant/payout-accounts/[id]/route";
 import { POST as verifyPan } from "../../app/api/admin/users/[userId]/tax-info/verify-pan/route";
 import { PUT as saveTaxInfo } from "../../app/api/consultant/tax-info/route";
+import { POST as evidenceCase } from "../../app/api/consultant/payout-accounts/[id]/evidence-case/route";
 import { readUser360 } from "../../lib/backoffice/user-360";
 import {
   GET as listNameChecks,
@@ -279,6 +286,41 @@ async function webhookAnswers(
   );
 }
 
+/** The expert presses "Send a cancelled cheque" on the account, as `who`. */
+function openEvidenceCase(
+  accountId: string,
+  who: "expert" | "other" = "expert",
+) {
+  if (who === "expert") actAs("expert");
+  return evidenceCase(post({}), { params: Promise.resolve({ id: accountId }) });
+}
+
+/** The case the account is linked to. */
+async function linkedCaseId(accountId: string): Promise<string> {
+  const { nameEvidenceCaseId } = await prisma.payoutAccount.findUniqueOrThrow({
+    where: { id: accountId },
+    select: { nameEvidenceCaseId: true },
+  });
+  if (!nameEvidenceCaseId) throw new Error("the account is linked to no case");
+  return nameEvidenceCaseId;
+}
+
+/** A completed upload by the expert to the case. */
+async function uploadTo(caseId: string): Promise<string> {
+  const file = await prisma.supportCaseAttachment.create({
+    data: {
+      caseId,
+      uploadedById: expert.userId,
+      originalName: "cancelled-cheque.pdf",
+      mimeType: "application/pdf",
+      fileSize: 1024,
+      storagePath: `support-cases/${caseId}/${randomUUID()}`,
+      completedAt: new Date(),
+    },
+  });
+  return file.id;
+}
+
 /** The expert asks the bank to check the account again. */
 function reverify(id: string) {
   actAs("expert");
@@ -384,7 +426,8 @@ it("an approval below the review line needs the expert's own document, and then 
   expect((await bare.json()).code).toBe("DOCUMENT_REQUIRED");
   expect(await accountRow(id)).toMatchObject({ nameCheck: "REFUSED" });
 
-  const supportCase = await prisma.supportCase.create({
+  // The same expert's cheque, uploaded to another case of theirs, is refused.
+  const otherCase = await prisma.supportCase.create({
     data: {
       referenceNumber: randomUUID().slice(0, 18),
       title: "Joint account",
@@ -394,17 +437,19 @@ it("an approval below the review line needs the expert's own document, and then 
       submitterUserId: expert.userId,
     },
   });
-  const cheque = await prisma.supportCaseAttachment.create({
-    data: {
-      caseId: supportCase.id,
-      uploadedById: expert.userId,
-      originalName: "cancelled-cheque.pdf",
-      mimeType: "application/pdf",
-      fileSize: 1024,
-      storagePath: `support-cases/${supportCase.id}/${randomUUID()}`,
-      completedAt: new Date(),
-    },
+  const strayCheque = await uploadTo(otherCase.id);
+  const stray = await decide({
+    payoutAccountId: id,
+    decision: "APPROVE",
+    documentId: strayCheque,
+    documentType: "CANCELLED_CHEQUE",
   });
+  expect(stray.status).toBe(422);
+  expect((await stray.json()).code).toBe("DOCUMENT_NOT_FROM_ACCOUNT_CASE");
+
+  const linkedCase = await openEvidenceCase(id);
+  expect(linkedCase.status).toBe(200);
+  const cheque = { id: await uploadTo(await linkedCaseId(id)) };
 
   const untyped = await decide({
     payoutAccountId: id,
@@ -741,4 +786,34 @@ it("an add whose validation completes before the account is saved takes that ans
     isVerified: true,
     nameMatchScore: 100,
   });
+});
+
+it("the cheque button opens one case for the account, and a second press while it is open returns it", async () => {
+  await confirmPan();
+  const id = await addBankAccount("SUNITA DEVI");
+
+  const first = await openEvidenceCase(id);
+  const second = await openEvidenceCase(id);
+
+  const [a, b] = [await first.json(), await second.json()];
+  expect(a.caseKey).toBe(`c_${await linkedCaseId(id)}`);
+  expect(b).toEqual({ caseKey: a.caseKey, reused: true });
+});
+
+it("another expert cannot open a case for, or link, an account that is not theirs", async () => {
+  await confirmPan();
+  const id = await addBankAccount("SUNITA DEVI");
+  const stranger = await seedHost();
+  mockSession.user.id = stranger.userId;
+  mockSession.user.role = "USER";
+
+  const res = await openEvidenceCase(id, "other");
+
+  expect(res.status).toBe(404);
+  expect(
+    await prisma.payoutAccount.findUniqueOrThrow({
+      where: { id },
+      select: { nameEvidenceCaseId: true },
+    }),
+  ).toEqual({ nameEvidenceCaseId: null });
 });

@@ -87,6 +87,20 @@ export async function makeDefaultPayoutAccount(
   await requireJsonResponse(res, "Could not switch the default account");
 }
 
+/** Opens, or returns, the support case for this account's cheque or statement, and links the account to it. */
+export async function openEvidenceCase(
+  accountId: string,
+): Promise<{ caseKey: string; reused: boolean }> {
+  const res = await fetchWithReauth(
+    `/api/consultant/payout-accounts/${encodeURIComponent(accountId)}/evidence-case`,
+    { method: "POST" },
+  );
+  return (await requireJsonResponse(
+    res,
+    "Could not open the case for this account. Try again.",
+  )) as { caseKey: string; reused: boolean };
+}
+
 export interface ReversePennyDropStartView {
   validationId: string;
   upiIntent: {
