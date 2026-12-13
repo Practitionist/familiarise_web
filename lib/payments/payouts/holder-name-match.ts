@@ -134,6 +134,23 @@ function isTrailingVowelVariant(short: string, long: string): boolean {
   );
 }
 
+/** Two ways of writing one vowel sound in a romanised Indian name. */
+const LONG_VOWEL_SPELLINGS = new Map([
+  ["I", "EE"],
+  ["U", "OO"],
+]);
+
+/** The same name written with EE for I or OO for U (SUNITA, SUNEETA); -1 when it is not. */
+function transliteratedAt(short: string, long: string): number {
+  if (long.length !== short.length + 1) return -1;
+  for (let i = 0; i < short.length; i++) {
+    const spelled = LONG_VOWEL_SPELLINGS.get(short[i]);
+    if (spelled && short.slice(0, i) + spelled + short.slice(i + 1) === long)
+      return i;
+  }
+  return -1;
+}
+
 function isAbbreviation(short: string, long: string): boolean {
   if (!long.startsWith(short[0])) return false;
   let at = 0;
@@ -162,6 +179,13 @@ function wordSimilarity(a: string, b: string): WordMatch {
     return {
       tenths: SPELLING_VARIANT,
       trailingVowel: isTrailingVowelVariant(short, long),
+    };
+  // At the end of a word (RAVI, RAVEE) the change is a final vowel's, which can make another name.
+  const transliterated = transliteratedAt(short, long);
+  if (transliterated >= 0)
+    return {
+      tenths: SPELLING_VARIANT,
+      trailingVowel: transliterated === short.length - 1,
     };
   if (isAbbreviation(short, long))
     return { tenths: PARTIAL, trailingVowel: false };

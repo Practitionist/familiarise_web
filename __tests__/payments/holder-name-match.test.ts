@@ -224,3 +224,35 @@ it.each([
     expect(decideHolderNameCheck(pan, bank).nameCheck).toBe("MATCHED");
   },
 );
+
+it.each([
+  ["Sunita Devi", "SUNEETA DEVI"],
+  ["Suneeta Devi", "SUNITA DEVI"],
+  ["Gita Rao", "GEETA RAO"],
+  ["Geeta Rao", "GITA RAO"],
+  ["Dipak Shah", "DEEPAK SHAH"],
+  ["Deepak Shah", "DIPAK SHAH"],
+  ["Puja Shah", "POOJA SHAH"],
+  ["Pooja Shah", "PUJA SHAH"],
+])(
+  "PAN %s against bank %s, EE for I or OO for U inside a word, is the same name and verifies with the ₹1",
+  (pan, bank) => {
+    expect(holderNameScore(pan, bank)).toBe(95);
+    expect(
+      validationFields(pan, { valid: true, registeredName: bank }, true),
+    ).toMatchObject({ nameCheck: "MATCHED", isVerified: true });
+  },
+);
+
+it.each([
+  ["Ravi Kumar", "RAVEE KUMAR"],
+  ["Ravee Kumar", "RAVI KUMAR"],
+  ["Raju Kumar", "RAJOO KUMAR"],
+  ["Rajoo Kumar", "RAJU KUMAR"],
+])(
+  "PAN %s against bank %s, EE for I or OO for U at the end of a word, is a final vowel's change and waits for a person",
+  (pan, bank) => {
+    expect(holderNameScore(pan, bank)).toBe(84);
+    expect(decideHolderNameCheck(pan, bank).nameCheck).toBe("NEEDS_REVIEW");
+  },
+);
