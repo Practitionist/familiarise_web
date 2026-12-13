@@ -24,12 +24,8 @@ import {
   DISPUTE_FIGURE_MISMATCH_PREFIX,
 } from "@/lib/payments/dispute-status";
 import {
-  disputeReturnedPaise,
-  REFUNDABLE_BALANCE_SELECT,
-  refundableBalancePaise,
-} from "@/lib/payments/refundable-balance";
-import {
   latestLoss,
+  lateRefundMessage,
   raiseLateRefund,
   raiseTakenTwice,
   splitOnSale,
@@ -1298,61 +1294,96 @@ export async function handleRefundCreated(
           return;
         }
 
-        // A refund made at the gateway after a loss took the rest returns money twice: one item per refund, nothing booked.
-        const left = await tx.payment.findUniqueOrThrow({
+        // A refund made at the gateway after a loss took the rest: the sale bears what it has left, the rest is taken twice.
+        const live = await tx.payment.findUniqueOrThrow({
           where: { id: payment.id },
           select: {
             amountPaise: true,
-            refunds: REFUNDABLE_BALANCE_SELECT.refunds,
+            refunds: {
+              select: {
+                id: true,
+                status: true,
+                amountPaise: true,
+                cascadedAt: true,
+                deletedAt: true,
+                metadata: true,
+              },
+            },
             disputes: {
               select: {
-                ...REFUNDABLE_BALANCE_SELECT.disputes.select,
                 id: true,
                 disputeId: true,
+                status: true,
+                amountPaise: true,
+                deductedAmountPaise: true,
                 decidedAt: true,
               },
             },
           },
         });
-        const balancePaise = refundableBalancePaise(left.amountPaise, left);
-        if (
-          amount > balancePaise &&
-          left.disputes.some((d) => disputeReturnedPaise(d) > 0)
-        ) {
-          // Listed on the Refunds list under the latest loss; the unmatched event below keeps its own once-only key.
-          const loss = latestLoss(left.disputes);
-          if (loss) {
+        const { appliedPaise, takenTwicePaise } = splitOnSale(
+          live.amountPaise,
+          takenOffPaise(live),
+          amount,
+        );
+        const loss = takenTwicePaise > 0 ? latestLoss(live.disputes) : null;
+        if (loss) {
+          // A refund still pending has moved no money: its success or failure decides.
+          if (mappedNewStatus !== "SUCCEEDED") {
+            console.log(
+              `⏳ Refund ${refundId} is pending at the gateway after a loss took the sale; its outcome decides`,
+            );
+            return;
+          }
+          if (appliedPaise === 0) {
             await raiseLateRefund(tx, {
               disputeRowId: loss.id,
               disputeId: loss.disputeId,
               paymentId: payment.id,
               refundId,
-              takenTwicePaise: amount - balancePaise,
+              takenTwicePaise,
               message: `Gateway refund ${refundId} on order ${payment.paymentIntent} was not booked: the bank already took this payment back on a lost dispute, so the refund returned money twice. Ask Razorpay to reverse the refund or return the chargeback.`,
             });
+            unmatched = await unrecordedUnmatchedRefund(tx, {
+              gatewayRefundId: refundId,
+              orderId: payment.paymentIntent,
+              paymentId: payment.id,
+              paymentStatus: payment.paymentStatus,
+              gatewayPaymentId: providerPaymentId ?? null,
+              capturedGatewayPaymentId: payment.gatewayPaymentId,
+              amountPaise: amount,
+              severity: "WARN",
+              reason:
+                "the bank already took this payment back on a lost dispute, so the refund returned money twice. Ask Razorpay to reverse the refund or return the chargeback",
+            });
+            return;
           }
-          unmatched = await unrecordedUnmatchedRefund(tx, {
-            gatewayRefundId: refundId,
-            orderId: payment.paymentIntent,
+          await raiseLateRefund(tx, {
+            disputeRowId: loss.id,
+            disputeId: loss.disputeId,
             paymentId: payment.id,
-            paymentStatus: payment.paymentStatus,
-            gatewayPaymentId: providerPaymentId ?? null,
-            capturedGatewayPaymentId: payment.gatewayPaymentId,
-            amountPaise: amount,
-            severity: "WARN",
-            reason:
-              "the bank already took this payment back on a lost dispute, so the refund returned money twice. Ask Razorpay to reverse the refund or return the chargeback",
+            refundId,
+            takenTwicePaise,
+            message: lateRefundMessage(
+              loss.disputeId,
+              refundId,
+              takenTwicePaise,
+            ),
           });
-          return;
         }
+        // Only the part the sale can still bear is booked; the row keeps what the gateway paid.
+        const bookedPaise = loss ? appliedPaise : amount;
 
         const createdRefund = await tx.refund.create({
           data: {
-            amountPaise: amount,
+            amountPaise: bookedPaise,
             status: mappedNewStatus,
             refundId,
             paymentGateway: PaymentGateway.RAZORPAY,
             paymentId: payment.id,
+            ...(bookedPaise < amount && {
+              metadata: { gatewayAmountPaise: amount },
+            }),
           },
           select: { id: true },
         });
@@ -1364,7 +1395,7 @@ export async function handleRefundCreated(
           payment.id,
           status,
           createdRefund.id,
-          amount,
+          bookedPaise,
           payment.amountPaise,
         );
 

@@ -1058,6 +1058,50 @@ async function deliverGatewayRefund(
 }
 
 describe("money taken twice is what settled refunds and losses took beyond the payment, listed once against the event that crossed the line", () => {
+  it("a ₹4,000 refund found at the gateway after a ₹3,000 loss books the ₹3,000 the sale had left and lists only the ₹1,000 over it", async () => {
+    const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+    const { disputeId } = await loseDispute(plan, 300_000);
+    const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
+
+    await deliverGatewayRefund(plan, gatewayRefundId, 400_000, "processed");
+    await deliverGatewayRefund(plan, gatewayRefundId, 400_000, "processed");
+
+    expect(
+      await prisma.refund.findMany({
+        where: { refundId: gatewayRefundId },
+        select: { amountPaise: true, status: true, metadata: true },
+      }),
+    ).toEqual([
+      {
+        amountPaise: 300_000,
+        status: "SUCCEEDED",
+        metadata: expect.objectContaining({ gatewayAmountPaise: 400_000 }),
+      },
+    ]);
+    expect(await moneyBack(plan)).toMatchObject({
+      earningsReversedPaise: 480_000,
+      expertPayableDebitedPaise: 480_000,
+      takenTwice: [100_000],
+    });
+    expect(await listedFor(plan)).toEqual([
+      `Dispute ${disputeId}: refund ${gatewayRefundId} of ₹1,000.00 went out after the bank had already taken the rest of the sale, so the customer has that ₹1,000.00 twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`,
+    ]);
+  });
+
+  it("a gateway refund still pending after the whole sale was lost raises nothing, and its failure leaves nothing", async () => {
+    const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+    await loseDispute(plan, 600_000);
+    const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
+
+    await deliverGatewayRefund(plan, gatewayRefundId, 100_000, "pending");
+    await deliverGatewayRefund(plan, gatewayRefundId, 100_000, "failed");
+
+    expect({
+      rows: await prisma.refund.count({ where: { refundId: gatewayRefundId } }),
+      takenTwice: await takenTwiceTotal(plan),
+    }).toEqual({ rows: 0, takenTwice: 0 });
+  });
+
   it("a refund found at the gateway after the whole sale was lost is listed once, even redelivered after a second loss", async () => {
     const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
     await loseDispute(plan, 600_000);
