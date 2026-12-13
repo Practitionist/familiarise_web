@@ -38,6 +38,12 @@ jest.mock("../../../lib/prisma", () => {
         mockConfig.row = { ...data, updatedAt: new Date(0) };
         return mockConfig.row;
       },
+      // Stop's precheck stores the starting values when no row exists.
+      createMany: async ({ data }: { data: Record<string, unknown>[] }) => {
+        if (mockConfig.row) return { count: 0 };
+        mockConfig.row = { ...data[0], updatedAt: new Date(0) };
+        return { count: 1 };
+      },
       updateMany: async ({
         where,
         data,
