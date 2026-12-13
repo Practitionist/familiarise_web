@@ -138,6 +138,7 @@ import {
   refundableBalancePaise,
   settledLossPaise,
 } from "@/lib/payments/refundable-balance";
+import { raiseTakenTwice } from "@/lib/payments/dispute-taken-twice";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
   hasUnappliedReceipt,
@@ -1292,6 +1293,8 @@ export async function applyRefundCascade(
       disputes: {
         select: {
           ...REFUNDABLE_BALANCE_SELECT.disputes.select,
+          id: true,
+          disputeId: true,
           decidedAt: true,
         },
       },
@@ -1317,6 +1320,30 @@ export async function applyRefundCascade(
   });
   if (rawInput.amountPaise > remaining) {
     input = { ...rawInput, amountPaise: Math.max(remaining, 0) };
+    // A refund the gateway paid after a loss took the rest: the bank took that part twice.
+    const latestLoss = payment.disputes
+      .filter((d) => settledLossPaise(d) > 0)
+      .reduce<(typeof payment.disputes)[number] | null>(
+        (latest, d) =>
+          !latest ||
+          (d.decidedAt?.getTime() ?? 0) > (latest.decidedAt?.getTime() ?? 0)
+            ? d
+            : latest,
+        null,
+      );
+    if (latestLoss) {
+      const lostPaise = settledLossPaise(latestLoss);
+      await raiseTakenTwice(tx, {
+        disputeRowId: latestLoss.id,
+        disputeId: latestLoss.disputeId,
+        paymentId: payment.id,
+        lostPaise,
+        salePaise: Math.max(
+          0,
+          lostPaise - (rawInput.amountPaise - Math.max(remaining, 0)),
+        ),
+      });
+    }
     await recordSystemEventSafe({
       db: tx,
       organizationId: payment.organizationId ?? null,

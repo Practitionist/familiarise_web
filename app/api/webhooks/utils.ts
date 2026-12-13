@@ -24,6 +24,7 @@ import {
   DISPUTE_FIGURE_MISMATCH_PREFIX,
 } from "@/lib/payments/dispute-status";
 import { settledLossPaise } from "@/lib/payments/refundable-balance";
+import { raiseTakenTwice } from "@/lib/payments/dispute-taken-twice";
 import {
   DisputeStatus,
   EarningStatus,
@@ -2156,35 +2157,6 @@ async function saleLeftPaise(
 }
 
 /**
- * What the bank took beyond what was left of the sale never falls on the sale or
- * the expert: it is listed once per dispute for a person to recover from the
- * gateway. No ledger account holds money the gateway owes back, so none is booked.
- */
-async function raiseTakenTwice(
-  tx: Tx,
-  dispute: DisputeSettlementInput,
-  { lostPaise, salePaise }: { lostPaise: number; salePaise: number },
-): Promise<void> {
-  const takenTwicePaise = lostPaise - salePaise;
-  await recordSystemEvent({
-    db: tx,
-    strict: true,
-    category: "PAYMENT",
-    severity: "WARN",
-    message: `Dispute ${dispute.disputeId}: the bank took ${formatCurrencyAmount(lostPaise, "INR")}, but only ${formatCurrencyAmount(salePaise, "INR")} of the sale was left after its refunds and earlier losses. Ask Razorpay to return the other ${formatCurrencyAmount(takenTwicePaise, "INR")}, with proof of the earlier refund or loss.`,
-    context: {
-      disputeRowId: dispute.id,
-      disputeId: dispute.disputeId,
-      paymentId: dispute.paymentId,
-      lostPaise,
-      salePaise,
-      takenTwicePaise,
-    },
-    correlationId: `${DISPUTE_FIGURE_MISMATCH_PREFIX}${dispute.id}`,
-  });
-}
-
-/**
  * LOST / CHARGE_REFUNDED: a loss counts in full up to what is left of the sale
  * (`saleLeftPaise`), never above the disputed amount; that one figure reverses
  * its fraction of `payment.amountPaise` from every share on integers, sizes the
@@ -2214,7 +2186,13 @@ export async function settleLostDispute(
     dispute.payment.amountPaise - leftPaise,
   );
   if (lostPaise > salePaise) {
-    await raiseTakenTwice(tx, dispute, { lostPaise, salePaise });
+    await raiseTakenTwice(tx, {
+      disputeRowId: dispute.id,
+      disputeId: dispute.disputeId,
+      paymentId: dispute.paymentId,
+      lostPaise,
+      salePaise,
+    });
   }
   let consultantClawbackPage: LostDisputeSettlement["consultantClawbackPage"] =
     null;

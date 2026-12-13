@@ -753,3 +753,156 @@ it.each<[string, MoneyBack[]]>([
     });
   },
 );
+
+/** A gateway refund of `paise` reserved and sent, not yet confirmed. */
+const reserveRefund = (plan: SeededPlan, paise: number) =>
+  prisma.refund.create({
+    data: {
+      paymentId: plan.paymentId,
+      amountPaise: BigInt(paise),
+      status: "PENDING",
+      refundId: `rfnd_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+    },
+    select: { id: true },
+  });
+
+/** The gateway's answer on a reserved refund, recorded and cascaded as the reconcile sweep does. */
+const settleReserved = (
+  plan: SeededPlan,
+  refundId: string,
+  paise: number,
+  status: "SUCCEEDED" | "FAILED",
+) =>
+  prisma.$transaction(
+    async (tx) => {
+      await tx.refund.updateMany({
+        where: { id: refundId, status: "PENDING" },
+        data: { status },
+      });
+      if (status === "SUCCEEDED") {
+        await applyRefundCascade(tx, {
+          paymentId: plan.paymentId,
+          refundId,
+          amountPaise: paise,
+          reason: "Gateway refund reconciled",
+          initiatedByUserId: null,
+        });
+      }
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+  );
+
+const SALE_REVERSED_ONCE = {
+  earningsReversedPaise: 480_000,
+  owedByExpertPaise: 240_000,
+  taxBackPaise: 0,
+  expertPayableDebitedPaise: 480_000,
+};
+
+it("refund confirmed, then the whole ₹6,000 taken: ₹3,000 each reverses the sale and the loss raises the other ₹3,000", async () => {
+  const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+  await refundAtGateway(plan, 300_000);
+  await loseDispute(plan, 600_000);
+  expect(await moneyBack(plan)).toMatchObject({
+    ...SALE_REVERSED_ONCE,
+    journals: [chargeback(300_000), expect.arrayContaining(["refund"])],
+    takenTwice: [300_000],
+  });
+});
+
+it("refund pending at the loss, then confirmed: the loss reverses the whole sale, the refund nothing, and the confirmation raises the ₹3,000 taken twice", async () => {
+  const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+  const refund = await reserveRefund(plan, 300_000);
+  await loseDispute(plan, 600_000);
+  await settleReserved(plan, refund.id, 300_000, "SUCCEEDED");
+  expect(
+    await prisma.refund.findUniqueOrThrow({
+      where: { id: refund.id },
+      select: { status: true },
+    }),
+  ).toEqual({ status: "SUCCEEDED" });
+  expect(await moneyBack(plan)).toEqual({
+    ...SALE_REVERSED_ONCE,
+    journals: [chargeback(600_000)],
+    takenTwice: [300_000],
+  });
+});
+
+it("refund pending at the loss, then failed: the loss reverses the whole sale and nothing was taken twice", async () => {
+  const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+  const refund = await reserveRefund(plan, 300_000);
+  await loseDispute(plan, 600_000);
+  await settleReserved(plan, refund.id, 300_000, "FAILED");
+  expect(await moneyBack(plan)).toEqual({
+    ...SALE_REVERSED_ONCE,
+    journals: [chargeback(600_000)],
+    takenTwice: [],
+  });
+});
+
+/** A dispute the bank decided against the payment, written as the verdict leaves it. */
+const lostDisputeRow = (plan: SeededPlan, takenPaise: number) =>
+  prisma.dispute.create({
+    data: {
+      paymentId: plan.paymentId,
+      disputeId: `disp_dbtier_${randomUUID()}`,
+      amountPaise: BigInt(takenPaise),
+      deductedAmountPaise: BigInt(takenPaise),
+      decidedAt: new Date(),
+      reason: "goods_not_received",
+      status: "LOST",
+      paymentGateway: "RAZORPAY",
+    },
+  });
+
+describe("the refunds guard records what happened and still refuses issuing past the payment", () => {
+  it("records a refund the gateway paid after the bank took the whole ₹6,000", async () => {
+    const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+    const refund = await reserveRefund(plan, 300_000);
+    await lostDisputeRow(plan, 600_000);
+
+    await prisma.refund.update({
+      where: { id: refund.id },
+      data: { status: "SUCCEEDED" },
+    });
+
+    expect(
+      await prisma.refund.findUniqueOrThrow({
+        where: { id: refund.id },
+        select: { status: true },
+      }),
+    ).toEqual({ status: "SUCCEEDED" });
+  });
+
+  it("refuses a new refund once the bank took the whole ₹6,000", async () => {
+    const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+    await lostDisputeRow(plan, 600_000);
+
+    await expect(reserveRefund(plan, 100)).rejects.toThrow(
+      /payment_refunds_within_amount/,
+    );
+  });
+
+  it("refuses moving a failed ₹3,000 refund back to pending once the bank took the whole ₹6,000", async () => {
+    const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+    await lostDisputeRow(plan, 600_000);
+    const failed = await prisma.refund.create({
+      data: {
+        paymentId: plan.paymentId,
+        amountPaise: BigInt(300_000),
+        status: "FAILED",
+        refundId: `rfnd_dbtier_${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+      },
+      select: { id: true },
+    });
+
+    await expect(
+      prisma.refund.update({
+        where: { id: failed.id },
+        data: { status: "PENDING" },
+      }),
+    ).rejects.toThrow(/payment_refunds_within_amount/);
+  });
+});
