@@ -1568,6 +1568,7 @@ describe("what a payee can tell", () => {
       amountPaise: preview.payoutPaise,
       awaitingApproval: preview.awaitingApproval,
       status: "SENDING",
+      sendingPaise: preview.netPaise,
     });
     expect(await payoutOf(outcome.payoutId)).toMatchObject({
       tdsAmountPaise: preview.tdsEstimatePaise,
@@ -1591,8 +1592,37 @@ describe("what a payee can tell", () => {
       amountPaise: preview.payoutPaise,
       awaitingApproval: true,
       status: "AWAITING_APPROVAL",
+      sendingPaise: null,
     });
     expect(JSON.stringify(preview)).not.toMatch(/FIRST_PAYOUT|GATE/);
+  });
+
+  it("a ₹4,500 transfer the bank rejects after its send started answers NOT_SENT, and its earning is READY again", async () => {
+    await setControls({
+      autoApproveLimitPaise: rupees(5_000),
+      perPayoutCapPaise: rupees(5_000),
+    });
+    const cp = await seedExpert();
+    await earlierPayout(cp, 5_000, "COMPLETED");
+    const ready = await earning(cp, 4_500);
+    createPayout.mockRejectedValueOnce(
+      Object.assign(new Error("The fund account is invalid"), {
+        statusCode: 400,
+      }),
+    );
+
+    const outcome = await createInstantPayout(cp);
+
+    expect(outcome).toMatchObject({ status: "NOT_SENT", sendingPaise: null });
+    expect(await payoutOf(outcome.payoutId)).toMatchObject({
+      status: "FAILED",
+      sendStartedAt: expect.any(Date),
+    });
+    expect(
+      await prisma.expertEarnings.findUniqueOrThrow({
+        where: { id: ready.id },
+      }),
+    ).toMatchObject({ status: "READY", payoutId: null });
   });
 
   it("a payout a daily cap holds is approved and waiting to be sent, and the answer names no cap", async () => {
@@ -1624,6 +1654,7 @@ describe("what a payee can tell", () => {
       amountPaise: rupees(2_000),
       awaitingApproval: false,
       status: "WAITING_TO_SEND",
+      sendingPaise: null,
     });
     expect(JSON.stringify(outcome)).not.toMatch(/CAP|capWait|processed/i);
     expect((await payoutOf(outcome.payoutId)).status).toBe("APPROVED");

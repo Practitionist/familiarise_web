@@ -40,8 +40,9 @@ interface InstantPreview {
 }
 
 interface InstantOutcome {
-  amountPaise: number;
   status: "SENDING" | "AWAITING_APPROVAL" | "WAITING_TO_SEND" | "NOT_SENT";
+  /** What was submitted to the bank after tax and recovery, while sending. */
+  sendingPaise: number | null;
 }
 
 const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
@@ -49,14 +50,18 @@ const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
 /** The toast for each place the payout can be after the request. */
 function outcomeToast(outcome: InstantOutcome): {
   title: string;
-  description: string;
+  description?: string;
   destructive?: boolean;
 } {
   switch (outcome.status) {
     case "SENDING":
       return {
         title: "Payout on its way",
-        description: `${inr(outcome.amountPaise)} is being sent to your bank now.`,
+        ...(outcome.sendingPaise === null
+          ? {}
+          : {
+              description: `${inr(outcome.sendingPaise)} is being sent to your bank now.`,
+            }),
       };
     case "AWAITING_APPROVAL":
       return {

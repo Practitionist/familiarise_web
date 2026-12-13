@@ -1394,6 +1394,8 @@ export interface InstantPayoutOutcome {
   amountPaise: number;
   awaitingApproval: boolean;
   status: InstantPayoutStatus;
+  /** While SENDING, what was submitted to the bank after tax and recovery; null otherwise or when unknown. */
+  sendingPaise: number | null;
 }
 
 /** Refuses "Get paid now" and its preview alike while payouts are stopped or the expert is paused. */
@@ -1415,27 +1417,34 @@ async function assertInstantPayoutsOpen(
   }
 }
 
-/** The payout's state after the request, read from its row: a request that started is sending, an unsent one waits. */
+/** The payout's state after the request, read from its row: a terminal status first, then a request that started, then waiting. */
 async function instantPayoutStatus(
   payoutId: string,
-): Promise<InstantPayoutStatus> {
+): Promise<Pick<InstantPayoutOutcome, "status" | "sendingPaise">> {
   const row = await prisma.expertPayout.findUnique({
     where: { id: payoutId },
-    select: { status: true, sendStartedAt: true, providerPayoutId: true },
+    select: {
+      status: true,
+      sendStartedAt: true,
+      providerPayoutId: true,
+      netAmountPaise: true,
+    },
   });
-  if (!row) return "NOT_SENT";
-  if (row.status === PayoutStatus.PENDING) return "AWAITING_APPROVAL";
-  if (
-    row.status === PayoutStatus.COMPLETED ||
-    row.sendStartedAt !== null ||
-    row.providerPayoutId !== null
-  ) {
-    return "SENDING";
+  const waiting = { sendingPaise: null };
+  switch (row?.status) {
+    case PayoutStatus.PENDING:
+      return { status: "AWAITING_APPROVAL", ...waiting };
+    case PayoutStatus.APPROVED:
+      return { status: "WAITING_TO_SEND", ...waiting };
+    case PayoutStatus.COMPLETED:
+      return { status: "SENDING", sendingPaise: row.netAmountPaise };
+    case PayoutStatus.PROCESSING:
+      return row.sendStartedAt !== null || row.providerPayoutId !== null
+        ? { status: "SENDING", sendingPaise: row.netAmountPaise }
+        : { status: "WAITING_TO_SEND", ...waiting };
+    default:
+      return { status: "NOT_SENT", ...waiting };
   }
-  return row.status === PayoutStatus.APPROVED ||
-    row.status === PayoutStatus.PROCESSING
-    ? "WAITING_TO_SEND"
-    : "NOT_SENT";
 }
 
 export async function createInstantPayout(
@@ -1533,7 +1542,7 @@ export async function createInstantPayout(
     payoutId: minted.id,
     amountPaise: minted.amount,
     awaitingApproval,
-    status: await instantPayoutStatus(minted.id),
+    ...(await instantPayoutStatus(minted.id)),
   };
 }
 
