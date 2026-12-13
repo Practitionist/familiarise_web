@@ -644,60 +644,62 @@ const SESSION_5_MISSES = {
 describe.each(Object.entries(SESSION_5_MISSES))(
   "a sold session %s, settled between checkout and capture",
   (_how, { miss, lapse }) => {
-  /** An ₹8,000 class of 8 sessions, none held, session 5 missed and owed. */
-  async function classWithSession5Owed() {
-    const cls = await verifiedClass(0);
-    const session5 = cls.occurrenceIds[4];
-    await miss(cls, session5);
-    return { ...cls, session5 };
-  }
+    /** An ₹8,000 class of 8 sessions, none held, session 5 missed and owed. */
+    async function classWithSession5Owed() {
+      const cls = await verifiedClass(0);
+      const session5 = cls.occurrenceIds[4];
+      await miss(cls, session5);
+      return { ...cls, session5 };
+    }
 
-  it("the sweep settles session 5 before the capture: the capture is refused, the seat released and the ₹8,000 refunded", async () => {
-    const cls = await classWithSession5Owed();
-    const held = await holdSeat(cls);
-    expect(held.quoted).toMatchObject({ amount: 8 * UNIT });
-    await lapse(cls.session5);
-    expect((await settleCancelledSessionForOne(cls.session5)).stamped).toBe(1);
+    it("the sweep settles session 5 before the capture: the capture is refused, the seat released and the ₹8,000 refunded", async () => {
+      const cls = await classWithSession5Owed();
+      const held = await holdSeat(cls);
+      expect(held.quoted).toMatchObject({ amount: 8 * UNIT });
+      await lapse(cls.session5);
+      expect((await settleCancelledSessionForOne(cls.session5)).stamped).toBe(
+        1,
+      );
 
-    const seat = await captureSeat(cls, held);
+      const seat = await captureSeat(cls, held);
 
-    expect(seat.status).toBe("CANCELLED");
-    expect(await refundedPaise(held.order.id)).toBe(8 * UNIT);
-  });
-
-  it("the capture lands while the sweep is settling session 5: the sweep waits a run, then refunds the seat ₹1,000", async () => {
-    const cls = await classWithSession5Owed();
-    // Another seat, paid before, whose refund is where the capture overtakes the sweep.
-    const other = await seatPaidWith(cls.appointmentId, {
-      amount: 8 * UNIT,
-      originalAmount: 8 * UNIT,
-      paymentIntent: `order_dbtier_other_${cls.appointmentId}`,
-      sessionsPurchased: 8,
+      expect(seat.status).toBe("CANCELLED");
+      expect(await refundedPaise(held.order.id)).toBe(8 * UNIT);
     });
-    const held = await holdSeat(cls);
-    await lapse(cls.session5);
-    const door = jest.requireMock(
-      "../../../lib/payments/operations/booking-refund",
-    ) as { refundBookingPayment: jest.Mock };
-    door.refundBookingPayment.mockImplementationOnce(
-      async (args: Parameters<typeof refundOnRows>[0]) => {
-        await captureSeat(cls, held);
-        return refundOnRows(args);
-      },
-    );
 
-    const first = await settleCancelledSessionForOne(cls.session5);
-    expect(first.stamped).toBe(0);
-    const second = await settleCancelledSessionForOne(cls.session5);
-    expect(second.stamped).toBe(1);
+    it("the capture lands while the sweep is settling session 5: the sweep waits a run, then refunds the seat ₹1,000", async () => {
+      const cls = await classWithSession5Owed();
+      // Another seat, paid before, whose refund is where the capture overtakes the sweep.
+      const other = await seatPaidWith(cls.appointmentId, {
+        amount: 8 * UNIT,
+        originalAmount: 8 * UNIT,
+        paymentIntent: `order_dbtier_other_${cls.appointmentId}`,
+        sessionsPurchased: 8,
+      });
+      const held = await holdSeat(cls);
+      await lapse(cls.session5);
+      const door = jest.requireMock(
+        "../../../lib/payments/operations/booking-refund",
+      ) as { refundBookingPayment: jest.Mock };
+      door.refundBookingPayment.mockImplementationOnce(
+        async (args: Parameters<typeof refundOnRows>[0]) => {
+          await captureSeat(cls, held);
+          return refundOnRows(args);
+        },
+      );
 
-    const seat = await prisma.appointmentParticipant.findFirstOrThrow({
-      where: { appointmentId: cls.appointmentId, userId: held.buyer.userId },
-      select: { status: true },
+      const first = await settleCancelledSessionForOne(cls.session5);
+      expect(first.stamped).toBe(0);
+      const second = await settleCancelledSessionForOne(cls.session5);
+      expect(second.stamped).toBe(1);
+
+      const seat = await prisma.appointmentParticipant.findFirstOrThrow({
+        where: { appointmentId: cls.appointmentId, userId: held.buyer.userId },
+        select: { status: true },
+      });
+      expect(seat.status).toBe("CONFIRMED");
+      expect(await refundedPaise(held.order.id)).toBe(UNIT);
+      expect(await refundedPaise(other.paymentId)).toBe(UNIT);
     });
-    expect(seat.status).toBe("CONFIRMED");
-    expect(await refundedPaise(held.order.id)).toBe(UNIT);
-    expect(await refundedPaise(other.paymentId)).toBe(UNIT);
-  });
-},
+  },
 );

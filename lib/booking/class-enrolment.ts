@@ -207,7 +207,9 @@ export function classPriceChangedMessage(
       .filter((at) => at <= now.getTime()),
   );
   const settled = latest(
-    sessions.flatMap((s) => (s.seatsSettledAt ? [s.seatsSettledAt.getTime()] : [])),
+    sessions.flatMap((s) =>
+      s.seatsSettledAt ? [s.seatsSettledAt.getTime()] : [],
+    ),
   );
   return settled > started
     ? CLASS_QUOTE_SESSIONS_CHANGED_MESSAGE

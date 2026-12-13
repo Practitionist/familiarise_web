@@ -968,10 +968,7 @@ async function missedUnmadeSessions(
       !o.seatsSettledAt &&
       sessionsSold.includes(o.ordinal) &&
       !rows.some(
-        (m) =>
-          m.id !== o.id &&
-          m.ordinal === o.ordinal &&
-          isLiveSession(m),
+        (m) => m.id !== o.id && m.ordinal === o.ordinal && isLiveSession(m),
       ),
   ).length;
 }

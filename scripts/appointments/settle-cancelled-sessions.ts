@@ -371,7 +371,10 @@ const paidSeatPaymentWhere = (session: CancelledSession) =>
     // Paid in money, or a list price paid in referral credit.
     OR: [
       { amountPaise: { gt: 0 } },
-      { paymentIntent: { startsWith: "free_" }, originalAmountPaise: { gt: 0 } },
+      {
+        paymentIntent: { startsWith: "free_" },
+        originalAmountPaise: { gt: 0 },
+      },
     ],
   }) satisfies Prisma.PaymentWhereInput;
 

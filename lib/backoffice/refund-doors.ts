@@ -188,7 +188,9 @@ async function assertSessionOnPayment(paymentId: string, occurrenceId: string) {
   }
   // A class seat owns the session numbers it was sold, make-ups included.
   if (occurrence.appointment.classId) {
-    if (seat.sessionsSold.length === 0) await reportSeatSessionsUnknown(seat.id);
+    if (seat.sessionsSold.length === 0) {
+      await reportSeatSessionsUnknown(seat.id);
+    }
     if (!storedSessionsSold(seat).includes(occurrence.ordinal)) {
       throw new OpsRefusal(
         "SESSION_NOT_SOLD",

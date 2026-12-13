@@ -164,7 +164,10 @@ it("labels the sessions a seat was sold: a run by its range, any other set by co
 describe("why checkout refuses a changed class price", () => {
   // Session 1 held two days ago; session 2, a day ago, was cancelled by the host; sessions 3 and 4 ahead.
   const now = new Date(t0);
-  const rows = (settledMinutesAgo: number | null, startedMinutesAgo = 24 * 60) => [
+  const rows = (
+    settledMinutesAgo: number | null,
+    startedMinutesAgo = 24 * 60,
+  ) => [
     { startsAt: new Date(t0 - 48 * HOUR), seatsSettledAt: null },
     {
       startsAt: new Date(t0 - startedMinutesAgo * 60_000),
