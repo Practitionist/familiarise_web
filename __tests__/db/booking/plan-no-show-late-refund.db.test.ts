@@ -9,8 +9,9 @@
  * strike. A refund naming the session still in flight holds the debt until it
  * settles: failed, the ₹1,500 is paid once; succeeded, nothing more. One that
  * paid part of the share leaves the rest owed across a failed drive and its
- * retry. A plan paid wholly in referral credit goes to an operator's credit
- * return.
+ * retry, and a hand refund by name that settled part of the marker is never
+ * taken off it twice. A plan paid wholly in referral credit goes to an
+ * operator's credit return.
  */
 jest.mock("../../../lib/novu", () =>
   jest.requireActual("../../fixtures/noop-module").noopModule(),
@@ -50,6 +51,7 @@ import {
   driveRefundOwed,
   markerFromRow,
   REFUND_OWED_SELECT,
+  settleOwedByHand,
 } from "../../../lib/payments/operations/refund-owed";
 import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
 import { refundDoor } from "./harness-edges";
@@ -582,6 +584,90 @@ describe("a refund by name that paid part of the session's share", () => {
       `${named}=50000:SUCCEEDED`,
       `${key}=100000:SUCCEEDED`,
     ]);
+  });
+});
+
+describe("a hand refund naming the session settles part of the late ruling's refund", () => {
+  /** An operator's refund under the session's `occ:` key that settles the owed refund by hand, as the admin refund door does. */
+  async function handRefundByName(
+    plan: LivePlan,
+    missed: string,
+    paise: number,
+  ) {
+    await prisma.$transaction(async (tx) => {
+      const settledOwed = await settleOwedByHand(tx, plan.paymentId, {
+        kind: "amount",
+        handPaise: paise,
+        refundableBeforePaise: 600_000,
+      });
+      await tx.refund.create({
+        data: {
+          paymentId: plan.paymentId,
+          amountPaise: BigInt(paise),
+          status: "SUCCEEDED",
+          refundId: `rfnd_hand_${randomUUID()}`,
+          dedupeKey: `occ:${missed}:pay:${plan.paymentId}`,
+          paymentGateway: "RAZORPAY",
+          metadata: settledOwed ? { settledOwed } : {},
+        },
+      });
+    });
+  }
+
+  const failOnce = () =>
+    refundDoor.refundBookingPayment.mockImplementationOnce(async () => {
+      throw new RefundGatewayError(
+        "gateway unavailable",
+        "GATEWAY_ERROR",
+        "rf_dbtier",
+      );
+    });
+
+  const returnedPaise = async (plan: LivePlan) =>
+    (
+      await prisma.refund.findMany({
+        where: { paymentId: plan.paymentId, status: "SUCCEEDED" },
+        select: { amountPaise: true },
+      })
+    ).reduce((sum, r) => sum + Number(r.amountPaise), 0);
+
+  it("returns ₹1,500 in total: the hand ₹500 is taken off the marker once, not again on the retry", async () => {
+    const { plan, missed, key } = await seedClosedPlan("CANCELLED");
+    failOnce();
+    await ruleAbsent(missed);
+    await handRefundByName(plan, missed, 50_000);
+
+    await redrive(plan);
+    await redrive(plan);
+
+    expect(await refundRowsOf(plan)).toEqual([
+      `occ:${missed}:pay:${plan.paymentId}=50000:SUCCEEDED`,
+      `${key}=100000:SUCCEEDED`,
+    ]);
+    expect(await returnedPaise(plan)).toBe(150_000);
+  });
+
+  it("returns ₹1,500 in total with an incident refund by name before the ruling and a hand refund by name after it", async () => {
+    const { plan, missed, key } = await seedClosedPlan("CANCELLED");
+    const incident = `incident:${randomUUID()}:${missed}:${plan.learner.userId}`;
+    await refundOnRows({
+      paymentId: plan.paymentId,
+      amountPaise: 30_000,
+      dedupeKey: incident,
+    });
+    failOnce();
+    await ruleAbsent(missed);
+    await handRefundByName(plan, missed, 50_000);
+
+    await redrive(plan);
+    await redrive(plan);
+
+    expect(await refundRowsOf(plan)).toEqual([
+      `${incident}=30000:SUCCEEDED`,
+      `occ:${missed}:pay:${plan.paymentId}=50000:SUCCEEDED`,
+      `${key}=70000:SUCCEEDED`,
+    ]);
+    expect(await returnedPaise(plan)).toBe(150_000);
   });
 });
 

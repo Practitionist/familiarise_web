@@ -39,7 +39,10 @@ import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { isSessionRefundKey } from "@/lib/booking/class-series";
 import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
-import type { HandSettledOwed } from "@/schemas/refund-metadata";
+import {
+  refundMetadataSchema,
+  type HandSettledOwed,
+} from "@/schemas/refund-metadata";
 import {
   CLEARED_MARKER,
   bumpOwedAttempt,
@@ -1106,11 +1109,36 @@ function sessionShareOf(marker: RefundOwedMarker): string | null {
   return /^expert-absent:([^:]+):pay:/.exec(marker.key)?.[1] ?? null;
 }
 
+/** The hand-settlement facts a refund row records against the owed marker it settled. */
+const HAND_SETTLEMENT = refundMetadataSchema.pick({
+  settledOwed: true,
+  settledOwedRestoredKey: true,
+  settledOwedRestoredPaise: true,
+  settledOwedResettled: true,
+});
+
 /**
- * A plan session's late expert-absent marker keeps the session's whole share on every drive: it
- * waits while another refund naming the session is in flight, then answers what the session still
- * lacks (a refund by name can pay part of it), or clears the marker when one paid it all. Null for
- * any other marker. The stored amount is never netted, so a failed drive's retry nets once again.
+ * What a refund already took off this marker's stored amount by hand settlement: its own
+ * `settledOwed`, or its give-back taken again under the key it was restored to. Pure.
+ */
+export function takenOffMarkerPaise(
+  metadata: unknown,
+  markerKey: string,
+): number {
+  const meta = HAND_SETTLEMENT.safeParse(metadata ?? {});
+  if (!meta.success) return 0;
+  const { settledOwed, settledOwedResettled, settledOwedRestoredKey } =
+    meta.data;
+  if (settledOwed?.key === markerKey) return settledOwed.settledPaise;
+  return settledOwedResettled && settledOwedRestoredKey === markerKey
+    ? (meta.data.settledOwedRestoredPaise ?? 0)
+    : 0;
+}
+
+/**
+ * A plan session's late expert-absent marker: it waits while another refund naming the session
+ * is in flight, then answers what the session still lacks, or clears the marker when nothing is.
+ * Null for any other marker.
  */
 async function sessionShareDue(
   marker: RefundOwedMarker,
@@ -1124,7 +1152,12 @@ async function sessionShareDue(
         dedupeKey: { not: marker.key },
         status: { in: [RefundStatus.PENDING, RefundStatus.SUCCEEDED] },
       },
-      select: { dedupeKey: true, status: true, amountPaise: true },
+      select: {
+        dedupeKey: true,
+        status: true,
+        amountPaise: true,
+        metadata: true,
+      },
     })
   ).filter(
     (r) => !!r.dedupeKey && refundNamesSession(r.dedupeKey, occurrenceId),
@@ -1143,9 +1176,18 @@ async function sessionShareDue(
     });
     return { kind: "blocked", by: "session-refund-pending" };
   }
+  // The stored amount is what is still owed after hand settlements; a refund by name is netted only for what it did not take off it.
   const due =
     marker.amountPaise -
-    named.reduce((sum, r) => sum + Number(r.amountPaise), 0);
+    named.reduce(
+      (sum, r) =>
+        sum +
+        Math.max(
+          0,
+          Number(r.amountPaise) - takenOffMarkerPaise(r.metadata, marker.key),
+        ),
+      0,
+    );
   if (due > 0) return due;
   const cleared = await prisma.payment.updateMany({
     where: held,
