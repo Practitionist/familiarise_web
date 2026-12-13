@@ -2,8 +2,9 @@
  * A plan session parked UNVERIFIED does not date its tranche, on real
  * Postgres. The outcome sweep parks a past session with no room (OFFLINE) and
  * the completion pass leaves its week undated, so the release run cannot pay
- * it. Ruled held, the week is dated from the ruling, a full hold after it, and
- * releases once that passes; ruled expert absent, it stays undated.
+ * it. Ruled held, the week is dated a full hold from the session's end, not
+ * from the ruling, and releases once that passes; ruled expert absent, it
+ * stays undated.
  */
 import type { OccurrenceOutcome } from "@prisma/client";
 import prisma from "../../../lib/prisma";
@@ -14,6 +15,7 @@ import {
 import { settleSubscriptionCycleWithNotice } from "../../../lib/booking/subscription-cycle";
 import { setSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
+import { PAYOUT_CONSTANTS } from "../../../lib/payments/payouts/constants";
 import {
   HOUR_MS,
   seedConsultee,
@@ -53,7 +55,7 @@ async function seedPlanWithRoomlessSession() {
         expertProfileId: host.expertProfileId,
         completionStatus: "SCHEDULED",
       },
-      select: { id: true },
+      select: { id: true, endsAt: true },
     });
   const past = await session(1, new Date(Date.now() - 3 * DAY_MS));
   await session(2, new Date(Date.now() + 4 * DAY_MS));
@@ -71,7 +73,12 @@ async function seedPlanWithRoomlessSession() {
       },
     });
   }
-  return { appointmentId, paymentId: payment.id, sessionId: past.id };
+  return {
+    appointmentId,
+    paymentId: payment.id,
+    sessionId: past.id,
+    sessionEndsAt: past.endsAt,
+  };
 }
 
 const firstTranche = (paymentId: string) =>
@@ -82,7 +89,7 @@ const firstTranche = (paymentId: string) =>
 
 it.each<[string, OccurrenceOutcome, { dated: boolean; status: string }]>([
   [
-    "ruled held, it is dated from the ruling and releases",
+    "ruled held, it is dated from the session's end and releases",
     "HELD",
     { dated: true, status: "READY" },
   ],
@@ -123,10 +130,12 @@ it.each<[string, OccurrenceOutcome, { dated: boolean; status: string }]>([
       }),
     );
     const ruled = await firstTranche(plan.paymentId);
-    // A full plan hold from the ruling, not from the session three days earlier.
-    const datedFromRuling =
-      ruled.holdUntilAt !== null &&
-      ruled.holdUntilAt.getTime() >= ruledAt.getTime() + 7 * DAY_MS;
+    // The plan hold and a new expert's extra days, from the session's end three days before the ruling.
+    const datedFromSessionEnd =
+      ruled.holdUntilAt?.getTime() ===
+      plan.sessionEndsAt.getTime() +
+        (PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP * HOUR_MS +
+          PAYOUT_CONSTANTS.NEW_EXPERT_EXTRA_HOLD_DAYS * DAY_MS);
     // Let any date pass, so only an undated week can stay pending.
     await prisma.expertEarnings.updateMany({
       where: { id: ruled.id, holdUntilAt: { not: null } },
@@ -135,6 +144,8 @@ it.each<[string, OccurrenceOutcome, { dated: boolean; status: string }]>([
     await releaseEarningsFromHold();
 
     const settled = await firstTranche(plan.paymentId);
-    expect({ dated: datedFromRuling, status: settled.status }).toEqual(after);
+    expect({ dated: datedFromSessionEnd, status: settled.status }).toEqual(
+      after,
+    );
   },
 );

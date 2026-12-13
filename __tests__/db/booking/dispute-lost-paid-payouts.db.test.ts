@@ -27,6 +27,7 @@ import {
 } from "../../../app/api/webhooks/utils";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
+import { refundEarnings } from "../../../lib/payments/payouts/earnings-service";
 import {
   balancePaise,
   clawback,
@@ -440,3 +441,17 @@ it.each<[string, MoneyBack]>([
     expect(await tdsReversedPaise(plan.payoutIds[0])).toBe(7_500);
   },
 );
+
+it("the dev mock's forced ₹4,500 refund gives back the newest paid week's own ₹75 of tax", async () => {
+  const plan = await seedPlan(600_000, HALF_PAID_WEEKS, 500);
+  await prisma.$transaction((tx) =>
+    refundEarnings(plan.paymentId, {
+      forceRefund: true,
+      refundAmount: 450_000,
+      paymentAmount: 600_000,
+      tx,
+    }),
+  );
+
+  expect(await tdsReversedPaise(plan.payoutIds[0])).toBe(7_500);
+});

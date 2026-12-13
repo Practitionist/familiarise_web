@@ -345,7 +345,7 @@ async function moveStatus(
       now,
     });
   }
-  // A plan session ruled delivered dates the weeks it matures, a full hold from now.
+  // A plan session ruled delivered dates the weeks it matures, from the session's end.
   if (to === "COMPLETED" && occ.appointment.mentorship) {
     await stampRuledTranches(tx, { appointmentId: occ.appointmentId, now });
   }

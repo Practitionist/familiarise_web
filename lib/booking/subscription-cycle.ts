@@ -129,9 +129,10 @@ const PLAN_DELIVERY_SELECT = {
 } satisfies Prisma.AppointmentSelect;
 
 /**
- * Every tranche up to the highest matured one that is still unstamped starts
- * its hold now, anchored on the last verified end; the organisation rows once
- * the last tranche has matured.
+ * Every tranche up to the highest matured one that is still unstamped is
+ * dated a full hold from the plan's last verified session end, however late
+ * that session was verified; the organisation rows once the last tranche has
+ * matured.
  */
 async function stampMaturedTranches(
   tx: Pick<Tx, "expertEarnings"> & {
@@ -157,7 +158,7 @@ async function stampMaturedTranches(
       null,
     );
   const holdUntilAt = computeHoldUntil({
-    capturedAt: now,
+    capturedAt: lastVerifiedEnd ?? now,
     lastOccurrenceEndsAt: lastVerifiedEnd,
     holdHours: holdHoursFor("MENTORSHIP"),
   });
@@ -184,8 +185,8 @@ async function stampMaturedTranches(
 }
 
 /**
- * A plan session a person just ruled delivered dates the tranches it matures,
- * a full hold from the ruling, in the ruling's transaction.
+ * A plan session a person just ruled delivered dates the tranches it matures
+ * in the ruling's transaction, as a verified completion would have.
  */
 export async function stampRuledTranches(
   tx: Pick<
