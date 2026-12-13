@@ -6,10 +6,14 @@
  * carries the whole share; its drive waits while another refund naming the
  * session is in flight and pays only what is still missing
  * (`driveRefundOwed`). The refund cascade takes it off the plan's earnings like
- * any other refund.
+ * any other refund. A plan paid wholly in referral credit is returned whole or
+ * not at all, so one session of several goes to an operator.
  */
 import type { Tx } from "@/lib/prisma";
+import { recordSystemEvent } from "@/lib/enterprise/system-events";
+import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { owedBalancePaise } from "@/lib/payments/refundable-balance";
+import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import {
   stampOwedOrHeld,
   type RefundOwedMarker,
@@ -21,7 +25,7 @@ import {
 import { refundNamesSession } from "./plan-no-show-rules";
 
 export interface LateNoShowRefund {
-  /** Something is still owed for the session: by these markers, or another door's held marker. */
+  /** Something is still owed for the session: by these markers, another door's held marker, or an operator's credit return. */
   owes: boolean;
   /** Markers this commit stamped, for the caller to drive after it. */
   markers: RefundOwedMarker[];
@@ -71,6 +75,44 @@ export function lateNoShowRefundPaise(
   );
 }
 
+const PARTIAL_CREDIT_PREFIX = "partial-credit:";
+
+/** Queues one session of a credit-paid plan for an operator's credit return, once per session. */
+async function queuePartialCreditReturn(
+  tx: Tx,
+  args: {
+    paymentId: string;
+    appointmentId: string;
+    occurrenceId: string;
+    sessionsTotal: number;
+  },
+): Promise<void> {
+  const correlationId = `${PARTIAL_CREDIT_PREFIX}${args.paymentId}`;
+  const queued = await tx.systemEvent.findFirst({
+    where: {
+      correlationId,
+      context: { path: ["occurrenceId"], equals: args.occurrenceId },
+    },
+    select: { id: true },
+  });
+  if (queued) return;
+  await recordSystemEvent({
+    db: tx,
+    strict: true,
+    category: "BOOKING",
+    severity: "WARN",
+    message: `Credit seat ${args.paymentId} needs a partial credit return`,
+    context: {
+      paymentId: args.paymentId,
+      appointmentId: args.appointmentId,
+      occurrenceId: args.occurrenceId,
+      sessionsTotal: args.sessionsTotal,
+      sessionsUnused: 1,
+    },
+    correlationId,
+  });
+}
+
 /** Stamps what each payment owes for the session on the ruling's transaction; another door's marker holds the payment for a hand top-up instead. */
 export async function oweLateNoShowRefundTx(
   tx: Tx,
@@ -85,6 +127,7 @@ export async function oweLateNoShowRefundTx(
     select: {
       id: true,
       amountPaise: true,
+      paymentIntent: true,
       refundOwedKey: true,
       refunds: {
         select: { amountPaise: true, status: true, dedupeKey: true },
@@ -104,17 +147,35 @@ export async function oweLateNoShowRefundTx(
     ) {
       continue;
     }
-    const due = lateNoShowRefundPaise(
-      payment,
-      args.occurrenceId,
-      args.sessionsTotal,
-    );
-    if (due <= 0) continue;
-    owed.owes = true;
-    // The whole share: the drive nets a refund by name.
+    const credit =
+      payment.amountPaise === 0 && isFreeCreditIntent(payment.paymentIntent);
+    if (credit) {
+      if ((await creditStillUsedPaise(tx, payment.id)) <= 0) continue;
+      owed.owes = true;
+      if (args.sessionsTotal > 1) {
+        await queuePartialCreditReturn(tx, {
+          paymentId: payment.id,
+          appointmentId: args.appointmentId,
+          occurrenceId: args.occurrenceId,
+          sessionsTotal: args.sessionsTotal,
+        });
+        continue;
+      }
+    } else {
+      const due = lateNoShowRefundPaise(
+        payment,
+        args.occurrenceId,
+        args.sessionsTotal,
+      );
+      if (due <= 0) continue;
+      owed.owes = true;
+    }
+    // The whole share (for credit, the whole return): the drive nets a refund by name.
     const marker: RefundOwedMarker = {
       paymentId: payment.id,
-      amountPaise: Math.floor(payment.amountPaise / args.sessionsTotal),
+      amountPaise: credit
+        ? null
+        : Math.floor(payment.amountPaise / args.sessionsTotal),
       key,
       reason: EXPERT_ABSENT_REFUND_REASON,
     };

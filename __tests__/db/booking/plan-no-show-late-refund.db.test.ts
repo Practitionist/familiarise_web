@@ -6,7 +6,8 @@
  * from a payout already paid. The strike and both notices land; a second ruling
  * and the settlement sweep move nothing more. A refund naming the session
  * still in flight holds the debt until it settles: failed, the ₹1,500 is paid
- * once; succeeded, nothing more.
+ * once; succeeded, nothing more. A plan paid wholly in referral credit goes to
+ * an operator's credit return.
  */
 jest.mock("../../../lib/novu", () =>
   jest.requireActual("../../fixtures/noop-module").noopModule(),
@@ -46,6 +47,7 @@ import {
 } from "../../../lib/payments/operations/refund-owed";
 import { refundDoor } from "./harness-edges";
 import { refundOnRows } from "./harness-refunds";
+import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
 import { HOUR_MS, seedConsultee } from "./harness";
 import {
   planAfter,
@@ -471,5 +473,55 @@ describe("a refund naming the session still in flight when the late ruling lands
         select: { refundOwedKey: true },
       }),
     ).toEqual({ refundOwedKey: null });
+  });
+});
+
+describe("a late ruling on a plan paid wholly in referral credit", () => {
+  it("queues the session's credit for an operator's return instead of returning nothing", async () => {
+    const { plan, missed } = await seedClosedPlan("CANCELLED");
+    // A legacy credit-only payment: no cash, ₹6,000 of referral credit spent.
+    await prisma.$transaction(async (tx) => {
+      await tx.paymentLeg.deleteMany({ where: { paymentId: plan.paymentId } });
+      await tx.payment.update({
+        where: { id: plan.paymentId },
+        data: {
+          amountPaise: BigInt(0),
+          originalAmountPaise: BigInt(0),
+          paymentIntent: `free_dbtier_${randomUUID()}`,
+        },
+      });
+    });
+    const credit = await prisma.referralCredit.create({
+      data: {
+        userId: plan.learner.userId,
+        amountPaise: BigInt(600_000),
+        usedAmountPaise: BigInt(600_000),
+        remainingAmountPaise: BigInt(0),
+        source: "REFEREE_BONUS",
+        state: "VESTED",
+        vestedAt: new Date(),
+        usedAt: new Date(),
+        expiresAt: new Date(Date.now() + 90 * 24 * HOUR_MS),
+        idempotencyKey: `dbtier-credit:${randomUUID()}`,
+      },
+    });
+    await prisma.referralCreditUsage.create({
+      data: {
+        creditId: credit.id,
+        paymentId: plan.paymentId,
+        amountPaise: BigInt(600_000),
+        originalAmountPaise: BigInt(600_000),
+      },
+    });
+
+    await ruleAbsent(missed);
+    await ruleAbsent(missed);
+
+    expect(await refundsOf(plan)).toEqual([]);
+    const queued = (await readRefundNeedsHuman()).filter(
+      (item) => item.paymentId === plan.paymentId && item.kind === "credit",
+    );
+    expect(queued).toHaveLength(1);
+    expect(await learnerBell(plan)).toMatch(LATE_REFUND_LINE);
   });
 });
