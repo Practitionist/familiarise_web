@@ -56,8 +56,12 @@ const incidentOver = (startsAt: Date, userId: string) =>
     userId,
   );
 
-/** Walks an incident over the session that started at `startsAt`, collecting the sessions it could not decide. */
-async function walkRecordingFailures(startsAt: Date, userId: string) {
+/** Declares an incident over the session that started at `startsAt`; each walk answers whether it finished and why it could not decide `occurrenceId`. */
+async function incidentRecordingFailures(
+  startsAt: Date,
+  userId: string,
+  occurrenceId: string,
+) {
   const incident = await prisma.platformIncident.create({
     data: {
       startsAt: new Date(startsAt.getTime() + 60_000),
@@ -66,21 +70,26 @@ async function walkRecordingFailures(startsAt: Date, userId: string) {
       declaredByUserId: userId,
     },
   });
-  const failures: unknown[] = [];
-  const complete = await enumerateIncident(
-    incident,
-    {
-      limit: 10,
-      pastDeadline: () => false,
-      now: new Date(Date.now() + 2 * HOUR_MS),
-    },
-    {
-      voided: 0,
-      remediesCreated: 0,
-      failed: (_id, error) => failures.push(error),
-    },
-  );
-  return { complete, failures };
+  return async () => {
+    const failures: unknown[] = [];
+    const complete = await enumerateIncident(
+      incident,
+      {
+        limit: 10,
+        pastDeadline: () => false,
+        now: new Date(Date.now() + 2 * HOUR_MS),
+      },
+      {
+        voided: 0,
+        remediesCreated: 0,
+        // Another suite's session can share the window; only this one's are kept.
+        failed: (id, error) => {
+          if (id === occurrenceId) failures.push(error);
+        },
+      },
+    );
+    return { complete, failures };
+  };
 }
 
 describe("the operator's refund of one session", () => {
@@ -148,10 +157,13 @@ describe("an incident over session 2's make-up after the class was cancelled", (
       where: { id: cls.classId },
       data: { status: "CANCELLED" },
     });
-    const { complete, failures } = await walkRecordingFailures(
-      makeUp.startsAt,
-      cls.host.userId,
-    );
+    const { complete, failures } = await (
+      await incidentRecordingFailures(
+        makeUp.startsAt,
+        cls.host.userId,
+        makeUp.id,
+      )
+    )();
 
     expect(complete).toBe(false);
     expect(failures).toEqual([
@@ -236,11 +248,13 @@ describe("an incident on a live class", () => {
     const cy = await paidSeat(cls, 8 * UNIT, [], 20);
     const makeUp = await makeUpHeld(cls);
 
+    const walk = await incidentRecordingFailures(
+      makeUp.startsAt,
+      cls.host.userId,
+      makeUp.id,
+    );
     for (let run = 0; run < 2; run += 1) {
-      const { complete, failures } = await walkRecordingFailures(
-        makeUp.startsAt,
-        cls.host.userId,
-      );
+      const { complete, failures } = await walk();
       expect(complete).toBe(false);
       expect(failures).toEqual([
         expect.objectContaining({ code: "SEAT_SESSIONS_UNKNOWN" }),
