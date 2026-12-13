@@ -250,6 +250,18 @@ it("keeps an earning paid long ago while its refund is recent", async () => {
     });
   }
 
+  // The refunds reached the earnings lately, after the payout.
+  await prisma.refund.create({
+    data: {
+      amountPaise: BigInt(100_000),
+      status: "SUCCEEDED",
+      refundId: `rfnd_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      paymentId,
+      cascadedAt: refundedLately,
+    },
+  });
+
   await readEarningsSchedule(host.expertProfileId, now); // warm the connection
   let rows: Awaited<ReturnType<typeof readEarningsSchedule>> = [];
   const statements = await statementsOf(async () => {
@@ -259,9 +271,15 @@ it("keeps an earning paid long ago while its refund is recent", async () => {
   expect(
     rows
       .sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
-      .map((r) => [r.ordinal, r.status, r.wasPaid, r.refundedPaise]),
+      .map((r) => [
+        r.ordinal,
+        r.status,
+        r.wasPaid,
+        r.refundedPaise,
+        r.refundTiming,
+      ]),
   ).toEqual([
-    [1, "REFUNDED", true, 80_000],
-    [2, "PAID", true, 20_000],
+    [1, "REFUNDED", true, 80_000, "after"],
+    [2, "PAID", true, 20_000, "after"],
   ]);
 });

@@ -34,6 +34,7 @@ const row = (over: Partial<EarningsScheduleRow>): EarningsScheduleRow => ({
   payoutStatus: null,
   payoutSubmitted: false,
   disputeHold: false,
+  refundTiming: null,
   sharePaise: PART,
   refundedPaise: 0,
   paidAt: null,
@@ -125,38 +126,50 @@ describe("deriveEarningsSchedule", () => {
     ]);
   });
 
-  it("a reversal line shows the amount reversed; a part refund of a paid earning shows what was paid", () => {
+  it("a reversal line shows the amount reversed; a paid earning reversed in part shows the payout and the reversal", () => {
     const now = "2027-01-13T14:20:00Z";
-    const lines = derive(
-      [
-        // ₹2,400 paid, then reversed in full.
+    const paid = {
+      status: "PAID" as const,
+      wasPaid: true,
+      paidAt: "2027-01-12T06:00:00.000Z",
+    };
+    const linesOf = (rows: EarningsScheduleRow[]) =>
+      derive(rows, now)
+        .groups.flatMap((g) => g.lines)
+        .map((l) => [l.label, l.amountPaise, l.line]);
+    // ₹2,400 paid, then reversed in full; ₹2,400 refunded in full before any payout.
+    expect(
+      linesOf([
         row({
           appointmentId: "a1",
           status: "REFUNDED",
           wasPaid: true,
           refundedPaise: PART,
         }),
-        // ₹2,400 refunded in full before any payout.
         row({ appointmentId: "a2", status: "REFUNDED", refundedPaise: PART }),
-        // ₹2,400 paid, ₹900 of it reversed.
-        row({
-          appointmentId: "a3",
-          status: "PAID",
-          wasPaid: true,
-          refundedPaise: 90_000,
-          paidAt: "2027-01-12T06:00:00.000Z",
-        }),
-      ],
-      now,
-    ).groups.flatMap((g) => g.lines);
-    expect(lines.map((l) => [l.label, l.amountPaise, l.line])).toEqual(
+      ]),
+    ).toEqual(
       expect.arrayContaining([
         ["Taken back", PART, "Taken back after a refund."],
         ["Refunded", PART, "Refunded to the learner."],
-        ["Paid", 150_000, "Paid on Tue 12 Jan."],
       ]),
     );
-    expect(lines).toHaveLength(3);
+    // ₹2,400 paid on Tue 12 Jan, then ₹900 refunded on Wed 13 Jan.
+    expect(
+      linesOf([row({ ...paid, refundedPaise: 90_000, refundTiming: "after" })]),
+    ).toEqual([
+      ["Paid", PART, "Paid on Tue 12 Jan."],
+      ["Taken back", 90_000, "Taken back after a refund."],
+    ]);
+    // ₹900 refunded before the payout, so ₹1,500 was paid.
+    expect(
+      linesOf([
+        row({ ...paid, refundedPaise: 90_000, refundTiming: "before" }),
+      ]),
+    ).toEqual([
+      ["Paid", 150_000, "Paid on Tue 12 Jan."],
+      ["Refunded", 90_000, "Refunded to the learner."],
+    ]);
   });
 
   it("names a Tuesday for money in hold only when that batch would see ₹250", () => {

@@ -46,6 +46,11 @@ export interface EarningsScheduleRow {
   /** The payout carries the gateway's reference, so the bank has been asked to pay it. */
   payoutSubmitted: boolean;
   disputeHold: boolean;
+  /**
+   * For a paid earning with refunds: whether every refund of its payment reached
+   * the earnings after it was paid, every one before, or some of each (or unknown).
+   */
+  refundTiming: "before" | "after" | "mixed" | null;
   sharePaise: number;
   refundedPaise: number;
   paidAt: Date | string | null;
@@ -279,6 +284,18 @@ function wordsFor(
 
 const GROUP_TITLE_FALLBACK = "Booking";
 
+/** Adds a line to its group, summing it into one that reads the same. */
+function addLine(group: ScheduleGroup, line: ScheduleLine): void {
+  const same = group.lines.find(
+    (l) =>
+      l.ordinal === line.ordinal &&
+      l.state === line.state &&
+      l.line === line.line,
+  );
+  if (same) same.amountPaise += line.amountPaise;
+  else group.lines.push(line);
+}
+
 /**
  * Groups the read by booking, one line per part and state (rows that read the
  * same line are summed), active bookings first by the soonest date, then
@@ -356,23 +373,20 @@ export function deriveEarningsSchedule(
     const state = scheduleStateOf(row);
     const partLabel = row.ordinal === null ? null : `Week ${row.ordinal + 1}`;
     const words = wordsFor(state, row, partLabel, wordOpts);
-    const amountPaise =
-      state === "CLAWED_BACK" || state === "REFUNDED"
-        ? row.refundedPaise
-        : net(row);
+    // A paid earning refunded in part: it was paid in full when every refund came after the payout.
+    const reversedAfterPayout =
+      state === "PAID" && row.refundedPaise > 0 && row.refundTiming === "after";
+    let amountPaise = net(row);
+    if (state === "CLAWED_BACK" || state === "REFUNDED") {
+      amountPaise = row.refundedPaise;
+    } else if (reversedAfterPayout) {
+      amountPaise = row.sharePaise;
+    }
     lastPaidMs.set(
       key,
       Math.max(lastPaidMs.get(key) ?? 0, toDate(row.paidAt)?.getTime() ?? 0),
     );
-    const same = group.lines.find(
-      (l) =>
-        l.ordinal === row.ordinal && l.state === state && l.line === words.line,
-    );
-    if (same) {
-      same.amountPaise += amountPaise;
-      continue;
-    }
-    group.lines.push({
+    addLine(group, {
       ordinal: row.ordinal,
       partLabel,
       state,
@@ -380,6 +394,17 @@ export function deriveEarningsSchedule(
       amountPaise,
       availableOn: state === "IN_HOLD" ? toDate(row.holdUntilAt) : null,
     });
+    if (state === "PAID" && row.refundedPaise > 0) {
+      const reversal = reversedAfterPayout ? "CLAWED_BACK" : "REFUNDED";
+      addLine(group, {
+        ordinal: row.ordinal,
+        partLabel,
+        state: reversal,
+        ...wordsFor(reversal, row, partLabel, wordOpts),
+        amountPaise: row.refundedPaise,
+        availableOn: null,
+      });
+    }
   }
 
   const soonest = (g: ScheduleGroup) =>

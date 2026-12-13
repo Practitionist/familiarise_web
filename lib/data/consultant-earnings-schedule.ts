@@ -25,6 +25,7 @@ const rawRowSchema = z.object({
   payoutStatus: z.nativeEnum(PayoutStatus).nullable(),
   payoutSubmitted: z.boolean(),
   disputeHold: z.boolean(),
+  refundTiming: z.enum(["before", "after", "mixed"]).nullable(),
   sharePaise: z.bigint(),
   refundedPaise: z.bigint(),
   paidAt: z.date().nullable(),
@@ -61,6 +62,10 @@ export async function readEarningsSchedule(
       po."status"::text                                      AS "payoutStatus",
       (po."providerPayoutId" IS NOT NULL)                    AS "payoutSubmitted",
       (dh."held" IS NOT NULL)                                AS "disputeHold",
+      CASE WHEN e."refundedSharePaise" = 0 OR e."paidAt" IS NULL THEN NULL
+           WHEN rf."first" > e."paidAt" THEN 'after'
+           WHEN rf."last" < e."paidAt" THEN 'before'
+           ELSE 'mixed' END                                  AS "refundTiming",
       SUM(e."expertSharePaise")::bigint                      AS "sharePaise",
       SUM(e."refundedSharePaise")::bigint                    AS "refundedPaise",
       MAX(e."paidAt")                                        AS "paidAt"
@@ -95,6 +100,13 @@ export async function readEarningsSchedule(
         AND h."reason" = 'DISPUTE'
       LIMIT 1
     ) dh ON TRUE
+    -- When the payment's refunds reached its earnings, against when this earning was paid.
+    LEFT JOIN LATERAL (
+      SELECT MIN(r."cascadedAt") AS "first", MAX(r."cascadedAt") AS "last"
+      FROM "Refund" r
+      WHERE r."paymentId" = pay."id"
+        AND r."cascadedAt" IS NOT NULL
+    ) rf ON TRUE
     WHERE e."expertProfileId" = ${expertProfileId}::uuid
       AND (e."status" NOT IN ('PAID', 'REFUNDED')
            -- A refund leaves paidAt as it was, so a refunded row counts from its last write.
@@ -102,7 +114,7 @@ export async function readEarningsSchedule(
                    THEN e."updatedAt"
                    ELSE COALESCE(e."paidAt", e."updatedAt") END
               >= ${now}::timestamptz - make_interval(days => ${SCHEDULE_SETTLED_DAYS}::int))
-    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12`;
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13`;
   return raw.map((value) => {
     const row = rawRowSchema.parse(value);
     return {
