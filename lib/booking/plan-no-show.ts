@@ -8,10 +8,7 @@
 import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
-import {
-  recordExpertStrike,
-  sessionHasNoShowStrike,
-} from "./expert-reliability";
+import { recordExpertStrike } from "./expert-reliability";
 import { readOverlappingOutages } from "./outage-windows";
 import { missedNoticeCopy } from "./plan-session-notice-copy";
 import {
@@ -40,6 +37,9 @@ export class PlanNoShowMovedError extends Error {
     this.name = "PlanNoShowMovedError";
   }
 }
+
+/** The once-only marker of one session's applied no-show; retention keeps it forever (`STATE_BEARING_EVENT_PREFIXES`). */
+export const PLAN_NO_SHOW_MARKER_PREFIX = "plan-no-show:";
 
 const PLAN_NO_SHOW_SELECT = {
   id: true,
@@ -78,7 +78,7 @@ const PLAN_NO_SHOW_SELECT = {
 /**
  * Applies the no-show's effects once its confirmation has been written in this
  * transaction. Null, and nothing written, for any session that is not a plan's
- * confirmed expert-absent void, or whose strike an earlier confirmation wrote.
+ * confirmed expert-absent void, or whose no-show an earlier confirmation applied.
  */
 export async function applyPlanNoShowTx(
   tx: Tx,
@@ -100,11 +100,12 @@ export async function applyPlanNoShowTx(
     return null;
   }
   const plan = sub.mentorshipPlan;
-  // Every effect commits with the strike, so a strike on this session means all of them were applied.
+  // Every effect commits with the marker, so a marker on this session means all of them were applied.
+  const marker = `${PLAN_NO_SHOW_MARKER_PREFIX}${occ.id}`;
   if (
-    await sessionHasNoShowStrike(tx, {
-      expertProfileId: plan.expertProfileId,
-      occurrenceId: occ.id,
+    await tx.systemEvent.findFirst({
+      where: { correlationId: marker },
+      select: { id: true },
     })
   ) {
     return null;
@@ -135,15 +136,25 @@ export async function applyPlanNoShowTx(
     occurrenceIds: [occ.id],
     organizationId: occ.appointment.organizationId,
   });
+  await tx.systemEvent.create({
+    data: {
+      organizationId: occ.appointment.organizationId,
+      category: "BOOKING",
+      severity: "INFO",
+      message: "Plan no-show applied",
+      context: { appointmentId: occ.appointmentId, occurrenceId: occ.id },
+      correlationId: marker,
+    },
+  });
   const learnerUserId = sub.requestedBy?.userId;
   const expertUserId = plan.expertProfile?.userId;
   const required = "NO_SHOW_CONFIRMED" as const;
   return stagePlanSessionNotices(tx, {
     appointmentId: occ.appointmentId,
     organizationId: occ.appointment.organizationId,
-    key: `plan-no-show:${occ.id}`,
+    key: marker,
     emailType: "PLAN_SESSION_MISSED",
-    // Both notices reach their recipient whatever their switches say: the strike makes a replay a no-op.
+    // Both notices reach their recipient whatever their switches say: the marker makes a replay a no-op.
     parties: [
       ...(learnerUserId
         ? [{ userId: learnerUserId, side: "learner" as const, required }]

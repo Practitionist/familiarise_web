@@ -68,7 +68,7 @@ function txFor(status: string, planEndsAt: Date, money: Money = clean) {
     },
     systemEvent: {
       findFirst: jest.fn(async () => null),
-      create: jest.fn(async () => ({})),
+      create: jest.fn(async (_arg: unknown) => ({})),
     },
     maintenanceWindow: { findMany: jest.fn(async () => []) },
     platformIncident: { findMany: jest.fn(async () => []) },
@@ -141,7 +141,13 @@ it.each([
           ]
         : [],
     );
-    expect(tx.systemEvent.create).toHaveBeenCalledTimes(1);
+    // The strike, and the session's once-only marker.
+    expect(
+      tx.systemEvent.create.mock.calls.map(
+        ([arg]) =>
+          (arg as { data: { correlationId: string } }).data.correlationId,
+      ),
+    ).toEqual(["expert-reliability:cp-1", "plan-no-show:occ-4"]);
     expect(stagePlanSessionNotices).toHaveBeenCalledTimes(1);
     // Both sides read the plan's actual new end, or no retake promised.
     const [[, staged]] = stagePlanSessionNotices.mock.calls as unknown as [
