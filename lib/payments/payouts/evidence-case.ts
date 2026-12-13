@@ -3,6 +3,8 @@
  * its prefilled text, shared by the Get-paid page and the route that opens the case.
  */
 
+import type { PayoutAccountNameCheck } from "@prisma/client";
+
 /** The account fields its masked label reads. */
 export interface LabelledAccount {
   accountType: string;
@@ -15,7 +17,8 @@ export interface LabelledAccount {
 export function maskedAccountLabel(account: LabelledAccount): string {
   if (account.accountType === "UPI" && account.upiId) {
     const [user, handle] = account.upiId.split("@");
-    return `${user.slice(0, 2)}••••${handle ? `@${handle}` : ""}`;
+    const handleSuffix = handle ? `@${handle}` : "";
+    return `${user.slice(0, 2)}••••${handleSuffix}`;
   }
   const ifscSuffix = account.ifscCode ? ` · ${account.ifscCode}` : "";
   return `•••• ${account.accountNumberLast4 ?? "????"}${ifscSuffix}`;
@@ -31,4 +34,7 @@ export function chequeCaseDefaults(accountId: string, accountLabel: string) {
 }
 
 /** The name checks under which a cheque or statement helps an administrator decide. */
-export const EVIDENCE_NAME_CHECKS = ["REFUSED", "NEEDS_REVIEW"] as const;
+export const EVIDENCE_NAME_CHECKS: readonly PayoutAccountNameCheck[] = [
+  "REFUSED",
+  "NEEDS_REVIEW",
+];

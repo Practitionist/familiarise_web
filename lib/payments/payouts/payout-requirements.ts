@@ -232,22 +232,12 @@ function requirement(
   };
 }
 
-/**
- * The account comes first because it is the only thing that stops a transfer
- * outright; a missing PAN only over-withholds (Section 194-O's no-PAN rate),
- * so it is due now only once there are earnings to withhold from.
- */
-export function payoutRequirements(
-  input: PayoutRequirementsInput,
-): PayoutRequirements {
-  const {
-    expertProfileId: consultantProfileId,
-    taxInfo,
-    defaultAccount,
-    earningsCount,
-    isIndianResident,
-  } = input;
-  const hasEarnings = earningsCount >= 1;
+/** The steps still missing, the account's first: due now or later is decided by the caller. */
+function missingRequirements(
+  taxInfo: PayoutRequirementsInput["taxInfo"],
+  defaultAccount: PayoutRequirementsInput["defaultAccount"],
+  isIndianResident: boolean,
+): RequirementCode[] {
   const missing: RequirementCode[] = [];
   const panComplete = Boolean(taxInfo?.panLast4 && taxInfo.panHolderName);
 
@@ -267,6 +257,30 @@ export function payoutRequirements(
   if (isIndianResident && !taxInfo?.taxEntityType) {
     missing.push("TAX_ENTITY_TYPE");
   }
+  return missing;
+}
+
+/**
+ * The account comes first because it is the only thing that stops a transfer
+ * outright; a missing PAN only over-withholds (Section 194-O's no-PAN rate),
+ * so it is due now only once there are earnings to withhold from.
+ */
+export function payoutRequirements(
+  input: PayoutRequirementsInput,
+): PayoutRequirements {
+  const {
+    expertProfileId: consultantProfileId,
+    taxInfo,
+    defaultAccount,
+    earningsCount,
+    isIndianResident,
+  } = input;
+  const hasEarnings = earningsCount >= 1;
+  const missing = missingRequirements(
+    taxInfo,
+    defaultAccount,
+    isIndianResident,
+  );
 
   const currentlyDue: Requirement[] = [];
   const eventuallyDue: Requirement[] = [];

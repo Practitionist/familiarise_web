@@ -59,7 +59,8 @@ export async function POST(_req: NextRequest, { params }: RouteParams) {
       );
     }
     if (
-      !EVIDENCE_NAME_CHECKS.some((nameCheck) => nameCheck === account.nameCheck)
+      account.nameCheck === null ||
+      !EVIDENCE_NAME_CHECKS.includes(account.nameCheck)
     ) {
       return NextResponse.json(
         {

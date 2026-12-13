@@ -198,7 +198,7 @@ export async function saveExpertPayoutAccount(
 }
 
 /** Writes the bank's answer for the accounts `where` names, scored under the expert's payout lock; never for an erased expert. */
-export async function recordAccountValidation(
+export function recordAccountValidation(
   expertProfileId: string,
   where: Prisma.PayoutAccountWhereInput,
   answer: ValidationAnswer,
@@ -223,7 +223,7 @@ export async function recordAccountValidation(
  * Starts a wait on `validationId` for the account `where` names, as it was read: no answer yet,
  * so only that validation's answer is written. Under the expert's payout lock; never for an erased expert.
  */
-export async function awaitAccountValidation(
+export function awaitAccountValidation(
   expertProfileId: string,
   where: Prisma.PayoutAccountWhereInput,
   validationId: string,

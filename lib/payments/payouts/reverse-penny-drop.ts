@@ -370,6 +370,31 @@ async function applyFailedFundAccountUpdate(
   }
 }
 
+/** A completed reverse penny drop the webhook reports first: saved under the same lock a poll takes. */
+async function settleFromWebhook(
+  validationId: string,
+  referenceId: string,
+  validation: FundAccountValidationSummary & {
+    bankAccount: NonNullable<FundAccountValidationSummary["bankAccount"]>;
+  },
+): Promise<"deferred" | void> {
+  const lockKey = `rpd:settle:${validationId}`;
+  const lockToken = await acquireLock(lockKey, SETTLE_LOCK_TTL_MS);
+  if (!lockToken) return "deferred";
+  try {
+    await persistVerifiedAccount(
+      getRazorpayPayoutsService(),
+      referenceId,
+      validation,
+    );
+  } catch (error) {
+    // An expert erased meanwhile has nothing saved, and the event is answered.
+    if (!(isRefusal(error) && error.code === EXPERT_ERASED)) throw error;
+  } finally {
+    await releaseLock(lockKey, lockToken);
+  }
+}
+
 export async function handleFundAccountValidationWebhook(
   eventType:
     "fund_account.validation.completed" | "fund_account.validation.failed",
@@ -405,22 +430,10 @@ export async function handleFundAccountValidationWebhook(
       summary.bankAccount &&
       isRazorpayPayoutsConfigured()
     ) {
-      const lockKey = `rpd:settle:${entity.id}`;
-      const lockToken = await acquireLock(lockKey, SETTLE_LOCK_TTL_MS);
-      if (!lockToken) {
-        return "deferred";
-      }
-      try {
-        await persistVerifiedAccount(getRazorpayPayoutsService(), referenceId, {
-          ...summary,
-          bankAccount: summary.bankAccount,
-        });
-      } catch (error) {
-        // An expert erased meanwhile has nothing saved, and the event is answered.
-        if (!(isRefusal(error) && error.code === EXPERT_ERASED)) throw error;
-      } finally {
-        await releaseLock(lockKey, lockToken);
-      }
+      return settleFromWebhook(entity.id, referenceId, {
+        ...summary,
+        bankAccount: summary.bankAccount,
+      });
     }
     return;
   }

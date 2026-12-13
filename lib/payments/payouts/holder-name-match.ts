@@ -121,7 +121,7 @@ function isSpellingVariant(short: string, long: string): boolean {
 }
 
 function isAbbreviation(short: string, long: string): boolean {
-  if (short[0] !== long[0]) return false;
+  if (!long.startsWith(short[0])) return false;
   let at = 0;
   for (const letter of long) if (letter === short[at]) at++;
   return at === short.length;
