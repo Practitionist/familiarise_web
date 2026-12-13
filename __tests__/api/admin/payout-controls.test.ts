@@ -94,12 +94,15 @@ jest.mock("../../../lib/prisma", () => {
         return { count: 1 };
       },
     },
+    organizationPayout: { findMany: async () => [] },
     opsActionLog: {
       create: async (args: { data: Record<string, unknown> }) => {
         mockOps(args.data);
         return { id: "ops-1" };
       },
     },
+    // Stop's send-start lock.
+    $executeRaw: async () => 0,
   };
   return {
     __esModule: true,
