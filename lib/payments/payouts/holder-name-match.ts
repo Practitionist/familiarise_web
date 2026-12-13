@@ -125,13 +125,15 @@ function isSpellingVariant(short: string, long: string): boolean {
   return false;
 }
 
-/** True when `long` is `short` with one vowel added at the end, as AMITA is AMIT's: often another person's name. */
-function isTrailingVowelVariant(short: string, long: string): boolean {
-  return (
-    long.length === short.length + 1 &&
-    long.startsWith(short) &&
-    VOWELS.has(long.at(-1) ?? "")
-  );
+/**
+ * True when `long` is `short` with one vowel added at the front or the end, as AMITA and AMIT, or
+ * ANIL and NIL: often another person's name.
+ */
+function isEdgeVowelVariant(short: string, long: string): boolean {
+  if (long.length !== short.length + 1) return false;
+  const atEnd = long.startsWith(short) && VOWELS.has(long.at(-1) ?? "");
+  const atFront = long.endsWith(short) && VOWELS.has(long[0]);
+  return atEnd || atFront;
 }
 
 /** Two ways of writing one vowel sound in a romanised Indian name. */
@@ -161,49 +163,46 @@ function isAbbreviation(short: string, long: string): boolean {
 interface WordMatch {
   /** How alike the two words are, in tenths. */
   tenths: number;
-  /** The words differ only by a vowel added at the end of one. */
-  trailingVowel: boolean;
+  /** The words differ only by a vowel added at the front or the end of one. */
+  edgeVowel: boolean;
 }
 
-const NO_MATCH: WordMatch = { tenths: 0, trailingVowel: false };
+const NO_MATCH: WordMatch = { tenths: 0, edgeVowel: false };
 
 /** How alike two words are. */
 function wordSimilarity(a: string, b: string): WordMatch {
-  if (a === b) return { tenths: EXACT, trailingVowel: false };
+  if (a === b) return { tenths: EXACT, edgeVowel: false };
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
   if (short.length === 1)
-    return short === long[0]
-      ? { tenths: PARTIAL, trailingVowel: false }
-      : NO_MATCH;
+    return short === long[0] ? { tenths: PARTIAL, edgeVowel: false } : NO_MATCH;
   if (isSpellingVariant(short, long))
     return {
       tenths: SPELLING_VARIANT,
-      trailingVowel: isTrailingVowelVariant(short, long),
+      edgeVowel: isEdgeVowelVariant(short, long),
     };
   // At the end of a word (RAVI, RAVEE) the change is a final vowel's, which can make another name.
   const transliterated = transliteratedAt(short, long);
   if (transliterated >= 0)
     return {
       tenths: SPELLING_VARIANT,
-      trailingVowel: transliterated === short.length - 1,
+      edgeVowel: transliterated === short.length - 1,
     };
-  if (isAbbreviation(short, long))
-    return { tenths: PARTIAL, trailingVowel: false };
+  if (isAbbreviation(short, long)) return { tenths: PARTIAL, edgeVowel: false };
   if (short.length >= 4 && editDistance(short, long) === 1)
-    return { tenths: PARTIAL, trailingVowel: false };
+    return { tenths: PARTIAL, edgeVowel: false };
   return NO_MATCH;
 }
 
-/** A pairing's total in tenths, and how many of its pairs differ only by a trailing vowel. */
+/** A pairing's total in tenths, and how many of its pairs differ only by a vowel at a word's edge. */
 interface Pairing {
   tenths: number;
-  trailingVowels: number;
+  edgeVowels: number;
 }
 
-/** The higher total wins; on a tie, the pairing with fewer trailing-vowel pairs. */
+/** The higher total wins; on a tie, the pairing with fewer edge-vowel pairs. */
 function better(a: Pairing, b: Pairing): boolean {
   if (a.tenths !== b.tenths) return a.tenths > b.tenths;
-  return a.trailingVowels < b.trailingVowels;
+  return a.edgeVowels < b.edgeVowels;
 }
 
 /** Above this many words on the shorter side no pairing is searched, and the names score as unpaired. */
@@ -212,21 +211,21 @@ const MAX_PAIRED_WORDS = 12;
 /**
  * The best total similarity over every way of pairing each word with at most one word of the
  * other name, so neither name's word order changes it, with how many pairs that best pairing makes
- * and whether it pairs any two words that differ only by a trailing vowel.
+ * and whether it pairs any two words that differ only by a vowel at a word's edge.
  */
 function pairedSimilarity(
   left: string[],
   right: string[],
-): { total: number; pairs: number; trailingVowel: boolean } {
+): { total: number; pairs: number; edgeVowel: boolean } {
   const [many, few] =
     left.length >= right.length ? [left, right] : [right, left];
   if (few.length > MAX_PAIRED_WORDS)
-    return { total: 0, pairs: 0, trailingVowel: false };
+    return { total: 0, pairs: 0, edgeVowel: false };
   // best[mask]: the best pairing with exactly the words of `few` in `mask` paired so far.
   let best: (Pairing | null)[] = new Array<Pairing | null>(
     1 << few.length,
   ).fill(null);
-  best[0] = { tenths: 0, trailingVowels: 0 };
+  best[0] = { tenths: 0, edgeVowels: 0 };
   for (const word of many) {
     const matches = few.map((other) => wordSimilarity(word, other));
     const next = [...best];
@@ -238,7 +237,7 @@ function pairedSimilarity(
         if (paired === mask || match.tenths === 0) return;
         const candidate = {
           tenths: from.tenths + match.tenths,
-          trailingVowels: from.trailingVowels + (match.trailingVowel ? 1 : 0),
+          edgeVowels: from.edgeVowels + (match.edgeVowel ? 1 : 0),
         };
         const current = next[paired];
         if (!current || better(candidate, current)) next[paired] = candidate;
@@ -246,7 +245,7 @@ function pairedSimilarity(
     }
     best = next;
   }
-  let chosen: Pairing = { tenths: 0, trailingVowels: 0 };
+  let chosen: Pairing = { tenths: 0, edgeVowels: 0 };
   let pairs = 0;
   best.forEach((pairing, mask) => {
     if (!pairing) return;
@@ -254,7 +253,7 @@ function pairedSimilarity(
     const tie =
       pairing.tenths === chosen.tenths &&
       (count > pairs ||
-        (count === pairs && pairing.trailingVowels < chosen.trailingVowels));
+        (count === pairs && pairing.edgeVowels < chosen.edgeVowels));
     if (pairing.tenths > chosen.tenths || tie) {
       chosen = pairing;
       pairs = count;
@@ -263,7 +262,7 @@ function pairedSimilarity(
   return {
     total: chosen.tenths / EXACT,
     pairs,
-    trailingVowel: chosen.trailingVowels > 0,
+    edgeVowel: chosen.edgeVowels > 0,
   };
 }
 
@@ -343,24 +342,20 @@ export function holderNameScore(
   if (pan.words.length === 0 || bank.words.length === 0) return null;
   let score = 100;
   let unpairedBankWords = 0;
-  let trailingVowel = false;
+  let edgeVowel = false;
   if (!spellSame(pan.words, bank.words)) {
     const paired = pairedSimilarity(pan.words, bank.words);
     score = Math.round(
       (200 * paired.total) / (pan.words.length + bank.words.length),
     );
     unpairedBankWords = bank.words.length - paired.pairs;
-    trailingVowel = paired.trailingVowel;
+    edgeVowel = paired.edgeVowel;
   }
   // A joint or someone else's account needs a document, whatever the PAN name says.
   if (bank.joint) score = Math.min(score, NAME_MATCH_REVIEW_MIN - 1);
   // A bank word the PAN name does not have, a business's included, leaves ownership to a person.
-  // AMIT and AMITA are often two people, so a word that differs only by a trailing vowel goes to a person.
-  if (
-    unpairedBankWords > 0 ||
-    trailingVowel ||
-    (bank.business && !pan.business)
-  )
+  // AMIT and AMITA, or NIL and ANIL, are often two people, so a vowel at a word's edge goes to a person.
+  if (unpairedBankWords > 0 || edgeVowel || (bank.business && !pan.business))
     score = Math.min(score, NAME_MATCH_AUTO_VERIFY_MIN - 1);
   return score;
 }

@@ -256,3 +256,30 @@ it.each([
     expect(decideHolderNameCheck(pan, bank).nameCheck).toBe("NEEDS_REVIEW");
   },
 );
+
+it.each([
+  ["Rup Sen", "ARUP SEN"],
+  ["Arup Sen", "RUP SEN"],
+  ["Nil Sen", "ANIL SEN"],
+  ["Anil Sen", "NIL SEN"],
+  ["Mit Shah", "AMIT SHAH"],
+  ["Amit Shah", "MIT SHAH"],
+])(
+  "PAN %s against bank %s, a vowel added or dropped at the front of a word, waits for a person even with the ₹1",
+  (pan, bank) => {
+    expect(holderNameScore(pan, bank)).toBe(84);
+    expect(
+      validationFields(pan, { valid: true, registeredName: bank }, true),
+    ).toMatchObject({ nameCheck: "NEEDS_REVIEW", isVerified: false });
+  },
+);
+
+it.each([
+  ["Ana Rao", "ANNA RAO"],
+  ["Anna Rao", "ANA RAO"],
+  ["Mohamed Irfan", "MOHAMMED IRFAN"],
+  ["Mohammed Irfan", "MOHAMED IRFAN"],
+])("PAN %s against bank %s, a doubled consonant, still passes", (pan, bank) => {
+  expect(holderNameScore(pan, bank)).toBe(95);
+  expect(decideHolderNameCheck(pan, bank).nameCheck).toBe("MATCHED");
+});
