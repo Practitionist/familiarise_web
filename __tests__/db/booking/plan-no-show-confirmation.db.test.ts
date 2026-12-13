@@ -5,7 +5,8 @@
  * door confirms first, and every door run again changes nothing. A miss confirmed
  * after the plan's end reopens it until 7 days after the confirmation, and the
  * plan-end settlement waits for it; a cancelled plan, or one whose money went
- * back, is not reopened, and its notices say so. Set outcome still records the
+ * back, is not reopened, and its notices say so. Both notices are required, so
+ * a recipient's switches cannot stop them. Set outcome still records the
  * absence on a session a closed plan left for ops, moving none of its money. An
  * operator's later overturn keeps the strike and the days, as the consultation
  * path keeps its strike.
@@ -117,6 +118,43 @@ it.each(Object.keys(DOORS))(
     expect(await planAfter(plan)).toEqual(once);
   },
 );
+
+it("reaches both sides with their bells and appointment emails switched off: both notices are required", async () => {
+  const { plan, missed } = await seedMissedFourth();
+  const muted = {
+    allNotifications: false,
+    inAppEnabled: false,
+    emailEnabled: false,
+    appointmentReminders: false,
+  };
+  for (const userId of [plan.learner.userId, plan.host.userId]) {
+    await prisma.notificationPreference.upsert({
+      where: { userId },
+      create: { userId, ...muted },
+      update: muted,
+    });
+  }
+
+  await DOORS["the window-close pass"](plan, missed);
+
+  expect(await planAfter(plan)).toEqual({
+    extendedDays: 7,
+    dropped: 0,
+    strikes: ["CONSULTANT_NO_SHOW"],
+    ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
+  });
+  const bells = await prisma.notificationOutbox.findMany({
+    where: {
+      entityRef: `appointment:${plan.appointmentId}`,
+      workflowId: "general-announcement",
+    },
+    select: { payload: true },
+  });
+  expect(bells.map((b) => b.payload)).toEqual([
+    expect.objectContaining({ requiredNotice: "NO_SHOW_CONFIRMED" }),
+    expect.objectContaining({ requiredNotice: "NO_SHOW_CONFIRMED" }),
+  ]);
+});
 
 it("an operator's later overturn to held leaves the strike and the 7 days, as the consultation path leaves its strike", async () => {
   const { plan, missed } = await seedMissedFourth();

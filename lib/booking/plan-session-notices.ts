@@ -26,7 +26,7 @@ import type { NoticeCopy, NoticeSide } from "./outcome-notice-copy";
 interface PlanSessionParty {
   userId: string;
   side: NoticeSide;
-  /** Set when the other side's change makes this a notice the recipient's switches cannot stop. */
+  /** Set when this notice reaches the recipient whatever their switches say (`REQUIRED_NOTICE_KINDS`). */
   required?: RequiredNoticeKind;
 }
 

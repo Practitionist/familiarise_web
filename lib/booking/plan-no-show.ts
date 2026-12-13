@@ -137,17 +137,19 @@ export async function applyPlanNoShowTx(
   });
   const learnerUserId = sub.requestedBy?.userId;
   const expertUserId = plan.expertProfile?.userId;
+  const required = "NO_SHOW_CONFIRMED" as const;
   return stagePlanSessionNotices(tx, {
     appointmentId: occ.appointmentId,
     organizationId: occ.appointment.organizationId,
     key: `plan-no-show:${occ.id}`,
     emailType: "PLAN_SESSION_MISSED",
+    // Both notices reach their recipient whatever their switches say: the strike makes a replay a no-op.
     parties: [
       ...(learnerUserId
-        ? [{ userId: learnerUserId, side: "learner" as const }]
+        ? [{ userId: learnerUserId, side: "learner" as const, required }]
         : []),
       ...(expertUserId
-        ? [{ userId: expertUserId, side: "host" as const }]
+        ? [{ userId: expertUserId, side: "host" as const, required }]
         : []),
     ],
     copyFor: (side, when) =>
