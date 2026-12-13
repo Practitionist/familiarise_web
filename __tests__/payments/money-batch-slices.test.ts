@@ -13,6 +13,9 @@ const payouts: { expertProfileId: string; createdAt: Date }[] = [];
 const billedOrgs = new Set<string>();
 const ORGS = ["org-a", "org-b", "org-c", "org-d"];
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/send-start-open").sendStartsOpen(),
+);
 jest.mock("../../lib/prisma", () => {
   const readyFor = (consultantProfileId: string) =>
     [...earnings.entries()]
@@ -41,6 +44,13 @@ jest.mock("../../lib/prisma", () => {
   const tx = {
     platformPayoutConfig,
     expertProfile,
+    payoutAccount: {
+      findFirst: async () => ({
+        id: "pa-1",
+        provider: "RAZORPAY",
+        accountType: "BANK_ACCOUNT",
+      }),
+    },
     expertEarnings: {
       findMany: jest.fn(
         async ({ where }: { where: { expertProfileId: string } }) =>

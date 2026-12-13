@@ -45,6 +45,9 @@ const readyOnly = (where: { status: string; payoutId: null }) =>
 const mockPayoutCreate = jest.fn();
 const mockEarningsUpdateMany = jest.fn();
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/send-start-open").sendStartsOpen(),
+);
 jest.mock("../../lib/prisma", () => {
   const controls = jest.requireActual("../fixtures/payout-controls-open");
   const platformPayoutConfig = {
@@ -60,6 +63,13 @@ jest.mock("../../lib/prisma", () => {
   const tx = {
     platformPayoutConfig,
     expertProfile,
+    payoutAccount: {
+      findFirst: async () => ({
+        id: "pa-1",
+        provider: "RAZORPAY",
+        accountType: "BANK_ACCOUNT",
+      }),
+    },
     expertEarnings: {
       findMany: jest.fn(
         async ({ where }: { where: { status: string; payoutId: null } }) =>

@@ -24,6 +24,9 @@ import {
   type Row,
 } from "../fixtures/money-race-world";
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/send-start-open").sendStartsOpen(),
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: jest.requireActual<typeof import("../fixtures/money-race-world")>(

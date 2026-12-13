@@ -231,8 +231,20 @@ function buildTx(undo: Undo[]) {
     payment: paymentsTable,
     dispute: disputesTable,
     billingAccount: billingTable,
+    payoutAccount: payoutAccountTable,
   };
 }
+
+/** The expert's verified default account, which the mint reads in its transaction. */
+const payoutAccountTable = {
+  findFirst: jest.fn(async () => ({
+    id: "pa-1",
+    provider: "RAZORPAY",
+    accountType: "BANK_ACCOUNT",
+    payoutsAllowedFromAt: null,
+    payoutsFrozenAt: null,
+  })),
+};
 
 /** Commits as it goes; a throw undoes just the writes this transaction made. */
 async function transaction<T>(
@@ -250,15 +262,6 @@ async function transaction<T>(
 export const prismaStub = {
   ...buildTx([]),
   $transaction: jest.fn(transaction),
-  payoutAccount: {
-    findFirst: jest.fn(async () => ({
-      id: "pa-1",
-      provider: "RAZORPAY",
-      accountType: "BANK_ACCOUNT",
-      payoutsAllowedFromAt: null,
-      payoutsFrozenAt: null,
-    })),
-  },
 };
 
 export function resetRaceWorld() {
