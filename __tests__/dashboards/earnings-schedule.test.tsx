@@ -193,6 +193,37 @@ describe("deriveEarningsSchedule", () => {
     );
   });
 
+  it("a batch that pays the available money leaves a later hold to stand alone", () => {
+    // Sun 10 Jan: ₹300 is available for the Tue 12 Jan batch, which pays it;
+    // ₹200 leaves its hold on Wed 13 Jan and alone is below ₹250 on Tue 19 Jan.
+    const lines = derive(
+      [
+        row({ appointmentId: "a1", status: "READY", sharePaise: 30_000 }),
+        row({
+          appointmentId: "a2",
+          status: "PENDING",
+          holdUntilAt: WEEK_ONE_DATED,
+          sharePaise: 20_000,
+        }),
+      ],
+      "2027-01-10T10:00:00Z",
+    ).groups.flatMap((g) => g.lines);
+    expect(lines.map((l) => [l.state, l.line, l.expectedPayoutOn])).toEqual(
+      expect.arrayContaining([
+        [
+          "AVAILABLE",
+          "Goes into the weekly payout on Tue 12 Jan, or use Get paid now.",
+          new Date("2027-01-11T20:00:00.000Z"),
+        ],
+        [
+          "IN_HOLD",
+          "Available on Wed 13 Jan. Goes into a weekly payout once your available balance reaches ₹250.",
+          null,
+        ],
+      ]),
+    );
+  });
+
   it("tells money taken back after a payout from money refunded before one", () => {
     const lines = derive(
       [

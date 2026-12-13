@@ -138,11 +138,11 @@ export const payoutDay = (d: Date) =>
 /** No batch takes a balance below the minimum, so this line names no day. */
 export const BELOW_MINIMUM_PAYOUT_LINE = `Goes into a weekly payout once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`;
 
-/** The line under a READY earning while payouts are live; a balance below the minimum names no day. */
-export const weeklyPayoutLine = (now: Date, readyPaise: number) =>
-  readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
+/** The line under a READY earning while payouts are live: the batch that mints it, or none below the minimum. */
+export const weeklyPayoutLine = (batch: Date | null) =>
+  batch === null
     ? BELOW_MINIMUM_PAYOUT_LINE
-    : `Goes into the weekly payout on ${payoutDay(nextPayoutBatchAt(now))}, or use Get paid now.`;
+    : `Goes into the weekly payout on ${payoutDay(batch)}, or use Get paid now.`;
 
 /** Which of the three consultant-facing buckets a status belongs to. */
 export function bucketOf(status: EarningStatus): EarningBucket {
@@ -173,7 +173,11 @@ export function deriveEarningPresentation(
         label: "Available",
         tone: "info",
         line: opts.livePayoutsEnabled
-          ? weeklyPayoutLine(opts.now, opts.readyPaise)
+          ? weeklyPayoutLine(
+              opts.readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
+                ? null
+                : nextPayoutBatchAt(opts.now),
+            )
           : "Reserved for you until payouts begin",
         availableOn: null,
       };

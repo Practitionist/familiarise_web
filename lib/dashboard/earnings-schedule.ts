@@ -154,12 +154,12 @@ function wordsFor(
   opts: {
     now: Date;
     live: boolean;
-    /** The available balance a batch starting at that instant would see. */
-    projectedAt: (batch: Date) => number;
+    readyPaise: number;
+    /** Whether the batch starting at that instant mints a payout for this expert. */
+    pays: (batch: Date) => boolean;
   },
 ): Words {
-  const { now, live, projectedAt } = opts;
-  const readyPaise = projectedAt(nextPayoutBatchAt(now));
+  const { now, live, readyPaise, pays } = opts;
   const existing = (status: EarningStatus): Words => {
     const p = deriveEarningPresentation(
       {
@@ -200,8 +200,7 @@ function wordsFor(
           expectedPayoutOn: null,
         };
       }
-      const payable =
-        projectedAt(batch) >= PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT;
+      const payable = pays(batch);
       return {
         label: "Pending",
         tone: "neutral",
@@ -211,18 +210,17 @@ function wordsFor(
         expectedPayoutOn: payable ? batch : null,
       };
     }
-    case "AVAILABLE":
-      return live
-        ? {
-            label: "Available",
-            tone: "info",
-            line: weeklyPayoutLine(now, readyPaise),
-            expectedPayoutOn:
-              readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
-                ? null
-                : nextPayoutBatchAt(now),
-          }
-        : existing("READY");
+    case "AVAILABLE": {
+      if (!live) return existing("READY");
+      const next = nextPayoutBatchAt(now);
+      const batch = pays(next) ? next : null;
+      return {
+        label: "Available",
+        tone: "info",
+        line: weeklyPayoutLine(batch),
+        expectedPayoutOn: batch,
+      };
+    }
     case "IN_REVIEW":
       return { ...UNSENT_PAYOUT_WORDS.PENDING, expectedPayoutOn: null };
     case "APPROVED":
@@ -283,12 +281,29 @@ export function deriveEarningsSchedule(
       ? [{ batchMs: nextPayoutBatchAt(on).getTime(), paise: net(row) }]
       : [];
   });
-  const projectedAt = (batch: Date) =>
-    availablePaise +
-    releases
-      .filter((r) => r.batchMs <= batch.getTime())
-      .reduce((sum, r) => sum + r.paise, 0);
-  const wordOpts = { now: opts.now, live, projectedAt };
+  // Batches in date order: one that sees the minimum mints everything it sees, so the next starts from nothing.
+  const seen = new Map<number, number>([
+    [nextPayoutBatchAt(opts.now).getTime(), availablePaise],
+  ]);
+  for (const r of releases) {
+    seen.set(r.batchMs, (seen.get(r.batchMs) ?? 0) + r.paise);
+  }
+  const paying = new Set<number>();
+  let carried = 0;
+  for (const batchMs of [...seen.keys()].sort((a, b) => a - b)) {
+    carried += seen.get(batchMs) ?? 0;
+    if (carried >= PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT) {
+      paying.add(batchMs);
+      carried = 0;
+    }
+  }
+  const pays = (batch: Date) => paying.has(batch.getTime());
+  const wordOpts = {
+    now: opts.now,
+    live,
+    readyPaise: availablePaise,
+    pays,
+  };
   for (const row of read.rows) {
     const key = `${row.planType}:${row.planId ?? ""}:${row.appointmentId ?? ""}`;
     let group = groups.get(key);
