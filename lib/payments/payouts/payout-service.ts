@@ -46,6 +46,7 @@ import {
   PayoutCreationStoppedError,
   PayoutExpertPausedError,
   readPayoutControls,
+  readPayoutControlsForMint,
   SEND_START_REASONS,
   type SendStartRefusal,
   type DailyPayoutCap,
@@ -629,7 +630,8 @@ async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
   return withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
-        const controls = await readPayoutControls(tx);
+        // Ordered against Stop: once a stop returns, no mint that has not committed can create a payout.
+        const controls = await readPayoutControlsForMint(tx);
         if (controls.payoutsStopped) throw new PayoutCreationStoppedError();
         // Read in the transaction, so a pause committed before it began stops the mint.
         const msmeProfile = await tx.expertProfile.findUnique({

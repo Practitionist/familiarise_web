@@ -69,16 +69,23 @@ jest.mock("../../../lib/payments/payouts/payout-controls", () => {
   const actual = jest.requireActual(
     "../../../lib/payments/payouts/payout-controls",
   );
+  const beforeRead = async () => {
+    const hook = mockBeforeControlsRead;
+    if (hook && hook.skip > 0) hook.skip -= 1;
+    else if (hook) {
+      mockBeforeControlsRead = null;
+      await hook.run();
+    }
+  };
   return {
     ...actual,
     readPayoutControls: async (db: unknown) => {
-      const hook = mockBeforeControlsRead;
-      if (hook && hook.skip > 0) hook.skip -= 1;
-      else if (hook) {
-        mockBeforeControlsRead = null;
-        await hook.run();
-      }
+      await beforeRead();
       return actual.readPayoutControls(db);
+    },
+    readPayoutControlsForMint: async (db: unknown) => {
+      await beforeRead();
+      return actual.readPayoutControlsForMint(db);
     },
   };
 });
@@ -1333,6 +1340,99 @@ describe("the stop switch", () => {
       end: () => client.end(),
     };
   }
+
+  /** Stop committed on its own connection and held open until the test lets it commit. */
+  async function holdStop() {
+    let commit!: () => void;
+    const held = new Promise<void>((resolve) => {
+      commit = resolve;
+    });
+    let locked!: (pid: number) => void;
+    const pid = new Promise<number>((resolve) => {
+      locked = resolve;
+    });
+    const done = prisma.$transaction(
+      async (tx) => {
+        const [row] = await tx.$queryRaw<
+          Array<{ pid: number }>
+        >`SELECT pg_backend_pid() AS pid`;
+        await setPayoutsStopped(tx, true);
+        locked(row.pid);
+        await held;
+      },
+      { timeout: 30_000 },
+    );
+    return { pid: await pid, commit, done };
+  }
+
+  it.each([
+    ["the batch", async (cp: string) => createPayoutBatch([cp])],
+    ["Get paid now", async (cp: string) => createInstantPayout(cp)],
+  ])(
+    "a mint that starts while Stop commits waits for it and creates no payout: %s",
+    async (_door, mintFor) => {
+      const cp = await seedExpert();
+      await earlierPayout(cp, 2_000, "COMPLETED");
+      await earning(cp, 1_000);
+      const watch = await holder();
+      const stopping = await holdStop();
+      try {
+        const minting = mintFor(cp).then(
+          () => null,
+          (e: unknown) => e,
+        );
+        await watch.queuesBehind(stopping.pid, "the mint behind Stop");
+        stopping.commit();
+        await stopping.done;
+
+        expect(await minting).toMatchObject({ httpStatus: 409 });
+        expect(
+          await prisma.expertPayout.count({
+            where: {
+              expertProfileId: cp,
+              status: { in: ["PENDING", "APPROVED"] },
+            },
+          }),
+        ).toBe(0);
+      } finally {
+        stopping.commit();
+        await watch.end();
+      }
+    },
+  );
+
+  it("an organisation mint that starts while Stop commits waits for it and creates no payout", async () => {
+    const { orgId } = await seedOrg();
+    await orgEarning(orgId, null);
+    const watch = await holder();
+    const stopping = await holdStop();
+    try {
+      const minting = createOrgPayoutBatch(
+        orgId,
+        new Date(Date.now() - 10 * DAY_MS),
+        new Date(),
+      ).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      await watch.queuesBehind(
+        stopping.pid,
+        "the organisation mint behind Stop",
+      );
+      stopping.commit();
+      await stopping.done;
+
+      expect(await minting).toBeInstanceOf(PayoutCreationStoppedError);
+      expect(
+        await prisma.organizationPayout.count({
+          where: { organizationId: orgId },
+        }),
+      ).toBe(0);
+    } finally {
+      stopping.commit();
+      await watch.end();
+    }
+  });
 
   it("Stop racing a send's start, Stop first: the start waits for Stop and sends nothing", async () => {
     const { id } = await readyToSend();

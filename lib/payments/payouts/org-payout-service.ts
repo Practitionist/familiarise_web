@@ -34,6 +34,7 @@ import {
   markOrgSendStarting,
   PayoutCreationStoppedError,
   readPayoutControls,
+  readPayoutControlsForMint,
   SEND_START_REASONS,
 } from "./payout-controls";
 import { debitAccountFingerprint } from "./razorpay-payouts";
@@ -385,7 +386,8 @@ export async function createOrgPayoutBatch(
       () =>
         prisma.$transaction(
           async (tx) => {
-            if ((await readPayoutControls(tx)).payoutsStopped) {
+            // Ordered against Stop: once a stop returns, no mint that has not committed can create a payout.
+            if ((await readPayoutControlsForMint(tx)).payoutsStopped) {
               throw new PayoutCreationStoppedError();
             }
             const payoutAccount = await tx.organizationPayoutAccount.findUnique(

@@ -282,11 +282,33 @@ export async function updatePayoutControls(
 }
 
 /**
- * Orders Stop against every gateway request: a request starts only after marking its payout in a short
- * transaction that holds this lock shared and reads the brakes, and Stop holds it exclusively. No lock is
- * held across a gateway call, so Stop waits only for marks in progress.
+ * Orders Stop against every gateway request and every mint: a request starts only after marking its payout in
+ * a short transaction that holds this lock shared and reads the brakes, a mint holds it shared for its own
+ * transaction, and Stop holds it exclusively. No lock is held across a gateway call.
  */
 const SEND_START_LOCK = "payouts:send-start";
+
+/**
+ * The controls a mint reads, ordered against Stop: the lock above shared, then the settings row under a share
+ * lock, so a stop committed after this Serializable transaction's snapshot aborts it for a retry that sees it.
+ */
+export async function readPayoutControlsForMint(
+  tx: Pick<Tx, "$executeRaw" | "platformPayoutConfig">,
+): Promise<PayoutControls> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${SEND_START_LOCK}, 42))`;
+  await tx.$executeRaw`SELECT 1 FROM "PlatformPayoutConfig" WHERE "id" = ${PAYOUT_CONTROLS_ID} FOR SHARE`;
+  return readPayoutControls(tx);
+}
+
+/** Stores the starting values when no row exists, before Stop's transaction, so Stop always updates a row a mint locks. */
+export async function ensurePayoutControlsRow(
+  db: Pick<Db, "platformPayoutConfig">,
+): Promise<void> {
+  await db.platformPayoutConfig.createMany({
+    data: [{ id: PAYOUT_CONTROLS_ID, ...rowOf(PAYOUT_CONTROLS_START) }],
+    skipDuplicates: true,
+  });
+}
 
 /** Stop waits here for the marks in progress; once it commits, no payout it did not list starts a request. */
 async function lockOutSendStarts(tx: Pick<Tx, "$executeRaw">): Promise<void> {

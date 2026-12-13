@@ -4,7 +4,9 @@
  * only the payouts it lists as already on their way can start a gateway request.
  */
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import prisma from "@/lib/prisma";
 import {
+  ensurePayoutControlsRow,
   PAYOUT_CONTROLS_ID,
   payoutsOnTheirWay,
   setPayoutsStopped,
@@ -28,5 +30,11 @@ export const POST = withOpsAction(
       };
     },
   },
-  { strictBody: true },
+  {
+    strictBody: true,
+    // The row exists before Stop's transaction, so a mint's share lock on it orders the two.
+    precheck: async () => {
+      await ensurePayoutControlsRow(prisma);
+    },
+  },
 );
