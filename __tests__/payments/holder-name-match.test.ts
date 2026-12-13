@@ -194,3 +194,33 @@ it.each([
   );
   expect([...scores]).toEqual([holderNameScore(pan, bank)]);
 });
+
+it.each([
+  ["Amit Sharma", "AMITA SHARMA"],
+  ["Amita Sharma", "AMIT SHARMA"],
+  ["Arun Kumar", "ARUNA KUMAR"],
+  ["Aruna Kumar", "ARUN KUMAR"],
+  ["Krishn Rao", "KRISHNA RAO"],
+  ["Krishna Rao", "KRISHN RAO"],
+  ["Shiv Kumar", "SHIVA KUMAR"],
+  ["Shiva Kumar", "SHIV KUMAR"],
+])(
+  "PAN %s against bank %s, a word that differs only by a final vowel, waits for a person even with the ₹1",
+  (pan, bank) => {
+    expect(holderNameScore(pan, bank)).toBe(84);
+    expect(
+      validationFields(pan, { valid: true, registeredName: bank }, true),
+    ).toMatchObject({ nameCheck: "NEEDS_REVIEW", isVerified: false });
+  },
+);
+
+it.each([
+  ["Rajesh Kumar", "RAAJESH KUMAR"],
+  ["Rajesh Kumar", "RAJESH KUMAAR"],
+])(
+  "PAN %s against bank %s, a vowel added inside a word, still passes",
+  (pan, bank) => {
+    expect(holderNameScore(pan, bank)).toBe(95);
+    expect(decideHolderNameCheck(pan, bank).nameCheck).toBe("MATCHED");
+  },
+);
