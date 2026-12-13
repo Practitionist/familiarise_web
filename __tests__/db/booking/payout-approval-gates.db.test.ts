@@ -1459,9 +1459,9 @@ describe("the stop switch", () => {
 });
 
 describe("what a payee can tell", () => {
-  /** The refusal as the payee's request answers it: code, status, sentence and context. */
-  const refusalOf = async (cp: string) => {
-    const err = await createInstantPayout(cp).then(
+  /** The refusal as the payee's request, or its preview, answers it: code, status, sentence and context. */
+  const refusalOf = async (asked: Promise<unknown>) => {
+    const err = await asked.then(
       () => null,
       (e: unknown) => e,
     );
@@ -1485,19 +1485,20 @@ describe("what a payee can tell", () => {
 
     await prisma.$transaction((tx) => setPayoutsStopped(tx, true));
     const stopped = {
-      refusal: await refusalOf(cp),
-      preview: await previewInstantPayout(cp, at),
+      refusal: await refusalOf(createInstantPayout(cp)),
+      preview: await refusalOf(previewInstantPayout(cp, at)),
     };
     await prisma.$transaction((tx) => setPayoutsStopped(tx, false));
 
     await prisma.$transaction((tx) => pauseExpertPayouts(tx, cp, new Date()));
     const paused = {
-      refusal: await refusalOf(cp),
-      preview: await previewInstantPayout(cp, at),
+      refusal: await refusalOf(createInstantPayout(cp)),
+      preview: await refusalOf(previewInstantPayout(cp, at)),
     };
     await prisma.$transaction((tx) => resumeExpertPayouts(tx, cp));
 
     expect(stopped).toEqual(paused);
+    expect(paused.preview).toEqual(paused.refusal);
     expect(paused.refusal).toMatchObject({
       code: "PAYOUTS_PAUSED",
       httpStatus: 409,
@@ -1505,6 +1506,92 @@ describe("what a payee can tell", () => {
     expect(
       await prisma.expertPayout.count({ where: { expertProfileId: cp } }),
     ).toBe(1);
+  });
+
+  it("₹3,000, ₹1,500 and ₹1,000 under a ₹5,000 cap: preview and request both name ₹4,500 now and ₹1,000 later, priced on ₹4,500", async () => {
+    await setControls({
+      autoApproveLimitPaise: rupees(5_000),
+      perPayoutCapPaise: rupees(5_000),
+    });
+    const cp = await seedExpert();
+    await earlierPayout(cp, 5_000, "COMPLETED");
+    await earning(cp, 3_000, { ageMinutes: 30 });
+    await earning(cp, 1_500, { ageMinutes: 20 });
+    await earning(cp, 1_000, { ageMinutes: 10 });
+
+    const preview = await previewInstantPayout(cp);
+    const outcome = await createInstantPayout(cp);
+
+    expect(preview).toMatchObject({
+      payoutPaise: rupees(4_500),
+      laterPaise: rupees(1_000),
+      awaitingApproval: false,
+    });
+    expect(outcome).toEqual({
+      payoutId: expect.any(String),
+      amountPaise: preview.payoutPaise,
+      awaitingApproval: preview.awaitingApproval,
+      status: "SENDING",
+    });
+    expect(await payoutOf(outcome.payoutId)).toMatchObject({
+      tdsAmountPaise: preview.tdsEstimatePaise,
+      netAmountPaise: preview.netPaise,
+    });
+  });
+
+  it("a first payout: the preview and the request both say a person checks it, and neither says why", async () => {
+    const cp = await seedExpert();
+    await earning(cp, 1_000);
+
+    const preview = await previewInstantPayout(cp);
+    const outcome = await createInstantPayout(cp);
+
+    expect(preview).toMatchObject({
+      payoutPaise: rupees(1_000),
+      awaitingApproval: true,
+    });
+    expect(outcome).toEqual({
+      payoutId: expect.any(String),
+      amountPaise: preview.payoutPaise,
+      awaitingApproval: true,
+      status: "AWAITING_APPROVAL",
+    });
+    expect(JSON.stringify(preview)).not.toMatch(/FIRST_PAYOUT|GATE/);
+  });
+
+  it("a payout a daily cap holds is approved and waiting to be sent, and the answer names no cap", async () => {
+    await setControls({
+      autoApproveLimitPaise: rupees(5_000),
+      perPayoutCapPaise: rupees(5_000),
+      expertDailyCapPaise: rupees(5_000),
+    });
+    const cp = await seedExpert();
+    await earlierPayout(cp, 5_000, "COMPLETED");
+    // ₹4,000 already went to this expert today.
+    await prisma.expertPayout.create({
+      data: {
+        expertProfileId: cp,
+        provider: "RAZORPAY",
+        amountPaise: BigInt(rupees(4_000)),
+        status: "PROCESSING",
+        method: "BANK_TRANSFER",
+        idempotencyKey: `dbtier_today_${randomUUID()}`,
+        tdsDeductedAt: new Date(),
+      },
+    });
+    await earning(cp, 2_000);
+
+    const outcome = await createInstantPayout(cp);
+
+    expect(outcome).toEqual({
+      payoutId: expect.any(String),
+      amountPaise: rupees(2_000),
+      awaitingApproval: false,
+      status: "WAITING_TO_SEND",
+    });
+    expect(JSON.stringify(outcome)).not.toMatch(/CAP|capWait|processed/i);
+    expect((await payoutOf(outcome.payoutId)).status).toBe("APPROVED");
+    expect(createPayout).not.toHaveBeenCalled();
   });
 });
 

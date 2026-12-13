@@ -19,14 +19,17 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
 
 /**
- * #1771 row 6 — "Get paid now": free, once a day, READY earnings only. The
- * sheet shows the server's preview (READY total, TDS estimate, net) before the
- * expert confirms, and the toast says whether the money is on its way or
- * waiting for approval because it is above the instant cap.
+ * "Get paid now": free, once a day, READY earnings only. The sheet shows the server's preview (what this
+ * payout takes under the cap per payout, TDS estimate, net, and whether our team checks it first) before the
+ * expert confirms; the toast says where the payout is, never which check or cap holds it.
  */
 
 interface InstantPreview {
   readyPaise: number;
+  /** What this payout takes now; the rest waits for a later payout. */
+  payoutPaise: number;
+  laterPaise: number;
+  awaitingApproval: boolean;
   tdsEstimatePaise: number;
   recoveryPaise: number;
   netPaise: number;
@@ -37,8 +40,29 @@ interface InstantPreview {
 }
 
 interface InstantOutcome {
-  awaitingApproval: boolean;
+  status: "SENDING" | "AWAITING_APPROVAL" | "WAITING_TO_SEND" | "NOT_SENT";
 }
+
+/** The toast for each place the payout can be after the request. */
+const OUTCOME_TOAST: Record<
+  InstantOutcome["status"],
+  { title: string; description?: string; destructive?: boolean }
+> = {
+  SENDING: {
+    title: "Payout on its way",
+    description: "Your available balance is being sent to your bank now.",
+  },
+  AWAITING_APPROVAL: {
+    title: "Payout requested",
+    description:
+      "This amount needs a quick approval from our team before it is sent.",
+  },
+  WAITING_TO_SEND: {
+    title: "Payout requested",
+    description: "Approved and waiting to be sent.",
+  },
+  NOT_SENT: { title: "Could not pay you now", destructive: true },
+};
 
 const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
 
@@ -76,13 +100,11 @@ export function GetPaidNowSheet({
       ),
     onSuccess: (outcome) => {
       setOpen(false);
+      const shown = OUTCOME_TOAST[outcome.status];
       toast({
-        title: outcome.awaitingApproval
-          ? "Payout requested"
-          : "Payout on its way",
-        description: outcome.awaitingApproval
-          ? "This amount needs a quick approval from our team before it is sent."
-          : "Your available balance is being sent to your bank now.",
+        title: shown.title,
+        description: shown.description,
+        ...(shown.destructive ? { variant: "destructive" as const } : {}),
       });
       void queryClient.invalidateQueries({
         queryKey: ["consultant-earnings", consultantId],
@@ -147,7 +169,20 @@ export function GetPaidNowSheet({
           </dl>
         ) : (
           <p className="mt-6 text-sm text-muted-foreground">
-            {preview.isError ? "Could not load the preview." : "Loading…"}
+            {preview.error instanceof Error
+              ? preview.error.message
+              : "Loading…"}
+          </p>
+        )}
+        {data && data.payoutPaise > 0 && data.laterPaise > 0 && (
+          <p className="mt-4 text-sm text-muted-foreground">
+            {inr(data.payoutPaise)} goes now. The other {inr(data.laterPaise)}{" "}
+            goes in a later payout.
+          </p>
+        )}
+        {data?.awaitingApproval && (
+          <p className="mt-4 text-sm text-muted-foreground">
+            Our team will check this payout before it&rsquo;s sent.
           </p>
         )}
         {usedToday && data?.nextAllowedAt && (
@@ -166,7 +201,7 @@ export function GetPaidNowSheet({
           disabled={
             !data ||
             !!data.reason ||
-            data.readyPaise <= 0 ||
+            data.payoutPaise <= 0 ||
             usedToday ||
             payNow.isPending
           }

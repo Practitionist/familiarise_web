@@ -3,8 +3,8 @@
  */
 
 /**
- * "Get paid now" gives a payee the same answer whether payouts are stopped for everyone or paused
- * for them alone: status, headers and body are identical, so the answer never says which.
+ * "Get paid now" and its preview give a payee the same answer whether payouts are stopped for everyone or
+ * paused for them alone: status, headers and body are identical, so the answer never says which.
  */
 const mockControls = { row: null as Record<string, unknown> | null };
 const mockProfile = { payoutsPausedAt: null as Date | null };
@@ -29,6 +29,9 @@ jest.mock("../../../lib/auth-helpers", () => ({
     },
   }),
 }));
+jest.mock("../../../lib/auth-server", () => ({
+  getSession: async () => ({ user: { id: "user_1" } }),
+}));
 jest.mock("../../../lib/auth/step-up", () => ({
   requireFreshSession: () => null,
 }));
@@ -42,6 +45,7 @@ jest.mock("../../../lib/feature-flags", () => ({
 }));
 
 import { POST } from "../../../app/api/consultant/payouts/instant/route";
+import { GET as preview } from "../../../app/api/consultant/payouts/instant/preview/route";
 
 const STOPPED_ROW = {
   id: "singleton",
@@ -53,8 +57,8 @@ const STOPPED_ROW = {
   updatedAt: new Date(0),
 };
 
-async function answer() {
-  const res = await POST();
+async function answer(door: () => Promise<Response> = POST) {
+  const res = await door();
   return {
     status: res.status,
     headers: Object.fromEntries(res.headers.entries()),
@@ -87,4 +91,17 @@ it("answers a stop and a pause identically: 409 PAYOUTS_PAUSED, the same headers
       reason: null,
     },
   });
+});
+
+it("the preview answers a stop and a pause exactly as the request does", async () => {
+  mockControls.row = STOPPED_ROW;
+  const stopped = await answer(preview);
+  const request = await answer();
+
+  mockControls.row = null;
+  mockProfile.payoutsPausedAt = new Date();
+  const paused = await answer(preview);
+
+  expect(stopped).toEqual(paused);
+  expect(paused).toEqual(request);
 });

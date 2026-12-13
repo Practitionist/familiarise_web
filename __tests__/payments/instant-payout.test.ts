@@ -47,11 +47,19 @@ const earning = (id: string, share: number): Earning => ({
   refundedSharePaise: 0,
 });
 
+const ACCOUNT = {
+  id: "pa_1",
+  provider: "RAZORPAY",
+  accountType: "BANK_ACCOUNT",
+  isVerified: true,
+};
+
 function makeTx() {
   const created: Payout[] = [];
   const tx = {
     platformPayoutConfig: { findUnique: async () => mockControls },
     expertProfile: { findUnique: async () => null },
+    payoutAccount: { findFirst: async () => ACCOUNT },
     expertEarnings: {
       findMany: async () => {
         const rows = ready();
@@ -114,19 +122,20 @@ jest.mock("../../lib/prisma", () => ({
           : [];
       },
     },
-    payoutAccount: {
-      findFirst: async () => ({
-        id: "pa_1",
-        provider: "RAZORPAY",
-        accountType: "BANK_ACCOUNT",
-        isVerified: true,
-      }),
-    },
+    payoutAccount: { findFirst: async () => ACCOUNT },
     expertTaxInfo: { findUnique: async () => null },
     ledgerTransaction: { findMany: async () => [] },
     ledgerEntry: { groupBy: async () => [] },
     expertProfile: { findUnique: async () => null },
-    expertPayout: { findFirst: async () => null },
+    expertPayout: {
+      findFirst: async () => null,
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        const row = store.payouts.find((p) => p.id === where.id);
+        return row
+          ? { ...row, sendStartedAt: null, providerPayoutId: null }
+          : null;
+      },
+    },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       const { tx, commit } = makeTx();
       const result = await fn(tx);
@@ -184,7 +193,10 @@ it("refuses with a typed 503 while live payouts are off", async () => {
 it("above the automatic-approval limit the payout waits in the approval queue", async () => {
   store.earnings = [earning("e1", 3_000_000)];
   const outcome = await createInstantPayout(CP);
-  expect(outcome.awaitingApproval).toBe(true);
+  expect(outcome).toMatchObject({
+    awaitingApproval: true,
+    status: "AWAITING_APPROVAL",
+  });
   expect(store.payouts[0]).toMatchObject({
     status: "PENDING",
     isInstant: true,

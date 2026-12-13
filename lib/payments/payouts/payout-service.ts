@@ -22,6 +22,7 @@ import {
   PaymentGateway,
   EarningStatus,
   Prisma,
+  type PayoutHoldGate,
 } from "@prisma/client";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
@@ -563,6 +564,54 @@ function resolveMintedPayoutCreator(
   return "SYSTEM_CRON";
 }
 
+/** The earnings a payout takes now, oldest first up to the cap per payout; null below the smallest payout. The mint and the preview both read it. */
+async function payoutEarningsSelection(
+  db: PrismaLike,
+  expertProfileId: string,
+  perPayoutCapPaise: number | null,
+): Promise<{
+  chosen: Array<{ id: string; netPaise: number }>;
+  amountPaise: number;
+  overPayoutCap: boolean;
+  /** READY earnings the cap per payout leaves for a later payout. */
+  leftPaise: number;
+} | null> {
+  const readyEarnings = await db.expertEarnings.findMany({
+    where: { expertProfileId, ...BATCHABLE_EARNINGS },
+    select: { id: true, expertSharePaise: true, refundedSharePaise: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const earnings = readyEarnings.map((e) => ({
+    id: e.id,
+    netPaise: Math.max(e.expertSharePaise - e.refundedSharePaise, 0),
+  }));
+  const picked = earningsWithinPayoutCap(earnings, perPayoutCapPaise);
+  if (picked.amountPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT) return null;
+  const readyPaise = earnings.reduce((sum, e) => sum + e.netPaise, 0);
+  return { ...picked, leftPaise: readyPaise - picked.amountPaise };
+}
+
+/** The risk gates that hold a payout of these earnings minted now; empty when it is approved without a person. */
+async function consultantPayoutHoldGates(
+  db: PrismaLike,
+  input: {
+    expertProfileId: string;
+    picked: { amountPaise: number; overPayoutCap: boolean };
+    controls: PayoutControls;
+    account: Parameters<typeof payoutAccountChangedAt>[0];
+    mintedAt: Date;
+  },
+): Promise<PayoutHoldGate[]> {
+  return payoutHoldGates({
+    amountPaise: input.picked.amountPaise,
+    autoApproveLimitPaise: input.controls.autoApproveLimitPaise,
+    ...(await readCompletedPayoutFacts(db, input.expertProfileId)),
+    accountChangedAtMs: payoutAccountChangedAt(input.account),
+    mintedAt: input.mintedAt,
+    overPayoutCap: input.picked.overPayoutCap,
+  });
+}
+
 /**
  * Mints one payout from the expert's oldest READY earnings up to the cap per payout, approved without a
  * person only when no risk gate holds it; throws while payouts are stopped or the expert is paused.
@@ -640,40 +689,21 @@ async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
           return null;
         }
 
-        const readyEarnings = await tx.expertEarnings.findMany({
-          where: {
-            expertProfileId: consultantProfileId,
-            ...BATCHABLE_EARNINGS,
-          },
-          select: {
-            id: true,
-            expertSharePaise: true,
-            refundedSharePaise: true,
-          },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        });
-
-        if (readyEarnings.length === 0) return null;
-
-        const picked = earningsWithinPayoutCap(
-          readyEarnings.map((e) => ({
-            id: e.id,
-            netPaise: Math.max(e.expertSharePaise - e.refundedSharePaise, 0),
-          })),
+        const picked = await payoutEarningsSelection(
+          tx,
+          consultantProfileId,
           controls.perPayoutCapPaise,
         );
+        if (!picked) return null;
         const amount = picked.amountPaise;
 
-        if (amount < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT) return null;
-
         const mintedAt = new Date();
-        const holdGates = payoutHoldGates({
-          amountPaise: amount,
-          autoApproveLimitPaise: controls.autoApproveLimitPaise,
-          ...(await readCompletedPayoutFacts(tx, consultantProfileId)),
-          accountChangedAtMs: payoutAccountChangedAt(account),
+        const holdGates = await consultantPayoutHoldGates(tx, {
+          expertProfileId: consultantProfileId,
+          picked,
+          controls,
+          account,
           mintedAt,
-          overPayoutCap: picked.overPayoutCap,
         });
         const shouldAutoApprove = holdGates.length === 0;
 
@@ -728,16 +758,11 @@ async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
             `Payout linking race: expected ${picked.chosen.length} earnings, linked ${linkResult.count} for consultant ${consultantProfileId}. Rolling back.`,
           );
         }
-        const readyPaise = readyEarnings.reduce(
-          (sum, e) =>
-            sum + Math.max(e.expertSharePaise - e.refundedSharePaise, 0),
-          0,
-        );
         return {
           id: payout.id,
           amount,
           status: payout.status,
-          leftPaise: readyPaise - amount,
+          leftPaise: picked.leftPaise,
         };
       },
       {
@@ -1343,11 +1368,57 @@ export function nextIstMidnight(now: Date = new Date()): Date {
   );
 }
 
+/** Where "Get paid now" left the payout, as the expert is told it; never a gate, a cap or a run's internals. */
+export type InstantPayoutStatus =
+  "SENDING" | "AWAITING_APPROVAL" | "WAITING_TO_SEND" | "NOT_SENT";
+
 export interface InstantPayoutOutcome {
   payoutId: string;
   amountPaise: number;
   awaitingApproval: boolean;
-  processed: PayoutResult | null;
+  status: InstantPayoutStatus;
+}
+
+/** Refuses "Get paid now" and its preview alike while payouts are stopped or the expert is paused. */
+async function assertInstantPayoutsOpen(
+  consultantProfileId: string,
+): Promise<void> {
+  if ((await readPayoutControls(prisma)).payoutsStopped) {
+    throw instantPayoutsHeld(consultantProfileId, "payouts are stopped");
+  }
+  const paused = await prisma.expertProfile.findUnique({
+    where: { id: consultantProfileId },
+    select: { payoutsPausedAt: true },
+  });
+  if (paused?.payoutsPausedAt) {
+    throw instantPayoutsHeld(
+      consultantProfileId,
+      "this expert's payouts are paused",
+    );
+  }
+}
+
+/** The payout's state after the request, read from its row: a request that started is sending, an unsent one waits. */
+async function instantPayoutStatus(
+  payoutId: string,
+): Promise<InstantPayoutStatus> {
+  const row = await prisma.expertPayout.findUnique({
+    where: { id: payoutId },
+    select: { status: true, sendStartedAt: true, providerPayoutId: true },
+  });
+  if (!row) return "NOT_SENT";
+  if (row.status === PayoutStatus.PENDING) return "AWAITING_APPROVAL";
+  if (
+    row.status === PayoutStatus.COMPLETED ||
+    row.sendStartedAt !== null ||
+    row.providerPayoutId !== null
+  ) {
+    return "SENDING";
+  }
+  return row.status === PayoutStatus.APPROVED ||
+    row.status === PayoutStatus.PROCESSING
+    ? "WAITING_TO_SEND"
+    : "NOT_SENT";
 }
 
 export async function createInstantPayout(
@@ -1362,19 +1433,7 @@ export async function createInstantPayout(
       503,
     );
   }
-  if ((await readPayoutControls(prisma)).payoutsStopped) {
-    throw instantPayoutsHeld(consultantProfileId, "payouts are stopped");
-  }
-  const paused = await prisma.expertProfile.findUnique({
-    where: { id: consultantProfileId },
-    select: { payoutsPausedAt: true },
-  });
-  if (paused?.payoutsPausedAt) {
-    throw instantPayoutsHeld(
-      consultantProfileId,
-      "this expert's payouts are paused",
-    );
-  }
+  await assertInstantPayoutsOpen(consultantProfileId);
   const eligibility = await checkPayoutEligibility(consultantProfileId);
   if (eligibility.readyAmount <= 0) {
     throw new InstantPayoutError(
@@ -1447,9 +1506,8 @@ export async function createInstantPayout(
   }
 
   const awaitingApproval = minted.status !== PayoutStatus.APPROVED;
-  let processed: PayoutResult | null = null;
   if (!awaitingApproval) {
-    processed = await processPayoutById(minted.id).catch((error: unknown) => {
+    await processPayoutById(minted.id).catch((error: unknown) => {
       reportSentryError(error, { subsystem: "payments", level: "warning" });
       return null;
     });
@@ -1458,7 +1516,7 @@ export async function createInstantPayout(
     payoutId: minted.id,
     amountPaise: minted.amount,
     awaitingApproval,
-    processed,
+    status: await instantPayoutStatus(minted.id),
   };
 }
 
@@ -1503,6 +1561,12 @@ export async function processPayoutById(
 
 export interface InstantPayoutPreview {
   readyPaise: number;
+  /** What this payout takes now under the cap per payout; 0 when it would be below the smallest payout. */
+  payoutPaise: number;
+  /** READY earnings the cap per payout leaves for a later payout. */
+  laterPaise: number;
+  /** A person checks this payout before it is sent; never says why. */
+  awaitingApproval: boolean;
   tdsEstimatePaise: number;
   /** An earlier clawback this payout would net back; 0 when none is owed. */
   recoveryPaise: number;
@@ -1512,61 +1576,100 @@ export interface InstantPayoutPreview {
   reason: PayoutEligibilityReason | null;
 }
 
+/** What "Get paid now" would mint now: the mint's own earnings selection and gates, priced as the send prices it. */
 export async function previewInstantPayout(
   consultantProfileId: string,
   now: Date = new Date(),
 ): Promise<InstantPayoutPreview> {
-  const [eligibility, usedToday, taxInfo] = await Promise.all([
-    checkPayoutEligibility(consultantProfileId),
-    prisma.expertPayout.findUnique({
-      where: {
-        idempotencyKey: instantPayoutIdempotencyKey(consultantProfileId, now),
-      },
-      select: { id: true },
-    }),
-    prisma.expertTaxInfo.findUnique({
-      where: { expertProfileId: consultantProfileId },
-      select: { panEncrypted: true, isPanVerified: true, taxEntityType: true },
-    }),
-  ]);
+  await assertInstantPayoutsOpen(consultantProfileId);
+  const [eligibility, usedToday, taxInfo, controls, account] =
+    await Promise.all([
+      checkPayoutEligibility(consultantProfileId),
+      prisma.expertPayout.findUnique({
+        where: {
+          idempotencyKey: instantPayoutIdempotencyKey(consultantProfileId, now),
+        },
+        select: { id: true },
+      }),
+      prisma.expertTaxInfo.findUnique({
+        where: { expertProfileId: consultantProfileId },
+        select: {
+          panEncrypted: true,
+          isPanVerified: true,
+          taxEntityType: true,
+        },
+      }),
+      readPayoutControls(prisma),
+      prisma.payoutAccount.findFirst({
+        where: {
+          expertProfileId: consultantProfileId,
+          isDefault: true,
+          isVerified: true,
+        },
+      }),
+    ]);
   const readyPaise = Math.max(eligibility.readyAmount, 0);
+  const picked = await payoutEarningsSelection(
+    prisma,
+    consultantProfileId,
+    controls.perPayoutCapPaise,
+  );
+  const payoutPaise = picked?.amountPaise ?? 0;
   const recoveryPaise = Math.min(
     await outstandingClawbackPaise(prisma, {
       rail: "CONSULTANT",
       expertProfileId: consultantProfileId,
     }),
-    recoverablePaise(readyPaise, PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT, false),
+    recoverablePaise(
+      payoutPaise,
+      PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
+      false,
+    ),
   );
-  // Same planner as processSinglePayout, so the preview matches the payout it previews.
-  const plan =
-    readyPaise > 0
-      ? await planConsultantPayoutTds(prisma, {
-          expertProfileId: consultantProfileId,
-          payoutId: null,
-          netSharePaise: readyPaise,
-          grossThisPayoutPaise: await earningsGrossPaise(
-            prisma,
-            { expertProfileId: consultantProfileId, ...BATCHABLE_EARNINGS },
-            readyPaise,
-          ),
-          capacityPaise: readyPaise - recoveryPaise,
-          financialYear: getIndianFinancialYear(now),
-          cumulativeBeforePayout: await getCurrentFYCumulativePayments(
-            consultantProfileId,
-            getIndianFinancialYear(now),
-          ),
-          taxInfo,
-          resolvedRate: await resolveEffectiveTdsRate(prisma, "194O", now),
-          allowCatchUp: true,
-        })
-      : null;
+  // Same planner as processSinglePayout, on the earnings the mint takes, so the preview matches the payout.
+  const plan = picked
+    ? await planConsultantPayoutTds(prisma, {
+        expertProfileId: consultantProfileId,
+        payoutId: null,
+        netSharePaise: payoutPaise,
+        grossThisPayoutPaise: await earningsGrossPaise(
+          prisma,
+          { id: { in: picked.chosen.map((e) => e.id) } },
+          payoutPaise,
+        ),
+        capacityPaise: payoutPaise - recoveryPaise,
+        financialYear: getIndianFinancialYear(now),
+        cumulativeBeforePayout: await getCurrentFYCumulativePayments(
+          consultantProfileId,
+          getIndianFinancialYear(now),
+        ),
+        taxInfo,
+        resolvedRate: await resolveEffectiveTdsRate(prisma, "194O", now),
+        allowCatchUp: true,
+      })
+    : null;
   const tdsEstimatePaise = plan?.withholdPaise ?? 0;
+  const awaitingApproval =
+    picked !== null &&
+    account !== null &&
+    (
+      await consultantPayoutHoldGates(prisma, {
+        expertProfileId: consultantProfileId,
+        picked,
+        controls,
+        account,
+        mintedAt: now,
+      })
+    ).length > 0;
   return {
     readyPaise,
+    payoutPaise,
+    laterPaise: picked?.leftPaise ?? 0,
+    awaitingApproval,
     tdsEstimatePaise,
     recoveryPaise,
     netPaise:
-      readyPaise - tdsEstimatePaise - recoveryPaise + (plan?.creditPaise ?? 0),
+      payoutPaise - tdsEstimatePaise - recoveryPaise + (plan?.creditPaise ?? 0),
     label: "Free · once a day",
     nextAllowedAt: usedToday ? nextIstMidnight(now) : null,
     reason: eligibility.reason,
