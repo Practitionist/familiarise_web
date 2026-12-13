@@ -20,6 +20,7 @@ import type {
 import { MINIMUM_PAYOUT_TEXT } from "@/lib/dashboard/hold-copy";
 import { toneBadge, type Tone } from "@/lib/dashboard/money-state";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
+import { TARGET_WINDOWS } from "@/lib/cron/schedule";
 
 export type EarningBucket = "AVAILABLE" | "PENDING" | "PAID_OUT" | "REFUNDED";
 
@@ -104,8 +105,18 @@ export interface BucketSums {
   awaitingOrg: number;
 }
 
-/** Mirrors `create-payout-batch` in `lib/cron/schedule.ts` (Monday 20:00 UTC, Tuesday 01:30 IST). */
-export const PAYOUT_BATCH_UTC = { weekday: 1, hour: 20 } as const;
+/** The weekly batch window, read from the ticker's schedule (Monday 20:00–23:00 UTC, Tuesday 01:30–04:30 IST). */
+export const PAYOUT_BATCH_WINDOW = (() => {
+  const window = TARGET_WINDOWS["create-payout-batch"];
+  if (window?.weekdayUtc === undefined) {
+    throw new Error("create-payout-batch has no weekly window");
+  }
+  return {
+    weekdayUtc: window.weekdayUtc,
+    startMinuteUtc: window.startMinuteUtc,
+    windowMinutes: window.windowMinutes,
+  };
+})();
 
 /** Rows the page fetches in one read; the tiles sum these, so the cap is stated when it bites. */
 export const EARNINGS_FETCH_CAP = 200;
@@ -122,10 +133,13 @@ const day = (d: Date) => formatInTimeZone(d, PAYOUT_ZONE, "d MMM");
 export const payoutDay = (d: Date) =>
   formatInTimeZone(d, PAYOUT_ZONE, "EEE d MMM");
 
+/** No batch takes a balance below the minimum, so this line names no day. */
+export const BELOW_MINIMUM_PAYOUT_LINE = `Goes out in a weekly payout once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`;
+
 /** The line under a READY earning while payouts are live; a balance below the minimum names no day. */
 export const weeklyPayoutLine = (now: Date, readyPaise: number) =>
   readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
-    ? `Goes out in a weekly payout once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`
+    ? BELOW_MINIMUM_PAYOUT_LINE
     : `Goes out in the weekly payout on ${payoutDay(nextPayoutBatchAt(now))}, or use Get paid now.`;
 
 /** Which of the three consultant-facing buckets a status belongs to. */
@@ -329,20 +343,21 @@ export function derivePayoutPresentation(
 
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** The Monday 20:00 UTC batch strictly after `now`. */
-export function nextPayoutBatchAt(now: Date): Date {
-  const next = new Date(
-    Date.UTC(
-      now.getUTCFullYear(),
-      now.getUTCMonth(),
-      now.getUTCDate(),
-      PAYOUT_BATCH_UTC.hour,
-    ),
+/** The start of the batch window that takes money available at `at`: the window still open, else the next one. */
+export function nextPayoutBatchAt(at: Date): Date {
+  const { weekdayUtc, startMinuteUtc, windowMinutes } = PAYOUT_BATCH_WINDOW;
+  const start = new Date(
+    Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()) +
+      startMinuteUtc * 60_000,
   );
-  const ahead = (PAYOUT_BATCH_UTC.weekday - next.getUTCDay() + 7) % 7;
-  next.setUTCDate(next.getUTCDate() + ahead);
-  if (next <= now) next.setUTCDate(next.getUTCDate() + 7);
-  return next;
+  start.setUTCDate(
+    start.getUTCDate() - ((start.getUTCDay() - weekdayUtc + 7) % 7),
+  );
+  if (start > at) start.setUTCDate(start.getUTCDate() - 7);
+  if (at.getTime() >= start.getTime() + windowMinutes * 60_000) {
+    start.setUTCDate(start.getUTCDate() + 7);
+  }
+  return start;
 }
 
 /** The Available tile's subtitle: flag-aware, so the page never implies money is moving when it is not. */
@@ -350,7 +365,7 @@ export function nextPayoutCopy(now: Date, livePayoutsEnabled: boolean): string {
   if (!livePayoutsEnabled) {
     return "Payouts begin at launch — your balance is safe with us";
   }
-  // The Monday 20:00 UTC batch is Tuesday 01:30 in the payout zone.
+  // The Monday 20:00 UTC window opens at 01:30 on Tuesday in the payout zone.
   return `Weekly payouts go out on Tuesday, or get paid now once a day · next: ${payoutDay(nextPayoutBatchAt(now))}`;
 }
 

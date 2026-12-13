@@ -185,8 +185,23 @@ describe("nextPayoutCopy and the tile sums", () => {
       "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 22 Sep",
     );
     // A Monday after 20:00 UTC rolls to the following week.
+    // The window stays open until 23:00 UTC (04:30 IST), so it still names this Tuesday.
     expect(nextPayoutCopy(new Date("2026-09-21T20:00:01Z"), true)).toBe(
+      "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 22 Sep",
+    );
+    expect(nextPayoutCopy(new Date("2026-09-21T23:00:01Z"), true)).toBe(
       "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 29 Sep",
+    );
+  });
+
+  it("names this Tuesday's batch until its window closes at 04:30 IST", () => {
+    // 01:31 IST on Tue 19 Jan 2027 is 20:01 UTC on Monday: the window is open.
+    expect(nextPayoutCopy(new Date("2027-01-18T20:01:00Z"), true)).toMatch(
+      /next: Tue 19 Jan$/,
+    );
+    // 04:31 IST is 23:01 UTC: the window has closed.
+    expect(nextPayoutCopy(new Date("2027-01-18T23:01:00Z"), true)).toMatch(
+      /next: Tue 26 Jan$/,
     );
   });
 
