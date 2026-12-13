@@ -1317,6 +1317,8 @@ describe("the stop switch", () => {
     await client.connect();
     const waitFor = async (sql: string, args: unknown[], what: string) => {
       for (let i = 0; i < 1_000; i += 1) {
+        // The activity view is cached per transaction, and the holder's transaction may be open on this client.
+        await client.query("SELECT pg_stat_clear_snapshot()");
         if ((await client.query(sql, args)).rows.length > 0) return;
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
@@ -1508,11 +1510,13 @@ describe("the stop switch", () => {
   });
 
   /** A brake that can make a staged payout's destination unpayable: the account's freeze, on either rail. */
-  const freezeExpertAccount = (cp: string) =>
-    prisma.payoutAccount.updateMany({
+  // Async, so the write is sent when called: a Prisma query alone waits until it is awaited.
+  const freezeExpertAccount = async (cp: string) => {
+    await prisma.payoutAccount.updateMany({
       where: { expertProfileId: cp },
       data: { payoutsFrozenAt: new Date() },
     });
+  };
   const freezeOrgAccountOf = async (orgPayoutId: string) => {
     const { organizationId } = await orgPayoutOf(orgPayoutId);
     await prisma.organizationPayoutAccount.updateMany({
