@@ -311,6 +311,6 @@ it("the subscription price hint is true for a new expert's longer hold", () => {
     .flatMap((section) => section.fields)
     .find((field) => field.name === "price");
   expect(price?.description).toBe(
-    "Use ₹0 for a free offering. You're paid for each week after its sessions are delivered and a 7-day hold, in the Tuesday payout after that. New experts have 3 extra days added to each hold, during the first 30 days after your first paid booking or until you have earned ₹10,000.",
+    "Use ₹0 for a free offering. You're paid for each week after its sessions are delivered and a 7-day hold, in the Tuesday payout after that. New experts have 3 extra days added to each hold, until 30 days have passed since your first paid booking and you have earned ₹10,000.",
   );
 });
