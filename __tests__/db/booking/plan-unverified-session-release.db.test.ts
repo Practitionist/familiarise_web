@@ -4,7 +4,8 @@
  * the completion pass leaves its week undated, so the release run cannot pay
  * it. Ruled held, the week is dated a full hold from the session's end, not
  * from the ruling, and releases once that passes; ruled expert absent, it
- * stays undated.
+ * stays undated. A cancel dates the parked week, and the release run still
+ * holds it while the session waits for a person.
  */
 import type { OccurrenceOutcome } from "@prisma/client";
 import prisma from "../../../lib/prisma";
@@ -12,7 +13,10 @@ import {
   decideSlotOutcome,
   OUTCOME_SLOT_SELECT,
 } from "../../../lib/booking/session-outcome-sweep";
-import { settleSubscriptionCycleWithNotice } from "../../../lib/booking/subscription-cycle";
+import {
+  settleSubscriptionCycleWithNotice,
+  stampTranchesOnCancel,
+} from "../../../lib/booking/subscription-cycle";
 import { setSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { PAYOUT_CONSTANTS } from "../../../lib/payments/payouts/constants";
@@ -149,3 +153,45 @@ it.each<[string, OccurrenceOutcome, { dated: boolean; status: string }]>([
     );
   },
 );
+
+it("a cancel dates a week whose session is parked UNVERIFIED, and the release run still holds it until a person rules held", async () => {
+  const plan = await seedPlanWithRoomlessSession();
+  const slot = await prisma.appointmentOccurrence.findUniqueOrThrow({
+    where: { id: plan.sessionId },
+    select: OUTCOME_SLOT_SELECT,
+  });
+  await decideSlotOutcome(slot, { now: new Date(), outages: [] });
+
+  // Every cancel door stamps the plan's unreleased weeks so the kept value can still be paid.
+  await prisma.$transaction((tx) =>
+    stampTranchesOnCancel(tx, { paymentId: plan.paymentId, now: new Date() }),
+  );
+  const dated = await firstTranche(plan.paymentId);
+  // Its date has passed; the session still waits for a person.
+  await prisma.expertEarnings.update({
+    where: { id: dated.id },
+    data: { holdUntilAt: new Date(Date.now() - HOUR_MS) },
+  });
+  await releaseEarningsFromHold();
+  const held = await firstTranche(plan.paymentId);
+
+  const operator = await seedConsultee();
+  await prisma.$transaction((tx) =>
+    setSessionOutcome(tx, {
+      occurrenceId: plan.sessionId,
+      outcome: "HELD",
+      actorUserId: operator.userId,
+    }),
+  );
+  await releaseEarningsFromHold();
+
+  expect({
+    datedByCancel: dated.holdUntilAt !== null,
+    whileParked: held.status,
+    afterRuling: (await firstTranche(plan.paymentId)).status,
+  }).toEqual({
+    datedByCancel: true,
+    whileParked: "PENDING",
+    afterRuling: "READY",
+  });
+});
