@@ -1191,7 +1191,7 @@ describe("the stop switch", () => {
   /** Stop commits after a send's last gate read and before its gateway request. */
   const stopAtTheSendBoundary = () => {
     mockAtSendBoundary = async () => {
-      await stop();
+      await prisma.$transaction((tx) => setPayoutsStopped(tx, true));
     };
   };
 
