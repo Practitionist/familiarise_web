@@ -32,7 +32,7 @@ export interface EnrolmentQuote {
   remaining: number;
   /** Their session numbers, the list the seat stores. */
   soldOrdinals: number[];
-  /** The ordinal of the next session to start. */
+  /** The next session to run, counting the sessions that ran; a settled miss counts toward none. */
   nextOrdinal: number;
   /** The last ordinal a learner may still join before, after clamping. */
   cutoff: number;
@@ -81,13 +81,14 @@ const owedMiss = (s: EnrolmentSession) =>
  * What a seat bought at `now` is sold, one row per session number: every
  * number not begun whose row will run (a make-up included), and every miss
  * still owed its make-up whenever its original time was. A session held
- * before `now`, or a miss already settled, is not sold. `placed` counts the
- * numbers a row runs or answers for.
+ * before `now`, or a miss already settled, is not sold. `started` counts the
+ * numbers gone for a new seat, `ran` those a row ran, and `placed` those a
+ * row runs or answers for.
  */
 export function classSessionsSold<T extends EnrolmentSession>(
   sessions: readonly T[],
   now: Date,
-): { sold: T[]; started: number; placed: number } {
+): { sold: T[]; started: number; ran: number; placed: number } {
   const at = now.getTime();
   const live = sessions.filter((s) => !s.deletedAt);
   const isPast = (s: EnrolmentSession) => new Date(s.startsAt).getTime() <= at;
@@ -108,6 +109,9 @@ export function classSessionsSold<T extends EnrolmentSession>(
       )
       .map(sessionKey),
   );
+  const ran = new Set(
+    live.filter((s) => isPast(s) && ranOrRuns(s)).map(sessionKey),
+  );
   const placed = new Set(
     live.filter((s) => runs(s) || isMissRow(s)).map(sessionKey),
   );
@@ -124,6 +128,7 @@ export function classSessionsSold<T extends EnrolmentSession>(
   return {
     sold: [...byKey.entries()].sort(([a], [b]) => a - b).map(([, s]) => s),
     started: started.size,
+    ran: ran.size,
     placed: placed.size,
   };
 }
@@ -139,14 +144,14 @@ export function classEnrolmentFrom(args: {
   const live = args.sessions.filter((s) => !s.deletedAt);
   const N = args.N > 0 ? args.N : live.length;
   if (live.length === 0 || N === 0) return { state: "unscheduled", N };
-  const { sold, started, placed } = classSessionsSold(live, args.now);
+  const { sold, started, ran, placed } = classSessionsSold(live, args.now);
   // A session number no row ever placed is not sold, so the batch is not on sale.
   if (placed < N) return { state: "unscheduled", N };
   const remaining = Math.max(0, Math.min(sold.length, N - started));
   const soldOrdinals = sold
     .slice(sold.length - remaining)
     .flatMap((s) => (s.ordinal ? [s.ordinal] : []));
-  const nextOrdinal = started + 1;
+  const nextOrdinal = ran + 1;
   const cutoff = Math.min(Math.max(args.lateJoinUntilSession ?? 1, 1), N);
   const isLateJoin = remaining < N;
   const basePaise = isLateJoin

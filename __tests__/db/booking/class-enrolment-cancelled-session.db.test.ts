@@ -392,6 +392,22 @@ describe("a session cancelled before the buyer joined, still owed its make-up", 
     expect(await refundedPaise(order.id)).toBe(0);
   });
 
+  it("a refunded miss does not use up the cut-off: joining allowed until session 2, sessions 3 to 8 still sell for ₹6,000", async () => {
+    const cls = await classWithSession2Owed(2, true);
+    await prisma.classPlan.update({
+      where: { id: cls.classPlanId },
+      data: { lateJoinUntilSession: 2 },
+    });
+
+    const { quoted, seat } = await buySeat(cls);
+
+    expect(quoted).toMatchObject({ amount: 6 * UNIT, classSessionsQuoted: 6 });
+    expect(seat).toMatchObject({
+      status: "CONFIRMED",
+      sessionsSold: [3, 4, 5, 6, 7, 8],
+    });
+  });
+
   it("a seat's leave never counts a session it was not sold: sold 3 to 8, it leaves after 3 to 5 with session 2's make-up ahead for ₹3,000", async () => {
     const cls = await classWithSession2Owed(5);
     // Hand-set: a seat that stores sessions 3 to 8, joined after session 2's time.
