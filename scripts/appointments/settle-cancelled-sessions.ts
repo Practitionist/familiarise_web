@@ -653,7 +653,13 @@ async function refundSeatForSession(
         : CLASS_SESSION_REFUND_REASON.VOIDED;
   // While a dispute's figure is awaited the unit waits whole on a marker the figure nets, never capped to nothing.
   if (await awaitsDisputeFigure(prisma, payment.id)) {
-    await stampSessionRefundWaiting(payment, unitPaise, dedupeKey, reason);
+    try {
+      await stampSessionRefundWaiting(payment, unitPaise, dedupeKey, reason);
+    } catch (error) {
+      // Another key returned the session between the read above and the stamp: nothing is owed.
+      if ((error as { code?: string }).code !== "SESSION_ALREADY_REFUNDED")
+        throw error;
+    }
     return false;
   }
   const amountPaise = await capToBalance(payment, unitPaise);
@@ -777,9 +783,13 @@ async function refundAndTell(
     );
     return true;
   } catch (error) {
-    // Nothing left to give back is settled; anything else retries next tick.
+    // Nothing left to give back, or a session another key already returned, is settled; anything else retries next tick.
     const code = (error as { code?: string }).code;
-    if (code === "ALREADY_FULLY_REFUNDED") return false;
+    if (
+      code === "ALREADY_FULLY_REFUNDED" ||
+      code === "SESSION_ALREADY_REFUNDED"
+    )
+      return false;
     runFailures.add("settle-cancelled-sessions-refund", error, {
       occurrenceId: session.id,
       paymentId: payment.id,

@@ -92,3 +92,34 @@ export function paymentReturnsSession(
     (r) => !own(r.dedupeKey) && refundPaidForPaise(r, payment.id, names) > 0,
   );
 }
+
+/** The refusal a door gets for a class session its payment already got back or owes under another key. */
+export const SESSION_ALREADY_REFUNDED_MESSAGE =
+  "This session can no longer be refunded.";
+
+/**
+ * Whether a refund or owed marker under `key` would return a class session this payment already got back, or owes,
+ * under another key. Asked inside the transaction that reserves or stamps it, so racing doors cannot both pass.
+ */
+export async function sessionKeyAlreadyReturned(
+  db: PrismaLike,
+  args: { paymentId: string; key: string },
+): Promise<boolean> {
+  const occurrenceId = sessionKeyOccurrence(args.key, args.paymentId);
+  if (!occurrenceId) return false;
+  const occurrence = await db.appointmentOccurrence.findUnique({
+    where: { id: occurrenceId },
+    select: {
+      appointmentId: true,
+      ordinal: true,
+      appointment: { select: { classId: true } },
+    },
+  });
+  if (!occurrence?.appointment.classId) return false;
+  return sessionNumberRefunded(db, {
+    appointmentId: occurrence.appointmentId,
+    paymentId: args.paymentId,
+    ordinal: occurrence.ordinal,
+    exceptKey: args.key,
+  });
+}
