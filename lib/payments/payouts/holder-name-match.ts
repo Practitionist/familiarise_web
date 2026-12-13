@@ -182,6 +182,18 @@ function pairedSimilarity(
   return { total, pairs };
 }
 
+/** Code-unit order: deterministic and the same in every locale, as comparing names needs. */
+function byCodeUnit(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+/** The words in a fixed order, so two names holding the same words read alike. */
+function sortedWords(words: string[]): string {
+  return [...words].sort(byCodeUnit).join(" ");
+}
+
 /**
  * True when the two names, each with its words in some order, spell the same letters: one name
  * ran words together or split one. Searched up to MAX_PAIRED_WORDS words a side.
@@ -189,7 +201,7 @@ function pairedSimilarity(
 function spellSame(left: string[], right: string[]): boolean {
   if (left.join("").length !== right.join("").length) return false;
   // The same words in any order, at any length.
-  if ([...left].sort().join(" ") === [...right].sort().join(" ")) return true;
+  if (sortedWords(left) === sortedWords(right)) return true;
   if (Math.max(left.length, right.length) > MAX_PAIRED_WORDS) return false;
   const full = (words: string[]) => (1 << words.length) - 1;
   const seen = new Set<string>();
