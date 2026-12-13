@@ -77,9 +77,12 @@ interface ParsedName {
   business: boolean;
 }
 
-/** Upper-cased words with punctuation, honorifics and joint words dropped. */
+/**
+ * Upper-cased words with punctuation, honorifics and joint words dropped. NFKC first, so a
+ * full-width or other compatibility form of a letter, a space, "&" or "/" reads as its ASCII form.
+ */
 function parseHolderName(name: string): ParsedName {
-  const upper = name.toUpperCase();
+  const upper = name.normalize("NFKC").toUpperCase();
   const all = upper
     .replace(RELATION_MARKER, " ")
     .split(/[^\p{L}\p{N}]+/u)

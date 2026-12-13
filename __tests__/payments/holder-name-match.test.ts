@@ -132,3 +132,36 @@ it.each([
     expect(decideHolderNameCheck(pan, bank).nameCheck).toBe("MATCHED");
   },
 );
+
+it.each([
+  ["Rajesh Kumar", "RAJESH KUMAR ＆", "REFUSED"],
+  ["Rajesh Kumar", "RAJESH KUMAR／ASHA", "REFUSED"],
+  ["Rajesh Kumar", "RAJESH KUMAR ﹠ ASHA", "REFUSED"],
+  ["Rajesh Kumar", "RAJESH KUMAR", "MATCHED"],
+  ["Rajesh Kumar", "ＲＡＪＥＳＨ KUMAR", "MATCHED"],
+])(
+  "PAN %s against bank %j, a Unicode form of a sign or a space, decides %s as its ASCII form does",
+  (pan, bank, nameCheck) => {
+    expect(decideHolderNameCheck(pan, bank).nameCheck).toBe(nameCheck);
+  },
+);
+
+/** The name with its spaces as no-break or ideographic spaces and its letters full width. */
+const unicodeForms = (name: string) => [
+  name.replace(/ /g, " "),
+  name.replace(/ /g, "　"),
+  name.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0)),
+  name.replace(/&/g, "＆").replace(/\//g, "／"),
+];
+
+it.each([
+  ["Rajesh Kumar", "RAJESH KUMAR & ASHA"],
+  ["Rajesh Kumar", "RAJESH KUMAR / ASHA"],
+  ["Rajesh Kumar Sharma", "R K SHARMA"],
+  ["Rajesh Kumar", "RA JESH KUMAR"],
+])("no Unicode form of %s's bank name %s changes its score", (pan, bank) => {
+  const scores = new Set(
+    unicodeForms(bank).map((form) => holderNameScore(pan, form)),
+  );
+  expect([...scores]).toEqual([holderNameScore(pan, bank)]);
+});
