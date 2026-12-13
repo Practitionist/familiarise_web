@@ -141,7 +141,9 @@ describe("deriveEarningPresentation — every EarningStatus lands in one bucket"
         readyPaise: 30_000,
         payoutBlocked: isPayoutBlocked("NO_ACCOUNT"),
       }).line,
-    ).toBe("Goes into a weekly payout once your payouts can start.");
+    ).toBe(
+      "Goes into a weekly payout once payouts on your account are active.",
+    );
     expect(
       (
         [

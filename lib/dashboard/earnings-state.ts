@@ -155,7 +155,7 @@ export const isPayoutBlocked = (
 
 /** The line under available money while a gate refuses every payout. */
 export const BLOCKED_PAYOUT_LINE =
-  "Goes into a weekly payout once your payouts can start.";
+  "Goes into a weekly payout once payouts on your account are active.";
 
 /** No batch takes a balance below the minimum, so this line names no day. */
 export const BELOW_MINIMUM_PAYOUT_LINE = `Goes into a weekly payout once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`;

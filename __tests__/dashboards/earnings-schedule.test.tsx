@@ -293,12 +293,15 @@ describe("deriveEarningsSchedule", () => {
     const lines = schedule.groups.flatMap((g) => g.lines);
     expect(lines.map((l) => [l.line, l.expectedPayoutOn])).toEqual(
       expect.arrayContaining([
-        ["Goes into a weekly payout once your payouts can start.", null],
+        [
+          "Goes into a weekly payout once payouts on your account are active.",
+          null,
+        ],
         ["Available on Wed 20 Jan.", null],
       ]),
     );
     expect(schedule.notes).toEqual([
-      "Your payouts can't start yet. Get paid shows what's needed.",
+      "Payouts on your account aren't active right now. Get paid shows what's needed.",
     ]);
   });
 

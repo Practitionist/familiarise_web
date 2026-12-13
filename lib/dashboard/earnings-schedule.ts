@@ -110,7 +110,7 @@ export interface EarningsSchedule {
 
 /** Under the schedule while a gate refuses every payout. */
 export const BLOCKED_PAYOUT_NOTE =
-  "Your payouts can't start yet. Get paid shows what's needed.";
+  "Payouts on your account aren't active right now. Get paid shows what's needed.";
 
 const toDate = (d: Date | string | null): Date | null =>
   d === null ? null : new Date(d);

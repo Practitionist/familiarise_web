@@ -179,7 +179,7 @@ it("with no verified payout account the page names no Tuesday and the batch mint
   await addReadyEarning(expertProfileId, 30_000);
   const line = await scheduleLine(expertProfileId, now);
   expect(line.line).toBe(
-    "Goes into a weekly payout once your payouts can start.",
+    "Goes into a weekly payout once payouts on your account are active.",
   );
   expect(line.expectedPayoutOn).toBeNull();
 

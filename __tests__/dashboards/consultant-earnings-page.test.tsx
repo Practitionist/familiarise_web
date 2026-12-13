@@ -236,7 +236,7 @@ it("an Available row names no Tuesday while a gate refuses every payout", () => 
     />,
   );
   expect(html).toContain(
-    "Goes into a weekly payout once your payouts can start.",
+    "Goes into a weekly payout once payouts on your account are active.",
   );
   expect(html).not.toContain("Goes into the weekly payout on");
 });
