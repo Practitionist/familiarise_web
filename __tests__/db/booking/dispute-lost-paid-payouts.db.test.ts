@@ -694,3 +694,62 @@ it("two losses of ₹4,000 on the ₹6,000 plan: the second reverses only the �
     takenTwice: [200_000],
   });
 });
+
+/** The plan's earnings reversed and each account's net movement across its refund and chargeback journals. */
+async function roundedTotals(plan: SeededPlan) {
+  const { earningsReversedPaise, journals } = await moneyBack(plan);
+  const net = new Map<string, number>();
+  for (const [, ...lines] of journals) {
+    for (const line of lines) {
+      const [side, account, paise] = line.split(" ");
+      net.set(
+        `${side} ${account}`,
+        (net.get(`${side} ${account}`) ?? 0) + Number(paise),
+      );
+    }
+  }
+  return {
+    earningsReversedPaise,
+    ledger: Object.fromEntries([...net].sort(([a], [b]) => a.localeCompare(b))),
+  };
+}
+
+it("two 1p losses reverse what one 2p loss reverses, on the earnings and on the ledger", async () => {
+  const split = await seedPlan(600_000, HALF_PAID_WEEKS);
+  await loseDispute(split, 1);
+  await loseDispute(split, 1);
+  const whole = await seedPlan(600_000, HALF_PAID_WEEKS);
+  await loseDispute(whole, 2);
+
+  const expected = {
+    earningsReversedPaise: 1,
+    ledger: {
+      "CREDIT GATEWAY_CLEARING": 2,
+      "DEBIT EXPERT_PAYABLE": 1,
+      "DEBIT PLATFORM_FEE": 1,
+    },
+  };
+  expect(await roundedTotals(split)).toEqual(expected);
+  expect(await roundedTotals(whole)).toEqual(expected);
+});
+
+it.each<[string, MoneyBack[]]>([
+  ["refunded first", [refunded(100_001), lost(100_001)]],
+  ["lost first", [lost(100_001), refunded(100_001)]],
+])(
+  "₹1,000.01 refunded and ₹1,000.01 lost round as one ₹2,000.02, %s",
+  async (_case, parts) => {
+    const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+    for (const part of parts) await takeBack(plan, part);
+
+    // 80% of 200,002 is 160,001.6: the expert gives back 160,001 and the fee the other 40,001.
+    expect(await roundedTotals(plan)).toEqual({
+      earningsReversedPaise: 160_001,
+      ledger: {
+        "CREDIT GATEWAY_CLEARING": 200_002,
+        "DEBIT EXPERT_PAYABLE": 160_001,
+        "DEBIT PLATFORM_FEE": 40_001,
+      },
+    });
+  },
+);

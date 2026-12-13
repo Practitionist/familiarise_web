@@ -83,6 +83,22 @@ export function disputeReturnedPaise(dispute: DisputeAmount): number {
     : 0;
 }
 
+/**
+ * What a dispute has taken off the sale: its recorded figure once decided, the
+ * whole amount on a row decided before figures were stored (`decidedAt` null),
+ * and nothing while it is open, won, or decided and still waiting for its figure.
+ */
+export function settledLossPaise(dispute: {
+  status: string;
+  amountPaise: number;
+  deductedAmountPaise: number | null;
+  decidedAt: Date | null;
+}): number {
+  if (!RETURNED_DISPUTE_STATUSES.has(dispute.status)) return 0;
+  if (dispute.deductedAmountPaise !== null) return dispute.deductedAmountPaise;
+  return dispute.decidedAt === null ? dispute.amountPaise : 0;
+}
+
 export function refundableBalancePaise(
   grossPaise: number,
   rows: { refunds: AmountWithStatus[]; disputes: DisputeAmount[] },

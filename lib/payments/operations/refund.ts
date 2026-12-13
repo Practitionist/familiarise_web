@@ -136,6 +136,7 @@ import {
   REFUNDABLE_BALANCE_SELECT,
   RETURNED_DISPUTE_WHERE,
   refundableBalancePaise,
+  settledLossPaise,
 } from "@/lib/payments/refundable-balance";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
@@ -1288,7 +1289,12 @@ export async function applyRefundCascade(
           dedupeKey: true,
         },
       },
-      disputes: REFUNDABLE_BALANCE_SELECT.disputes,
+      disputes: {
+        select: {
+          ...REFUNDABLE_BALANCE_SELECT.disputes.select,
+          decidedAt: true,
+        },
+      },
     },
   });
   // The refund its owed marker waited on has settled, whoever settled it.
@@ -1405,10 +1411,19 @@ export async function applyRefundCascade(
 
   const proportion = (original: number): number =>
     prorate(original, input.amountPaise, payment.amountPaise);
-  // Floor share per refund; the refund that completes the payment takes the
-  // whole remainder, so a split refund still ends every share at exactly zero.
+  // A share's floored part of the sale reversed once this refund lands, with the
+  // earlier refunds and losses, less what it already gave back, so split events round as one.
+  const reversedAfterPaise = Math.min(
+    payment.amountPaise,
+    otherCascadedPaise +
+      input.amountPaise +
+      payment.disputes.reduce((sum, d) => sum + settledLossPaise(d), 0),
+  );
   const shareReversal = (total: number, reversed: number): number =>
-    completesFullRefund ? Math.max(0, total - reversed) : proportion(total);
+    Math.max(
+      0,
+      prorate(total, reversedAfterPaise, payment.amountPaise) - reversed,
+    );
 
   // -----------------------------------------------------------------------
   // Step 4: Reverse PaymentLegs proportionally with last-leg-absorbs-remainder.

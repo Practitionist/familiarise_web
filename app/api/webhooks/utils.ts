@@ -23,6 +23,7 @@ import {
   disputeKeepsBookingFrozen,
   DISPUTE_FIGURE_MISMATCH_PREFIX,
 } from "@/lib/payments/dispute-status";
+import { settledLossPaise } from "@/lib/payments/refundable-balance";
 import {
   DisputeStatus,
   EarningStatus,
@@ -2121,42 +2122,36 @@ export async function settleWonDispute(
 }
 
 /**
- * What is left of the sale for a loss to reverse: the payment less its
- * succeeded refunds and what the bank took on its other settled disputes (the
- * recorded figure; the whole amount on a row settled before figures existed).
+ * What is left of the sale for a loss to reverse: the payment less the refunds
+ * already succeeded and cascaded, and what the payment's other disputes took
+ * off it (`settledLossPaise`).
  */
 async function saleLeftPaise(
   tx: Tx,
   dispute: DisputeSettlementInput,
 ): Promise<number> {
   const refunded = await tx.refund.aggregate({
-    where: { paymentId: dispute.paymentId, status: "SUCCEEDED" },
-    _sum: { amountPaise: true },
-  });
-  const otherLosses = await tx.dispute.findMany({
     where: {
       paymentId: dispute.paymentId,
-      id: { not: dispute.id },
-      status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
+      status: "SUCCEEDED",
+      cascadedAt: { not: null },
     },
-    select: { amountPaise: true, deductedAmountPaise: true, decidedAt: true },
+    _sum: { amountPaise: true },
   });
-  // A decided row with no figure is still waiting for it and has reversed nothing.
-  const lostEarlier = otherLosses.reduce(
-    (total, d) =>
-      total +
-      (d.deductedAmountPaise !== null
-        ? d.deductedAmountPaise
-        : d.decidedAt === null
-          ? d.amountPaise
-          : 0),
-    0,
-  );
+  const otherDisputes = await tx.dispute.findMany({
+    where: { paymentId: dispute.paymentId, id: { not: dispute.id } },
+    select: {
+      status: true,
+      amountPaise: true,
+      deductedAmountPaise: true,
+      decidedAt: true,
+    },
+  });
   return Math.max(
     0,
     dispute.payment.amountPaise -
       sumPaise(refunded._sum.amountPaise) -
-      lostEarlier,
+      otherDisputes.reduce((total, d) => total + settledLossPaise(d), 0),
   );
 }
 
@@ -2212,7 +2207,12 @@ export async function settleLostDispute(
     await releaseDisputeHolds(tx, dispute);
     return NO_CLAWBACK_PAGE;
   }
-  const salePaise = Math.min(lostPaise, await saleLeftPaise(tx, dispute));
+  const leftPaise = await saleLeftPaise(tx, dispute);
+  const salePaise = Math.min(lostPaise, leftPaise);
+  const reversedBeforePaise = Math.max(
+    0,
+    dispute.payment.amountPaise - leftPaise,
+  );
   if (lostPaise > salePaise) {
     await raiseTakenTwice(tx, dispute, { lostPaise, salePaise });
   }
@@ -2227,11 +2227,18 @@ export async function settleLostDispute(
       },
     })) > 0;
 
-  // Floored per share on integers; a loss of the whole payment takes the whole share.
-  const lostShareOf = (sharePaise: number): number =>
-    dispute.payment.amountPaise > 0
-      ? prorate(sharePaise, salePaise, dispute.payment.amountPaise)
-      : sharePaise;
+  // A share's rounded part of the sale reversed once this loss lands, less what it already gave back, so split losses and refunds round as one.
+  const shareTarget = (sharePaise: number, alreadyPaise: number): number =>
+    Math.max(
+      0,
+      (dispute.payment.amountPaise > 0
+        ? prorate(
+            sharePaise,
+            reversedBeforePaise + salePaise,
+            dispute.payment.amountPaise,
+          )
+        : sharePaise) - alreadyPaise,
+    );
 
   // Every share of the payment: a plan's tranche shares as sold size its loss, reversed ones included.
   const consultantEarnings = await tx.expertEarnings.findMany({
@@ -2266,18 +2273,16 @@ export async function settleLostDispute(
     { expertProfileId: string; amountPaise: number }
   >();
   const consultantClawbackKeys: string[] = [];
-  // A plan's tranches bear the loss's share of their sold total, unpaid first, so the order of losses never changes the sum.
+  // A plan's tranches bear their sold total's target less what they already bear, unpaid first, so the order of losses never changes the sum.
+  const trancheRows = consultantEarnings.filter(
+    (e) => typeof e.cycleOrdinal === "number",
+  );
   const trancheAbsorb = new Map(
     allocateCycleClawback(
       lostConsultantEarnings.filter((e) => typeof e.cycleOrdinal === "number"),
-      lostShareOf(
-        consultantEarnings.reduce(
-          (total, e) =>
-            typeof e.cycleOrdinal === "number"
-              ? total + e.expertSharePaise
-              : total,
-          0,
-        ),
+      shareTarget(
+        trancheRows.reduce((total, e) => total + e.expertSharePaise, 0),
+        trancheRows.reduce((total, e) => total + e.refundedSharePaise, 0),
       ),
     ).map((a) => [a.id, a.absorbPaise] as const),
   );
@@ -2287,7 +2292,7 @@ export async function settleLostDispute(
       earning,
       typeof earning.cycleOrdinal === "number"
         ? (trancheAbsorb.get(earning.id) ?? 0)
-        : lostShareOf(earning.expertSharePaise),
+        : shareTarget(earning.expertSharePaise, earning.refundedSharePaise),
       LOST_REVERSIBLE,
     );
     const consultantReversalApplied = reversalNow > 0;
@@ -2397,7 +2402,11 @@ export async function settleLostDispute(
     // The shared CAS writer pins the prior amount and writes an absolute
     // value, so two LOST disputes compose to min(share, a + b).
     const orgApplied = (
-      await applyCappedOrgEarningReversal(tx, oe, lostShareOf(oe.orgSharePaise))
+      await applyCappedOrgEarningReversal(
+        tx,
+        oe,
+        shareTarget(oe.orgSharePaise, oe.refundedAmountPaise),
+      )
     ).reversedPaise;
 
     if (
@@ -2448,6 +2457,7 @@ export async function settleLostDispute(
       paymentId: disputedPayment.id,
       disputeId,
       amountPaise: salePaise,
+      reversedBeforePaise,
       paymentAmountPaise: disputedPayment.amountPaise,
     });
   }
@@ -3003,10 +3013,18 @@ export async function applyB2cChargebackReversal(
     paymentId: string;
     disputeId: string;
     amountPaise: number;
+    /** The sale already reversed by refunds and earlier losses before this one. */
+    reversedBeforePaise: number;
     paymentAmountPaise: number;
   },
 ): Promise<void> {
-  const { paymentId, disputeId, amountPaise, paymentAmountPaise } = params;
+  const {
+    paymentId,
+    disputeId,
+    amountPaise,
+    reversedBeforePaise,
+    paymentAmountPaise,
+  } = params;
   if (amountPaise <= 0 || paymentAmountPaise <= 0) return;
 
   // Idempotent: a webhook redelivery re-derives the same key and no-ops.
@@ -3041,8 +3059,10 @@ export async function applyB2cChargebackReversal(
   });
   const gstStays = !!supply && isPastGstCreditNoteCutoff(supply.createdAt);
 
-  // Proportional inverse: flip each leg's direction and floor-scale by the
-  // settled fraction (== the whole booking for a loss of the whole sale).
+  // Proportional inverse: flip each leg and take its floored share of the sale
+  // reversed after this loss less its share before it, so split losses round as one.
+  const scaledTo = (linePaise: number, reversedPaise: number) =>
+    (BigInt(linePaise) * BigInt(reversedPaise)) / BigInt(paymentAmountPaise);
   const postings: Posting[] = booking.entries
     .filter((e) => !(gstStays && e.account.kind === "GST_PAYABLE"))
     .map((e): Posting => ({
@@ -3053,12 +3073,10 @@ export async function applyB2cChargebackReversal(
       },
       direction:
         e.direction === "DEBIT" ? ("CREDIT" as const) : ("DEBIT" as const),
-      // BigInt arithmetic (not Number*) so the proportional scale can't lose
-      // precision on large paise values; BigInt division truncates toward zero
-      // == Math.floor for these non-negative operands.
+      // BigInt division truncates toward zero == Math.floor for these non-negative operands.
       amountPaise: Number(
-        (BigInt(e.amountPaise) * BigInt(amountPaise)) /
-          BigInt(paymentAmountPaise),
+        scaledTo(e.amountPaise, reversedBeforePaise + amountPaise) -
+          scaledTo(e.amountPaise, reversedBeforePaise),
       ),
     }))
     .filter((p) => p.amountPaise > 0);
