@@ -6,7 +6,7 @@ SET LOCAL lock_timeout = '3s';
 
 ALTER TABLE "AppointmentParticipant" ADD COLUMN "sessionsSold" INTEGER[] DEFAULT ARRAY[]::INTEGER[];
 
--- A list names as many sessions as the seat bought, each a positive session number.
+-- A list names as many sessions as the seat bought, each a positive session number, none NULL.
 ALTER TABLE "AppointmentParticipant" ADD CONSTRAINT "participant_sessions_sold_match_count"
   CHECK (
     "sessionsSold" IS NULL
@@ -14,6 +14,7 @@ ALTER TABLE "AppointmentParticipant" ADD CONSTRAINT "participant_sessions_sold_m
     OR (
       "sessionsPurchased" IS NOT NULL
       AND cardinality("sessionsSold") = "sessionsPurchased"
+      AND array_position("sessionsSold", NULL) IS NULL
       AND 0 < ALL ("sessionsSold")
     )
   ) NOT VALID;

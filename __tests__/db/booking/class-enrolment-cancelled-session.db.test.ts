@@ -518,6 +518,27 @@ describe("the sessions a seat stores at purchase", () => {
     ).rejects.toThrow(/participant_sessions_sold_match_count/);
   });
 
+  it("the database refuses a list with a NULL member and keeps the empty list", async () => {
+    const cls = await verifiedClass(2);
+    const paid = await seatPaidWith(cls.appointmentId, {
+      amount: 2 * UNIT,
+      originalAmount: 2 * UNIT,
+      paymentIntent: `order_dbtier_null_${cls.appointmentId}`,
+      sessionsPurchased: 2,
+    });
+
+    // Raw SQL: the client cannot send a NULL member.
+    await expect(
+      prisma.$executeRaw`UPDATE "AppointmentParticipant" SET "sessionsSold" = ARRAY[3, NULL]::integer[] WHERE id = ${paid.participantId}`,
+    ).rejects.toThrow(/participant_sessions_sold_match_count/);
+    await expect(
+      prisma.appointmentParticipant.update({
+        where: { id: paid.participantId },
+        data: { sessionsSold: [] },
+      }),
+    ).resolves.toMatchObject({ sessionsSold: [] });
+  });
+
   it("a held class seat whose list is missing at its capture is refused, released and refunded whole", async () => {
     const cls = await classWithSession5Cancelled({ lapsed: false });
     const held = await holdSeat(cls);
