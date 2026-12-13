@@ -44,27 +44,51 @@ export function droppedNoticeCopy(
   };
 }
 
+/** What the confirmation did to the plan: reopened it until a new end, or left it closed and why. */
+export type MissedPlan =
+  | { reopened: true; newEndWhen: string }
+  | { reopened: false; because: "ended" | "returned" };
+
+const CLOSED: Record<
+  "ended" | "returned",
+  Record<"learner" | "host", string>
+> = {
+  ended: {
+    learner:
+      "Your plan has already ended, so the session can't be booked again.",
+    host: "The plan has already ended, so it is not extended.",
+  },
+  returned: {
+    learner:
+      "Some or all of your plan's payment has already been returned, or is being returned, so your plan is not extended.",
+    host: "Some or all of the plan's payment has already been returned, or is being returned, so the plan is not extended.",
+  },
+};
+
+/** The plan's line of the confirmation: the session is back on it only when it reopened. */
+function missedPlanLine(learner: boolean, plan: MissedPlan): string {
+  if (!plan.reopened) return CLOSED[plan.because][learner ? "learner" : "host"];
+  return learner
+    ? `The session went back to your plan, and your plan now runs until ${plan.newEndWhen} so it can still be held.`
+    : `The session went back to the learner's plan, and the plan now runs until ${plan.newEndWhen}.`;
+}
+
 /** An expert no-show on a plan session, once its verdict is confirmed. */
 export function missedNoticeCopy(
-  input: PlanSessionNoticeInput & {
-    /** The plan's new end in the recipient's zone, or null when it was not reopened. */
-    newEndWhen: string | null;
-  },
+  input: PlanSessionNoticeInput & { plan: MissedPlan },
 ): NoticeCopy {
   const learner = input.side === "learner";
-  const back = learner
-    ? "The session went back to your plan"
-    : "The session went back to the learner's plan";
-  const reopened = learner
-    ? `${back}, and your plan now runs until ${input.newEndWhen} so it can still be held.`
-    : `${back}, and the plan now runs until ${input.newEndWhen}.`;
-  return {
-    subject: learner
+  let subject = "Your missed session is confirmed";
+  if (learner) {
+    subject = input.plan.reopened
       ? "Your missed session is back on your plan"
-      : "Your missed session is confirmed",
+      : "Your expert's missed session is confirmed";
+  }
+  return {
+    subject,
     lines: [
       `It is confirmed that ${learner ? "the expert" : "you"} didn't join your ${input.sessionWhen} session of ${input.planTitle}.`,
-      input.newEndWhen ? reopened : `${back}.`,
+      missedPlanLine(learner, input.plan),
       ...(learner ? [] : [`The miss is added to ${RECORD}.`]),
     ],
     actionLabel: ACTION,

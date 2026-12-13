@@ -176,46 +176,72 @@ it("confirmed a day after the plan's end, the plan reopens until 7 days after th
   });
 });
 
-it.each([
-  [
-    "a cancelled plan",
-    (plan: LivePlan) =>
-      prisma.mentorship.update({
-        where: { id: plan.mentorshipId },
-        data: { status: "CANCELLED", cancelledAt: new Date() },
-      }),
-  ],
+/** Each side's bell, title and body, as staged for the plan's appointment. */
+async function bellsFor(plan: LivePlan) {
+  const bells = await prisma.notificationOutbox.findMany({
+    where: {
+      entityRef: `appointment:${plan.appointmentId}`,
+      workflowId: "general-announcement",
+    },
+    select: { recipients: true, payload: true },
+  });
+  return new Map(
+    bells.map((b) => {
+      const payload = b.payload as { title: string; content: string };
+      return [b.recipients[0], `${payload.title} ${payload.content}`];
+    }),
+  );
+}
+
+const cancelPlan = (plan: LivePlan) =>
+  prisma.mentorship.update({
+    where: { id: plan.mentorshipId },
+    data: { status: "CANCELLED", cancelledAt: new Date() },
+  });
+
+const loseDispute = (plan: LivePlan) =>
+  prisma.dispute.create({
+    data: {
+      paymentId: plan.paymentId,
+      amountPaise: BigInt(600_000),
+      deductedAmountPaise: BigInt(600_000),
+      reason: "fraudulent",
+      status: "LOST",
+      disputeId: `disp_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+    },
+  });
+
+describe.each([
+  ["a cancelled plan", cancelPlan, /already ended/],
   [
     "a plan whose payment dispute was lost",
-    (plan: LivePlan) =>
-      prisma.dispute.create({
-        data: {
-          paymentId: plan.paymentId,
-          amountPaise: BigInt(600_000),
-          deductedAmountPaise: BigInt(600_000),
-          reason: "fraudulent",
-          status: "LOST",
-          disputeId: `disp_dbtier_${randomUUID()}`,
-          paymentGateway: "RAZORPAY",
-        },
-      }),
+    loseDispute,
+    /already been returned/,
   ],
-])(
-  "%s is not reopened: the strike and both notices stand",
-  async (_label, settle) => {
-    const { plan, missed } = await seedMissedFourth();
-    await settle(plan);
+] as const)("%s", (_label, settle, why) => {
+  it.each(Object.keys(DOORS))(
+    "confirmed by %s, is not reopened: one strike, both told the plan stays closed and why, never that the session is back",
+    async (door) => {
+      const { plan, missed } = await seedMissedFourth();
+      await settle(plan);
 
-    await confirmAt(missed, new Date());
+      await DOORS[door](plan, missed);
 
-    expect(await planAfter(plan)).toEqual({
-      extendedDays: 0,
-      dropped: 0,
-      strikes: ["CONSULTANT_NO_SHOW"],
-      ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
-    });
-  },
-);
+      expect(await planAfter(plan)).toEqual({
+        extendedDays: 0,
+        dropped: 0,
+        strikes: ["CONSULTANT_NO_SHOW"],
+        ...toldBothOnce(plan, "PLAN_SESSION_MISSED"),
+      });
+      const bells = await bellsFor(plan);
+      for (const userId of [plan.learner.userId, plan.host.userId]) {
+        expect(bells.get(userId)).toMatch(why);
+        expect(bells.get(userId)).not.toMatch(/back on your plan|went back to/);
+      }
+    },
+  );
+});
 
 it("an organisation's plan: both bells carry the organisation's scope", async () => {
   const org = await prisma.organization.create({

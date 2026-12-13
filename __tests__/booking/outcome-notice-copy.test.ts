@@ -79,15 +79,15 @@ it("a webinar has no make-up to promise: its seat is refunded 14 days after the 
 });
 
 it.each([
-  ["HOST_ABSENT", "learner", true, true, false],
-  ["HOST_ABSENT", "host", true, true, true],
-  ["HOST_ABSENT", "learner", false, false, false],
-  ["HOST_ABSENT", "host", false, false, true],
-  ["CUT_SHORT", "learner", true, false, false],
-  ["CUT_SHORT", "host", true, false, false],
+  ["HOST_ABSENT", "learner", true, "extended", false],
+  ["HOST_ABSENT", "host", true, "extended", true],
+  ["HOST_ABSENT", "learner", false, "not extended", false],
+  ["HOST_ABSENT", "host", false, "not extended", true],
+  ["CUT_SHORT", "learner", true, null, false],
+  ["CUT_SHORT", "host", true, null, false],
 ] as const)(
-  "a plan's %s notice to the %s (plan reopens: %s) promises 7 more days: %s, and names the strike to the expert: %s",
-  (outcome, side, planReopens, sevenDays, strike) => {
+  "a plan's %s notice to the %s (plan reopens: %s) says the plan is %s, never by how many days, and names the strike to the expert: %s",
+  (outcome, side, planReopens, plan, strike) => {
     const text = proposedNoticeCopy({
       ...base,
       booking: "subscription",
@@ -97,10 +97,18 @@ it.each([
       planReopens,
     }).lines.join(" ");
     expect(text).toContain("plan");
-    expect(/7 days longer/.test(text)).toBe(sevenDays);
-    expect(/is not extended/.test(text)).toBe(
-      outcome === "HOST_ABSENT" && !planReopens,
+    // Confirmed after a plan that ended 1 Feb, on 2 Feb, the new end is 9 Feb: no notice can count the days ahead.
+    expect(text).not.toMatch(/\d+ days? longer|7 days|seven days/i);
+    expect(/the plan is extended|your plan is extended/.test(text)).toBe(
+      plan === "extended",
     );
+    // A plan cancelled or refunded before the confirmation is not extended, so the promise names that condition.
+    expect(
+      /unless the plan is cancelled or refunded|unless it is cancelled or refunded/.test(
+        text,
+      ),
+    ).toBe(plan === "extended");
+    expect(/is not extended/.test(text)).toBe(plan === "not extended");
     expect(/reliability record/.test(text)).toBe(strike);
   },
 );

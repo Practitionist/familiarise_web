@@ -57,15 +57,22 @@ function moneyReturned(
   );
 }
 
+/** What a confirmed miss does to the plan: reopens it, or not, because the plan ended or its money went back. */
+export type PlanNoShowEffect = "reopens" | "ended" | "returned";
+
 /** Only a live plan whose money is still held is reopened; any other status has been settled or never ran. */
-export function planNoShowReopens(
+export function planNoShowEffect(
   plan: { status: string; payments: readonly PlanMoney[] },
   occurrenceId: string,
-): boolean {
-  return (
-    plan.status === "APPROVED" && !moneyReturned(plan.payments, occurrenceId)
-  );
+): PlanNoShowEffect {
+  if (plan.status !== "APPROVED") return "ended";
+  return moneyReturned(plan.payments, occurrenceId) ? "returned" : "reopens";
 }
+
+export const planNoShowReopens = (
+  plan: Parameters<typeof planNoShowEffect>[0],
+  occurrenceId: string,
+): boolean => planNoShowEffect(plan, occurrenceId) === "reopens";
 
 /** The new end: 7 days after the later of the plan's end and the confirmation. */
 export const reopenedPlanEnd = (planEnd: Date, confirmedAt: Date): Date =>

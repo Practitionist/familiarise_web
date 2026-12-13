@@ -21,7 +21,7 @@ import {
 import { subscriptionPlanEnd } from "./entitlement";
 import {
   PLAN_MONEY_SELECT,
-  planNoShowReopens,
+  planNoShowEffect,
   reopenedPlanEnd,
 } from "./plan-no-show-rules";
 
@@ -113,12 +113,14 @@ export async function applyPlanNoShowTx(
     throw new PlanNoShowDuringOutageError(occ.id);
   }
   // A live plan reopens so the session can be retaken; one settled, cancelled or already refunded does not.
-  const newEnd = planNoShowReopens(
+  const effect = planNoShowEffect(
     { status: sub.status, payments: occ.appointment.payments },
     occ.id,
-  )
-    ? reopenedPlanEnd(subscriptionPlanEnd(sub), args.now)
-    : null;
+  );
+  const newEnd =
+    effect === "reopens"
+      ? reopenedPlanEnd(subscriptionPlanEnd(sub), args.now)
+      : null;
   if (newEnd) {
     const { count } = await tx.mentorship.updateMany({
       where: { id: sub.id, status: "APPROVED", planEndsAt: sub.planEndsAt },
@@ -153,7 +155,12 @@ export async function applyPlanNoShowTx(
         side,
         planTitle: plan.title,
         sessionWhen: when(occ.startsAt),
-        newEndWhen: newEnd ? when(newEnd) : null,
+        plan: newEnd
+          ? { reopened: true, newEndWhen: when(newEnd) }
+          : {
+              reopened: false,
+              because: effect === "returned" ? "returned" : "ended",
+            },
       }),
   });
 }

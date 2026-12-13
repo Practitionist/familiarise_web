@@ -139,7 +139,7 @@ function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
   }
 }
 
-/** An expert's absence from a plan session: confirming it extends the plan and records a strike. */
+/** An expert's absence from a plan session: confirming it records a strike and extends a plan still open. */
 const isPlanNoShow = (input: ProposedNoticeInput) =>
   input.outcome === "HOST_ABSENT" && input.booking === "subscription";
 
@@ -153,10 +153,11 @@ function learnerSilence(input: ProposedNoticeInput): string {
       ? `We'll ${refundClause(input.refund, `automatically after ${close}`)}, or sooner if you confirm the expert didn't join.`
       : `We'll cancel the session automatically after ${close}, or sooner if you confirm the expert didn't join.`;
   }
+  // The new end depends on when the miss is confirmed, and a plan cancelled or refunded first is not extended.
   if (isPlanNoShow(input)) {
     return input.planReopens === false
       ? `After ${close}, or sooner if you confirm it, the session is recorded as missed, and your plan is not extended.`
-      : `After ${close}, or sooner if you confirm it, the session goes back to your plan and your plan runs 7 days longer.`;
+      : `After ${close}, or sooner if you confirm it, the session goes back to your plan and your plan is extended so it can still be held, unless the plan is cancelled or refunded before the miss is confirmed. We'll tell you the new end date.`;
   }
   return `After ${close}, or sooner if you confirm it, ${voidRemedy(input, "learner")}.`;
 }
@@ -172,7 +173,7 @@ function hostSilence(input: ProposedNoticeInput): string {
   if (isPlanNoShow(input)) {
     return input.planReopens === false
       ? `${lead} the session is recorded as missed, the plan is not extended, and the miss is added to your reliability record, which only you and our team see.`
-      : `${lead} the session goes back to the learner's plan, the plan runs 7 days longer, and the miss is added to your reliability record, which only you and our team see.`;
+      : `${lead} the session goes back to the learner's plan, the plan is extended unless it is cancelled or refunded before the miss is confirmed, and the miss is added to your reliability record, which only you and our team see.`;
   }
   return `${lead} ${voidRemedy(input, "host")}.`;
 }

@@ -24,7 +24,7 @@ const DAY = 86_400_000;
 type CopyFor = (
   side: string,
   when: (at: Date) => string,
-) => { lines: string[] };
+) => { subject: string; lines: string[] };
 const NOW = new Date("2026-02-02T10:00:00.000Z");
 const STORED_END = new Date("2026-02-01T18:30:00.000Z");
 
@@ -85,6 +85,7 @@ it.each([
     end: new Date(NOW.getTime() + 3 * DAY),
     money: clean,
     newEnd: new Date(NOW.getTime() + 10 * DAY),
+    closed: null,
   },
   {
     case: "confirmed a day after the stored end",
@@ -92,6 +93,7 @@ it.each([
     end: STORED_END,
     money: clean,
     newEnd: new Date(NOW.getTime() + 7 * DAY),
+    closed: null,
   },
   {
     case: "a cancelled plan",
@@ -99,6 +101,7 @@ it.each([
     end: STORED_END,
     money: clean,
     newEnd: null,
+    closed: /already ended/,
   },
   {
     case: "a plan whose payment dispute was lost",
@@ -109,6 +112,7 @@ it.each([
       disputes: [{ status: "LOST", deductedAmountPaise: 600_000 }],
     },
     newEnd: null,
+    closed: /already been returned/,
   },
   {
     case: "a plan whose session refund is owed",
@@ -116,10 +120,11 @@ it.each([
     end: STORED_END,
     money: { ...clean, refundOwedKey: "plan-end:sub-1:pay:pay-1" },
     newEnd: null,
+    closed: /already been returned/,
   },
 ])(
   "$case: the plan ends at $newEnd",
-  async ({ status, end, money, newEnd }) => {
+  async ({ status, end, money, newEnd, closed }) => {
     const tx = txFor(status, end, money);
 
     await applyPlanNoShowTx(tx as never, { occurrenceId: "occ-4", now: NOW });
@@ -143,10 +148,14 @@ it.each([
       [unknown, { copyFor: CopyFor }],
     ];
     for (const side of ["learner", "host"]) {
-      const text = staged.copyFor(side, (d) => d.toISOString()).lines.join(" ");
+      const copy = staged.copyFor(side, (d) => d.toISOString());
+      const text = [copy.subject, ...copy.lines].join(" ");
       expect(text.includes(`now runs until ${newEnd?.toISOString()}`)).toBe(
         newEnd !== null,
       );
+      // A plan left closed never says the session is back on it, and says why it stays closed.
+      expect(/back on your plan|went back to/.test(text)).toBe(newEnd !== null);
+      expect(text).toMatch(closed ?? /now runs until/);
     }
   },
 );
