@@ -187,6 +187,33 @@ export function classEnrolmentClosesAt(
   );
 }
 
+/** Checkout's refusal when a session started between the quote and the order. */
+export const CLASS_SESSION_STARTED_MESSAGE =
+  "A session of this batch started while you were checking out, so its price has changed. Please review the new price and try again. You have not been charged.";
+
+/** Checkout's refusal when a missed session was settled between the quote and the order. */
+export const CLASS_QUOTE_SESSIONS_CHANGED_MESSAGE =
+  "The sessions in your quote changed while you were checking out, so its price has changed. Please review the new price and try again. You have not been charged.";
+
+/** Why the sessions sold moved since the quote, by the latest change: a session starting, or a miss settling. */
+export function classPriceChangedMessage(
+  sessions: readonly { startsAt: Date; seatsSettledAt: Date | null }[],
+  now: Date,
+): string {
+  const latest = (times: number[]) => Math.max(0, ...times);
+  const started = latest(
+    sessions
+      .map((s) => s.startsAt.getTime())
+      .filter((at) => at <= now.getTime()),
+  );
+  const settled = latest(
+    sessions.flatMap((s) => (s.seatsSettledAt ? [s.seatsSettledAt.getTime()] : [])),
+  );
+  return settled > started
+    ? CLASS_QUOTE_SESSIONS_CHANGED_MESSAGE
+    : CLASS_SESSION_STARTED_MESSAGE;
+}
+
 /**
  * The sessions a seat was sold, for the checkout row and the invoice line:
  * "Sessions 2–8 of 8" for a run, "5 sessions from session 3 of 8" otherwise.

@@ -7,6 +7,7 @@ import type { CheckoutInput } from "@/schemas/checkout";
 import { isUserEnrolled } from "@/lib/payments/utils/participants";
 import { getClassCapacity } from "@/lib/events/capacity";
 import {
+  classPriceChangedMessage,
   classEnrolmentFrom,
   classSessionsSold,
 } from "@/lib/booking/class-enrolment";
@@ -130,7 +131,7 @@ export async function handleClassCheckout(
   if (quotedSessions !== null && enrolment.remaining !== quotedSessions) {
     throw new BookingRuleError(
       "CLASS_PRICE_CHANGED",
-      "A session of this batch started while you were checking out, so its price has changed. Please review the new price and try again. You have not been charged.",
+      classPriceChangedMessage(sessionRows, heldAt),
     );
   }
 

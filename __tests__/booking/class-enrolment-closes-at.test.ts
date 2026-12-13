@@ -1,6 +1,9 @@
 import {
+  CLASS_QUOTE_SESSIONS_CHANGED_MESSAGE,
+  CLASS_SESSION_STARTED_MESSAGE,
   classEnrolmentClosesAt,
   classEnrolmentFrom,
+  classPriceChangedMessage,
   sessionsBoughtLabel,
   type EnrolmentSession,
 } from "@/lib/booking/class-enrolment";
@@ -156,4 +159,33 @@ it("labels the sessions a seat was sold: a run by its range, any other set by co
   expect(sessionsBoughtLabel([3, 4, 6, 7, 8], 8)).toBe(
     "5 sessions from session 3 of 8",
   );
+});
+
+describe("why checkout refuses a changed class price", () => {
+  // Session 1 held two days ago; session 2, a day ago, was cancelled by the host; sessions 3 and 4 ahead.
+  const now = new Date(t0);
+  const rows = (settledMinutesAgo: number | null, startedMinutesAgo = 24 * 60) => [
+    { startsAt: new Date(t0 - 48 * HOUR), seatsSettledAt: null },
+    {
+      startsAt: new Date(t0 - startedMinutesAgo * 60_000),
+      seatsSettledAt:
+        settledMinutesAgo === null
+          ? null
+          : new Date(t0 - settledMinutesAgo * 60_000),
+    },
+    { startsAt: new Date(t0 + 24 * HOUR), seatsSettledAt: null },
+    { startsAt: new Date(t0 + 48 * HOUR), seatsSettledAt: null },
+  ];
+
+  it("says the quote's sessions changed when the latest change was session 2's settlement", () => {
+    expect(classPriceChangedMessage(rows(5), now)).toBe(
+      CLASS_QUOTE_SESSIONS_CHANGED_MESSAGE,
+    );
+  });
+
+  it("says a session started when the latest change was a start", () => {
+    expect(classPriceChangedMessage(rows(null, 1), now)).toBe(
+      CLASS_SESSION_STARTED_MESSAGE,
+    );
+  });
 });
