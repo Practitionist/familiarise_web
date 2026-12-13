@@ -8,7 +8,8 @@ CREATE TYPE "PayoutHoldGate" AS ENUM ('FIRST_PAYOUT', 'ACCOUNT_CHANGED', 'ABOVE_
 
 ALTER TABLE "ExpertPayout" ADD COLUMN "holdGates" "PayoutHoldGate"[] DEFAULT ARRAY[]::"PayoutHoldGate"[],
 ADD COLUMN "dailyCapBypassedAt" TIMESTAMPTZ(3),
-ADD COLUMN "dailyCapBypassedBy" TEXT;
+ADD COLUMN "dailyCapBypassedBy" TEXT,
+ADD COLUMN "dailyCapAdmittedAt" TIMESTAMPTZ(3);
 
 -- A payout a gate held is approved only by a person; automatic approval needs a recorded, empty gate list.
 -- Added NOT VALID here and validated in the next folder.

@@ -121,14 +121,18 @@ function sentOnDayWhere(now: Date): Prisma.ExpertPayoutWhereInput {
         },
         tdsDeductedAt: { gte: start, lt: end },
       },
-      { status: PayoutStatus.PROCESSING, tdsDeductedAt: null },
+      {
+        status: PayoutStatus.PROCESSING,
+        tdsDeductedAt: null,
+        dailyCapAdmittedAt: { gte: start, lt: end },
+      },
     ],
   };
 }
 
 /**
  * Money first sent on the expert rail in `now`'s IST day, by the first-submission date a retry never
- * moves, plus payouts claimed and not yet staged; a failed submission sent nothing and does not count.
+ * moves, plus payouts claimed that day and not yet staged; a failed submission sent nothing and does not count.
  */
 export async function sentTodayPaise(
   db: Pick<Tx, "expertPayout">,

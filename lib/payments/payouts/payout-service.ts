@@ -1664,7 +1664,10 @@ async function runConsultantPayoutClaimGate(
   // Only a payout with nothing staged is ever APPROVED, so the claim finds no TDS stamp to clear.
   const claimed = await db.expertPayout.updateMany({
     where: { id: payoutId, status: PayoutStatus.APPROVED },
-    data: { status: PayoutStatus.PROCESSING },
+    data: {
+      status: PayoutStatus.PROCESSING,
+      dailyCapAdmittedAt: payout.admittedAt,
+    },
   });
   if (claimed.count === 0) {
     casMiss();
@@ -2261,9 +2264,11 @@ async function holdRetriedPayoutTheGatewayHolds(
         status: PayoutStatus.APPROVED,
         providerPayoutId: null,
       },
+      // Found sent with nothing staged, it counts toward the day it is found on.
       data: {
         status: PayoutStatus.PROCESSING,
         providerPayoutId: ref.providerPayoutId,
+        dailyCapAdmittedAt: new Date(),
       },
     });
     return {

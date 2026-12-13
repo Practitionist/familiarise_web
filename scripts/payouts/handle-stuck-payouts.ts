@@ -570,9 +570,11 @@ async function handleStuckPayoutsUnlocked(
               netAmountPaise: null,
               ...NOT_PARKED,
             },
+            // The re-armed payout no longer holds a place under the day's caps; its next claim takes one.
             data: {
               status: PayoutStatus.APPROVED,
               retryCount: { increment: 1 },
+              dailyCapAdmittedAt: null,
             },
           });
           if (reset.count === 0) {

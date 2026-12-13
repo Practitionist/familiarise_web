@@ -6646,6 +6646,8 @@ model ExpertPayout {
   /// An administrator let this approved payout go out over the day's payout caps (who and when).
   dailyCapBypassedAt DateTime? @db.Timestamptz(3)
   dailyCapBypassedBy String?
+  /// The instant its send was admitted under the daily caps, set at the claim; an unstaged claim counts on that IST day only.
+  dailyCapAdmittedAt DateTime? @db.Timestamptz(3)
 
   expertProfile ExpertProfile    @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payoutAccount     PayoutAccount?       @relation(fields: [payoutAccountId], references: [id], onDelete: SetNull)

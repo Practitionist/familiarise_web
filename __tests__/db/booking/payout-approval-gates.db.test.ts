@@ -921,6 +921,46 @@ describe("the daily caps", () => {
     ).toBeGreaterThanOrEqual(AFTER_IST_MIDNIGHT.getTime());
   });
 
+  it("an unstaged claim counts on the IST day of its claim only, and the stuck-payout job's re-arm gives its place back", async () => {
+    atTime(BEFORE_IST_MIDNIGHT);
+    await setControls({
+      autoApproveLimitPaise: rupees(1_00_000),
+      perPayoutCapPaise: null,
+      expertDailyCapPaise: rupees(10_000),
+    });
+    const a = await trustedExpert();
+    const claimed = await approved(a, 6_000);
+    // The claim reads the controls first; a pause lands before the staging reads them, so the claim stays unstaged.
+    mockBeforeControlsRead = {
+      skip: 1,
+      run: async () => {
+        await prisma.$transaction((tx) =>
+          pauseExpertPayouts(tx, a, new Date()),
+        );
+      },
+    };
+    expect(await processPayoutById(claimed)).toMatchObject({ skipped: true });
+    expect(await payoutOf(claimed)).toMatchObject({
+      status: "PROCESSING",
+      tdsDeductedAt: null,
+    });
+    await prisma.$transaction((tx) => resumeExpertPayouts(tx, a));
+    expect(await sentTodayPaise(prisma, new Date(), a)).toBe(rupees(6_000));
+
+    atTime(AFTER_IST_MIDNIGHT);
+    expect(await sentTodayPaise(prisma, new Date(), a)).toBe(0);
+    const next = await approved(a, 5_000);
+    expect(await processPayoutById(next)).toMatchObject({ success: true });
+
+    atTime(new Date(AFTER_IST_MIDNIGHT.getTime() + 2 * DAY_MS));
+    mockListable.add(claimed);
+    await handleStuckPayouts({ limit: 500 });
+    expect(await payoutOf(claimed)).toMatchObject({
+      status: "APPROVED",
+      dailyCapAdmittedAt: null,
+    });
+  });
+
   it("rule: a payout counts once, against the IST day it was admitted; its staged retry on a later day is sent without today's caps and not counted today", async () => {
     atTime(TEN_AM_IST);
     await setControls({
