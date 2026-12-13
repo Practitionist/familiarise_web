@@ -20,6 +20,7 @@ import type {
 import { MINIMUM_PAYOUT_TEXT } from "@/lib/dashboard/hold-copy";
 import { toneBadge, type Tone } from "@/lib/dashboard/money-state";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
+import type { PayoutEligibilityReason } from "@/lib/payments/payouts/payout-requirements";
 import { TARGET_WINDOWS } from "@/lib/cron/schedule";
 
 export type EarningBucket = "AVAILABLE" | "PENDING" | "PAID_OUT" | "REFUNDED";
@@ -69,6 +70,8 @@ export interface DeriveEarningOptions {
   readyPaise: number;
   /** When the expert's batch payouts were created (`batchPayoutTimes`). */
   batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
+  /** A gate refuses every payout whatever the balance (`isPayoutBlocked`). */
+  payoutBlocked: boolean;
 }
 
 export interface PayoutRowInput {
@@ -137,6 +140,23 @@ const day = (d: Date) => formatInTimeZone(d, PAYOUT_ZONE, "d MMM");
 export const payoutDay = (d: Date) =>
   formatInTimeZone(d, PAYOUT_ZONE, "EEE d MMM");
 
+/**
+ * True when a gate before the minimum refuses every batch and instant payout
+ * (`payoutEligibilityReason`): no account, an unverified, frozen or new one, a
+ * clawback pause, a non-resident. The minimum is judged batch by batch instead.
+ */
+export const isPayoutBlocked = (
+  reason: PayoutEligibilityReason | null | undefined,
+): boolean =>
+  reason !== null &&
+  reason !== undefined &&
+  reason !== "BELOW_MINIMUM" &&
+  reason !== "LIVE_PAYOUTS_OFF";
+
+/** The line under available money while a gate refuses every payout. */
+export const BLOCKED_PAYOUT_LINE =
+  "Goes into a weekly payout once your payouts can start.";
+
 /** No batch takes a balance below the minimum, so this line names no day. */
 export const BELOW_MINIMUM_PAYOUT_LINE = `Goes into a weekly payout once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`;
 
@@ -174,13 +194,15 @@ export function deriveEarningPresentation(
         bucket,
         label: "Available",
         tone: "info",
-        line: opts.livePayoutsEnabled
-          ? weeklyPayoutLine(
-              opts.readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
-                ? null
-                : takingBatchAt(opts.now, opts.batchPayoutsCreatedAt),
-            )
-          : "Reserved for you until payouts begin",
+        line: !opts.livePayoutsEnabled
+          ? "Reserved for you until payouts begin"
+          : opts.payoutBlocked
+            ? BLOCKED_PAYOUT_LINE
+            : weeklyPayoutLine(
+                opts.readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
+                  ? null
+                  : takingBatchAt(opts.now, opts.batchPayoutsCreatedAt),
+              ),
         availableOn: null,
       };
     case "BATCHED":

@@ -41,6 +41,7 @@ import {
   BUCKET_LABEL,
   EARNINGS_FETCH_CAP,
   batchPayoutTimes,
+  isPayoutBlocked,
   PAYOUT_ZONE,
   SEGMENT_LABEL,
   deriveEarningPresentation,
@@ -328,14 +329,16 @@ export function EarningsSummary({
     () => batchPayoutTimes(data.payouts),
     [data.payouts],
   );
+  const payoutBlocked = isPayoutBlocked(data.eligibility.reason);
   const opts = useMemo(
     () => ({
       now,
       livePayoutsEnabled: live,
       readyPaise,
       batchPayoutsCreatedAt,
+      payoutBlocked,
     }),
-    [now, live, readyPaise, batchPayoutsCreatedAt],
+    [now, live, readyPaise, batchPayoutsCreatedAt, payoutBlocked],
   );
   // Whole-account sums from the read (Y-1's arithmetic run server-side), so
   // the tiles are never a partial total of the rows fetched.
@@ -681,14 +684,16 @@ export function EarningsActivity({
     () => batchPayoutTimes(data.payouts),
     [data.payouts],
   );
+  const payoutBlocked = isPayoutBlocked(data.eligibility.reason);
   const opts = useMemo(
     () => ({
       now,
       livePayoutsEnabled: live,
       readyPaise,
       batchPayoutsCreatedAt,
+      payoutBlocked,
     }),
-    [now, live, readyPaise, batchPayoutsCreatedAt],
+    [now, live, readyPaise, batchPayoutsCreatedAt, payoutBlocked],
   );
 
   const rows = useMemo(

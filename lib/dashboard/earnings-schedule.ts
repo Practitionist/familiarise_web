@@ -9,6 +9,7 @@ import type { EarningStatus, PayoutStatus } from "@prisma/client";
 import type { Tone } from "@/lib/dashboard/money-state";
 import {
   BELOW_MINIMUM_PAYOUT_LINE,
+  BLOCKED_PAYOUT_LINE,
   UNSENT_PAYOUT_WORDS,
   deriveEarningPresentation,
   payoutDay,
@@ -95,9 +96,13 @@ export interface ScheduleGroup {
 
 export interface EarningsSchedule {
   groups: ScheduleGroup[];
-  /** Shown under the list while the available balance is below the minimum payout. */
-  minimumNote: string | null;
+  /** Shown under the list: why no payout day is named, or what the dates leave out. */
+  notes: string[];
 }
+
+/** Under the schedule while a gate refuses every payout. */
+export const BLOCKED_PAYOUT_NOTE =
+  "Your payouts can't start yet. Get paid shows what's needed.";
 
 const toDate = (d: Date | string | null): Date | null =>
   d === null ? null : new Date(d);
@@ -156,11 +161,13 @@ function wordsFor(
     live: boolean;
     readyPaise: number;
     batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
+    payoutBlocked: boolean;
     /** Whether the batch starting at that instant mints a payout for this expert. */
     pays: (batch: Date) => boolean;
   },
 ): Words {
-  const { now, live, readyPaise, batchPayoutsCreatedAt, pays } = opts;
+  const { now, live, readyPaise, batchPayoutsCreatedAt, payoutBlocked, pays } =
+    opts;
   const existing = (status: EarningStatus): Words => {
     const p = deriveEarningPresentation(
       {
@@ -169,7 +176,13 @@ function wordsFor(
         holds: row.disputeHold ? [{ reason: "DISPUTE" }] : [],
         expertSharePaise: row.sharePaise,
       },
-      { now, livePayoutsEnabled: live, readyPaise, batchPayoutsCreatedAt },
+      {
+        now,
+        livePayoutsEnabled: live,
+        readyPaise,
+        batchPayoutsCreatedAt,
+        payoutBlocked,
+      },
     );
     return {
       label: p.label,
@@ -193,7 +206,7 @@ function wordsFor(
       if (!on || on <= now) return existing("PENDING");
       const batch = takingBatchAt(on, batchPayoutsCreatedAt);
       const available = `Available on ${payoutDay(on)}.`;
-      if (!live) {
+      if (!live || payoutBlocked) {
         return {
           label: "Pending",
           tone: "neutral",
@@ -213,6 +226,14 @@ function wordsFor(
     }
     case "AVAILABLE": {
       if (!live) return existing("READY");
+      if (payoutBlocked) {
+        return {
+          label: "Available",
+          tone: "info",
+          line: BLOCKED_PAYOUT_LINE,
+          expectedPayoutOn: null,
+        };
+      }
       const next = takingBatchAt(now, batchPayoutsCreatedAt);
       const batch = pays(next) ? next : null;
       return {
@@ -269,9 +290,11 @@ export function deriveEarningsSchedule(
     now: Date;
     /** When the expert's batch payouts were created (`batchPayoutTimes`). */
     batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
+    /** A gate refuses every payout whatever the balance (`isPayoutBlocked`). */
+    payoutBlocked: boolean;
   },
 ): EarningsSchedule {
-  const { batchPayoutsCreatedAt } = opts;
+  const { batchPayoutsCreatedAt, payoutBlocked } = opts;
   const live = read.livePayoutsEnabled;
   const groups = new Map<string, ScheduleGroup>();
   const lastPaidMs = new Map<string, number>();
@@ -314,6 +337,7 @@ export function deriveEarningsSchedule(
     live,
     readyPaise: availablePaise,
     batchPayoutsCreatedAt,
+    payoutBlocked,
     pays,
   };
   for (const row of read.rows) {
@@ -390,11 +414,20 @@ export function deriveEarningsSchedule(
   const payable = ordered.some((g) =>
     g.lines.some((l) => l.expectedPayoutOn || l.state === "AVAILABLE"),
   );
-  return {
-    groups: ordered,
-    minimumNote:
-      live && payable && availablePaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
-        ? `Weekly payouts start once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`
-        : null,
-  };
+  const waiting = ordered.some((g) =>
+    g.lines.some((l) => l.state === "AVAILABLE" || l.state === "IN_HOLD"),
+  );
+  const notes: string[] = [];
+  if (live && payoutBlocked && waiting) notes.push(BLOCKED_PAYOUT_NOTE);
+  if (
+    live &&
+    !payoutBlocked &&
+    payable &&
+    availablePaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
+  ) {
+    notes.push(
+      `Weekly payouts start once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`,
+    );
+  }
+  return { groups: ordered, notes };
 }

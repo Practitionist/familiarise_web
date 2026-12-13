@@ -26,6 +26,7 @@ import {
   shownToExpert,
   takingBatchAt,
   batchPayoutTimes,
+  isPayoutBlocked,
   withSubmittedFlag,
 } from "@/lib/dashboard/earnings-state";
 
@@ -36,6 +37,7 @@ const LIVE = {
   livePayoutsEnabled: true,
   readyPaise: 80_000,
   batchPayoutsCreatedAt: [],
+  payoutBlocked: false,
 };
 const OFF = { ...LIVE, livePayoutsEnabled: false };
 
@@ -129,6 +131,32 @@ describe("deriveEarningPresentation — every EarningStatus lands in one bucket"
     expect(below.line).toBe(
       "Goes into a weekly payout once your available balance reaches ₹250.",
     );
+  });
+
+  it("a READY row names no Tuesday while a gate refuses every payout", () => {
+    // ₹300 ready on Mon 18 Jan with no verified payout account.
+    expect(
+      deriveEarningPresentation(earning("READY"), {
+        ...LIVE,
+        readyPaise: 30_000,
+        payoutBlocked: isPayoutBlocked("NO_ACCOUNT"),
+      }).line,
+    ).toBe("Goes into a weekly payout once your payouts can start.");
+    expect(
+      (
+        [
+          "NO_ACCOUNT",
+          "UNVERIFIED",
+          "PAYOUT_ACCOUNT_FROZEN",
+          "PAYOUT_ACCOUNT_COOLING_OFF",
+          "CLAWBACK_RECOVERY_PAUSE",
+          "NON_INDIA",
+          "BELOW_MINIMUM",
+          "LIVE_PAYOUTS_OFF",
+          null,
+        ] as const
+      ).map(isPayoutBlocked),
+    ).toEqual([true, true, true, true, true, true, false, false, false]);
   });
 
   it("with disbursement off, a batched row is reserved, not in transit", () => {

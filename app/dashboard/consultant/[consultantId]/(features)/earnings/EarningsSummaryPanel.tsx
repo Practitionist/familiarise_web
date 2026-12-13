@@ -11,6 +11,7 @@ import { useSession } from "@/lib/auth-client";
 import {
   EARNINGS_FETCH_CAP,
   batchPayoutTimes,
+  isPayoutBlocked,
 } from "@/lib/dashboard/earnings-state";
 import {
   fetchOfferingStats,
@@ -108,6 +109,7 @@ export function EarningsSummaryPanel({
           consultantId={consultantId}
           isOwnDashboard={isOwnDashboard}
           batchPayoutsCreatedAt={batchPayoutsCreatedAt}
+          payoutBlocked={isPayoutBlocked(data.eligibility.reason)}
         />
         <EarningsActivity
           consultantId={consultantId}

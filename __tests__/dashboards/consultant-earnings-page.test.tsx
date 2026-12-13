@@ -195,7 +195,11 @@ it("an Available row names no Tuesday while the ready balance is below the minim
         data={{
           ...data,
           livePayoutsEnabled: true,
-          eligibility: { ...data.eligibility, readyAmount },
+          eligibility: {
+            ...data.eligibility,
+            reason: readyAmount < 25_000 ? "BELOW_MINIMUM" : null,
+            readyAmount,
+          },
         }}
         now={NOW}
       />,
@@ -220,4 +224,19 @@ it("the eligibility bar says the ready money goes into Tuesday's weekly payout",
     />,
   );
   expect(html).toContain("₹750.00 ready. Goes into Tuesday's weekly payout.");
+});
+
+it("an Available row names no Tuesday while a gate refuses every payout", () => {
+  // The fixture's expert has no verified payout account (NO_ACCOUNT).
+  const html = render(
+    <EarningsActivity
+      consultantId="cp-1"
+      data={{ ...data, livePayoutsEnabled: true }}
+      now={NOW}
+    />,
+  );
+  expect(html).toContain(
+    "Goes into a weekly payout once your payouts can start.",
+  );
+  expect(html).not.toContain("Goes into the weekly payout on");
 });

@@ -28,15 +28,17 @@ import { readEarningsSchedule } from "../../../lib/data/consultant-earnings-sche
 import { deriveEarningsSchedule } from "../../../lib/dashboard/earnings-schedule";
 import {
   batchPayoutTimes,
+  isPayoutBlocked,
   nextPayoutBatchAt,
 } from "../../../lib/dashboard/earnings-state";
 import {
+  checkPayoutEligibility,
   createPayoutBatchSlice,
   getConsultantPayouts,
 } from "../../../lib/payments/payouts/payout-service";
 
-/** An expert with a verified default account. */
-async function seedExpert() {
+/** An expert with a default account, verified unless `isVerified` is false. */
+async function seedExpert(isVerified = true) {
   const host = await seedHost();
   await prisma.payoutAccount.create({
     data: {
@@ -44,7 +46,7 @@ async function seedExpert() {
       provider: "RAZORPAY",
       accountType: "BANK_ACCOUNT",
       razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
-      isVerified: true,
+      isVerified,
       isDefault: true,
     },
   });
@@ -93,9 +95,14 @@ async function seedReadyEarning(sharePaise: number) {
 async function scheduleLine(expertProfileId: string, now: Date) {
   const rows = await readEarningsSchedule(expertProfileId, now);
   const payouts = await getConsultantPayouts(expertProfileId);
+  const { reason } = await checkPayoutEligibility(expertProfileId);
   const { groups } = deriveEarningsSchedule(
     { rows, livePayoutsEnabled: true },
-    { now, batchPayoutsCreatedAt: batchPayoutTimes(payouts) },
+    {
+      now,
+      batchPayoutsCreatedAt: batchPayoutTimes(payouts),
+      payoutBlocked: isPayoutBlocked(reason),
+    },
   );
   return groups.flatMap((g) => g.lines).find((l) => l.state === "AVAILABLE")!;
 }
@@ -163,5 +170,21 @@ it("a window that minted the expert's payout takes no more, and the page names t
   await runWindow(window);
   expect(await prisma.expertPayout.count({ where: { expertProfileId } })).toBe(
     1,
+  );
+});
+
+it("with no verified payout account the page names no Tuesday and the batch mints nothing", async () => {
+  const now = new Date();
+  const expertProfileId = await seedExpert(false);
+  await addReadyEarning(expertProfileId, 30_000);
+  const line = await scheduleLine(expertProfileId, now);
+  expect(line.line).toBe(
+    "Goes into a weekly payout once your payouts can start.",
+  );
+  expect(line.expectedPayoutOn).toBeNull();
+
+  await runWindow(nextPayoutBatchAt(now));
+  expect(await prisma.expertPayout.count({ where: { expertProfileId } })).toBe(
+    0,
   );
 });

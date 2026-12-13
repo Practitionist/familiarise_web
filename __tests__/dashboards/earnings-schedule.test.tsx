@@ -52,10 +52,11 @@ const derive = (
   now: string,
   livePayoutsEnabled = true,
   batchPayoutsCreatedAt: string[] = [],
+  payoutBlocked = false,
 ) =>
   deriveEarningsSchedule(
     { rows, livePayoutsEnabled },
-    { now: new Date(now), batchPayoutsCreatedAt },
+    { now: new Date(now), batchPayoutsCreatedAt, payoutBlocked },
   );
 
 describe("deriveEarningsSchedule", () => {
@@ -249,6 +250,35 @@ describe("deriveEarningsSchedule", () => {
     expect(line.expectedPayoutOn).toEqual(new Date("2027-01-25T20:00:00.000Z"));
   });
 
+  it("names no payout day while a gate refuses every payout, and says why", () => {
+    // Mon 18 Jan: ₹300 ready and ₹200 in hold, with no verified payout account.
+    const schedule = derive(
+      [
+        row({ appointmentId: "a1", status: "READY", sharePaise: 30_000 }),
+        row({
+          appointmentId: "a2",
+          status: "PENDING",
+          holdUntilAt: "2027-01-20T14:00:00.000Z",
+          sharePaise: 20_000,
+        }),
+      ],
+      "2027-01-18T10:00:00Z",
+      true,
+      [],
+      true,
+    );
+    const lines = schedule.groups.flatMap((g) => g.lines);
+    expect(lines.map((l) => [l.line, l.expectedPayoutOn])).toEqual(
+      expect.arrayContaining([
+        ["Goes into a weekly payout once your payouts can start.", null],
+        ["Available on Wed 20 Jan.", null],
+      ]),
+    );
+    expect(schedule.notes).toEqual([
+      "Your payouts can't start yet. Get paid shows what's needed.",
+    ]);
+  });
+
   it("tells money taken back after a payout from money refunded before one", () => {
     const lines = derive(
       [
@@ -288,7 +318,7 @@ describe("deriveEarningsSchedule", () => {
         "Reserved for you until payouts begin",
       ]),
     );
-    expect(schedule.minimumNote).toBeNull();
+    expect(schedule.notes).toEqual([]);
   });
 
   it("below the minimum payout, an available line names no Tuesday and the note says why", () => {
@@ -298,12 +328,12 @@ describe("deriveEarningsSchedule", () => {
       line: "Goes into a weekly payout once your available balance reaches ₹250.",
       expectedPayoutOn: null,
     });
-    expect(below.minimumNote).toBe(
+    expect(below.notes).toEqual([
       "Weekly payouts start once your available balance reaches ₹250.",
-    );
+    ]);
     expect(
-      derive([row({ status: "READY", sharePaise: 25_000 })], now).minimumNote,
-    ).toBeNull();
+      derive([row({ status: "READY", sharePaise: 25_000 })], now).notes,
+    ).toEqual([]);
   });
 });
 
@@ -311,6 +341,7 @@ it("renders the section with each line's state, amount and sentence", () => {
   const html = renderToStaticMarkup(
     <EarningsScheduleView
       batchPayoutsCreatedAt={[]}
+      payoutBlocked={false}
       read={{
         rows: mentorship({}).map((r) => ({
           ...r,
