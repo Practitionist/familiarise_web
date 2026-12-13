@@ -20,6 +20,8 @@ import { stageBell } from "@/lib/novu/stage-bell";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import type { RequiredNoticeKind } from "@/lib/notifications/required-notices";
+import { reportSentryError } from "@/lib/observability/report";
+import type { RunFailureReporter } from "@/lib/observability/run-failures";
 import { getAppUrl } from "@/lib/url";
 import type { NoticeCopy, NoticeSide } from "./outcome-notice-copy";
 
@@ -31,9 +33,12 @@ interface PlanSessionParty {
 }
 
 export interface StagedPlanSessionNotices {
+  appointmentId: string;
   emailType: PlanSessionNoticeEmailArgs["emailType"];
   bells: (StagedTrigger | null)[];
   emails: StagedRecipientEmail[];
+  /** Recipients whose email did not render; a required one left a `review:render_failed` row. */
+  renderFailures: number;
 }
 
 /** One general-notice bell per party and one email to all of them, each in the recipient's own words and zone. */
@@ -91,15 +96,43 @@ export async function stagePlanSessionNotices(
     requiredFor: args.parties.filter((p) => p.required).map((p) => p.userId),
     noticeFor: (userId, zone) => ({ copy: copyIn(userId, zone), href }),
   });
-  return { emailType: args.emailType, bells, emails };
+  return {
+    appointmentId: args.appointmentId,
+    emailType: args.emailType,
+    bells,
+    emails: emails.staged,
+    renderFailures: emails.renderFailures,
+  };
 }
 
-/** Attempts the staged notices once their transaction committed; the outbox relays deliver a miss. */
+/**
+ * Attempts the staged notices once their transaction committed; the outbox relays deliver a miss.
+ * Render failures go to a sweep's run reporter (one event per run), else one report for the request.
+ */
 export async function flushPlanSessionNotices(
   staged: StagedPlanSessionNotices | null,
   op: string,
+  failures?: RunFailureReporter,
 ): Promise<void> {
   if (!staged) return;
+  if (staged.renderFailures > 0) {
+    const error = new Error(
+      `${staged.emailType} did not render for ${staged.renderFailures} recipient(s)`,
+    );
+    const context = {
+      appointmentId: staged.appointmentId,
+      count: staged.renderFailures,
+    };
+    if (failures) {
+      failures.add(`${op}.notice-render`, error, context);
+    } else {
+      reportSentryError(error, {
+        subsystem: "email",
+        op: `${op}.notice-render`,
+        extra: context,
+      });
+    }
+  }
   await flushNotificationsAfter(
     {
       bells: staged.bells,

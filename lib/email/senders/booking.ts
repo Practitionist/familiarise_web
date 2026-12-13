@@ -69,11 +69,13 @@ import {
   stageSpecGuarded,
   stageSpecOncePerRecipient,
   stageSpecOncePerRecipientQuietly,
+  stageSpecQuietly,
   whenText,
   type PreparedRecipientEmails,
   type PreparedSpecEmails,
   type RecipientClaim,
   type RecipientEmailSpec,
+  type StagingTx,
 } from "./shared";
 
 export {
@@ -1067,11 +1069,14 @@ function buildPlanSessionNoticeEmail(args: PlanSessionNoticeEmailArgs): {
   };
 }
 
-/** An expert's dropped or missed plan session, to both sides, staged on the writing transaction. */
-export const stagePlanSessionNoticeEmail =
-  defineLifecycleStager<PlanSessionNoticeEmailArgs>(
-    buildPlanSessionNoticeEmail,
-  );
+/** An expert's dropped or missed plan session, to both sides, staged on the writing transaction; the caller reports render failures once. */
+export function stagePlanSessionNoticeEmail(
+  tx: StagingTx,
+  args: PlanSessionNoticeEmailArgs,
+): Promise<{ staged: StagedRecipientEmail[]; renderFailures: number }> {
+  const { userIds, spec } = buildPlanSessionNoticeEmail(args);
+  return stageSpecQuietly(spec, userIds, tx);
+}
 
 export interface AppointmentCompletedEmailArgs {
   appointmentId: string;

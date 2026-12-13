@@ -1244,6 +1244,7 @@ async function confirmPlanNoShow(
   where: Prisma.AppointmentOccurrenceWhereInput,
   row: JudgedVerdict,
   now: Date,
+  failures: RunFailureReporter,
 ): Promise<"confirmed" | "skipped" | "outage"> {
   let staged: { notices: StagedPlanSessionNotices | null } | null;
   try {
@@ -1262,7 +1263,7 @@ async function confirmPlanNoShow(
     throw error;
   }
   if (!staged) return "skipped";
-  await flushPlanSessionNotices(staged.notices, "plan-no-show");
+  await flushPlanSessionNotices(staged.notices, "plan-no-show", failures);
   return "confirmed";
 }
 
@@ -1367,7 +1368,7 @@ async function confirmPage(
         continue;
       }
       if (row.planNoShow) {
-        const result = await confirmPlanNoShow(where, row, now);
+        const result = await confirmPlanNoShow(where, row, now, ctx.failures);
         if (result === "confirmed") run.confirmed++;
         // An outage declared since this page's read; the next pass reads it and leaves the row weak.
         else if (result === "outage") run.weak++;

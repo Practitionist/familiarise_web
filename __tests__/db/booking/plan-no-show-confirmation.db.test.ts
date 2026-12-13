@@ -6,7 +6,8 @@
  * after the plan's end reopens it until 7 days after the confirmation, and the
  * plan-end settlement waits for it; a cancelled plan, or one whose money went
  * back, is not reopened, and its notices say so. Both notices are required, so
- * a recipient's switches cannot stop them. Set outcome still records the
+ * a recipient's switches cannot stop them, and the window-close pass reports
+ * their render failures once per run. Set outcome still records the
  * absence on a session a closed plan left for ops, moving none of its money. An
  * operator's later overturn keeps the strike and the days, as the consultation
  * path keeps its strike.
@@ -18,9 +19,22 @@ jest.mock("../../../lib/novu/stage-then-attempt", () =>
   jest.requireActual("./harness-edges").noFlushMock(),
 );
 // React Email's renderer needs ESM dynamic import, which jest lacks; the staged row is what is pinned.
+const mockRender = { fails: false };
 jest.mock("../../../lib/email/render", () => ({
   __esModule: true,
-  renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
+  renderEmail: async () => {
+    if (mockRender.fails) throw new Error("Database tier template failure");
+    return { html: "<p>rendered</p>", text: "rendered" };
+  },
+}));
+// What reaches Sentry: one event per call to either.
+jest.mock("../../../lib/observability/report", () => ({
+  ...jest.requireActual("../../../lib/observability/report"),
+  reportSentryError: jest.fn(),
+}));
+jest.mock("@sentry/nextjs", () => ({
+  ...jest.requireActual("@sentry/nextjs"),
+  captureException: jest.fn(),
 }));
 // The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
 jest.mock("../../../lib/booking/outcome-notices", () => ({
@@ -29,7 +43,9 @@ jest.mock("../../../lib/booking/outcome-notices", () => ({
 }));
 
 import { randomUUID } from "node:crypto";
+import * as Sentry from "@sentry/nextjs";
 import prisma from "../../../lib/prisma";
+import { reportSentryError } from "../../../lib/observability/report";
 import {
   planEndRefundKey,
   settleCancelledSessions,
@@ -154,6 +170,47 @@ it("reaches both sides with their bells and appointment emails switched off: bot
     expect.objectContaining({ requiredNotice: "NO_SHOW_CONFIRMED" }),
     expect.objectContaining({ requiredNotice: "NO_SHOW_CONFIRMED" }),
   ]);
+});
+
+it("a window-close pass whose notice emails fail to render reports them once for the run, not once per recipient", async () => {
+  const first = await seedMissedFourth();
+  const second = await seedMissedFourth();
+  jest.mocked(reportSentryError).mockClear();
+  jest.mocked(Sentry.captureException).mockClear();
+  mockRender.fails = true;
+  try {
+    await DOORS["the window-close pass"](first.plan, first.missed);
+  } finally {
+    mockRender.fails = false;
+  }
+
+  // Both confirmations stand: a render failure never rolls back the strike or the extension.
+  for (const { plan } of [first, second]) {
+    expect(await planAfter(plan)).toMatchObject({
+      extendedDays: 7,
+      strikes: ["CONSULTANT_NO_SHOW"],
+    });
+  }
+  const perRecipient = jest
+    .mocked(Sentry.captureException)
+    .mock.calls.filter(
+      ([, hint]) =>
+        (hint as { tags?: { emailType?: string } } | undefined)?.tags
+          ?.emailType === "PLAN_SESSION_MISSED",
+    );
+  expect(perRecipient).toEqual([]);
+  const renderReports = jest
+    .mocked(reportSentryError)
+    .mock.calls.filter(([, opts]) => opts?.op === "plan-no-show.notice-render");
+  expect(renderReports).toHaveLength(1);
+  const [[, opts]] = renderReports;
+  const sample = (opts?.extra?.sample ?? []) as { appointmentId?: string }[];
+  expect(sample.map((s) => s.appointmentId)).toEqual(
+    expect.arrayContaining([
+      first.plan.appointmentId,
+      second.plan.appointmentId,
+    ]),
+  );
 });
 
 it("an operator's later overturn to held leaves the strike and the 7 days, as the consultation path leaves its strike", async () => {
