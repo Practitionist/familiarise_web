@@ -79,6 +79,10 @@ it.each([
   ["Mohammed Irfan Khan", "MOHD I KHAN"],
   ["Sunita Devi Rao", "SUNITA D RAO"],
   ["Rajesh Kumar", "RAKESH KUMAAR"],
+  ["Rajesh Kumar", "RA JESH KUMAR"],
+  ["Rajesh Kumar Sharma", "RAJESHKUMAR SHARMA"],
+  ["Rajesh Kumar", "MR RAJESH KUMAR"],
+  ["Sunita Devi", "SMT SUNITA DEVI W/O RAJESH"],
 ])("no order of the words of %s or %s changes their score", (pan, bank) => {
   const scores = new Set(
     orders(pan).flatMap((p) => orders(bank).map((b) => holderNameScore(p, b))),
@@ -114,3 +118,16 @@ describe("a joint name or a bank word the PAN lacks is never verified without a 
     expect(fields.isVerified).toBe(nameCheck === "MATCHED");
   });
 });
+
+it.each([
+  ["Rajesh Kumar", "RA JESH KUMAR"],
+  ["Rajesh Kumar", "KUMAR RA JESH"],
+  ["Rajesh Kumar", "KUMARRAJESH"],
+  ["Rajesh Kumar", "RAJESH KUMAR MR"],
+])(
+  "PAN %s against bank %s, a name split, run together or with an honorific anywhere, is matched",
+  (pan, bank) => {
+    expect(holderNameScore(pan, bank)).toBe(100);
+    expect(decideHolderNameCheck(pan, bank).nameCheck).toBe("MATCHED");
+  },
+);

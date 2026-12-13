@@ -17,8 +17,8 @@ export const NAME_MATCH_REVIEW_MIN = 60;
 type HolderNameCheck =
   "AWAITING_PAN_NAME" | "MATCHED" | "NEEDS_REVIEW" | "REFUSED";
 
-/** Honorifics dropped only where they lead the name. */
-const LEADING_HONORIFICS = new Set([
+/** Honorifics, dropped wherever they stand unless the name is nothing else; KUMARI is also a surname, so it counts. */
+const HONORIFICS = new Set([
   "MR",
   "MRS",
   "MS",
@@ -27,7 +27,6 @@ const LEADING_HONORIFICS = new Set([
   "SHRI",
   "SRI",
   "SMT",
-  "KUMARI",
 ]);
 /** Words that make a name a joint or relationship account; these accounts always need a document. */
 const JOINT_WORDS = new Set(["AND", "OR", "JOINT", "JT"]);
@@ -78,19 +77,21 @@ interface ParsedName {
   business: boolean;
 }
 
-/** Upper-cased words with punctuation, leading honorifics and joint words dropped. */
+/** Upper-cased words with punctuation, honorifics and joint words dropped. */
 function parseHolderName(name: string): ParsedName {
   const upper = name.toUpperCase();
-  const joint = JOINT_SIGN.test(upper);
-  const words = upper
+  const all = upper
     .replace(RELATION_MARKER, " ")
     .split(/[^\p{L}\p{N}]+/u)
     .filter((word) => word !== "");
-  while (words.length > 1 && LEADING_HONORIFICS.has(words[0])) words.shift();
+  const named = all.filter((word) => !JOINT_WORDS.has(word));
+  const words = named.every((word) => HONORIFICS.has(word))
+    ? named
+    : named.filter((word) => !HONORIFICS.has(word));
   return {
-    words: words.filter((word) => !JOINT_WORDS.has(word)),
-    joint: joint || words.some((word) => JOINT_WORDS.has(word)),
-    business: words.some((word) => BUSINESS_WORDS.has(word)),
+    words,
+    joint: JOINT_SIGN.test(upper) || all.some((word) => JOINT_WORDS.has(word)),
+    business: all.some((word) => BUSINESS_WORDS.has(word)),
   };
 }
 
@@ -181,6 +182,52 @@ function pairedSimilarity(
   return { total, pairs };
 }
 
+/**
+ * True when the two names, each with its words in some order, spell the same letters: one name
+ * ran words together or split one. Searched up to MAX_PAIRED_WORDS words a side.
+ */
+function spellSame(left: string[], right: string[]): boolean {
+  if (left.join("").length !== right.join("").length) return false;
+  if (Math.max(left.length, right.length) > MAX_PAIRED_WORDS) return false;
+  const full = (words: string[]) => (1 << words.length) - 1;
+  const seen = new Set<string>();
+  // `ahead` is what one side has spelled past the other; the side behind takes the next word.
+  const search = (
+    usedLeft: number,
+    usedRight: number,
+    ahead: string,
+    leftAhead: boolean,
+  ): boolean => {
+    if (usedLeft === full(left) && usedRight === full(right))
+      return ahead === "";
+    const key = `${usedLeft}:${usedRight}:${leftAhead}:${ahead}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    const takeLeft = ahead === "" || !leftAhead;
+    const [words, used] = takeLeft ? [left, usedLeft] : [right, usedRight];
+    return words.some((word, i) => {
+      if (used & (1 << i)) return false;
+      const fits =
+        word.length <= ahead.length
+          ? ahead.startsWith(word)
+          : word.startsWith(ahead);
+      if (!fits) return false;
+      const rest =
+        word.length <= ahead.length
+          ? ahead.slice(word.length)
+          : word.slice(ahead.length);
+      const nowLeftAhead = word.length <= ahead.length ? leftAhead : takeLeft;
+      return search(
+        takeLeft ? usedLeft | (1 << i) : usedLeft,
+        takeLeft ? usedRight : usedRight | (1 << i),
+        rest,
+        nowLeftAhead,
+      );
+    });
+  };
+  return search(0, 0, "", true);
+}
+
 function popcount(mask: number): number {
   let count = 0;
   for (let rest = mask; rest > 0; rest >>= 1) count += rest & 1;
@@ -197,7 +244,7 @@ export function holderNameScore(
   if (pan.words.length === 0 || bank.words.length === 0) return null;
   let score = 100;
   let unpairedBankWords = 0;
-  if (pan.words.join("") !== bank.words.join("")) {
+  if (!spellSame(pan.words, bank.words)) {
     const { total, pairs } = pairedSimilarity(pan.words, bank.words);
     score = Math.round((200 * total) / (pan.words.length + bank.words.length));
     unpairedBankWords = bank.words.length - pairs;
