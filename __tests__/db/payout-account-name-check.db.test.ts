@@ -361,12 +361,29 @@ it("an approval below the review line needs the expert's own document, and then 
     },
   });
 
-  const approved = await decide({
+  const untyped = await decide({
     payoutAccountId: id,
     decision: "APPROVE",
     documentId: cheque.id,
   });
+  expect(untyped.status).toBe(422);
+  expect((await untyped.json()).code).toBe("DOCUMENT_TYPE_REQUIRED");
+
+  const approved = await decide({
+    payoutAccountId: id,
+    decision: "APPROVE",
+    documentId: cheque.id,
+    documentType: "CANCELLED_CHEQUE",
+  });
   expect(approved.status).toBe(200);
+  expect(
+    await prisma.opsActionLog.findFirstOrThrow({
+      where: { targetId: id, action: "payoutAccount.name.approve" },
+      select: { after: true },
+    }),
+  ).toMatchObject({
+    after: { documentType: "CANCELLED_CHEQUE", nameDocumentId: cheque.id },
+  });
   expect(
     await prisma.payoutAccount.findUniqueOrThrow({
       where: { id },

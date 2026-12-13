@@ -138,6 +138,8 @@ export const POST = withOpsAction(
     decision: z.enum(["APPROVE", "REFUSE"]),
     reviewedEvidenceVersion: z.string().regex(REVIEW_VERSION),
     documentId: idSchema.optional(),
+    // What the administrator saw the document to be; required whenever a document is recorded.
+    documentType: z.enum(["CANCELLED_CHEQUE", "BANK_STATEMENT"]).optional(),
   },
   {
     mode: "tx",
@@ -193,6 +195,14 @@ export const POST = withOpsAction(
               account.expertProfile.userId,
             )
           : null;
+      if (nameDocumentId && !body.documentType) {
+        throw new OpsRefusal(
+          "DOCUMENT_TYPE_REQUIRED",
+          "Say whether the document is a cancelled cheque or a bank statement.",
+          422,
+        );
+      }
+      const documentType = nameDocumentId ? body.documentType : undefined;
       const decided = await tx.payoutAccount.updateMany({
         where: {
           id: body.payoutAccountId,
@@ -221,7 +231,7 @@ export const POST = withOpsAction(
           bankRegisteredName: account.bankRegisteredName,
           panHolderName: panName,
         },
-        after: { nameCheck: after, nameDocumentId },
+        after: { nameCheck: after, nameDocumentId, documentType },
         response: { nameCheck: after, isVerified: approve },
       };
     },
