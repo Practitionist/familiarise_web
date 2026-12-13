@@ -37,11 +37,16 @@ import { releasedSeatOwedTx } from "../../../lib/payments/operations/event-refun
 
 refundOnRowsEachTest();
 
-const markerOf = (paymentId: string) =>
-  prisma.payment.findUniqueOrThrow({
+const markerOf = async (paymentId: string) => {
+  const row = await prisma.payment.findUniqueOrThrow({
     where: { id: paymentId },
     select: { refundOwedKey: true, refundOwedPaise: true },
   });
+  return {
+    refundOwedKey: row.refundOwedKey,
+    refundOwedPaise: row.refundOwedPaise,
+  };
+};
 
 /** An incident over the session that started at `startsAt`. */
 const incidentOver = (startsAt: Date, userId: string) =>
