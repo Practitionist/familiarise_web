@@ -20,8 +20,8 @@ flowchart TD
     F --> H["Payee pays Rs 1 in their UPI app, refunded at once"]
     E --> N{"Bank's holder name against the confirmed PAN name"}
     H --> N
-    N -->|"85 or above"| I["MATCHED: PayoutAccount.isVerified = true"]
-    N -->|"60 to 84, or no name"| R["NEEDS_REVIEW: an administrator decides"]
+    N -->|"85 or above, Rs 1 sent from the account"| I["MATCHED: PayoutAccount.isVerified = true"]
+    N -->|"85 or above typed, 60 to 84, or no name"| R["NEEDS_REVIEW: an administrator decides"]
     N -->|"below 60"| X["REFUSED: a document and an administrator"]
     N -->|"PAN not confirmed"| W["AWAITING_PAN_NAME: scored when it is"]
   end
@@ -64,13 +64,15 @@ The reference name is the one the expert states beside their PAN (`ExpertTaxInfo
 
 Every way an account is validated applies the same rule: the manual add's synchronous answer, the `fund_account.validation.completed` webhook (only for an account waiting on that very validation), the UPI id check, the reverse penny drop and the reverify action (which validates a UPI account as a VPA). Every one writes through two functions that take the expert's payout lock and then refuse an erased expert: `recordAccountValidation` writes nothing for one, and `saveExpertPayoutAccount` refuses with 410 `EXPERT_ERASED`. An erasure's write to the expert row waits on that lock, and its scrub then clears every account of that expert, so a bank answer, early or late, never writes bank details back after an erasure. An account whose answer is still to come waits on one validation, stamped as `PayoutAccount.pendingValidationId` by the write that starts the wait (the manual add's create, or the reverify), and only that validation's answer is written, synchronous or by webhook; every answer clears the stamp. A reverify first ends any earlier wait, then asks the bank and either writes the definite answer or starts the wait on its own validation, each by compare-and-set on the automatic check it read; so a late answer to an older validation writes nothing, and the newer one stands. Just after a wait begins, the add and the reverify read that validation once (`fetchFundAccountValidation`, through `applyAwaitedAnswerIfReady`): an answer whose webhook landed before the wait was recorded is written then, as the webhook would have written it. An account whose name an administrator decided is refused with `NAME_CHECK_DECIDED` and keeps the decision. After a valid answer, `validationFields` stores the bank's `registered_name` as `bankRegisteredName` and:
 
-| Name check          | When                                                                     | Paid |
-| ------------------- | ------------------------------------------------------------------------ | ---- |
-| `AWAITING_PAN_NAME` | The PAN is not confirmed, or has no stated name                          | No   |
-| `MATCHED`           | Score 85 or above (`NAME_MATCH_AUTO_VERIFY_MIN`)                         | Yes  |
-| `NEEDS_REVIEW`      | Score 60 to 84 (`NAME_MATCH_REVIEW_MIN`), or the bank gave no name       | No   |
-| `REFUSED`           | Score below 60                                                           | No   |
-| `APPROVED`          | An administrator approved it, with a document when the score is below 60 | Yes  |
+| Name check          | When                                                                                                       | Paid |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- | ---- |
+| `AWAITING_PAN_NAME` | The PAN is not confirmed, or has no stated name                                                            | No   |
+| `MATCHED`           | Score 85 or above (`NAME_MATCH_AUTO_VERIFY_MIN`), and the account proven by the ₹1 the expert sent from it | Yes  |
+| `NEEDS_REVIEW`      | Score 85 or above on a typed account, score 60 to 84 (`NAME_MATCH_REVIEW_MIN`), or the bank gave no name   | No   |
+| `REFUSED`           | Score below 60                                                                                             | No   |
+| `APPROVED`          | An administrator approved it, with a document when the score is below 60                                   | Yes  |
+
+A matching name says whose account it is, not that the expert controls it, so `validationFields`, the one place that writes a name check, verifies only an account proven by the ₹1 the expert sent from it: the reverse penny drop, recorded durably as `PayoutAccount.fundAccountValidationId`. An account added by typing its number and IFSC (the forward penny drop) or a UPI id, and a reverify of one, never carries that proof, so at 85 or above it is `NEEDS_REVIEW` with its score, and an administrator decides.
 
 The Get-paid page words a held account with `nameCheckLine`: an account held in `NEEDS_REVIEW` because the bank's answer carried no holder name reads "Your bank didn't share the name on this account, so our team will check it before payouts start." rather than the line for a close name.
 

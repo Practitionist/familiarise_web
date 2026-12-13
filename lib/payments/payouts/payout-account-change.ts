@@ -146,10 +146,15 @@ export async function saveExpertPayoutAccount(
       return { id: saved.id, submitted: false };
 
     const stamp = await consultantDefaultSwitchStamp(tx, expertProfileId, null);
+    // Only the ₹1 the expert sends from the account proves they control it.
+    const provenControl = Boolean(
+      validationId ?? saved?.fundAccountValidationId,
+    );
     const nameFields = validation
       ? validationFields(
           await confirmedPanName(tx, expertProfileId),
           validation,
+          provenControl,
         )
       : { pendingValidationId: submission.pendingValidationId ?? null };
     const accounts = await tx.payoutAccount.findMany({
@@ -207,15 +212,32 @@ export function recordAccountValidation(
   return prisma.$transaction(async (tx) => {
     await lockExpertPayoutDefault(tx, expertProfileId);
     const panName = await confirmedPanName(tx, expertProfileId);
-    const { count } = await tx.payoutAccount.updateMany({
-      where: {
-        ...where,
-        expertProfileId,
-        expertProfile: { user: { erasedAt: null } },
-      },
-      data: { ...extra, ...validationFields(panName, answer) },
+    const live = {
+      ...where,
+      expertProfileId,
+      expertProfile: { user: { erasedAt: null } },
+    };
+    // Each account by whether the ₹1 from it proved the expert controls it.
+    const accounts = await tx.payoutAccount.findMany({
+      where: live,
+      select: { id: true, fundAccountValidationId: true },
     });
-    return count;
+    let written = 0;
+    for (const account of accounts) {
+      const { count } = await tx.payoutAccount.updateMany({
+        where: { ...live, id: account.id },
+        data: {
+          ...extra,
+          ...validationFields(
+            panName,
+            answer,
+            account.fundAccountValidationId !== null,
+          ),
+        },
+      });
+      written += count;
+    }
+    return written;
   });
 }
 

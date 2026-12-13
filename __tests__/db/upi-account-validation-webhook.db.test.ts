@@ -1,7 +1,8 @@
 /**
  * A signed `fund_account.validation.completed` for a UPI account, through the real webhook route on Postgres: it
- * verifies the account it names on either rail (an expert's once the bank's name matches the confirmed PAN name)
- * and leaves its stored event processed with no error.
+ * records the answer for the account it names on either rail (an expert's typed UPI id whose name matches the
+ * confirmed PAN name waits for a person, since a typed id proves no control) and leaves its stored event
+ * processed with no error.
  */
 import "./booking/harness-capture-doors";
 import { randomUUID } from "node:crypto";
@@ -53,7 +54,7 @@ async function deliverUpiConfirmed(
   });
 }
 
-it("verifies an expert's UPI account held in the name on their confirmed PAN", async () => {
+it("records the answer for an expert's typed UPI account held in the name on their confirmed PAN", async () => {
   const host = await seedHost();
   await prisma.expertTaxInfo.create({
     data: {
@@ -85,8 +86,9 @@ it("verifies an expert's UPI account held in the name on their confirmed PAN", a
   expect(
     await prisma.payoutAccount.findUniqueOrThrow({ where: { id: account.id } }),
   ).toMatchObject({
-    isVerified: true,
-    nameCheck: "MATCHED",
+    isVerified: false,
+    nameCheck: "NEEDS_REVIEW",
+    nameMatchScore: 100,
     bankRegisteredName: "Asha Rao",
     upiId: "asha@upi",
   });

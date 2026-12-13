@@ -190,6 +190,36 @@ async function confirmPan(panHolderName = PAN_NAME) {
   );
 }
 
+/** A typed account whose bank name matches the PAN: scored 100, waiting for a person. */
+const TYPED_MATCH = {
+  nameCheck: "NEEDS_REVIEW",
+  isVerified: false,
+  nameMatchScore: 100,
+};
+
+/** An account added by the ₹1 the expert sends from it (the reverse penny drop), held under `registeredName`. */
+async function addProvenAccount(registeredName: string): Promise<string> {
+  const validationId = `fav_${randomUUID().slice(0, 12)}`;
+  mockValidations.set(validationId, {
+    id: validationId,
+    status: "completed",
+    referenceId: expert.expertProfileId,
+    accountStatus: "valid",
+    registeredName,
+    bankAccount: {
+      accountNumber: `${Date.now()}`.slice(-12),
+      ifsc: "HDFC0000001",
+      bankName: "HDFC Bank",
+    },
+  });
+  const outcome = await settleReversePennyDrop(
+    expert.expertProfileId,
+    validationId,
+  );
+  if (outcome.status !== "verified") throw new Error("the ₹1 did not settle");
+  return outcome.account.id;
+}
+
 const accountRow = (id: string) =>
   prisma.payoutAccount.findUniqueOrThrow({
     where: { id },
@@ -340,11 +370,12 @@ beforeEach(async () => {
 });
 
 it.each([
-  ["RAJESH KUMAR", "MATCHED", true],
+  ["RAJESH KUMAR", "NEEDS_REVIEW", false],
+  ["RAAJESH KUMAR", "NEEDS_REVIEW", false],
   ["R KUMAR", "NEEDS_REVIEW", false],
   ["SUNITA DEVI", "REFUSED", false],
 ])(
-  "an account the bank holds under %s is %s, and paid only when it matches",
+  "a typed account the bank holds under %s is %s and not paid: a name match alone proves no control",
   async (registeredName, nameCheck, payable) => {
     await confirmPan();
     const id = await addBankAccount(registeredName);
@@ -356,8 +387,19 @@ it.each([
   },
 );
 
+it("an account proven with ₹1 from it and a matching name is verified and paid", async () => {
+  await confirmPan();
+  const id = await addProvenAccount("RAJESH KUMAR");
+  expect(await accountRow(id)).toEqual({
+    nameCheck: "MATCHED",
+    isVerified: true,
+    nameMatchScore: 100,
+  });
+  expect(await paid()).toBe(true);
+});
+
 it("an account added before the PAN is confirmed waits, and is scored when it is", async () => {
-  const id = await addBankAccount("RAJESH KUMAR");
+  const id = await addProvenAccount("RAJESH KUMAR");
   expect(await accountRow(id)).toEqual({
     nameCheck: "AWAITING_PAN_NAME",
     isVerified: false,
@@ -552,10 +594,7 @@ it("reverify checks a UPI id as a UPI id, and scores the bank's answer", async (
 
   expect(res.status).toBe(200);
   expect(mockBank.askedAs).toBe("vpa");
-  expect(await accountRow(account.id)).toMatchObject({
-    nameCheck: "MATCHED",
-    isVerified: true,
-  });
+  expect(await accountRow(account.id)).toEqual(TYPED_MATCH);
 });
 
 it("a reverify the bank answers later is scored when its answer arrives, though the account was refused", async () => {
@@ -567,11 +606,7 @@ it("a reverify the bank answers later is scored when its answer arrives, though 
   expect((await reverify(id)).status).toBe(200);
   await webhookAnswers(id, mockBank.lastValidationId, "RAJESH KUMAR");
 
-  expect(await accountRow(id)).toEqual({
-    nameCheck: "MATCHED",
-    isVerified: true,
-    nameMatchScore: 100,
-  });
+  expect(await accountRow(id)).toEqual(TYPED_MATCH);
 });
 
 it("a reverify of an account an administrator decided is refused, and the decision stands", async () => {
@@ -733,10 +768,7 @@ it("an answer to a validation the account no longer waits on writes nothing", as
   await webhookAnswers(id, older, "RAJESH KUMAR");
   expect(await accountRow(id)).toMatchObject({ nameCheck: null });
   await webhookAnswers(id, mockBank.lastValidationId, "RAJESH KUMAR");
-  expect(await accountRow(id)).toMatchObject({
-    nameCheck: "MATCHED",
-    isVerified: true,
-  });
+  expect(await accountRow(id)).toEqual(TYPED_MATCH);
 });
 
 /** The bank completes the validation it is holding and its webhook lands, before the request that started it returns. */
@@ -770,11 +802,7 @@ it("a reverify's own answer that lands before its wait is recorded is applied, n
 
   expect((await reverify(id)).status).toBe(200);
 
-  expect(await accountRow(id)).toEqual({
-    nameCheck: "MATCHED",
-    isVerified: true,
-    nameMatchScore: 100,
-  });
+  expect(await accountRow(id)).toEqual(TYPED_MATCH);
 });
 
 it("an add whose validation completes before the account is saved takes that answer", async () => {
@@ -787,11 +815,7 @@ it("an add whose validation completes before the account is saved takes that ans
 
   const id = await addBankAccount("");
 
-  expect(await accountRow(id)).toEqual({
-    nameCheck: "MATCHED",
-    isVerified: true,
-    nameMatchScore: 100,
-  });
+  expect(await accountRow(id)).toEqual(TYPED_MATCH);
 });
 
 it("the cheque button opens one case for the account, and a second press while it is open returns it", async () => {

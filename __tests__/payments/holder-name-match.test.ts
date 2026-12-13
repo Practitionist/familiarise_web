@@ -113,12 +113,41 @@ describe("a joint name or a bank word the PAN lacks is never verified without a 
     [PAN, "RAJESH DEV KUMAR SHARMA", "MATCHED"],
     ["Rajesh Kumar", "R KUMAR", "NEEDS_REVIEW"],
     ["Rajesh Kumar", "RAJESH KUMAAR", "MATCHED"],
-  ] as const)("PAN %s, bank %s: %s", (pan, bank, nameCheck) => {
-    const fields = validationFields(pan, { valid: true, registeredName: bank });
-    expect(fields.nameCheck).toBe(nameCheck);
-    expect(fields.isVerified).toBe(nameCheck === "MATCHED");
-  });
+  ] as const)(
+    "PAN %s, bank %s, the ₹1 from the account received: %s",
+    (pan, bank, nameCheck) => {
+      const fields = validationFields(
+        pan,
+        { valid: true, registeredName: bank },
+        true,
+      );
+      expect(fields.nameCheck).toBe(nameCheck);
+      expect(fields.isVerified).toBe(nameCheck === "MATCHED");
+    },
+  );
 });
+
+it.each([
+  ["Rajesh Kumar", "RAJESH KUMAR"],
+  ["Rajesh Kumar", "RAAJESH KUMAR"],
+])(
+  "a typed account the bank holds under %s's exact or near name, %s, waits for a person with its score",
+  (pan, bank) => {
+    const fields = validationFields(
+      pan,
+      { valid: true, registeredName: bank },
+      false,
+    );
+    expect(fields).toMatchObject({
+      nameCheck: "NEEDS_REVIEW",
+      isVerified: false,
+      nameMatchScore: holderNameScore(pan, bank),
+    });
+    expect(
+      validationFields(pan, { valid: true, registeredName: bank }, true),
+    ).toMatchObject({ nameCheck: "MATCHED", isVerified: true });
+  },
+);
 
 it.each([
   ["Rajesh Kumar", "RA JESH KUMAR"],

@@ -34,10 +34,15 @@ export async function confirmedPanName(
   return taxInfo?.isPanVerified ? (taxInfo.panHolderName ?? null) : null;
 }
 
-/** What a validation writes: a valid account is scored against the PAN name; an invalid one is not checked. */
+/**
+ * What a validation writes: a valid account is scored against the PAN name; an invalid one is not
+ * checked. A matching name verifies only an account the expert proved they control by sending ₹1
+ * from it (the reverse penny drop); any other waits for an administrator with its score.
+ */
 export function validationFields(
   panName: string | null,
   answer: ValidationAnswer,
+  provenControl: boolean,
 ) {
   // Any answer ends the wait on a validation.
   if (!answer.valid) {
@@ -51,11 +56,16 @@ export function validationFields(
     };
   }
   const decided = decideHolderNameCheck(panName, answer.registeredName);
+  const nameCheck =
+    decided.nameCheck === "MATCHED" && !provenControl
+      ? "NEEDS_REVIEW"
+      : decided.nameCheck;
   return {
     pendingValidationId: null,
-    isVerified: decided.nameCheck === "MATCHED",
+    isVerified: nameCheck === "MATCHED",
     bankRegisteredName: answer.registeredName,
-    ...decided,
+    nameCheck,
+    nameMatchScore: decided.nameMatchScore,
     ...NO_DECISION,
   };
 }
@@ -68,15 +78,20 @@ export async function scoreAccountsAwaitingPan(
 ): Promise<number> {
   const waiting = await tx.payoutAccount.findMany({
     where: { expertProfileId, nameCheck: "AWAITING_PAN_NAME" },
-    select: { id: true, bankRegisteredName: true },
+    select: {
+      id: true,
+      bankRegisteredName: true,
+      fundAccountValidationId: true,
+    },
   });
   for (const account of waiting) {
     await tx.payoutAccount.updateMany({
       where: { id: account.id, nameCheck: "AWAITING_PAN_NAME" },
-      data: validationFields(panName, {
-        valid: true,
-        registeredName: account.bankRegisteredName,
-      }),
+      data: validationFields(
+        panName,
+        { valid: true, registeredName: account.bankRegisteredName },
+        account.fundAccountValidationId !== null,
+      ),
     });
   }
   return waiting.length;
