@@ -60,7 +60,10 @@ import {
   PROPOSED_CONSULTANT_NO_SHOW,
   reportWindowClosesAt,
 } from "@/lib/booking/misses";
-import { unstampUndeliveredTranches } from "@/lib/booking/subscription-cycle";
+import {
+  stampRuledTranches,
+  unstampUndeliveredTranches,
+} from "@/lib/booking/subscription-cycle";
 import {
   claimNoShowTx,
   NoShowDuringOutageError,
@@ -341,6 +344,10 @@ async function moveStatus(
       appointmentId: occ.appointmentId,
       now,
     });
+  }
+  // A plan session ruled delivered dates the weeks it matures, a full hold from now.
+  if (to === "COMPLETED" && occ.appointment.mentorship) {
+    await stampRuledTranches(tx, { appointmentId: occ.appointmentId, now });
   }
   if (to === "VOIDED" && occ.appointment.classId) {
     return onClassSessionVoided(tx, {
