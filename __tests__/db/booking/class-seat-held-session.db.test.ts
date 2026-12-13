@@ -36,7 +36,7 @@ describe("who held session 2's make-up", () => {
   it("Ada alone: the outcome report, the support request and the seat filter leave out Ben and the seat with no list", async () => {
     const cls = await classWithSession2Owed();
     const { ada, ben, cy } = await seatsOn(cls);
-    const makeUp = await makeUpHeld(cls);
+    const makeUp = await makeUpHeld(cls, 7);
     const booked = {
       startsAt: makeUp.startsAt,
       endsAt: makeUp.endsAt,

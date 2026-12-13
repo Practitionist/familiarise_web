@@ -83,20 +83,23 @@ export const seatsOn = async (cls: Cls) => ({
   cy: await paidSeat(cls, 8 * UNIT, [], 20),
 });
 
-/** Session 2's make-up, held five days ago in a short early-hours window no other suite's incident overlaps. */
-export async function makeUpHeld(cls: Cls) {
+/**
+ * Session 2's make-up, held `ago` days back in a short early-hours window. A class with a seat that stores no list
+ * keeps its sessions from every incident walk, so such a class holds its make-up on a day no other walk covers (7).
+ */
+export async function makeUpHeld(cls: Cls, ago = 5) {
   const row = await prisma.appointmentOccurrence.create({
     data: {
       appointmentId: cls.appointmentId,
       ordinal: 2,
-      startsAt: daysAgo(5),
-      endsAt: new Date(daysAgo(5).getTime() + HOUR_MS),
+      startsAt: daysAgo(ago),
+      endsAt: new Date(daysAgo(ago).getTime() + HOUR_MS),
       isTentative: false,
       expertProfileId: cls.host.expertProfileId,
       completionStatus: "SCHEDULED",
     },
   });
-  const startsAt = await sessionHeldDaysAgo(row.id, 5);
+  const startsAt = await sessionHeldDaysAgo(row.id, ago);
   const { endsAt } = await prisma.appointmentOccurrence.findUniqueOrThrow({
     where: { id: row.id },
     select: { endsAt: true },

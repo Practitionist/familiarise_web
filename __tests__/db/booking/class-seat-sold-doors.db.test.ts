@@ -152,7 +152,7 @@ describe("an incident over session 2's make-up after the class was cancelled", (
     const cls = await classWithSession2Owed();
     const ada = await paidSeat(cls, 7 * UNIT, ADA_SOLD);
     const cy = await paidSeat(cls, 8 * UNIT, [], 20);
-    const makeUp = await makeUpHeld(cls);
+    const makeUp = await makeUpHeld(cls, 7);
     await prisma.class.update({
       where: { id: cls.classId },
       data: { status: "CANCELLED" },
@@ -246,7 +246,7 @@ describe("an incident on a live class", () => {
     const cls = await classWithSession2Owed();
     await paidSeat(cls, 7 * UNIT, ADA_SOLD);
     const cy = await paidSeat(cls, 8 * UNIT, [], 20);
-    const makeUp = await makeUpHeld(cls);
+    const makeUp = await makeUpHeld(cls, 7);
 
     const walk = await incidentRecordingFailures(
       makeUp.startsAt,
