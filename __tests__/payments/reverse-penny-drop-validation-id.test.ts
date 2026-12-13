@@ -53,14 +53,39 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
 import { settleReversePennyDrop } from "../../lib/payments/payouts/reverse-penny-drop";
 
 const VALIDATION = "fav_00000000000001";
+/** The row as `PAYOUT_ACCOUNT_READ` selects it for an account the ₹1 proved. */
 const ACCOUNT = {
   id: "pa-1",
+  provider: "RAZORPAY",
+  accountType: "BANK_ACCOUNT",
   accountHolderName: "Asha Rao",
   bankName: "HDFC Bank",
   accountNumberLast4: "4321",
   ifscCode: "HDFC0000001",
+  upiId: null,
   isVerified: true,
+  nameCheck: "MATCHED",
   isDefault: false,
+  createdAt: new Date("2026-12-13T10:00:00Z"),
+  bankRegisteredName: "ASHA RAO",
+  nameMatchScore: 100,
+  fundAccountValidationId: VALIDATION,
+};
+/** The same account as its expert receives it: no bank name, no score, no holder name from the bank. */
+const EXPERT_ACCOUNT = {
+  id: "pa-1",
+  provider: "RAZORPAY",
+  accountType: "BANK_ACCOUNT",
+  accountHolderName: null,
+  bankName: "HDFC Bank",
+  accountNumberLast4: "4321",
+  ifscCode: "HDFC0000001",
+  upiId: null,
+  isVerified: true,
+  nameCheck: "MATCHED",
+  isDefault: false,
+  createdAt: new Date("2026-12-13T10:00:00Z"),
+  nameReview: null,
 };
 
 beforeEach(() => {
@@ -89,7 +114,7 @@ it("a replayed poll returns the account its validation already created", async (
 
   const outcome = await settleReversePennyDrop("ep-1", VALIDATION);
 
-  expect(outcome).toEqual({ status: "verified", account: ACCOUNT });
+  expect(outcome).toEqual({ status: "verified", account: EXPERT_ACCOUNT });
   expect(payoutAccount.findUnique).toHaveBeenCalledWith(
     expect.objectContaining({
       where: { fundAccountValidationId: VALIDATION, expertProfileId: "ep-1" },
