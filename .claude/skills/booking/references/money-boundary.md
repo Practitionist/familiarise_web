@@ -624,7 +624,11 @@ a void stamped `seatsSettledAt`, and owes that session's share once, less any re
 naming it, capped at the balance, under `expert-absent:<occurrence>:pay:<payment>`
 (`oweLateNoShowRefundTx`), so neither settlement sweep pays it again. It runs once per session: a
 `plan-no-show:<occurrenceId>` event written with the strike, which the event purge
-keeps, makes a later confirmation a no-op. On a live plan nothing is refunded then;
+keeps, stops a later confirmation repeating the strike, the extension and the notices;
+the session's own refund key decides the money, so a repeat ruling after the plan
+closed still owes it. The late marker carries the session's whole share and its
+drive rests while another refund naming the session is in flight, then nets what
+such refunds paid. On a live plan nothing is refunded then;
 an undelivered session is refunded by the plan-end settlement. An
 operator's later overturn undoes neither, as no door removes a consultation's strike.
 
