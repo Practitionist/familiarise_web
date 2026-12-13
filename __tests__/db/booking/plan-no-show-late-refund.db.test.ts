@@ -367,12 +367,11 @@ describe("the expert's side of a late refund", () => {
       where: { dedupeKey: key },
       select: { id: true },
     });
-    expect(
-      await prisma.expertPayout.findUniqueOrThrow({
-        where: { id: payoutId },
-        select: { clawbackAmountPaise: true },
-      }),
-    ).toEqual({ clawbackAmountPaise: 120_000 });
+    const payout = await prisma.expertPayout.findUniqueOrThrow({
+      where: { id: payoutId },
+      select: { clawbackAmountPaise: true },
+    });
+    expect(Number(payout.clawbackAmountPaise)).toBe(120_000);
     expect(
       await prisma.ledgerTransaction.count({
         where: { idempotencyKey: `clawback:${refund.id}:${payoutId}` },
