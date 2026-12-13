@@ -8,10 +8,15 @@ import "./harness-incident-walk";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { futureAt } from "./harness";
-import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
+import {
+  refundedPaise,
+  refundOnRows,
+  refundOnRowsEachTest,
+} from "./harness-refunds";
 import { declareIncident, sessionHeldDaysAgo } from "./harness-release-doors";
 import {
   ADA_SOLD,
+  BEN_SOLD,
   classWithSession2Owed,
   daysAgo,
   paidSeat,
@@ -36,6 +41,8 @@ import {
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { assertSessionRefundable } from "../../../lib/backoffice/refund-doors";
 import { handleRefundCreated } from "../../../app/api/webhooks/utils";
+import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
+import { findDedupedRefund } from "../../../lib/payments/operations/refund";
 
 refundOnRowsEachTest();
 
@@ -233,4 +240,54 @@ it("session 2's refund is answered PENDING and later fails at the bank, after th
   expect(
     await prisma.refund.count({ where: { paymentId: ada.paymentId } }),
   ).toBe(1);
+
+  // Listed once on the Refunds needs-a-person list, beside an unrelated held paid seat.
+  const heldSeat = await paidSeat(cls, 6 * UNIT, BEN_SOLD);
+  await prisma.systemEvent.create({
+    data: {
+      category: "BOOKING",
+      severity: "WARN",
+      message: "A paid seat was still held when session 3 settled",
+      context: {
+        paymentId: heldSeat.paymentId,
+        occurrenceId: cls.occurrenceIds[2],
+        unitPaise: UNIT,
+      },
+      correlationId: `held-paid-seat:${cls.occurrenceIds[2]}:${heldSeat.paymentId}`,
+    },
+  });
+  const listed = async (paymentId: string) =>
+    (await readRefundNeedsHuman()).filter((i) => i.paymentId === paymentId);
+  expect(await listed(ada.paymentId)).toEqual([
+    expect.objectContaining({
+      kind: "held-paid-seat",
+      message: items[0].message,
+      occurrenceId: cls.session2,
+      unitPaise: UNIT,
+    }),
+  ]);
+  expect(await listed(heldSeat.paymentId)).toHaveLength(1);
+
+  // The operator's hand refund from the session's door retries the same key, and the item leaves the list.
+  await assertSessionRefundable({
+    paymentId: ada.paymentId,
+    occurrenceId: cls.session2,
+    dedupeKey: key,
+    amountPaise: UNIT,
+  });
+  expect(
+    await findDedupedRefund(key, {
+      paymentId: ada.paymentId,
+      amountPaise: UNIT,
+    }),
+  ).toBeNull();
+  await refundOnRows({
+    paymentId: ada.paymentId,
+    amountPaise: UNIT,
+    dedupeKey: key,
+  });
+
+  expect(await refundedPaise(ada.paymentId)).toBe(UNIT);
+  expect(await listed(ada.paymentId)).toEqual([]);
+  expect(await listed(heldSeat.paymentId)).toHaveLength(1);
 });
