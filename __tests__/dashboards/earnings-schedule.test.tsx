@@ -51,8 +51,12 @@ const derive = (
   rows: EarningsScheduleRow[],
   now: string,
   livePayoutsEnabled = true,
+  batchPayoutsCreatedAt: string[] = [],
 ) =>
-  deriveEarningsSchedule({ rows, livePayoutsEnabled }, { now: new Date(now) });
+  deriveEarningsSchedule(
+    { rows, livePayoutsEnabled },
+    { now: new Date(now), batchPayoutsCreatedAt },
+  );
 
 describe("deriveEarningsSchedule", () => {
   it("dates a delivered week's hold and its Tuesday batch; later weeks carry no date", () => {
@@ -224,6 +228,27 @@ describe("deriveEarningsSchedule", () => {
     );
   });
 
+  it("a window that already minted the expert's payout takes no more", () => {
+    // 02:00 IST on Tue 19 Jan: this window minted the expert's payout at 01:45 IST,
+    // and ₹500 leaves its hold at 03:00 IST, inside the same window.
+    const [line] = derive(
+      [
+        row({
+          status: "PENDING",
+          holdUntilAt: "2027-01-18T21:30:00.000Z",
+          sharePaise: 50_000,
+        }),
+      ],
+      "2027-01-18T20:30:00Z",
+      true,
+      ["2027-01-18T20:15:00.000Z"],
+    ).groups[0].lines;
+    expect(line.line).toBe(
+      "Available on Tue 19 Jan. Goes into the weekly payout on Tue 26 Jan.",
+    );
+    expect(line.expectedPayoutOn).toEqual(new Date("2027-01-25T20:00:00.000Z"));
+  });
+
   it("tells money taken back after a payout from money refunded before one", () => {
     const lines = derive(
       [
@@ -285,6 +310,7 @@ describe("deriveEarningsSchedule", () => {
 it("renders the section with each line's state, amount and sentence", () => {
   const html = renderToStaticMarkup(
     <EarningsScheduleView
+      batchPayoutsCreatedAt={[]}
       read={{
         rows: mentorship({}).map((r) => ({
           ...r,

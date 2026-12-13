@@ -3552,6 +3552,7 @@ export const CONSULTANT_PAYOUT_SELECT = {
   gatewayUtr: true,
   failureReason: true,
   mustPayByAt: true,
+  isInstant: true,
   createdAt: true,
 } as const;
 

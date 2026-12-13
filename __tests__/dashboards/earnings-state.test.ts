@@ -24,13 +24,20 @@ import {
   type EarningRowInput,
   type PayoutRowInput,
   shownToExpert,
+  takingBatchAt,
+  batchPayoutTimes,
   withSubmittedFlag,
 } from "@/lib/dashboard/earnings-state";
 
 const NOW = new Date("2026-09-20T09:12:00Z"); // a Sunday
 const IN_5D = new Date("2026-09-25T09:12:00Z");
-const LIVE = { now: NOW, livePayoutsEnabled: true, readyPaise: 80_000 };
-const OFF = { now: NOW, livePayoutsEnabled: false, readyPaise: 80_000 };
+const LIVE = {
+  now: NOW,
+  livePayoutsEnabled: true,
+  readyPaise: 80_000,
+  batchPayoutsCreatedAt: [],
+};
+const OFF = { ...LIVE, livePayoutsEnabled: false };
 
 const earning = (
   status: EarningStatus,
@@ -204,6 +211,32 @@ describe("nextPayoutCopy and the tile sums", () => {
     expect(nextPayoutCopy(new Date("2026-09-21T23:00:01Z"), true)).toBe(
       "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 29 Sep",
     );
+  });
+
+  it("a window that already minted the expert's batch payout names the next Tuesday", () => {
+    // 02:00 IST on Tue 19 Jan, inside the window; a batch payout was minted at 01:45 IST.
+    const inWindow = new Date("2027-01-18T20:30:00Z");
+    const minted = ["2027-01-18T20:15:00Z"];
+    expect(takingBatchAt(inWindow, [])).toEqual(
+      new Date("2027-01-18T20:00:00Z"),
+    );
+    expect(takingBatchAt(inWindow, minted)).toEqual(
+      new Date("2027-01-25T20:00:00Z"),
+    );
+    // An instant payout does not spend the window.
+    expect(
+      batchPayoutTimes([
+        { isInstant: true, createdAt: "2027-01-18T20:10:00Z" },
+        { isInstant: false, createdAt: minted[0] },
+      ]),
+    ).toEqual(minted);
+    expect(
+      deriveEarningPresentation(earning("READY"), {
+        ...LIVE,
+        now: inWindow,
+        batchPayoutsCreatedAt: minted,
+      }).line,
+    ).toBe("Goes into the weekly payout on Tue 26 Jan, or use Get paid now.");
   });
 
   it("names this Tuesday's batch until its window closes at 04:30 IST", () => {

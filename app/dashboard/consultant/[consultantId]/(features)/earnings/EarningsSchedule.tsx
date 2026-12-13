@@ -24,10 +24,15 @@ export const earningsScheduleQueryKey = (consultantId: string) =>
 export function EarningsScheduleView({
   read,
   now,
-}: Readonly<{ read: EarningsScheduleRead; now: Date }>) {
+  batchPayoutsCreatedAt,
+}: Readonly<{
+  read: EarningsScheduleRead;
+  now: Date;
+  batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
+}>) {
   const schedule = useMemo(
-    () => deriveEarningsSchedule(read, { now }),
-    [read, now],
+    () => deriveEarningsSchedule(read, { now, batchPayoutsCreatedAt }),
+    [read, now, batchPayoutsCreatedAt],
   );
   if (schedule.groups.length === 0) return null;
   return (
@@ -93,7 +98,13 @@ export function EarningsScheduleView({
 export function EarningsSchedule({
   consultantId,
   isOwnDashboard,
-}: Readonly<{ consultantId: string; isOwnDashboard: boolean }>) {
+  batchPayoutsCreatedAt,
+}: Readonly<{
+  consultantId: string;
+  isOwnDashboard: boolean;
+  /** From the earnings read beside it (`batchPayoutTimes`). */
+  batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
+}>) {
   const { data, dataUpdatedAt, isLoading, error, refetch } =
     useQuery<EarningsScheduleRead>({
       queryKey: earningsScheduleQueryKey(consultantId),
@@ -118,5 +129,11 @@ export function EarningsSchedule({
     );
   }
   if (!data) return null;
-  return <EarningsScheduleView read={data} now={now} />;
+  return (
+    <EarningsScheduleView
+      read={data}
+      now={now}
+      batchPayoutsCreatedAt={batchPayoutsCreatedAt}
+    />
+  );
 }

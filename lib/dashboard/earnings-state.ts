@@ -67,6 +67,8 @@ export interface DeriveEarningOptions {
   livePayoutsEnabled: boolean;
   /** The expert's whole READY balance, which decides whether a batch takes any of it. */
   readyPaise: number;
+  /** When the expert's batch payouts were created (`batchPayoutTimes`). */
+  batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
 }
 
 export interface PayoutRowInput {
@@ -176,7 +178,7 @@ export function deriveEarningPresentation(
           ? weeklyPayoutLine(
               opts.readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
                 ? null
-                : nextPayoutBatchAt(opts.now),
+                : takingBatchAt(opts.now, opts.batchPayoutsCreatedAt),
             )
           : "Reserved for you until payouts begin",
         availableOn: null,
@@ -381,6 +383,27 @@ export function nextPayoutBatchAt(at: Date): Date {
   }
   return start;
 }
+
+/**
+ * The batch that takes money available at `at`. A window that has already minted
+ * this expert's batch payout takes no more, as `createPayoutBatchSlice` skips them.
+ */
+export function takingBatchAt(
+  at: Date,
+  batchPayoutsCreatedAt: ReadonlyArray<Date | string>,
+): Date {
+  const start = nextPayoutBatchAt(at);
+  const minted = batchPayoutsCreatedAt.some(
+    (createdAt) => new Date(createdAt).getTime() >= start.getTime(),
+  );
+  return minted ? new Date(start.getTime() + 7 * 24 * 60 * 60_000) : start;
+}
+
+/** When the expert's batch payouts were created; an instant payout does not spend a window. */
+export const batchPayoutTimes = (
+  payouts: ReadonlyArray<{ isInstant: boolean; createdAt: Date | string }>,
+): Array<Date | string> =>
+  payouts.filter((p) => !p.isInstant).map((p) => p.createdAt);
 
 /** The Available tile's subtitle: flag-aware, so the page never implies money is moving when it is not. */
 export function nextPayoutCopy(now: Date, livePayoutsEnabled: boolean): string {

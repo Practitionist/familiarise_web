@@ -11,8 +11,8 @@ import {
   BELOW_MINIMUM_PAYOUT_LINE,
   UNSENT_PAYOUT_WORDS,
   deriveEarningPresentation,
-  nextPayoutBatchAt,
   payoutDay,
+  takingBatchAt,
   weeklyPayoutLine,
 } from "@/lib/dashboard/earnings-state";
 import { MINIMUM_PAYOUT_TEXT } from "@/lib/dashboard/hold-copy";
@@ -155,11 +155,12 @@ function wordsFor(
     now: Date;
     live: boolean;
     readyPaise: number;
+    batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
     /** Whether the batch starting at that instant mints a payout for this expert. */
     pays: (batch: Date) => boolean;
   },
 ): Words {
-  const { now, live, readyPaise, pays } = opts;
+  const { now, live, readyPaise, batchPayoutsCreatedAt, pays } = opts;
   const existing = (status: EarningStatus): Words => {
     const p = deriveEarningPresentation(
       {
@@ -168,7 +169,7 @@ function wordsFor(
         holds: row.disputeHold ? [{ reason: "DISPUTE" }] : [],
         expertSharePaise: row.sharePaise,
       },
-      { now, livePayoutsEnabled: live, readyPaise },
+      { now, livePayoutsEnabled: live, readyPaise, batchPayoutsCreatedAt },
     );
     return {
       label: p.label,
@@ -190,7 +191,7 @@ function wordsFor(
     case "IN_HOLD": {
       const on = toDate(row.holdUntilAt);
       if (!on || on <= now) return existing("PENDING");
-      const batch = nextPayoutBatchAt(on);
+      const batch = takingBatchAt(on, batchPayoutsCreatedAt);
       const available = `Available on ${payoutDay(on)}.`;
       if (!live) {
         return {
@@ -212,7 +213,7 @@ function wordsFor(
     }
     case "AVAILABLE": {
       if (!live) return existing("READY");
-      const next = nextPayoutBatchAt(now);
+      const next = takingBatchAt(now, batchPayoutsCreatedAt);
       const batch = pays(next) ? next : null;
       return {
         label: "Available",
@@ -264,8 +265,13 @@ const GROUP_TITLE_FALLBACK = "Booking";
  */
 export function deriveEarningsSchedule(
   read: EarningsScheduleRead,
-  opts: { now: Date },
+  opts: {
+    now: Date;
+    /** When the expert's batch payouts were created (`batchPayoutTimes`). */
+    batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
+  },
 ): EarningsSchedule {
+  const { batchPayoutsCreatedAt } = opts;
   const live = read.livePayoutsEnabled;
   const groups = new Map<string, ScheduleGroup>();
   const lastPaidMs = new Map<string, number>();
@@ -278,12 +284,17 @@ export function deriveEarningsSchedule(
   const releases = read.rows.flatMap((row) => {
     const on = toDate(row.holdUntilAt);
     return scheduleStateOf(row) === "IN_HOLD" && on && on > opts.now
-      ? [{ batchMs: nextPayoutBatchAt(on).getTime(), paise: net(row) }]
+      ? [
+          {
+            batchMs: takingBatchAt(on, batchPayoutsCreatedAt).getTime(),
+            paise: net(row),
+          },
+        ]
       : [];
   });
   // Batches in date order: one that sees the minimum mints everything it sees, so the next starts from nothing.
   const seen = new Map<number, number>([
-    [nextPayoutBatchAt(opts.now).getTime(), availablePaise],
+    [takingBatchAt(opts.now, batchPayoutsCreatedAt).getTime(), availablePaise],
   ]);
   for (const r of releases) {
     seen.set(r.batchMs, (seen.get(r.batchMs) ?? 0) + r.paise);
@@ -302,6 +313,7 @@ export function deriveEarningsSchedule(
     now: opts.now,
     live,
     readyPaise: availablePaise,
+    batchPayoutsCreatedAt,
     pays,
   };
   for (const row of read.rows) {

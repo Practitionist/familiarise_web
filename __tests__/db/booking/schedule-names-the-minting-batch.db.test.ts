@@ -26,13 +26,18 @@ jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
 
 import { readEarningsSchedule } from "../../../lib/data/consultant-earnings-schedule";
 import { deriveEarningsSchedule } from "../../../lib/dashboard/earnings-schedule";
-import { nextPayoutBatchAt } from "../../../lib/dashboard/earnings-state";
-import { createPayoutBatchSlice } from "../../../lib/payments/payouts/payout-service";
+import {
+  batchPayoutTimes,
+  nextPayoutBatchAt,
+} from "../../../lib/dashboard/earnings-state";
+import {
+  createPayoutBatchSlice,
+  getConsultantPayouts,
+} from "../../../lib/payments/payouts/payout-service";
 
-/** An expert with a verified default account and one READY earning of `sharePaise`. */
-async function seedReadyEarning(sharePaise: number) {
+/** An expert with a verified default account. */
+async function seedExpert() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
   await prisma.payoutAccount.create({
     data: {
       expertProfileId: host.expertProfileId,
@@ -43,6 +48,12 @@ async function seedReadyEarning(sharePaise: number) {
       isDefault: true,
     },
   });
+  return host.expertProfileId;
+}
+
+/** One READY earning of `sharePaise` on its own card payment. */
+async function addReadyEarning(expertProfileId: string, sharePaise: number) {
+  const buyer = await seedConsultee();
   const gross = sharePaise + 10_000;
   const payment = await prisma.payment.create({
     data: {
@@ -60,7 +71,7 @@ async function seedReadyEarning(sharePaise: number) {
   });
   const earning = await prisma.expertEarnings.create({
     data: {
-      expertProfileId: host.expertProfileId,
+      expertProfileId,
       paymentId: payment.id,
       grossAmountPaise: BigInt(gross),
       platformFeePaise: BigInt(10_000),
@@ -69,16 +80,24 @@ async function seedReadyEarning(sharePaise: number) {
       holdUntilAt: new Date(Date.now() - 60_000),
     },
   });
-  return { expertProfileId: host.expertProfileId, earningId: earning.id };
+  return earning.id;
 }
 
+async function seedReadyEarning(sharePaise: number) {
+  const expertProfileId = await seedExpert();
+  const earningId = await addReadyEarning(expertProfileId, sharePaise);
+  return { expertProfileId, earningId };
+}
+
+/** The available line as the page derives it, from the same reads the page makes. */
 async function scheduleLine(expertProfileId: string, now: Date) {
   const rows = await readEarningsSchedule(expertProfileId, now);
+  const payouts = await getConsultantPayouts(expertProfileId);
   const { groups } = deriveEarningsSchedule(
     { rows, livePayoutsEnabled: true },
-    { now },
+    { now, batchPayoutsCreatedAt: batchPayoutTimes(payouts) },
   );
-  return groups[0].lines[0];
+  return groups.flatMap((g) => g.lines).find((l) => l.state === "AVAILABLE")!;
 }
 
 /** One slice of the window starting at `windowStart`, as the ticker runs it. */
@@ -118,5 +137,31 @@ it("below ₹250 the page names no Tuesday and the batch mints nothing", async (
   await runWindow(nextPayoutBatchAt(now));
   expect(await prisma.expertPayout.count({ where: { expertProfileId } })).toBe(
     0,
+  );
+});
+
+it("a window that minted the expert's payout takes no more, and the page names the next Tuesday", async () => {
+  const realNow = new Date();
+  // The window that opened most recently, and half an hour into it.
+  let window = nextPayoutBatchAt(realNow);
+  if (window > realNow) window = new Date(window.getTime() - 7 * 86_400_000);
+  const inWindow = new Date(window.getTime() + 30 * 60_000);
+  const expertProfileId = await seedExpert();
+  await addReadyEarning(expertProfileId, 30_000);
+  await runWindow(window);
+  expect(await prisma.expertPayout.count({ where: { expertProfileId } })).toBe(
+    1,
+  );
+
+  // ₹500 more becomes available while that window is still running.
+  await addReadyEarning(expertProfileId, 50_000);
+  const line = await scheduleLine(expertProfileId, inWindow);
+  expect(line.expectedPayoutOn).toEqual(
+    new Date(window.getTime() + 7 * 86_400_000),
+  );
+
+  await runWindow(window);
+  expect(await prisma.expertPayout.count({ where: { expertProfileId } })).toBe(
+    1,
   );
 });

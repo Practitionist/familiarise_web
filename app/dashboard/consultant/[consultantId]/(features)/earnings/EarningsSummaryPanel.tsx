@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 
@@ -7,7 +8,10 @@ import { EmptyState } from "@/components/dashboard/DataCard";
 import { DashboardContent } from "@/components/dashboard/PageScaffold";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { useSession } from "@/lib/auth-client";
-import { EARNINGS_FETCH_CAP } from "@/lib/dashboard/earnings-state";
+import {
+  EARNINGS_FETCH_CAP,
+  batchPayoutTimes,
+} from "@/lib/dashboard/earnings-state";
 import {
   fetchOfferingStats,
   offeringStatsQueryKey,
@@ -62,6 +66,11 @@ export function EarningsSummaryPanel({
     staleTime: 60_000,
   });
 
+  const batchPayoutsCreatedAt = useMemo(
+    () => batchPayoutTimes(data?.payouts ?? []),
+    [data?.payouts],
+  );
+
   if (isLoading && !data) return <EarningsSkeleton />;
   // The query is disabled until the session names the owner, so `isLoading`
   // is false while the session is pending; without this the panel is blank
@@ -98,6 +107,7 @@ export function EarningsSummaryPanel({
         <EarningsSchedule
           consultantId={consultantId}
           isOwnDashboard={isOwnDashboard}
+          batchPayoutsCreatedAt={batchPayoutsCreatedAt}
         />
         <EarningsActivity
           consultantId={consultantId}

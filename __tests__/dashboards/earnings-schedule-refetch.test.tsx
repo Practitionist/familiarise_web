@@ -96,7 +96,11 @@ it("dates a retried read from the response, not from the failed first request", 
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <EarningsSchedule consultantId="c_1" isOwnDashboard />
+        <EarningsSchedule
+          consultantId="c_1"
+          isOwnDashboard
+          batchPayoutsCreatedAt={[]}
+        />
       </QueryClientProvider>,
     );
   });

@@ -40,6 +40,7 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 import {
   BUCKET_LABEL,
   EARNINGS_FETCH_CAP,
+  batchPayoutTimes,
   PAYOUT_ZONE,
   SEGMENT_LABEL,
   deriveEarningPresentation,
@@ -323,9 +324,18 @@ export function EarningsSummary({
   // never "your money is on its way" (#776 §B).
   const live = data.livePayoutsEnabled ?? false;
   const readyPaise = data.eligibility.readyAmount;
+  const batchPayoutsCreatedAt = useMemo(
+    () => batchPayoutTimes(data.payouts),
+    [data.payouts],
+  );
   const opts = useMemo(
-    () => ({ now, livePayoutsEnabled: live, readyPaise }),
-    [now, live, readyPaise],
+    () => ({
+      now,
+      livePayoutsEnabled: live,
+      readyPaise,
+      batchPayoutsCreatedAt,
+    }),
+    [now, live, readyPaise, batchPayoutsCreatedAt],
   );
   // Whole-account sums from the read (Y-1's arithmetic run server-side), so
   // the tiles are never a partial total of the rows fetched.
@@ -667,9 +677,18 @@ export function EarningsActivity({
   const now = nowProp ?? mountedAt;
   const live = data.livePayoutsEnabled ?? false;
   const readyPaise = data.eligibility.readyAmount;
+  const batchPayoutsCreatedAt = useMemo(
+    () => batchPayoutTimes(data.payouts),
+    [data.payouts],
+  );
   const opts = useMemo(
-    () => ({ now, livePayoutsEnabled: live, readyPaise }),
-    [now, live, readyPaise],
+    () => ({
+      now,
+      livePayoutsEnabled: live,
+      readyPaise,
+      batchPayoutsCreatedAt,
+    }),
+    [now, live, readyPaise, batchPayoutsCreatedAt],
   );
 
   const rows = useMemo(
