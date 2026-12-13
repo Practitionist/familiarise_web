@@ -7,8 +7,10 @@
  * and the settlement sweep move nothing more. A ruling corrected to held and
  * made again after the plan closed still refunds the session, with no second
  * strike. A refund naming the session still in flight holds the debt until it
- * settles: failed, the ₹1,500 is paid once; succeeded, nothing more. A plan
- * paid wholly in referral credit goes to an operator's credit return.
+ * settles: failed, the ₹1,500 is paid once; succeeded, nothing more. One that
+ * paid part of the share leaves the rest owed across a failed drive and its
+ * retry. A plan paid wholly in referral credit goes to an operator's credit
+ * return.
  */
 jest.mock("../../../lib/novu", () =>
   jest.requireActual("../../fixtures/noop-module").noopModule(),
@@ -38,7 +40,10 @@ import {
   confirmSessionOutcome,
   overturnSessionOutcome,
 } from "../../../lib/backoffice/session-outcomes";
-import { applyRefundCascade } from "../../../lib/payments/operations/refund";
+import {
+  applyRefundCascade,
+  RefundGatewayError,
+} from "../../../lib/payments/operations/refund";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { expertAbsentRefundKey } from "../../../lib/booking/expert-absent-refund";
 import {
@@ -547,6 +552,36 @@ describe("a refund naming the session still in flight when the late ruling lands
         select: { refundOwedKey: true },
       }),
     ).toEqual({ refundOwedKey: null });
+  });
+});
+
+describe("a refund by name that paid part of the session's share", () => {
+  it("pays the ₹1,000 still missing once, even when the first attempt fails at the gateway", async () => {
+    // An incident refund capped by the balance paid ₹500 of the ₹1,500 share.
+    const { plan, missed, key } = await seedClosedPlan("CANCELLED");
+    const named = `occ:${missed}:pay:${plan.paymentId}`;
+    await refundOnRows({
+      paymentId: plan.paymentId,
+      amountPaise: 50_000,
+      dedupeKey: named,
+    });
+    refundDoor.refundBookingPayment.mockImplementationOnce(async () => {
+      throw new RefundGatewayError(
+        "gateway unavailable",
+        "GATEWAY_ERROR",
+        "rf_dbtier",
+      );
+    });
+
+    await ruleAbsent(missed);
+    expect(await refundRowsOf(plan)).toEqual([`${named}=50000:SUCCEEDED`]);
+    await redrive(plan);
+    await redrive(plan);
+
+    expect(await refundRowsOf(plan)).toEqual([
+      `${named}=50000:SUCCEEDED`,
+      `${key}=100000:SUCCEEDED`,
+    ]);
   });
 });
 

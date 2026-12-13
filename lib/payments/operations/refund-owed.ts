@@ -1030,9 +1030,13 @@ export async function driveRefundOwed(
     if (await awaitsDisputeFigure(prisma, marker.paymentId)) {
       return endEmptyDrive(marker, "rest");
     }
-    const share = await sessionShareDue(marker);
-    if ("kind" in share) return share;
-    const refund = await refundUpToBalance(share, opts);
+    const due = await sessionShareDue(marker);
+    if (typeof due !== "number" && due !== null) return due;
+    const refund = await refundUpToBalance(
+      marker,
+      opts,
+      due === null ? marker.amountPaise : due,
+    );
     if (refund === null) return endEmptyDrive(marker, "settle");
     if (refund.status !== "PENDING") await clearRefundOwed(marker);
     return { kind: "refunded", refund };
@@ -1103,15 +1107,16 @@ function sessionShareOf(marker: RefundOwedMarker): string | null {
 }
 
 /**
- * A plan session's late expert-absent marker carries the session's whole share: it waits while
- * another refund naming the session is in flight, then pays only what the session still lacks,
- * netting the marker by compare-and-set, or clears it when a refund by name already paid it all.
+ * A plan session's late expert-absent marker keeps the session's whole share on every drive: it
+ * waits while another refund naming the session is in flight, then answers what the session still
+ * lacks (a refund by name can pay part of it), or clears the marker when one paid it all. Null for
+ * any other marker. The stored amount is never netted, so a failed drive's retry nets once again.
  */
 async function sessionShareDue(
   marker: RefundOwedMarker,
-): Promise<RefundOwedMarker | RefundOwedOutcome> {
+): Promise<number | null | RefundOwedOutcome> {
   const occurrenceId = sessionShareOf(marker);
-  if (occurrenceId === null || marker.amountPaise === null) return marker;
+  if (occurrenceId === null || marker.amountPaise === null) return null;
   const named = (
     await prisma.refund.findMany({
       where: {
@@ -1141,13 +1146,14 @@ async function sessionShareDue(
   const due =
     marker.amountPaise -
     named.reduce((sum, r) => sum + Number(r.amountPaise), 0);
-  if (due >= marker.amountPaise) return marker;
-  const netted = await prisma.payment.updateMany({
+  if (due > 0) return due;
+  const cleared = await prisma.payment.updateMany({
     where: held,
-    data: due > 0 ? { refundOwedPaise: due } : CLEARED_MARKER,
+    data: CLEARED_MARKER,
   });
-  if (netted.count !== 1) return { kind: "blocked", by: "marker-changed" };
-  return due > 0 ? { ...marker, amountPaise: due } : { kind: "settled" };
+  return cleared.count === 1
+    ? { kind: "settled" }
+    : { kind: "blocked", by: "marker-changed" };
 }
 
 /** A read the never-throwing drive can lose: a failure reads as nothing found. */
@@ -1190,6 +1196,8 @@ async function pendingReservation(
 async function refundUpToBalance(
   marker: RefundOwedMarker,
   opts: { initiatedByUserId?: string | null },
+  /** Less than the marker when a session-share marker was partly paid by name; the marker as stored still guards the refund. */
+  amountPaise: number | null = marker.amountPaise,
 ): Promise<DrivenRefund | null> {
   const refundOnce = (amountPaise: number | null) =>
     refundBookingPayment({
@@ -1204,10 +1212,10 @@ async function refundUpToBalance(
       ...(isSessionRefundKey(marker.key) ? { keepSeat: true } : {}),
     });
   try {
-    return await refundOnce(marker.amountPaise);
+    return await refundOnce(amountPaise);
   } catch (error) {
     if (
-      marker.amountPaise === null ||
+      amountPaise === null ||
       !(error instanceof RefundValidationError) ||
       error.code !== "AMOUNT_EXCEEDS_REFUNDABLE"
     ) {
@@ -1215,7 +1223,7 @@ async function refundUpToBalance(
     }
     const refundable = await refundablePaiseOf(marker.paymentId);
     if (refundable <= 0) return null;
-    return refundOnce(Math.min(marker.amountPaise, refundable));
+    return refundOnce(Math.min(amountPaise, refundable));
   }
 }
 
