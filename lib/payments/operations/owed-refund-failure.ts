@@ -16,6 +16,7 @@ import {
   recordSystemError,
   recordSystemEvent,
 } from "@/lib/enterprise/system-events";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import {
   REFUNDABLE_BALANCE_SELECT,
   owedBalancePaise,
@@ -346,7 +347,10 @@ export function nextAttempt(
 }
 
 /** A door's own refund of one session unit: `occ:<occurrence>:pay:<payment>`. */
-const SESSION_UNIT_KEY = /^occ:[^:]+:pay:[^:]+$/;
+const SESSION_UNIT_KEY = /^occ:([^:]+):pay:[^:]+$/;
+
+/** The operator item for a session unit's refund that failed after it was sent: `session-refund-failed:<refundRowId>`. */
+export const SESSION_REFUND_FAILED_PREFIX = "session-refund-failed:";
 
 /**
  * A session unit's own refund that failed after its door was answered PENDING: that door settled its session, and
@@ -361,7 +365,10 @@ export async function reportFailedSessionRefund(
     where: { id: refundRowId },
     select: { paymentId: true, dedupeKey: true, amountPaise: true },
   });
-  if (!refund?.dedupeKey || !SESSION_UNIT_KEY.test(refund.dedupeKey)) return;
+  const sessionKey = refund?.dedupeKey
+    ? SESSION_UNIT_KEY.exec(refund.dedupeKey)
+    : null;
+  if (!refund?.dedupeKey || !sessionKey) return;
   const payment = await tx.payment.findUnique({
     where: { id: refund.paymentId },
     select: { refundOwedKey: true },
@@ -372,7 +379,7 @@ export async function reportFailedSessionRefund(
   ) {
     return;
   }
-  const correlationId = `session-refund-failed:${refundRowId}`;
+  const correlationId = `${SESSION_REFUND_FAILED_PREFIX}${refundRowId}`;
   const seen = await tx.systemEvent.findFirst({
     where: { correlationId },
     select: { id: true },
@@ -383,9 +390,11 @@ export async function reportFailedSessionRefund(
     strict: true,
     category: "PAYMENT",
     severity: "WARN",
-    message: `A ${rupees(Number(refund.amountPaise))} refund for one session (${refund.dedupeKey}) failed at the gateway after it had started, and nothing retries it. Refund it by hand.`,
+    message: `A ${formatCurrencyAmount(Number(refund.amountPaise), "INR")} refund for one class or plan session failed at the bank after it was sent, and it is not retried automatically. Refund it by hand from the session's refund door. Refund key: ${refund.dedupeKey}`,
     context: {
       paymentId: refund.paymentId,
+      occurrenceId: sessionKey[1],
+      unitPaise: Number(refund.amountPaise),
       refundRowId,
       dedupeKey: refund.dedupeKey,
     },

@@ -215,11 +215,21 @@ it("session 2's refund is answered PENDING and later fails at the bank, after th
   }
 
   expect(await refundedPaise(ada.paymentId)).toBe(0);
-  expect(
-    await prisma.systemEvent.count({
-      where: { correlationId: `session-refund-failed:${pending.id}` },
-    }),
-  ).toBe(1);
+  const items = await prisma.systemEvent.findMany({
+    where: { correlationId: `session-refund-failed:${pending.id}` },
+    select: { message: true, context: true },
+  });
+  const key = occurrenceRefundKey(cls.session2, ada.paymentId);
+  expect(items).toEqual([
+    {
+      message: `A ₹1,000.00 refund for one class or plan session failed at the bank after it was sent, and it is not retried automatically. Refund it by hand from the session's refund door. Refund key: ${key}`,
+      context: expect.objectContaining({
+        paymentId: ada.paymentId,
+        occurrenceId: cls.session2,
+        unitPaise: UNIT,
+      }),
+    },
+  ]);
   expect(
     await prisma.refund.count({ where: { paymentId: ada.paymentId } }),
   ).toBe(1);
