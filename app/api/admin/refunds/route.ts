@@ -42,6 +42,7 @@ import {
   assertTopUpOfPayment,
 } from "@/lib/backoffice/refund-eligibility";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { reportSeatSessionsUnknownFrom } from "@/lib/booking/seat-sessions-unknown";
 
 /** One refund per dialog: a replay collapses on `Refund.dedupeKey @unique`, scoped to the admin and the payment. */
 function paymentRefundKey(
@@ -235,7 +236,12 @@ const EVENT_REFUND_PREFIX = "admin-event-refund";
 
 /** The class ledger nets each seat to what the series did not deliver; a webinar refunds in full, so it has none. */
 const eventLedgers = (kind: "class" | "webinar", eventId: string) =>
-  kind === "class" ? classSeriesLedgers(eventId) : null;
+  kind === "class"
+    ? classSeriesLedgers(eventId).catch(async (error: unknown) => {
+        await reportSeatSessionsUnknownFrom(error);
+        throw error;
+      })
+    : null;
 
 /** The cash a whole-event refund would send now, by the run's own seat plan: its price for a second admin. */
 async function eventRefundPaise(

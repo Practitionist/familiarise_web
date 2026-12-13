@@ -107,10 +107,10 @@ describe("an incident over session 2's make-up after the class was cancelled", (
     });
   });
 
-  it("keeps the session for a person when a paid seat stores no list: nothing voided, nobody paid", async () => {
+  it("keeps the session for a person when a paid seat stores no list: nothing voided, nobody paid, the team told once", async () => {
     const cls = await classWithSession2Owed();
     const ada = await paidSeat(cls, 7 * UNIT, ADA_SOLD);
-    await paidSeat(cls, 8 * UNIT, [], 20);
+    const cy = await paidSeat(cls, 8 * UNIT, [], 20);
     const makeUp = await makeUpHeld(cls);
     await prisma.class.update({
       where: { id: cls.classId },
@@ -150,6 +150,7 @@ describe("an incident over session 2's make-up after the class was cancelled", (
     });
     expect(row.completionStatus).toBe("COMPLETED");
     expect((await markerOf(ada.paymentId)).refundOwedKey).toBeNull();
+    expect(await itemsFor(cy.seatId)).toBe(1);
   });
 });
 

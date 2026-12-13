@@ -1,0 +1,145 @@
+/**
+ * A paid class seat that stores no list of the sessions it was sold is refused at every door that would size
+ * its money, on real Postgres through the real doors: an ₹8,000 class of 8 sessions, two held, one seat with
+ * its list and Cy's seat without one. Nothing moves for any seat; a door that tells a person "Our team has been
+ * told" writes the one operator item for Cy's seat.
+ */
+import "./harness-admin-refund-route";
+import "./harness-class-end";
+import "./harness-incident-walk";
+import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
+import prisma from "../../../lib/prisma";
+import { seedUser } from "../seed";
+import { opsAdmin } from "./harness-edges";
+import { hostCancels } from "./harness-class-series";
+import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
+import {
+  EIGHT_SESSIONS_TWO_HELD as SHAPE,
+  holdNextSessions,
+  paidClassSeat,
+} from "./harness-release-doors";
+import { itemsFor, paidSeat } from "./harness-sold-seats";
+import { banLearner } from "./harness-ban";
+
+jest.mock("../../../lib/auth-helpers", () => ({
+  ...jest.requireActual("./harness-edges").opsAdminAuthMock(),
+  requireApiAuth: async () => ({
+    session: {
+      user: jest.requireActual("./harness-session").sessionUser.current,
+    },
+  }),
+  isPrivileged: () => false,
+}));
+jest.mock("../../../lib/stream/access-revocation", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule(),
+);
+
+import { POST as adminRefund } from "../../../app/api/admin/refunds/route";
+import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
+
+const NO_LIST =
+  "We can't work out this seat's refund automatically. Our team has been told and will sort it out.";
+
+beforeAll(async () => {
+  opsAdmin.id = (await seedUser("ADMIN")).userId;
+});
+refundOnRowsEachTest();
+
+/** The class with a listed seat and Cy's seat that stores no list. */
+async function classWithUnlistedSeat() {
+  const { host, cls, seat } = await paidClassSeat(SHAPE);
+  const cy = await paidSeat(cls, SHAPE.price, [], 20);
+  return { host, cls, seat, cy };
+}
+
+const statusOf = async (classId: string) =>
+  (
+    await prisma.class.findUniqueOrThrow({
+      where: { id: classId },
+      select: { status: true },
+    })
+  ).status;
+
+const seatStatus = async (seatId: string) =>
+  (
+    await prisma.appointmentParticipant.findUniqueOrThrow({
+      where: { id: seatId },
+      select: { status: true },
+    })
+  ).status;
+
+it("the host's cancel of the whole class is refused: the class stays on, nobody is refunded, and the team is told once", async () => {
+  const { host, cls, seat, cy } = await classWithUnlistedSeat();
+
+  for (let i = 0; i < 2; i += 1) {
+    expect(await hostCancels(host, cls.appointmentId)).toEqual({
+      status: 409,
+      body: { error: NO_LIST, code: "SEAT_SESSIONS_UNKNOWN" },
+    });
+  }
+
+  expect(await statusOf(cls.classId)).toBe("SCHEDULED");
+  expect(await refundedPaise(seat.paymentId)).toBe(0);
+  expect(await refundedPaise(cy.paymentId)).toBe(0);
+  expect(await itemsFor(cy.seatId)).toBe(1);
+});
+
+it("the admin whole-event refund is refused before it is priced, and the team is told once", async () => {
+  const { cls, seat, cy } = await classWithUnlistedSeat();
+
+  const res = await adminRefund(
+    new NextRequest("https://x.test/api/admin/refunds", {
+      method: "POST",
+      headers: { "Idempotency-Key": `event-${randomUUID()}` },
+      body: JSON.stringify({
+        classId: cls.classId,
+        reason: "the class was a poor fit",
+      }),
+    }),
+    { params: Promise.resolve({}) },
+  );
+
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({ code: "SEAT_SESSIONS_UNKNOWN" });
+  expect(await refundedPaise(seat.paymentId)).toBe(0);
+  expect(await refundedPaise(cy.paymentId)).toBe(0);
+  expect(await itemsFor(cy.seatId)).toBe(1);
+});
+
+it("a moderation ban of Cy leaves the seat for a person: the seat stays, nothing is owed, the ban lists the failure and the team is told once", async () => {
+  const { cls, cy } = await classWithUnlistedSeat();
+
+  const summary = await banLearner(cy.userId);
+
+  expect(summary.failures).toEqual([
+    expect.objectContaining({ kind: "class-attendance", id: cls.classId }),
+  ]);
+  expect(await seatStatus(cy.seatId)).toBe("CONFIRMED");
+  const payment = await prisma.payment.findUniqueOrThrow({
+    where: { id: cy.paymentId },
+    select: { refundOwedKey: true },
+  });
+  expect(payment.refundOwedKey).toBeNull();
+  expect(await refundedPaise(cy.paymentId)).toBe(0);
+  expect(await itemsFor(cy.seatId)).toBe(1);
+});
+
+it("class end does not complete the class while a seat stores no list, and refunds nobody", async () => {
+  const { cls, seat, cy } = await classWithUnlistedSeat();
+  // Sessions 3 to 6 held, 7 and 8 never scheduled: the listed seat is owed ₹2,000 at class end.
+  await holdNextSessions(cls.appointmentId, 4);
+  await prisma.appointmentOccurrence.deleteMany({
+    where: { appointmentId: cls.appointmentId, completionStatus: "SCHEDULED" },
+  });
+
+  await autoCompleteAppointments({ startedAt: Date.now() });
+
+  expect(await statusOf(cls.classId)).toBe("SCHEDULED");
+  const owed = await prisma.payment.findMany({
+    where: { id: { in: [seat.paymentId, cy.paymentId] } },
+    select: { refundOwedKey: true },
+  });
+  expect(owed.map((p) => p.refundOwedKey)).toEqual([null, null]);
+  expect(await refundedPaise(seat.paymentId)).toBe(0);
+});

@@ -16,6 +16,7 @@
  * interleave with a consultee's cancel or a consultant's accept. A held lock
  * fails that one engagement into `failures`, and a re-run picks it up.
  */
+import { reportSeatSessionsUnknownFrom } from "@/lib/booking/seat-sessions-unknown";
 import { STAFF_CANCEL_REFUND_REASON } from "@/lib/payments/operations/refund-cause";
 import * as Sentry from "@sentry/nextjs";
 import type { Prisma } from "@prisma/client";
@@ -366,6 +367,7 @@ async function runWorkItem(
     // A held refund marker refused the cancel with nothing committed; a re-run retries it.
     if (isRefusal(error)) await recordRefundNeedsSupport(error);
     else captureModerationError(error);
+    await reportSeatSessionsUnknownFrom(error);
   }
 }
 

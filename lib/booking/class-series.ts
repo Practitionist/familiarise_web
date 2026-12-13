@@ -109,17 +109,20 @@ const isInProgress = (o: LedgerOccurrence, now: Date) =>
 export const SEAT_SESSIONS_UNKNOWN_MESSAGE =
   "We can't work out this seat's refund automatically. Our team has been told and will sort it out.";
 
+/** The refusal for a paid class seat with no stored list, naming the seat so the door that answers can tell a person. */
+export class SeatSessionsUnknownError extends BookingRuleError {
+  constructor(readonly seatId: string | null) {
+    super("SEAT_SESSIONS_UNKNOWN", SEAT_SESSIONS_UNKNOWN_MESSAGE);
+  }
+}
+
 /** The class session numbers a seat was sold, or a typed refusal when it stores none. */
 export function storedSessionsSold(seat: {
+  id?: string;
   sessionsSold?: readonly number[] | null;
 }): readonly number[] {
   const list = seat.sessionsSold ?? [];
-  if (list.length === 0) {
-    throw new BookingRuleError(
-      "SEAT_SESSIONS_UNKNOWN",
-      SEAT_SESSIONS_UNKNOWN_MESSAGE,
-    );
-  }
+  if (list.length === 0) throw new SeatSessionsUnknownError(seat.id ?? null);
   return list;
 }
 
@@ -193,6 +196,8 @@ export function releasedSeatRefundPaise(args: {
   amountPaise: bigint | number;
   joinedAt: Date;
   occurrences: LedgerOccurrence[];
+  /** The seat's id, which a refusal names. */
+  id?: string;
   sessionsSold?: readonly number[] | null;
   releasedAt: Date;
 }): { refundPaise: bigint; deliveredHeld: number } {

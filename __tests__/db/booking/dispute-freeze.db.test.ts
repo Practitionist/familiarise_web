@@ -456,8 +456,8 @@ it("a dispute first recorded as lost in part ends a plan that was never paused: 
 
 const SEAT_PRICE = 800_000;
 
-/** A class of eight sessions at 8,000 rupees a seat, two already held, with one paid seat and its booking journal. */
-async function seedDisputableSeat() {
+/** A class of eight sessions at 8,000 rupees a seat, two already held, with one paid seat and its booking journal; `sold` is the seat's stored list. */
+async function seedDisputableSeat(sold = [1, 2, 3, 4, 5, 6, 7, 8]) {
   const host = await seedHost();
   const now = Date.now();
   const classPlan = await prisma.classPlan.create({
@@ -523,7 +523,7 @@ async function seedDisputableSeat() {
         status: "CONFIRMED",
         paymentId: payment.id,
         sessionsPurchased: 8,
-        sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8],
+        sessionsSold: sold,
         createdAt: boughtAt,
       },
     ],
@@ -598,6 +598,35 @@ it("a dispute first recorded as lost in part on a class seat: 3,000 of the 8,000
     select: { amountPaise: true },
   });
   expect(refunds.map((r) => Number(r.amountPaise))).toEqual([300_000]);
+});
+
+it("a dispute first recorded as lost on a class seat that stores no list is refused whole: the seat stays and nothing is owed", async () => {
+  const seat = await seedDisputableSeat([]);
+
+  await expect(
+    handleDisputeCreated(
+      seat.disputeId,
+      seat.chargeId,
+      SEAT_PRICE,
+      "INR",
+      "fraud",
+      "lost",
+      null,
+      true,
+      { amountDeductedPaise: 300_000 },
+    ),
+  ).rejects.toMatchObject({ code: "SEAT_SESSIONS_UNKNOWN" });
+
+  const held = await prisma.appointmentParticipant.findFirstOrThrow({
+    where: { appointmentId: seat.appointmentId, userId: seat.buyerUserId },
+    select: { status: true },
+  });
+  expect(held.status).toBe("CONFIRMED");
+  const owed = await prisma.payment.findUniqueOrThrow({
+    where: { id: seat.paymentId },
+    select: { refundOwedKey: true },
+  });
+  expect(owed.refundOwedKey).toBeNull();
 });
 
 it("a dispute first recorded as won leaves the plan as it was: sessions, end date and no pause", async () => {

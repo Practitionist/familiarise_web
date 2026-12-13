@@ -719,6 +719,7 @@ export async function classSeriesLedgers(
       userId: { in: payments.map((p) => p.userId) },
     },
     select: {
+      id: true,
       userId: true,
       createdAt: true,
       holdStartedAt: true,
@@ -1006,6 +1007,7 @@ async function loadReleasedSeatFacts(
       userId: { in: [...new Set(seats.map((s) => s.userId))] },
     },
     select: {
+      id: true,
       appointmentId: true,
       userId: true,
       createdAt: true,
@@ -1084,6 +1086,7 @@ function sizeReleasedSeatFrom(
     ...sessions,
     amountPaise: payment.amountPaise,
     joinedAt,
+    id: seat?.id,
     sessionsSold: seat?.sessionsSold,
     releasedAt: args.releasedAt,
   });

@@ -40,6 +40,7 @@ import {
   incidentRefundKey,
 } from "./incident-keys";
 import { isDelivered, storedSessionsSold } from "./class-series";
+import { reportSeatSessionsUnknownFrom } from "./seat-sessions-unknown";
 import { seatReleasedAt } from "./seat-history";
 import { onClassSessionVoided } from "./class-sessions";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
@@ -794,6 +795,7 @@ async function enumeratePage(
     } catch (error) {
       result = "pending";
       tally.failed(occ.id, error);
+      await reportSeatSessionsUnknownFrom(error);
     }
   }
   return result;
