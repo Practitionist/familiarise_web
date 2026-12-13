@@ -149,11 +149,16 @@ describe("deriveEarningsSchedule", () => {
     expect(schedule.minimumNote).toBeNull();
   });
 
-  it("says when the available balance is below the minimum payout", () => {
+  it("below the minimum payout, an available line names no Tuesday and the note says why", () => {
     const now = "2027-01-13T14:20:00Z";
-    expect(
-      derive([row({ status: "READY", sharePaise: 20_000 })], now).minimumNote,
-    ).toBe("Weekly payouts start once your available balance reaches ₹250.");
+    const below = derive([row({ status: "READY", sharePaise: 20_000 })], now);
+    expect(below.groups[0].lines[0]).toMatchObject({
+      line: "Goes out in a weekly payout once your available balance reaches ₹250.",
+      expectedPayoutOn: null,
+    });
+    expect(below.minimumNote).toBe(
+      "Weekly payouts start once your available balance reaches ₹250.",
+    );
     expect(
       derive([row({ status: "READY", sharePaise: 25_000 })], now).minimumNote,
     ).toBeNull();

@@ -28,8 +28,8 @@ import {
 
 const NOW = new Date("2026-09-20T09:12:00Z"); // a Sunday
 const IN_5D = new Date("2026-09-25T09:12:00Z");
-const LIVE = { now: NOW, livePayoutsEnabled: true };
-const OFF = { now: NOW, livePayoutsEnabled: false };
+const LIVE = { now: NOW, livePayoutsEnabled: true, readyPaise: 80_000 };
+const OFF = { now: NOW, livePayoutsEnabled: false, readyPaise: 80_000 };
 
 const earning = (
   status: EarningStatus,
@@ -110,6 +110,16 @@ describe("deriveEarningPresentation — every EarningStatus lands in one bucket"
         LIVE,
       ).line,
     ).toBe("releasing shortly");
+  });
+
+  it("a READY row names no Tuesday while the whole ready balance is below ₹250", () => {
+    const below = deriveEarningPresentation(earning("READY"), {
+      ...LIVE,
+      readyPaise: 24_999,
+    });
+    expect(below.line).toBe(
+      "Goes out in a weekly payout once your available balance reaches ₹250.",
+    );
   });
 
   it("with disbursement off, a batched row is reserved, not in transit", () => {

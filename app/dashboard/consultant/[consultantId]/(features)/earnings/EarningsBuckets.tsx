@@ -322,7 +322,11 @@ export function EarningsSummary({
   // Default to FALSE: a missing flag reads "disbursement may not be live",
   // never "your money is on its way" (#776 §B).
   const live = data.livePayoutsEnabled ?? false;
-  const opts = useMemo(() => ({ now, livePayoutsEnabled: live }), [now, live]);
+  const readyPaise = data.eligibility.readyAmount;
+  const opts = useMemo(
+    () => ({ now, livePayoutsEnabled: live, readyPaise }),
+    [now, live, readyPaise],
+  );
   // Whole-account sums from the read (Y-1's arithmetic run server-side), so
   // the tiles are never a partial total of the rows fetched.
   const sums = data.totals;
@@ -662,7 +666,11 @@ export function EarningsActivity({
   const [mountedAt] = useState(() => new Date());
   const now = nowProp ?? mountedAt;
   const live = data.livePayoutsEnabled ?? false;
-  const opts = useMemo(() => ({ now, livePayoutsEnabled: live }), [now, live]);
+  const readyPaise = data.eligibility.readyAmount;
+  const opts = useMemo(
+    () => ({ now, livePayoutsEnabled: live, readyPaise }),
+    [now, live, readyPaise],
+  );
 
   const rows = useMemo(
     () =>

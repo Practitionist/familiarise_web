@@ -17,7 +17,9 @@ import type {
   EarningsHoldReason,
   PayoutStatus,
 } from "@prisma/client";
+import { MINIMUM_PAYOUT_TEXT } from "@/lib/dashboard/hold-copy";
 import { toneBadge, type Tone } from "@/lib/dashboard/money-state";
+import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 
 export type EarningBucket = "AVAILABLE" | "PENDING" | "PAID_OUT" | "REFUNDED";
 
@@ -62,6 +64,8 @@ export interface EarningPresentation {
 export interface DeriveEarningOptions {
   now: Date;
   livePayoutsEnabled: boolean;
+  /** The expert's whole READY balance, which decides whether a batch takes any of it. */
+  readyPaise: number;
 }
 
 export interface PayoutRowInput {
@@ -118,9 +122,11 @@ const day = (d: Date) => formatInTimeZone(d, PAYOUT_ZONE, "d MMM");
 export const payoutDay = (d: Date) =>
   formatInTimeZone(d, PAYOUT_ZONE, "EEE d MMM");
 
-/** The line under a READY earning while payouts are live. */
-export const weeklyPayoutLine = (now: Date) =>
-  `Goes out in the weekly payout on ${payoutDay(nextPayoutBatchAt(now))}, or use Get paid now.`;
+/** The line under a READY earning while payouts are live; a balance below the minimum names no day. */
+export const weeklyPayoutLine = (now: Date, readyPaise: number) =>
+  readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
+    ? `Goes out in a weekly payout once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`
+    : `Goes out in the weekly payout on ${payoutDay(nextPayoutBatchAt(now))}, or use Get paid now.`;
 
 /** Which of the three consultant-facing buckets a status belongs to. */
 export function bucketOf(status: EarningStatus): EarningBucket {
@@ -151,7 +157,7 @@ export function deriveEarningPresentation(
         label: "Available",
         tone: "info",
         line: opts.livePayoutsEnabled
-          ? weeklyPayoutLine(opts.now)
+          ? weeklyPayoutLine(opts.now, opts.readyPaise)
           : "Reserved for you until payouts begin",
         availableOn: null,
       };

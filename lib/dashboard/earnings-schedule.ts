@@ -148,9 +148,9 @@ function wordsFor(
   state: ScheduleState,
   row: EarningsScheduleRow,
   partLabel: string | null,
-  now: Date,
-  live: boolean,
+  opts: { now: Date; live: boolean; readyPaise: number },
 ): Words {
+  const { now, live, readyPaise } = opts;
   const existing = (status: EarningStatus): Words => {
     const p = deriveEarningPresentation(
       {
@@ -159,7 +159,7 @@ function wordsFor(
         holds: row.disputeHold ? [{ reason: "DISPUTE" }] : [],
         expertSharePaise: row.sharePaise,
       },
-      { now, livePayoutsEnabled: live },
+      { now, livePayoutsEnabled: live, readyPaise },
     );
     return {
       label: p.label,
@@ -196,8 +196,11 @@ function wordsFor(
         ? {
             label: "Available",
             tone: "info",
-            line: weeklyPayoutLine(now),
-            expectedPayoutOn: nextPayoutBatchAt(now),
+            line: weeklyPayoutLine(now, readyPaise),
+            expectedPayoutOn:
+              readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
+                ? null
+                : nextPayoutBatchAt(now),
           }
         : existing("READY");
     case "IN_REVIEW":
@@ -245,7 +248,12 @@ export function deriveEarningsSchedule(
   const live = read.livePayoutsEnabled;
   const groups = new Map<string, ScheduleGroup>();
   const lastPaidMs = new Map<string, number>();
-  let availablePaise = 0;
+  const net = (row: EarningsScheduleRow) =>
+    Math.max(0, row.sharePaise - row.refundedPaise);
+  const availablePaise = read.rows
+    .filter((row) => scheduleStateOf(row) === "AVAILABLE")
+    .reduce((sum, row) => sum + net(row), 0);
+  const wordOpts = { now: opts.now, live, readyPaise: availablePaise };
   for (const row of read.rows) {
     const key = `${row.planType}:${row.planId ?? ""}:${row.appointmentId ?? ""}`;
     let group = groups.get(key);
@@ -261,9 +269,8 @@ export function deriveEarningsSchedule(
     }
     const state = scheduleStateOf(row);
     const partLabel = row.ordinal === null ? null : `Week ${row.ordinal + 1}`;
-    const words = wordsFor(state, row, partLabel, opts.now, live);
-    const amountPaise = Math.max(0, row.sharePaise - row.refundedPaise);
-    if (state === "AVAILABLE") availablePaise += amountPaise;
+    const words = wordsFor(state, row, partLabel, wordOpts);
+    const amountPaise = net(row);
     lastPaidMs.set(
       key,
       Math.max(lastPaidMs.get(key) ?? 0, toDate(row.paidAt)?.getTime() ?? 0),
@@ -315,11 +322,13 @@ export function deriveEarningsSchedule(
     );
   });
 
-  const dated = ordered.some((g) => g.lines.some((l) => l.expectedPayoutOn));
+  const payable = ordered.some((g) =>
+    g.lines.some((l) => l.expectedPayoutOn || l.state === "AVAILABLE"),
+  );
   return {
     groups: ordered,
     minimumNote:
-      dated && availablePaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
+      live && payable && availablePaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
         ? `Weekly payouts start once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`
         : null,
   };

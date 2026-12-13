@@ -184,3 +184,24 @@ it("the Pending and Payouts segments carry the hold date, the sponsor and the wa
   expect(walk).toContain("TDS @ 0.1% (s.194-O)");
   expect(walk).toContain("UTR9");
 });
+
+it("an Available row names no Tuesday while the ready balance is below the minimum", () => {
+  const live = (readyAmount: number) =>
+    render(
+      <EarningsActivity
+        consultantId="cp-1"
+        data={{
+          ...data,
+          livePayoutsEnabled: true,
+          eligibility: { ...data.eligibility, readyAmount },
+        }}
+        now={NOW}
+      />,
+    );
+  expect(live(20_000)).toContain(
+    "Goes out in a weekly payout once your available balance reaches ₹250.",
+  );
+  expect(live(25_000)).toContain(
+    "Goes out in the weekly payout on Tue 22 Sep, or use Get paid now.",
+  );
+});
