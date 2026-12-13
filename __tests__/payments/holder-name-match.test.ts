@@ -6,6 +6,7 @@ import {
   decideHolderNameCheck,
   holderNameScore,
 } from "../../lib/payments/payouts/holder-name-match";
+import { validationFields } from "../../lib/payments/payouts/payout-account-name-check";
 
 const AUTO = [85, 100];
 const REVIEW = [60, 84];
@@ -93,4 +94,23 @@ it("scores two names of over twelve words each as unpaired unless they are the s
   const long = words.join(" ");
   expect(holderNameScore(long, [...words].reverse().join(" "))).toBe(0);
   expect(holderNameScore(long, long.toUpperCase())).toBe(100);
+});
+
+describe("a joint name or a bank word the PAN lacks is never verified without a person", () => {
+  const PAN = "RAJESH DEV KUMAR SHARMA";
+  it.each([
+    [PAN, "RAJESH DEV KUMAR SHARMA / ASHA", "REFUSED"],
+    ["Rajesh Kumar & Asha", "RAJESH KUMAR & ASHA", "REFUSED"],
+    ["Sunita Devi", "SUNITA DEVI W/O RAJESH KUMAR", "REFUSED"],
+    [PAN, "RAJESH DEV KUMAR SHARMA TEXTILES", "NEEDS_REVIEW"],
+    [PAN, "RAJESH DEV KUMAR SHARMA DEVI", "NEEDS_REVIEW"],
+    [PAN, "RAJESH SHARMA", "NEEDS_REVIEW"],
+    [PAN, "RAJESH DEV KUMAR SHARMA", "MATCHED"],
+    ["Rajesh Kumar", "R KUMAR", "NEEDS_REVIEW"],
+    ["Rajesh Kumar", "RAJESH KUMAAR", "MATCHED"],
+  ] as const)("PAN %s, bank %s: %s", (pan, bank, nameCheck) => {
+    const fields = validationFields(pan, { valid: true, registeredName: bank });
+    expect(fields.nameCheck).toBe(nameCheck);
+    expect(fields.isVerified).toBe(nameCheck === "MATCHED");
+  });
 });

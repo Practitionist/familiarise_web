@@ -121,13 +121,13 @@ async function addBankAccount(registeredName: string) {
 }
 
 /** The expert's PAN on file, with the name they stated beside it. */
-function statePan() {
+function statePan(panHolderName = PAN_NAME) {
   return prisma.expertTaxInfo.create({
     data: {
       expertProfileId: expert.expertProfileId,
       panEncrypted: new Uint8Array([1, 2, 3]),
       panLast4: "234F",
-      panHolderName: PAN_NAME,
+      panHolderName,
     },
   });
 }
@@ -147,9 +147,9 @@ function verifyReviewed(reviewedPanHolderName: string) {
 }
 
 /** The expert states the PAN name, and an administrator verifies what the page showed. */
-async function confirmPan() {
-  await statePan();
-  expect((await verifyReviewed(PAN_NAME)).status).toBe(200);
+async function confirmPan(panHolderName = PAN_NAME) {
+  await statePan(panHolderName);
+  expect((await verifyReviewed(panHolderName)).status).toBe(200);
 }
 
 const accountRow = (id: string) =>
@@ -503,3 +503,19 @@ it("the name the administrator reviewed is verified, and the waiting account is 
     nameMatchScore: 75,
   });
 });
+
+it.each([
+  ["RAJESH DEV KUMAR SHARMA / ASHA", "REFUSED"],
+  ["RAJESH DEV KUMAR SHARMA TEXTILES", "NEEDS_REVIEW"],
+] as const)(
+  "an account the bank holds jointly or with a word the PAN lacks, %s, is %s and not paid",
+  async (registeredName, nameCheck) => {
+    await confirmPan("Rajesh Dev Kumar Sharma");
+    const id = await addBankAccount(registeredName);
+    expect(await accountRow(id)).toMatchObject({
+      nameCheck,
+      isVerified: false,
+    });
+    expect(await paid()).toBe(false);
+  },
+);

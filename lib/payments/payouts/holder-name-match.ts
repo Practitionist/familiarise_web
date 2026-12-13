@@ -31,6 +31,8 @@ const LEADING_HONORIFICS = new Set([
 ]);
 /** Words that make a name a joint or relationship account; these accounts always need a document. */
 const JOINT_WORDS = new Set(["AND", "OR", "JOINT", "JT"]);
+/** "&" or "/" anywhere, which also covers S/O, D/O, W/O and C/O. */
+const JOINT_SIGN = /[&/]/;
 const RELATION_MARKER = /\b[WSDC]\s*\/\s*O\b/g;
 /** Words that make a name a business's. */
 const BUSINESS_WORDS = new Set([
@@ -79,7 +81,7 @@ interface ParsedName {
 /** Upper-cased words with punctuation, leading honorifics and joint words dropped. */
 function parseHolderName(name: string): ParsedName {
   const upper = name.toUpperCase();
-  const joint = upper.replace(RELATION_MARKER, "&").includes("&");
+  const joint = JOINT_SIGN.test(upper);
   const words = upper
     .replace(RELATION_MARKER, " ")
     .split(/[^\p{L}\p{N}]+/u)
@@ -140,12 +142,15 @@ const MAX_PAIRED_WORDS = 12;
 
 /**
  * The best total similarity over every way of pairing each word with at most one word of the
- * other name, so neither name's word order changes it.
+ * other name, so neither name's word order changes it, with how many pairs that best pairing makes.
  */
-function pairedSimilarity(left: string[], right: string[]): number {
+function pairedSimilarity(
+  left: string[],
+  right: string[],
+): { total: number; pairs: number } {
   const [many, few] =
     left.length >= right.length ? [left, right] : [right, left];
-  if (few.length > MAX_PAIRED_WORDS) return 0;
+  if (few.length > MAX_PAIRED_WORDS) return { total: 0, pairs: 0 };
   // best[mask]: the best total with exactly the words of `few` in `mask` paired so far.
   let best = new Array<number>(1 << few.length).fill(-1);
   best[0] = 0;
@@ -162,8 +167,24 @@ function pairedSimilarity(left: string[], right: string[]): number {
     }
     best = next;
   }
-  // Every similarity is a whole number of tenths, so the sum is too whatever order it was added in.
-  return Math.round(Math.max(...best) * 10) / 10;
+  // Every similarity is a whole number of tenths, so totals compare exactly once rounded to tenths.
+  let total = 0;
+  let pairs = 0;
+  best.forEach((sum, mask) => {
+    const tenths = Math.round(sum * 10) / 10;
+    const count = popcount(mask);
+    if (tenths > total || (tenths === total && count > pairs)) {
+      total = tenths;
+      pairs = count;
+    }
+  });
+  return { total, pairs };
+}
+
+function popcount(mask: number): number {
+  let count = 0;
+  for (let rest = mask; rest > 0; rest >>= 1) count += rest & 1;
+  return count;
 }
 
 /** The score of a bank name against a PAN name; null when either has no letters. */
@@ -174,17 +195,17 @@ export function holderNameScore(
   const pan = parseHolderName(panName);
   const bank = parseHolderName(bankName);
   if (pan.words.length === 0 || bank.words.length === 0) return null;
-  let score =
-    pan.words.join("") === bank.words.join("")
-      ? 100
-      : Math.round(
-          (200 * pairedSimilarity(pan.words, bank.words)) /
-            (pan.words.length + bank.words.length),
-        );
-  // A shared or someone else's account needs a document; a business's never passes on its own.
-  if (bank.joint && !pan.joint)
-    score = Math.min(score, NAME_MATCH_REVIEW_MIN - 1);
-  if (bank.business && !pan.business)
+  let score = 100;
+  let unpairedBankWords = 0;
+  if (pan.words.join("") !== bank.words.join("")) {
+    const { total, pairs } = pairedSimilarity(pan.words, bank.words);
+    score = Math.round((200 * total) / (pan.words.length + bank.words.length));
+    unpairedBankWords = bank.words.length - pairs;
+  }
+  // A joint or someone else's account needs a document, whatever the PAN name says.
+  if (bank.joint) score = Math.min(score, NAME_MATCH_REVIEW_MIN - 1);
+  // A bank word the PAN name does not have, a business's included, leaves ownership to a person.
+  if (unpairedBankWords > 0 || (bank.business && !pan.business))
     score = Math.min(score, NAME_MATCH_AUTO_VERIFY_MIN - 1);
   return score;
 }
