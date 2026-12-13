@@ -14,7 +14,10 @@ import {
   isRazorpayPayoutsConfigured,
 } from "@/lib/payments/payouts";
 import { requireFreshSession } from "@/lib/auth/step-up";
-import { saveExpertPayoutAccount } from "@/lib/payments/payouts/payout-account-change";
+import {
+  applyAwaitedAnswerIfReady,
+  saveExpertPayoutAccount,
+} from "@/lib/payments/payouts/payout-account-change";
 import { refusalJson } from "@/lib/errors/refusal-json";
 import type { ValidationAnswer } from "@/lib/payments/payouts/payout-account-name-check";
 import { PAYOUT_ACCOUNT_SAFE_SELECT } from "@/lib/data/consultant-payout-setup";
@@ -226,6 +229,14 @@ export async function POST(req: NextRequest) {
       pendingValidationId,
       replacesUnverifiedDefault: false,
     });
+    if (pendingValidationId) {
+      await applyAwaitedAnswerIfReady(
+        (id) => razorpayPayouts.fetchFundAccountValidation(id),
+        expertProfile.id,
+        accountId,
+        pendingValidationId,
+      );
+    }
     const payoutAccount = await prisma.payoutAccount.findUniqueOrThrow({
       where: { id: accountId },
       select: PAYOUT_ACCOUNT_SAFE_SELECT,

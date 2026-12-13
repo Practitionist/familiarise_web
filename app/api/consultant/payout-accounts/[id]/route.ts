@@ -18,6 +18,7 @@ import {
 import { requireFreshSession } from "@/lib/auth/step-up";
 import {
   consultantDefaultSwitchStamp,
+  applyAwaitedAnswerIfReady,
   awaitAccountValidation,
   consultantPayoutFreezeUrl,
   emailPayoutAccountChanged,
@@ -98,6 +99,14 @@ async function handleReverify(account: PayoutAccountRecord) {
             registeredName: validation.registeredName,
           });
     if (written === 0) return accountChanged();
+    if (validation.accountStatus === "unknown") {
+      await applyAwaitedAnswerIfReady(
+        (id) => getRazorpayPayoutsService().fetchFundAccountValidation(id),
+        account.expertProfileId,
+        account.id,
+        validation.id,
+      );
+    }
     return NextResponse.json({
       success: true,
       accountStatus: validation.accountStatus,

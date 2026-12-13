@@ -687,3 +687,58 @@ it("an answer to a validation the account no longer waits on writes nothing", as
     isVerified: true,
   });
 });
+
+/** The bank completes the validation it is holding and its webhook lands, before the request that started it returns. */
+function bankAnswersDuringTheCall(
+  accountId: () => Promise<string>,
+  registeredName: string,
+) {
+  mockBank.duringCall = async () => {
+    const validationId = mockBank.lastValidationId;
+    mockValidations.set(validationId, {
+      id: validationId,
+      status: "completed",
+      referenceId: null,
+      accountStatus: "valid",
+      registeredName,
+      nameMatchScore: null,
+      failureReason: null,
+      bankAccount: null,
+      upiIntent: null,
+    });
+    const id = await accountId().catch(() => null);
+    if (id) await webhookAnswers(id, validationId, registeredName);
+  };
+}
+
+it("a reverify's own answer that lands before its wait is recorded is applied, not dropped", async () => {
+  await confirmPan();
+  const id = await addBankAccount("SUNITA DEVI");
+  mockBank.answersLater = true;
+  bankAnswersDuringTheCall(async () => id, "RAJESH KUMAR");
+
+  expect((await reverify(id)).status).toBe(200);
+
+  expect(await accountRow(id)).toEqual({
+    nameCheck: "MATCHED",
+    isVerified: true,
+    nameMatchScore: 100,
+  });
+});
+
+it("an add whose validation completes before the account is saved takes that answer", async () => {
+  await confirmPan();
+  mockBank.answersLater = true;
+  // The account does not exist yet while the bank holds the call, so its webhook finds nothing.
+  bankAnswersDuringTheCall(async () => {
+    throw new Error("not saved yet");
+  }, "RAJESH KUMAR");
+
+  const id = await addBankAccount("");
+
+  expect(await accountRow(id)).toEqual({
+    nameCheck: "MATCHED",
+    isVerified: true,
+    nameMatchScore: 100,
+  });
+});

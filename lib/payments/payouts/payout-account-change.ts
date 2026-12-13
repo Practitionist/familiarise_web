@@ -248,6 +248,36 @@ export async function awaitAccountValidation(
   });
 }
 
+/**
+ * Reads the awaited validation once, just after the wait on it began: an answer whose webhook
+ * landed before then found no wait, so it is written here as that webhook would have.
+ */
+export async function applyAwaitedAnswerIfReady(
+  readValidation: (validationId: string) => Promise<{
+    accountStatus: "valid" | "invalid" | "unknown";
+    registeredName: string | null;
+  }>,
+  expertProfileId: string,
+  accountId: string,
+  validationId: string,
+): Promise<void> {
+  try {
+    const current = await readValidation(validationId);
+    if (current.accountStatus === "unknown") return;
+    await recordAccountValidation(
+      expertProfileId,
+      { id: accountId, pendingValidationId: validationId },
+      {
+        valid: current.accountStatus === "valid",
+        registeredName: current.registeredName,
+      },
+    );
+  } catch (error) {
+    // The webhook still answers a validation that is not done; this read only covers an early one.
+    console.error("[payout-account] awaited validation read failed:", error);
+  }
+}
+
 /** True when an org adding its first payout account already has money accruing. */
 export async function orgHasAccruedEarnings(
   db: PrismaLike,
