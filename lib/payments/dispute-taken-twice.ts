@@ -145,14 +145,14 @@ export async function raiseLateRefund(
   });
 }
 
-/** The approved sentence for a refund of ours confirmed after the bank took the rest of the sale. */
+/** The approved sentence for a refund, ours or found at the gateway, whose part over the sale was taken twice. */
 export function lateRefundMessage(
   disputeId: string,
   refundId: string,
   takenTwicePaise: number,
 ): string {
   const amount = formatCurrencyAmount(takenTwicePaise, "INR");
-  return `Dispute ${disputeId}: refund ${refundId} of ${amount} went out after the bank had already taken the rest of the sale, so the customer has that ${amount} twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`;
+  return `Dispute ${disputeId}: ${amount} of refund ${refundId} went out after the bank had already taken the rest of the sale, so the customer has that ${amount} twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`;
 }
 
 /** The latest of a payment's disputes that took money off the sale, or null. */

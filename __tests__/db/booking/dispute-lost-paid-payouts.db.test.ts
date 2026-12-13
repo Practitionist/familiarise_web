@@ -1026,7 +1026,7 @@ describe("a refund that went out after a loss took the rest of the sale is its o
     expect(await listedFor(plan)).toEqual(
       [
         disputeItem(disputeId),
-        `Dispute ${disputeId}: refund ${reserved!.refundId} of ₹1,000.00 went out after the bank had already taken the rest of the sale, so the customer has that ₹1,000.00 twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`,
+        `Dispute ${disputeId}: ₹1,000.00 of refund ${reserved!.refundId} went out after the bank had already taken the rest of the sale, so the customer has that ₹1,000.00 twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`,
       ].sort(),
     );
   });
@@ -1041,7 +1041,7 @@ describe("a refund that went out after a loss took the rest of the sale is its o
     await settleReserved(plan, reserved!.id, 100_000, "SUCCEEDED");
 
     expect(await listedFor(plan)).toEqual([
-      `Dispute ${disputeId}: refund ${reserved!.refundId} of ₹500.00 went out after the bank had already taken the rest of the sale, so the customer has that ₹500.00 twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`,
+      `Dispute ${disputeId}: ₹500.00 of refund ${reserved!.refundId} went out after the bank had already taken the rest of the sale, so the customer has that ₹500.00 twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`,
     ]);
   });
 });
@@ -1101,7 +1101,7 @@ describe("money taken twice is what settled refunds and losses took beyond the p
       takenTwice: [100_000],
     });
     expect(await listedFor(plan)).toEqual([
-      `Dispute ${disputeId}: refund ${gatewayRefundId} of ₹1,000.00 went out after the bank had already taken the rest of the sale, so the customer has that ₹1,000.00 twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`,
+      `Dispute ${disputeId}: ₹1,000.00 of refund ${gatewayRefundId} went out after the bank had already taken the rest of the sale, so the customer has that ₹1,000.00 twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`,
     ]);
   });
 
