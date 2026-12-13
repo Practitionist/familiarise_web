@@ -20,6 +20,9 @@
  * rows. The FAILED / cascaded-SUCCEEDED exemptions are therefore asserted as
  * behaviour, not as whatever the mock was told to return.
  */
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/send-start-open").sendStartsOpen(),
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {

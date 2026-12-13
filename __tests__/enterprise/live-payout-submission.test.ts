@@ -27,6 +27,9 @@
  *     payout-webhook-reconciler.test.ts for that surface).
  */
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/send-start-open").sendStartsOpen(),
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {

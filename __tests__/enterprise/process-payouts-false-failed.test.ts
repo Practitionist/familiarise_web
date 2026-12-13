@@ -14,6 +14,9 @@
  * payout already claimed by a concurrent run must be skipped without ever
  * touching the gateway.
  */
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/send-start-open").sendStartsOpen(),
+);
 jest.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
     platformPayoutConfig: {

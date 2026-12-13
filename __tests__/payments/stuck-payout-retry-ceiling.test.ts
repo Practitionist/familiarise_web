@@ -190,6 +190,9 @@ const mockDb = strict("prisma", {
   $executeRaw: jest.fn(async () => 0),
 });
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/send-start-open").sendStartsOpen(),
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default(): unknown {
