@@ -46,6 +46,12 @@ const NOT_DROPPABLE =
 const capReached = () =>
   new BookingRuleError("SESSION_DROP_CAP_REACHED", DROP_BLOCK_COPY.CAP_REACHED);
 
+const strikeUnconfirmed = () =>
+  new BookingRuleError(
+    "SESSION_DROP_STRIKE_UNCONFIRMED",
+    DROP_STRIKE_UNCONFIRMED_COPY,
+  );
+
 interface SessionDropResult {
   occurrenceId: string;
   sessionsDropped: number;
@@ -105,12 +111,8 @@ export async function dropSessionToPlan(args: {
             ),
             "This plan has an open payment dispute, so its sessions can't be dropped until it resolves.",
           );
-          const strike = dropRecordsStrike(occ.startsAt, now);
-          if (strike && !args.acceptsStrike) {
-            throw new BookingRuleError(
-              "SESSION_DROP_STRIKE_UNCONFIRMED",
-              DROP_STRIKE_UNCONFIRMED_COPY,
-            );
+          if (dropRecordsStrike(occ.startsAt, now) && !args.acceptsStrike) {
+            throw strikeUnconfirmed();
           }
 
           const released = await releaseToPlan(tx, occ, {
@@ -120,15 +122,18 @@ export async function dropSessionToPlan(args: {
             reason: DROP_HISTORY_REASON,
             actorUserId: args.actorUserId,
           });
-          if (released === "late") {
+          if (released.kind === "late") {
             throw new BookingRuleError(
               "SESSION_DROP_STARTED",
               DROP_BLOCK_COPY.STARTED,
             );
           }
-          if (released === "moved") {
+          if (released.kind === "moved") {
             throw new BookingRuleError("SESSION_NOT_DROPPABLE", NOT_DROPPABLE);
           }
+          // The reading that cleared the start also decides the strike; one the expert did not accept rolls back.
+          const strike = dropRecordsStrike(occ.startsAt, released.at);
+          if (strike && !args.acceptsStrike) throw strikeUnconfirmed();
           // The counter and the extension move together, so a plan is extended
           // exactly once per drop and never past DROP_CAP drops.
           const endsAt = extendedPlanEnd(sub);

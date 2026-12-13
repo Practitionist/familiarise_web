@@ -187,6 +187,10 @@ export async function assertPlanSettled(
   if (dispute) throw refuse("DISPUTE_ACTIVE", disputeMessage);
 }
 
+/** A release's result; `at` is the one database clock reading that cleared it, for every rule the caller times. */
+export type PlanRelease =
+  { kind: "moved" } | { kind: "late" } | { kind: "released"; at: Date };
+
 /**
  * Releases the session to CANCELLED by CAS while it still starts at least
  * `leadMs` after `now` (strictly after for a drop), then re-checks that lead on
@@ -203,7 +207,7 @@ export async function releaseToPlan(
     reason: string;
     actorUserId: string;
   },
-): Promise<"released" | "moved" | "late"> {
+): Promise<PlanRelease> {
   const notBefore = new Date(args.now.getTime() + args.leadMs);
   const moved = await transitionOccurrenceCompletion(tx, {
     where: {
@@ -221,16 +225,18 @@ export async function releaseToPlan(
     appointmentId: occ.appointmentId,
     allowZero: true,
   });
-  if (moved === 0) return "moved";
+  if (moved === 0) return { kind: "moved" };
   const compare = args.strictlyAfter ? Prisma.sql`>` : Prisma.sql`>=`;
-  const [row] = await tx.$queryRaw<{ clear: boolean }[]>(Prisma.sql`
-    SELECT ("startsAt" - ${args.leadMs}::float8 * interval '1 millisecond') ${compare} clock_timestamp() AS clear
-    FROM "AppointmentOccurrence" WHERE "id" = ${occ.id}::uuid`);
-  if (!row?.clear) return "late";
+  // One clock_timestamp() call, so the lead check and the returned reading are the same instant.
+  const [row] = await tx.$queryRaw<{ clear: boolean; at: Date }[]>(Prisma.sql`
+    SELECT c.at, ("startsAt" - ${args.leadMs}::float8 * interval '1 millisecond') ${compare} c.at AS clear
+    FROM "AppointmentOccurrence", (SELECT clock_timestamp() AS at) c
+    WHERE "id" = ${occ.id}::uuid`);
+  if (!row?.clear) return { kind: "late" };
   if (occ.expertProfileId) {
     await stageNoticesForFreedWindows(tx, occ.expertProfileId, [occ]);
   }
-  return "released";
+  return { kind: "released", at: row.at };
 }
 
 /** The plan end one release moves to: 7 days after the end as it stands. */
@@ -293,13 +299,13 @@ export async function returnSessionToPlan(args: {
             reason: RETURN_HISTORY_REASON,
             actorUserId: args.actorUserId,
           });
-          if (released === "late") {
+          if (released.kind === "late") {
             throw refuse(
               "RETURN_WINDOW_CLOSED",
               RETURN_BLOCK_COPY.WINDOW_CLOSED,
             );
           }
-          if (released === "moved") {
+          if (released.kind === "moved") {
             throw refuse("SESSION_NOT_RETURNABLE", NOT_RETURNABLE);
           }
 

@@ -1,8 +1,9 @@
 /**
  * "I can't make this session" through the drop route on real Postgres: a drop
  * frees the time, moves the plan's end 7 days and tells both sides once; inside
- * 24 hours it records a strike. A third drop, a drop while a reschedule is open
- * and the loser of two concurrent drops at the cap are refused.
+ * 24 hours, on the clock reading the release lands on, it records a strike. A
+ * third drop, a drop while a reschedule is open and the loser of two concurrent
+ * drops at the cap are refused.
  */
 import "./harness-cancel-route";
 
@@ -19,6 +20,11 @@ jest.mock("../../../utils/appointmentlock", () => ({
   ...jest.requireActual("../../../utils/appointmentlock"),
   withAppointmentLock: (_id: string, fn: (lock: unknown) => unknown) => fn({}),
 }));
+// The transaction's first clock read, which a test may set; the release's own reading stays the database's.
+jest.mock("../../../lib/booking/session-return", () => {
+  const actual = jest.requireActual("../../../lib/booking/session-return");
+  return { ...actual, dbNow: jest.fn(actual.dbNow) };
+});
 
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -26,6 +32,7 @@ import { POST as dropRoute } from "../../../app/api/appointments/[appointmentId]
 import { dropRequest } from "../../../lib/booking/plan-session-request";
 import { DROP_BLOCK_COPY } from "../../../lib/booking/session-drop-rules";
 import {
+  dbNow,
   readPlanSession,
   releaseToPlan,
 } from "../../../lib/booking/session-return";
@@ -199,8 +206,59 @@ it("re-checks the start on the database clock as the release lands, not on a tim
         });
         throw Object.assign(new Error("roll back"), { result });
       })
-      .catch((error: { result?: string }) => error.result);
+      .catch((error: { result?: { kind: string } }) => error.result?.kind);
 
   expect(await releaseAt(plan.occurrenceIds[0])).toBe("late");
   expect(await releaseAt(plan.occurrenceIds[1])).toBe("released");
+});
+
+describe("a drop whose first clock read is just outside 24 hours and whose release lands inside them", () => {
+  /** A session starting at 10:00 tomorrow, first read at 09:59:59.9 today: the release itself lands after 10:00 today. */
+  async function seedAtTheMark() {
+    const plan = await seedLivePlan([hoursAhead(10), hoursAhead(178)]);
+    const [first] = plan.occurrenceIds;
+    const { startsAt } = await prisma.appointmentOccurrence.findUniqueOrThrow({
+      where: { id: first },
+      select: { startsAt: true },
+    });
+    jest
+      .mocked(dbNow)
+      .mockResolvedValueOnce(new Date(startsAt.getTime() - 24 * HOUR_MS - 100));
+    return { plan, first };
+  }
+
+  it("rolls back with the unconfirmed-strike refusal when the confirm named no strike", async () => {
+    const { plan, first } = await seedAtTheMark();
+
+    const res = await drop(plan, first, false);
+
+    expect(res).toMatchObject({
+      status: 409,
+      body: { code: "SESSION_DROP_STRIKE_UNCONFIRMED" },
+    });
+    expect(await planAfter(plan)).toMatchObject({
+      extendedDays: 0,
+      dropped: 0,
+      strikes: [],
+    });
+    expect(
+      await prisma.appointmentOccurrence.findUniqueOrThrow({
+        where: { id: first },
+        select: { completionStatus: true },
+      }),
+    ).toEqual({ completionStatus: "SCHEDULED" });
+  });
+
+  it("records the strike when the confirm named it", async () => {
+    const { plan, first } = await seedAtTheMark();
+
+    const res = await drop(plan, first, true);
+
+    expect(res).toMatchObject({ status: 200, body: { strike: true } });
+    expect(await planAfter(plan)).toMatchObject({
+      extendedDays: 7,
+      dropped: 1,
+      strikes: ["EXPERT_SHORT_NOTICE_DROP"],
+    });
+  });
 });
