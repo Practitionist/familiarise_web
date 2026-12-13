@@ -4,11 +4,18 @@
 
 /**
  * A plan that closed counting a missed session as held refunds that session's
- * share once (₹1,500 of a ₹6,000 plan of 4), less what already went back for
- * it, and never more than the payment still holds.
+ * share once (₹1,500 of a ₹6,000 plan of 4), less what a refund naming the
+ * session has paid, and never more than the payment still holds. A refund by
+ * name still in flight has paid nothing yet.
  */
 jest.mock("@/lib/payments/operations/refund-owed", () => ({
   stampOwedOrHeld: jest.fn(),
+}));
+jest.mock("@/lib/payments/operations/credit-plan-return", () => ({
+  creditStillUsedPaise: jest.fn(),
+}));
+jest.mock("@/lib/enterprise/system-events", () => ({
+  recordSystemEvent: jest.fn(),
 }));
 
 import { lateNoShowRefundPaise } from "@/lib/booking/plan-late-no-show-refund";
@@ -47,6 +54,11 @@ it.each([
   [
     "a refund by name that failed",
     payment([refund(150_000, `occ:${OCC}:pay:pay-1`, "FAILED")]),
+    150_000,
+  ],
+  [
+    "a refund by name still in flight",
+    payment([refund(150_000, `occ:${OCC}:pay:pay-1`, "PENDING")]),
     150_000,
   ],
   [

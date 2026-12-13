@@ -4,7 +4,9 @@
  * session's ₹1,500 once, under the session's own key, less what already went
  * back for it, and the reversal comes off the expert's earning, clawed back
  * from a payout already paid. The strike and both notices land; a second ruling
- * and the settlement sweep move nothing more.
+ * and the settlement sweep move nothing more. A refund naming the session
+ * still in flight holds the debt until it settles: failed, the ₹1,500 is paid
+ * once; succeeded, nothing more.
  */
 jest.mock("../../../lib/novu", () =>
   jest.requireActual("../../fixtures/noop-module").noopModule(),
@@ -37,6 +39,11 @@ import {
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { expertAbsentRefundKey } from "../../../lib/booking/expert-absent-refund";
+import {
+  driveRefundOwed,
+  markerFromRow,
+  REFUND_OWED_SELECT,
+} from "../../../lib/payments/operations/refund-owed";
 import { refundDoor } from "./harness-edges";
 import { refundOnRows } from "./harness-refunds";
 import { HOUR_MS, seedConsultee } from "./harness";
@@ -377,5 +384,92 @@ describe("the expert's side of a late refund", () => {
         where: { idempotencyKey: `clawback:${refund.id}:${payoutId}` },
       }),
     ).toBe(1);
+  });
+});
+
+/** Every refund on the plan's payment, by key and status. */
+const refundRowsOf = async (plan: LivePlan) =>
+  (
+    await prisma.refund.findMany({
+      where: { paymentId: plan.paymentId },
+      select: { dedupeKey: true, amountPaise: true, status: true },
+      orderBy: { createdAt: "asc" },
+    })
+  ).map((r) => `${r.dedupeKey}=${Number(r.amountPaise)}:${r.status}`);
+
+/** The retry sweep's next drive of whatever the payment owes. */
+async function redrive(plan: LivePlan) {
+  const row = await prisma.payment.findUniqueOrThrow({
+    where: { id: plan.paymentId },
+    select: REFUND_OWED_SELECT,
+  });
+  const marker = markerFromRow(row);
+  return marker ? driveRefundOwed(marker) : null;
+}
+
+describe("a refund naming the session still in flight when the late ruling lands", () => {
+  async function seedInFlight() {
+    const { plan, missed, key } = await seedClosedPlan("CANCELLED");
+    const named = `occ:${missed}:pay:${plan.paymentId}`;
+    const inFlight = await prisma.refund.create({
+      data: {
+        paymentId: plan.paymentId,
+        amountPaise: BigInt(150_000),
+        status: "PENDING",
+        refundId: `rfnd_pending_${randomUUID()}`,
+        dedupeKey: named,
+        paymentGateway: "RAZORPAY",
+      },
+    });
+    await ruleAbsent(missed);
+    // The debt waits on the payment; nothing is paid while the named refund is in flight.
+    expect(
+      await prisma.payment.findUniqueOrThrow({
+        where: { id: plan.paymentId },
+        select: { refundOwedKey: true },
+      }),
+    ).toEqual({ refundOwedKey: key });
+    expect(await refundRowsOf(plan)).toEqual([`${named}=150000:PENDING`]);
+    expect(await redrive(plan)).toMatchObject({
+      kind: "blocked",
+      by: "session-refund-pending",
+    });
+    return { plan, missed, key, named, inFlight };
+  }
+
+  it("pays ₹1,500 once when that refund fails", async () => {
+    const { plan, key, named, inFlight } = await seedInFlight();
+    await prisma.refund.update({
+      where: { id: inFlight.id },
+      data: { status: "FAILED" },
+    });
+
+    await redrive(plan);
+    await redrive(plan);
+    await settleCancelledSessions();
+
+    expect(await refundRowsOf(plan)).toEqual([
+      `${named}=150000:FAILED`,
+      `${key}=150000:SUCCEEDED`,
+    ]);
+  });
+
+  it("pays nothing more when that refund succeeds", async () => {
+    const { plan, named, inFlight } = await seedInFlight();
+    await prisma.refund.update({
+      where: { id: inFlight.id },
+      data: { status: "SUCCEEDED" },
+    });
+
+    expect(await redrive(plan)).toMatchObject({ kind: "settled" });
+    await settleCancelledSessions();
+
+    expect(await refundRowsOf(plan)).toEqual([`${named}=150000:SUCCEEDED`]);
+    expect(
+      await prisma.payment.findUniqueOrThrow({
+        where: { id: plan.paymentId },
+        select: { refundOwedKey: true },
+      }),
+    ).toEqual({ refundOwedKey: null });
   });
 });

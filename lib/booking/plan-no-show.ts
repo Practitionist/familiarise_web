@@ -100,7 +100,7 @@ function closedPlanState(
   effect: PlanNoShowEffect,
   late: LateNoShowRefund | null,
 ): Exclude<MissedPlan, { state: "reopened" }> {
-  if (late) return { state: late.owedPaise > 0 ? "late-refund" : "returned" };
+  if (late) return { state: late.owes ? "late-refund" : "returned" };
   if (effect === "returned") return { state: "returned" };
   return {
     state: "refunded",

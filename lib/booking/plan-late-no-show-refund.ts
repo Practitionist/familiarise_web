@@ -1,9 +1,12 @@
 /**
  * An expert's absence confirmed on a plan that had already closed counting the
- * session as held: the learner is refunded that session's share once, less
- * anything already returned for it, under the session's own key
- * (`expertAbsentRefundKey`) through the owed-refund marker. The refund cascade
- * takes it off the plan's earnings like any other refund.
+ * session as held: the learner is refunded that session's share once, under
+ * the session's own key (`expertAbsentRefundKey`) through the owed-refund
+ * marker, less what a refund naming the session has already paid. The marker
+ * carries the whole share; its drive waits while another refund naming the
+ * session is in flight and pays only what is still missing
+ * (`driveRefundOwed`). The refund cascade takes it off the plan's earnings like
+ * any other refund.
  */
 import type { Tx } from "@/lib/prisma";
 import { owedBalancePaise } from "@/lib/payments/refundable-balance";
@@ -15,24 +18,29 @@ import {
   EXPERT_ABSENT_REFUND_REASON,
   expertAbsentRefundKey,
 } from "./expert-absent-refund";
-import { LIVE_REFUND, refundNamesSession } from "./plan-no-show-rules";
+import { refundNamesSession } from "./plan-no-show-rules";
 
 export interface LateNoShowRefund {
-  /** What this ruling owes the learner across the plan's payments; 0 when nothing is left to return. */
-  owedPaise: number;
-  /** Markers this commit stamped, for the caller to drive after it; one held by another door's refund is left to ops. */
+  /** Something is still owed for the session: by these markers, or another door's held marker. */
+  owes: boolean;
+  /** Markers this commit stamped, for the caller to drive after it. */
   markers: RefundOwedMarker[];
 }
 
-/** One payment's share of one session, less what already went back for it, capped at what the payment still holds. */
+type PaymentRefund = {
+  amountPaise: number;
+  status: string;
+  dedupeKey: string | null;
+};
+
+/**
+ * What one payment still owes for the session: its share less the refunds naming the session that
+ * have succeeded, capped at the balance it would hold if a refund by name still in flight failed.
+ */
 export function lateNoShowRefundPaise(
   payment: {
     amountPaise: number;
-    refunds: readonly {
-      amountPaise: number;
-      status: string;
-      dedupeKey: string | null;
-    }[];
+    refunds: readonly PaymentRefund[];
     disputes: readonly {
       amountPaise: number;
       status: string;
@@ -43,28 +51,27 @@ export function lateNoShowRefundPaise(
   sessionsTotal: number,
 ): number {
   if (sessionsTotal <= 0 || payment.amountPaise <= 0) return 0;
-  const share = Math.floor(payment.amountPaise / sessionsTotal);
+  const named = (r: PaymentRefund) =>
+    !!r.dedupeKey && refundNamesSession(r.dedupeKey, occurrenceId);
   const paidForSession = payment.refunds
-    .filter(
-      (r) =>
-        LIVE_REFUND(r.status) &&
-        !!r.dedupeKey &&
-        refundNamesSession(r.dedupeKey, occurrenceId),
-    )
+    .filter((r) => named(r) && r.status === "SUCCEEDED")
     .reduce((sum, r) => sum + r.amountPaise, 0);
+  const share = Math.floor(payment.amountPaise / sessionsTotal);
   return Math.max(
     0,
     Math.min(
       share - paidForSession,
       owedBalancePaise(payment.amountPaise, {
-        refunds: [...payment.refunds],
+        refunds: payment.refunds.filter(
+          (r) => !(named(r) && r.status === "PENDING"),
+        ),
         disputes: [...payment.disputes],
       }),
     ),
   );
 }
 
-/** Stamps each payment's refund owed on the ruling's transaction; another door's marker holds the payment for a hand top-up instead. */
+/** Stamps what each payment owes for the session on the ruling's transaction; another door's marker holds the payment for a hand top-up instead. */
 export async function oweLateNoShowRefundTx(
   tx: Tx,
   args: { appointmentId: string; occurrenceId: string; sessionsTotal: number },
@@ -87,22 +94,30 @@ export async function oweLateNoShowRefundTx(
       },
     },
   });
-  const owed: LateNoShowRefund = { owedPaise: 0, markers: [] };
+  const owed: LateNoShowRefund = { owes: false, markers: [] };
   for (const payment of payments) {
-    const amountPaise = lateNoShowRefundPaise(
+    const key = expertAbsentRefundKey(args.occurrenceId, payment.id);
+    // This ruling's own refund is owed, in flight or made: nothing more.
+    if (
+      payment.refundOwedKey === key ||
+      payment.refunds.some((r) => r.dedupeKey === key && r.status !== "FAILED")
+    ) {
+      continue;
+    }
+    const due = lateNoShowRefundPaise(
       payment,
       args.occurrenceId,
       args.sessionsTotal,
     );
-    const key = expertAbsentRefundKey(args.occurrenceId, payment.id);
-    if (amountPaise <= 0 || payment.refundOwedKey === key) continue;
+    if (due <= 0) continue;
+    owed.owes = true;
+    // The whole share: the drive nets a refund by name.
     const marker: RefundOwedMarker = {
       paymentId: payment.id,
-      amountPaise,
+      amountPaise: Math.floor(payment.amountPaise / args.sessionsTotal),
       key,
       reason: EXPERT_ABSENT_REFUND_REASON,
     };
-    owed.owedPaise += amountPaise;
     if (!(await stampOwedOrHeld(tx, marker))) owed.markers.push(marker);
   }
   return owed;

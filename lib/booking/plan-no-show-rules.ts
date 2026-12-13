@@ -28,7 +28,7 @@ interface PlanMoney {
   }[];
 }
 
-export const LIVE_REFUND = (status: string) =>
+const LIVE_REFUND = (status: string) =>
   status !== "FAILED" && status !== "CANCELLED";
 
 /** A refund key that pays this session by name: the day-14 `occ:` key, an incident's, or an expert-absent ruling's. */

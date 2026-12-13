@@ -37,6 +37,7 @@ import {
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { isSessionRefundKey } from "@/lib/booking/class-series";
+import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import type { HandSettledOwed } from "@/schemas/refund-metadata";
 import {
@@ -980,7 +981,14 @@ export type RefundOwedOutcome =
   /** Nothing is left to refund, or an operator's hand refund settled it; the marker is cleared. */
   | { kind: "settled" }
   /** It waits: a live dispute owns the payment, a settled one has no figure yet, or the marker or its balance moved since the drive read it. */
-  | { kind: "blocked"; by: "dispute" | "dispute-figure" | "marker-changed" }
+  | {
+      kind: "blocked";
+      by:
+        | "dispute"
+        | "dispute-figure"
+        | "marker-changed"
+        | "session-refund-pending";
+    }
   /** Kept for the sweep; `stuck` once the attempt budget is spent, `permanent` when no retry can succeed. */
   | { kind: "failed"; error: unknown; stuck: boolean; permanent: boolean };
 
@@ -1022,7 +1030,9 @@ export async function driveRefundOwed(
     if (await awaitsDisputeFigure(prisma, marker.paymentId)) {
       return endEmptyDrive(marker, "rest");
     }
-    const refund = await refundUpToBalance(marker, opts);
+    const share = await sessionShareDue(marker);
+    if ("kind" in share) return share;
+    const refund = await refundUpToBalance(share, opts);
     if (refund === null) return endEmptyDrive(marker, "settle");
     if (refund.status !== "PENDING") await clearRefundOwed(marker);
     return { kind: "refunded", refund };
@@ -1081,6 +1091,63 @@ export async function driveRefundOwed(
     const stuck = await countFailedAttempt(marker, error, permanent);
     return { kind: "failed", error, stuck, permanent };
   }
+}
+
+/** How long a session-share marker rests while another refund naming its session is in flight. */
+const SESSION_REFUND_RECHECK_MS = 60 * 60_000;
+
+/** The session a plan's late expert-absent marker pays for: an `expert-absent:` key with an amount. */
+function sessionShareOf(marker: RefundOwedMarker): string | null {
+  if (marker.amountPaise === null) return null;
+  return /^expert-absent:([^:]+):pay:/.exec(marker.key)?.[1] ?? null;
+}
+
+/**
+ * A plan session's late expert-absent marker carries the session's whole share: it waits while
+ * another refund naming the session is in flight, then pays only what the session still lacks,
+ * netting the marker by compare-and-set, or clears it when a refund by name already paid it all.
+ */
+async function sessionShareDue(
+  marker: RefundOwedMarker,
+): Promise<RefundOwedMarker | RefundOwedOutcome> {
+  const occurrenceId = sessionShareOf(marker);
+  if (occurrenceId === null || marker.amountPaise === null) return marker;
+  const named = (
+    await prisma.refund.findMany({
+      where: {
+        paymentId: marker.paymentId,
+        dedupeKey: { not: marker.key },
+        status: { in: [RefundStatus.PENDING, RefundStatus.SUCCEEDED] },
+      },
+      select: { dedupeKey: true, status: true, amountPaise: true },
+    })
+  ).filter(
+    (r) => !!r.dedupeKey && refundNamesSession(r.dedupeKey, occurrenceId),
+  );
+  const held = {
+    id: marker.paymentId,
+    refundOwedKey: marker.key,
+    refundOwedPaise: marker.amountPaise,
+  };
+  if (named.some((r) => r.status === RefundStatus.PENDING)) {
+    await prisma.payment.updateMany({
+      where: held,
+      data: {
+        refundOwedNextAt: new Date(Date.now() + SESSION_REFUND_RECHECK_MS),
+      },
+    });
+    return { kind: "blocked", by: "session-refund-pending" };
+  }
+  const due =
+    marker.amountPaise -
+    named.reduce((sum, r) => sum + Number(r.amountPaise), 0);
+  if (due >= marker.amountPaise) return marker;
+  const netted = await prisma.payment.updateMany({
+    where: held,
+    data: due > 0 ? { refundOwedPaise: due } : CLEARED_MARKER,
+  });
+  if (netted.count !== 1) return { kind: "blocked", by: "marker-changed" };
+  return due > 0 ? { ...marker, amountPaise: due } : { kind: "settled" };
 }
 
 /** A read the never-throwing drive can lose: a failure reads as nothing found. */
