@@ -6,6 +6,10 @@ import { PayoutStatus, Prisma } from "@prisma/client";
 
 import type { Db, Tx } from "@/lib/prisma";
 import { Refusal } from "@/lib/errors/refusal";
+import {
+  isTransientTransactionAbort,
+  withSerializableRetry,
+} from "@/lib/db/serializable-retry";
 import { istDayStart } from "@/lib/compliance/ist-period";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -285,6 +289,10 @@ export async function updatePayoutControls(
  * Orders Stop against every gateway request and every mint: a request starts only after marking its payout in
  * a short transaction that holds this lock shared and reads the brakes, a mint holds it shared for its own
  * transaction, and Stop holds it exclusively. No lock is held across a gateway call.
+ *
+ * Every payout transaction that takes two or more of these takes them in this order: this lock, the settings
+ * row, the expert row, the expert's account rows, the payout row; on the organisation rail this lock, the
+ * settings row, the organisation's account row, the payout row.
  */
 const SEND_START_LOCK = "payouts:send-start";
 
@@ -316,7 +324,8 @@ async function lockOutSendStarts(tx: Pick<Tx, "$executeRaw">): Promise<void> {
 }
 
 /** Why a gateway request did not start; the payout stays where it was and a later pass sends it. */
-export type SendStartRefusal = "STOPPED" | "PAUSED" | "DESTINATION" | "MOVED";
+export type SendStartRefusal =
+  "STOPPED" | "PAUSED" | "DESTINATION" | "CONFLICT" | "MOVED";
 
 export type SendStart =
   { kind: "start"; at: Date } | { kind: "refused"; why: SendStartRefusal };
@@ -326,8 +335,23 @@ export const SEND_START_REASONS: Record<SendStartRefusal, string> = {
   STOPPED: "payouts are stopped",
   PAUSED: "this expert's payouts are paused",
   DESTINATION: "its destination account can no longer be paid",
+  CONFLICT: "its start kept conflicting with another transaction",
   MOVED: "it moved or was held before its gateway request started",
 };
+
+/** A start whose short transaction kept aborting started no request: it is refused, so the payout stays retryable. */
+export async function sendStartOrConflict(
+  start: () => Promise<SendStart>,
+): Promise<SendStart> {
+  try {
+    return await start();
+  } catch (err) {
+    if (isTransientTransactionAbort(err)) {
+      return { kind: "refused", why: "CONFLICT" };
+    }
+    throw err;
+  }
+}
 
 /** Read committed, so each read after the lock sees a brake committed while the mark waited for it. */
 const SEND_START_TX = {
@@ -346,28 +370,31 @@ export async function markExpertSendStarting(
   where: Prisma.ExpertPayoutWhereInput,
   destinationPayable: (tx: Tx) => Promise<boolean>,
 ): Promise<SendStart> {
-  return db.$transaction(async (tx): Promise<SendStart> => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${SEND_START_LOCK}, 42))`;
-    if ((await readPayoutControls(tx)).payoutsStopped) {
-      return { kind: "refused", why: "STOPPED" };
-    }
-    await tx.$executeRaw`SELECT 1 FROM "PayoutAccount" WHERE "expertProfileId" = ${payout.expertProfileId} FOR SHARE`;
-    const [expert] = await tx.$queryRaw<
-      Array<{ payoutsPausedAt: Date | null }>
-    >`SELECT "payoutsPausedAt" FROM "ExpertProfile" WHERE "id" = ${payout.expertProfileId} FOR SHARE`;
-    if (expert?.payoutsPausedAt) return { kind: "refused", why: "PAUSED" };
-    if (!(await destinationPayable(tx))) {
-      return { kind: "refused", why: "DESTINATION" };
-    }
-    const at = new Date();
-    const marked = await tx.expertPayout.updateMany({
-      where: { ...where, id: payout.id },
-      data: { sendStartedAt: at },
-    });
-    return marked.count === 1
-      ? { kind: "start", at }
-      : { kind: "refused", why: "MOVED" };
-  }, SEND_START_TX);
+  const mark = () =>
+    db.$transaction(async (tx): Promise<SendStart> => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${SEND_START_LOCK}, 42))`;
+      if ((await readPayoutControls(tx)).payoutsStopped) {
+        return { kind: "refused", why: "STOPPED" };
+      }
+      const [expert] = await tx.$queryRaw<
+        Array<{ payoutsPausedAt: Date | null }>
+      >`SELECT "payoutsPausedAt" FROM "ExpertProfile" WHERE "id" = ${payout.expertProfileId} FOR SHARE`;
+      if (expert?.payoutsPausedAt) return { kind: "refused", why: "PAUSED" };
+      await tx.$executeRaw`SELECT 1 FROM "PayoutAccount" WHERE "expertProfileId" = ${payout.expertProfileId} FOR SHARE`;
+      if (!(await destinationPayable(tx))) {
+        return { kind: "refused", why: "DESTINATION" };
+      }
+      const at = new Date();
+      const marked = await tx.expertPayout.updateMany({
+        where: { ...where, id: payout.id },
+        data: { sendStartedAt: at },
+      });
+      return marked.count === 1
+        ? { kind: "start", at }
+        : { kind: "refused", why: "MOVED" };
+    }, SEND_START_TX);
+  // A deadlock or serialization abort before any request is retried; one that outlasts the retries is the caller's.
+  return withSerializableRetry(mark);
 }
 
 /**
@@ -380,24 +407,26 @@ export async function markOrgSendStarting(
   where: Prisma.OrganizationPayoutWhereInput,
   destinationPayable: (tx: Tx) => Promise<boolean>,
 ): Promise<SendStart> {
-  return db.$transaction(async (tx): Promise<SendStart> => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${SEND_START_LOCK}, 42))`;
-    if ((await readPayoutControls(tx)).payoutsStopped) {
-      return { kind: "refused", why: "STOPPED" };
-    }
-    await tx.$executeRaw`SELECT 1 FROM "OrganizationPayoutAccount" WHERE "organizationId" = (SELECT "organizationId" FROM "OrganizationPayout" WHERE "id" = ${payoutId}) FOR SHARE`;
-    if (!(await destinationPayable(tx))) {
-      return { kind: "refused", why: "DESTINATION" };
-    }
-    const at = new Date();
-    const marked = await tx.organizationPayout.updateMany({
-      where: { ...where, id: payoutId, platformHeldAt: null },
-      data: { sendStartedAt: at },
-    });
-    return marked.count === 1
-      ? { kind: "start", at }
-      : { kind: "refused", why: "MOVED" };
-  }, SEND_START_TX);
+  const mark = () =>
+    db.$transaction(async (tx): Promise<SendStart> => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${SEND_START_LOCK}, 42))`;
+      if ((await readPayoutControls(tx)).payoutsStopped) {
+        return { kind: "refused", why: "STOPPED" };
+      }
+      await tx.$executeRaw`SELECT 1 FROM "OrganizationPayoutAccount" WHERE "organizationId" = (SELECT "organizationId" FROM "OrganizationPayout" WHERE "id" = ${payoutId}) FOR SHARE`;
+      if (!(await destinationPayable(tx))) {
+        return { kind: "refused", why: "DESTINATION" };
+      }
+      const at = new Date();
+      const marked = await tx.organizationPayout.updateMany({
+        where: { ...where, id: payoutId, platformHeldAt: null },
+        data: { sendStartedAt: at },
+      });
+      return marked.count === 1
+        ? { kind: "start", at }
+        : { kind: "refused", why: "MOVED" };
+    }, SEND_START_TX);
+  return withSerializableRetry(mark);
 }
 
 /** Payouts whose gateway request has started and that have not settled: they cannot be recalled. */

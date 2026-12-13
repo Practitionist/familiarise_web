@@ -62,6 +62,11 @@ jest.mock("../../../lib/observability/report", () => ({
   reportSentryMessage: (...a: unknown[]) => reportSentryMessage(...a),
 }));
 
+/** When set, the next expert send-start mark aborts as a deadlock that outlasted its retries. */
+let mockMarkAborts = false;
+/** Runs once, after a send's staging committed and before its send-start mark. */
+let mockBeforeMark: (() => Promise<void>) | null = null;
+
 /** Runs once, just before a chosen read of the controls: the hook for a write landing at that moment. */
 let mockBeforeControlsRead: { skip: number; run: () => Promise<void> } | null =
   null;
@@ -86,6 +91,16 @@ jest.mock("../../../lib/payments/payouts/payout-controls", () => {
     readPayoutControlsForMint: async (db: unknown) => {
       await beforeRead();
       return actual.readPayoutControlsForMint(db);
+    },
+    markExpertSendStarting: async (...a: unknown[]) => {
+      const before = mockBeforeMark;
+      mockBeforeMark = null;
+      await before?.();
+      if (mockMarkAborts) {
+        mockMarkAborts = false;
+        throw new Error("deadlock detected (SQLSTATE 40P01)");
+      }
+      return actual.markExpertSendStarting(...a);
     },
   };
 });
@@ -151,6 +166,7 @@ import {
   retryStagedOrgPayout,
 } from "../../../lib/payments/payouts/org-payout-service";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
+import { lockExpertPayoutDefault } from "../../../lib/payments/payouts/payout-account-change";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const COOLING_OFF_MS = 48 * 60 * 60 * 1000;
@@ -195,6 +211,8 @@ beforeEach(async () => {
   mockBeforeControlsRead = null;
   mockBeforeAdminCount = null;
   mockAtSendBoundary = null;
+  mockMarkAborts = false;
+  mockBeforeMark = null;
   createPayout.mockImplementation(async () => ({ id: `pout_${randomUUID()}` }));
   await setControls();
 });
@@ -1597,13 +1615,15 @@ describe("the stop switch", () => {
       "SELECT pg_backend_pid() AS pid",
     );
     const holderPid = rows[0].pid;
-    await watch.client.query("BEGIN");
     try {
-      // The start holds the account rows' share lock and waits for the expert row, which the test holds as a pause's write does.
-      await watch.client.query(
-        `SELECT 1 FROM "ExpertProfile" WHERE id = $1 FOR NO KEY UPDATE`,
-        [cp],
-      );
+      // After the staging the test holds the payout row, so the start holds the account rows' share lock and waits at its own write.
+      mockBeforeMark = async () => {
+        await watch.client.query("BEGIN");
+        await watch.client.query(
+          `SELECT 1 FROM "ExpertPayout" WHERE id = $1 FOR UPDATE`,
+          [id],
+        );
+      };
       const sending = processPayoutById(id);
       await watch.queuesBehind(holderPid, "the send's start behind the row");
       const freezing = freezeExpertAccount(cp);
@@ -1622,6 +1642,69 @@ describe("the stop switch", () => {
       await watch.client.query("ROLLBACK").catch(() => undefined);
       await watch.end();
     }
+  });
+
+  it("an account change holding the expert row while a send starts: the start waits behind it and neither aborts", async () => {
+    const { cp, id } = await readyToSend();
+    const watch = await holder();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let changePid!: (pid: number) => void;
+    const pid = new Promise<number>((resolve) => {
+      changePid = resolve;
+    });
+    let changing!: Promise<void>;
+    try {
+      // After the staging, the account change takes its own order: the expert row, then the expert's account rows.
+      mockBeforeMark = async () => {
+        changing = prisma.$transaction(
+          async (tx) => {
+            const [row] = await tx.$queryRaw<
+              Array<{ pid: number }>
+            >`SELECT pg_backend_pid() AS pid`;
+            await lockExpertPayoutDefault(tx, cp);
+            changePid(row.pid);
+            await gate;
+            await tx.payoutAccount.updateMany({
+              where: { expertProfileId: cp },
+              data: { isDefault: true },
+            });
+          },
+          { timeout: 30_000 },
+        );
+        await pid;
+      };
+      const sending = processPayoutById(id);
+      await watch.queuesBehind(await pid, "the send's start behind the change");
+      release();
+
+      await expect(changing).resolves.toBeUndefined();
+      expect(await sending).toMatchObject({ success: true });
+      expect(createPayout.mock.calls.map(([body]) => body.referenceId)).toEqual(
+        [id],
+      );
+    } finally {
+      release();
+      await watch.end();
+    }
+  });
+
+  it("a send's start that aborts as a deadlock after its retries sends nothing and never fails the payout", async () => {
+    const { id } = await readyToSend();
+    mockMarkAborts = true;
+
+    expect(await processPayoutById(id)).toMatchObject({ skipped: true });
+
+    expect(createPayout).not.toHaveBeenCalled();
+    const payout = await payoutOf(id);
+    expect(payout.status).not.toBe("FAILED");
+    expect(
+      await prisma.expertEarnings.count({
+        where: { payoutId: id, status: "BATCHED" },
+      }),
+    ).toBeGreaterThan(0);
   });
 
   it("mints nothing on either rail, holds APPROVED payouts on both rails at the claim, and rejects nothing", async () => {

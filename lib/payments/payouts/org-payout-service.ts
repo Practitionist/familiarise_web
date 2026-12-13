@@ -36,6 +36,7 @@ import {
   readPayoutControls,
   readPayoutControlsForMint,
   SEND_START_REASONS,
+  sendStartOrConflict,
 } from "./payout-controls";
 import { debitAccountFingerprint } from "./razorpay-payouts";
 import {
@@ -1038,11 +1039,13 @@ async function processOrgPayoutClaim(
       return { status: "PROCESSING", submittedToGateway: false, claimed: true };
     }
     // The last step before the gateway: a stop or a hold committed since the dating leaves it to the stuck-payout job.
-    const start = await markOrgSendStarting(
-      prisma,
-      payoutId,
-      { ...ORG_PROCESSING_UNSENT, ...NOT_PARKED },
-      (tx) => orgDestinationPayable(tx, payoutId),
+    const start = await sendStartOrConflict(() =>
+      markOrgSendStarting(
+        prisma,
+        payoutId,
+        { ...ORG_PROCESSING_UNSENT, ...NOT_PARKED },
+        (tx) => orgDestinationPayable(tx, payoutId),
+      ),
     );
     if (start.kind === "refused") {
       const reason = SEND_START_REASONS[start.why];
@@ -1694,8 +1697,10 @@ export async function retryStagedOrgPayout(
       where: { id: payoutId, ...thisAttempt },
       data: { retryCount: decision.retryCount, sendStartedAt: null },
     });
-  const start = await markOrgSendStarting(prisma, payoutId, thisAttempt, (tx) =>
-    orgDestinationPayable(tx, payoutId),
+  const start = await sendStartOrConflict(() =>
+    markOrgSendStarting(prisma, payoutId, thisAttempt, (tx) =>
+      orgDestinationPayable(tx, payoutId),
+    ),
   );
   if (start.kind === "refused") {
     await handBack();

@@ -48,6 +48,7 @@ import {
   readPayoutControls,
   readPayoutControlsForMint,
   SEND_START_REASONS,
+  sendStartOrConflict,
   type SendStartRefusal,
   type DailyPayoutCap,
   type PayoutControls,
@@ -2341,11 +2342,13 @@ async function processSinglePayout(
     const stopped = leaseLost();
     if (stopped) return stopped;
     // The last step before the gateway: a stop or a pause committed since the staging holds the payout here.
-    const start = await markExpertSendStarting(
-      prisma,
-      payout,
-      { ...PROCESSING_UNSENT, ...NOT_PARKED },
-      (tx) => stagedDestinationPayable(tx, payout.id, false),
+    const start = await sendStartOrConflict(() =>
+      markExpertSendStarting(
+        prisma,
+        payout,
+        { ...PROCESSING_UNSENT, ...NOT_PARKED },
+        (tx) => stagedDestinationPayable(tx, payout.id, false),
+      ),
     );
     if (start.kind === "refused") {
       return sendNotStarted(payout.id, start.why, failures);
@@ -3031,8 +3034,10 @@ export async function retryStagedConsultantPayout(
       where: thisAttempt,
       data: { retryCount: row.retryCount, sendStartedAt: null },
     });
-  const start = await markExpertSendStarting(prisma, row, thisAttempt, (tx) =>
-    stagedDestinationPayable(tx, payoutId, true),
+  const start = await sendStartOrConflict(() =>
+    markExpertSendStarting(prisma, row, thisAttempt, (tx) =>
+      stagedDestinationPayable(tx, payoutId, true),
+    ),
   );
   if (start.kind === "refused") {
     await handBack();
