@@ -5,7 +5,8 @@
  * ₹1,000, and the same verdict delivered again posts nothing more. A ₹6,000
  * plan of four weekly tranches with the first two paid out loses its unpaid
  * weeks first, newest first, as a refund does: ₹3,000 lost claws nothing back,
- * in one loss or in two parts, lost or refunded, in either order.
+ * in one loss or in two parts, lost or refunded, in either order. A paid week
+ * reversed in full gives back its own withheld tax.
  * Unless a case says so, no payout withheld tax, so the cash each one paid is
  * the share itself.
  */
@@ -32,6 +33,7 @@ import {
   clawbacksAgainst,
   journals,
   seedCompletedPayout,
+  tdsReversedPaise,
 } from "./harness-payouts";
 
 /** One plan earning; `payout` indexes the completed payout that paid it, null while unpaid and undated. */
@@ -58,11 +60,17 @@ const HALF_PAID_WEEKS: Tranche[] = [
   { ...WEEK, payout: null },
 ];
 
-const sum = (tranches: Tranche[], key: "feePaise" | "sharePaise") =>
-  tranches.reduce((total, t) => total + t[key], 0);
+const sum = (
+  tranches: Tranche[],
+  key: "grossPaise" | "feePaise" | "sharePaise",
+) => tranches.reduce((total, t) => total + t[key], 0);
 
-/** A captured plan of `pricePaise` with its booking journal, its tranches, and each payout paying the tranches it indexes. */
-async function seedPlan(pricePaise: number, tranches: Tranche[]) {
+/** A captured plan of `pricePaise` with its booking journal, its tranches, and each payout paying the tranches it indexes; `tdsRateBps` withholds that rate of the gross it pays. */
+async function seedPlan(
+  pricePaise: number,
+  tranches: Tranche[],
+  tdsRateBps?: number,
+) {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const startsAt = futureAt(5, 9);
@@ -116,9 +124,16 @@ async function seedPlan(pricePaise: number, tranches: Tranche[]) {
       tranches.filter((other) => other.payout === t.payout),
       "sharePaise",
     );
+    const paidGross = sum(
+      tranches.filter((other) => other.payout === t.payout),
+      "grossPaise",
+    );
     payoutIds[t.payout] = await seedCompletedPayout(
       consultantProfileId,
       paidPaise,
+      tdsRateBps
+        ? { paise: (paidGross * tdsRateBps) / 10_000, rateBps: tdsRateBps }
+        : undefined,
     );
   }
   for (const [cycleOrdinal, t] of tranches.entries()) {
@@ -400,5 +415,28 @@ it.each<[string, MoneyBack[]]>([
       ],
       owedByExpertPaise: 0,
     });
+  },
+);
+
+it.each<[string, MoneyBack]>([
+  ["lost", lost(450_000)],
+  ["refunded", refunded(450_000)],
+])(
+  "₹4,500 %s on the plan whose paid weeks withheld 5%% tax: the newest paid week is reversed in full with its own ₹75 of tax, and the expert owes the ₹1,125 it paid net",
+  async (_case, part) => {
+    // Weeks one and two (₹1,500 gross each) left in one ₹2,400 payout that withheld ₹150.
+    const plan = await seedPlan(600_000, HALF_PAID_WEEKS, 500);
+    await takeBack(plan, part);
+
+    expect(await tranchesAndDebt(plan)).toEqual({
+      earnings: [
+        { status: "PAID", reversedPaise: 0 },
+        { status: "REFUNDED", reversedPaise: 120_000 },
+        { status: "REFUNDED", reversedPaise: 120_000 },
+        { status: "REFUNDED", reversedPaise: 120_000 },
+      ],
+      owedByExpertPaise: 112_500,
+    });
+    expect(await tdsReversedPaise(plan.payoutIds[0])).toBe(7_500);
   },
 );

@@ -59,3 +59,25 @@ export function allocateCycleClawback(
   }
   return out;
 }
+
+export interface TdsReversalBasis {
+  refundAmountPaise: number;
+  paymentAmountPaise: number;
+}
+
+/**
+ * The fraction `recordTdsReversal` scales a reversed row's withholding by. A
+ * plan tranche absorbs unevenly, so it gives back the tax on what it absorbed.
+ */
+export function tdsReversalBasis(
+  row: { cycleOrdinal: number | null; expertSharePaise: number },
+  reversedPaise: number,
+  paymentFraction: TdsReversalBasis,
+): TdsReversalBasis {
+  return typeof row.cycleOrdinal === "number"
+    ? {
+        refundAmountPaise: reversedPaise,
+        paymentAmountPaise: row.expertSharePaise,
+      }
+    : paymentFraction;
+}

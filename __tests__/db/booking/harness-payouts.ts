@@ -7,19 +7,29 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
+import {
+  getIndianFinancialYear,
+  getIndianFYQuarter,
+} from "../../../lib/payments/tax/tds-service";
 
-/** A payout of `amountPaise` the bank completed with no tax withheld, and its ledger journal. */
+/**
+ * A payout of `amountPaise` the bank completed, and its ledger journal. With
+ * `tds`, it withheld `tds.paise` at `tds.rateBps` under 194-O and sent the rest.
+ */
 export async function seedCompletedPayout(
   consultantProfileId: string,
   amountPaise: number,
+  tds?: { paise: number; rateBps: number },
 ) {
+  const tdsPaise = tds?.paise ?? 0;
   const payout = await prisma.expertPayout.create({
     data: {
       expertProfileId: consultantProfileId,
       provider: "RAZORPAY",
       providerPayoutId: `pout_dbtier_${randomUUID()}`,
       amountPaise: BigInt(amountPaise),
-      netAmountPaise: BigInt(amountPaise),
+      tdsAmountPaise: BigInt(tdsPaise),
+      netAmountPaise: BigInt(amountPaise - tdsPaise),
       status: "COMPLETED",
       method: "BANK_TRANSFER",
       idempotencyKey: `payout_dbtier_${randomUUID()}`,
@@ -40,10 +50,46 @@ export async function seedCompletedPayout(
         direction: "DEBIT",
         amountPaise,
       },
-      { account: { kind: "CASH" }, direction: "CREDIT", amountPaise },
+      {
+        account: { kind: "CASH" },
+        direction: "CREDIT",
+        amountPaise: amountPaise - tdsPaise,
+      },
+      ...(tds
+        ? [
+            {
+              account: { kind: "TDS_PAYABLE" as const },
+              direction: "CREDIT" as const,
+              amountPaise: tdsPaise,
+            },
+          ]
+        : []),
     ],
   });
+  if (tds) {
+    await prisma.tDSRecord.create({
+      data: {
+        expertProfileId: consultantProfileId,
+        payoutId: payout.id,
+        financialYear: getIndianFinancialYear(),
+        quarter: getIndianFYQuarter(),
+        cumulativeAmountCreditedPaise: BigInt(amountPaise),
+        tdsAmountPaise: BigInt(tdsPaise),
+        tdsRateBps: tds.rateBps,
+        tdsSection: "194O",
+      },
+    });
+  }
   return payout.id;
+}
+
+/** The tax withholding reversed on a payout so far, in paise (a positive figure). */
+export async function tdsReversedPaise(payoutId: string) {
+  const rows = await prisma.tDSRecord.findMany({
+    where: { payoutId, isReversal: true },
+    select: { tdsAmountPaise: true },
+  });
+  return rows.reduce((total, r) => total - Number(r.tdsAmountPaise), 0);
 }
 
 /** Each journal matching `where`, as its sorted "<side> <account> <paise>" lines. */

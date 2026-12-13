@@ -178,7 +178,7 @@ export {
   IllegalEarningStatusTransitionError,
   assertEarningStatusTransitionLegal,
 } from "./earning-status";
-import { allocateCycleClawback } from "./earnings-reversal";
+import { allocateCycleClawback, tdsReversalBasis } from "./earnings-reversal";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import { applyCaseHoldsToNewEarnings } from "@/lib/support/case-holds";
 import { holdNewEarningsForUnpaidMemberOverage } from "@/lib/payments/billing/overage-base-carve";
@@ -2607,8 +2607,10 @@ async function reverseSingleConsultantEarning(
         payoutId: earnings.payoutId,
         expertProfileId: earnings.expertProfileId,
         earningsId: earnings.id,
-        refundAmountPaise: refundNumPaise,
-        paymentAmountPaise: refundDenPaise,
+        ...tdsReversalBasis(earnings, paidReversal.reversedPaise, {
+          refundAmountPaise: refundNumPaise,
+          paymentAmountPaise: refundDenPaise,
+        }),
       });
     }
     if (paidReversal.lostRace) {
