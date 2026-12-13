@@ -367,6 +367,8 @@ function makeTx(): Tx {
     paymentLeg: { count: jest.fn(async () => 0) },
     refund: {
       aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
+      // The payment's settled refunds before a loss: none.
+      findMany: jest.fn(async () => []),
     },
     ledgerTransaction: {
       findUnique: jest.fn(async (a: { where: { idempotencyKey: string } }) => {

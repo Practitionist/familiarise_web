@@ -13,7 +13,7 @@ import prisma from "../../../lib/prisma";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { bookTopUpRefund } from "@/lib/payments/operations/wallet-refund";
-import { prorate, sumPaise } from "@/lib/payments/utils/money";
+import { prorate } from "@/lib/payments/utils/money";
 import {
   isLegalDisputeTransition,
   isTerminalDisputeChange,
@@ -27,12 +27,13 @@ import {
   disputeReturnedPaise,
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
-  settledLossPaise,
 } from "@/lib/payments/refundable-balance";
 import {
   latestLoss,
   raiseLateRefund,
   raiseTakenTwice,
+  splitOnSale,
+  takenOffPaise,
 } from "@/lib/payments/dispute-taken-twice";
 import {
   DisputeStatus,
@@ -2179,43 +2180,43 @@ export async function settleWonDispute(
   return NO_CLAWBACK_PAGE;
 }
 
-/**
- * What is left of the sale for a loss to reverse: the payment less the refunds
- * already succeeded and cascaded, and what the payment's other disputes took
- * off it (`settledLossPaise`).
- */
-async function saleLeftPaise(
+/** What the payment's other settled facts have taken off the sale before this loss (`takenOffPaise`). */
+async function takenBeforeLossPaise(
   tx: Tx,
   dispute: DisputeSettlementInput,
 ): Promise<number> {
-  const refunded = await tx.refund.aggregate({
+  const refunds = await tx.refund.findMany({
     where: {
       paymentId: dispute.paymentId,
       status: "SUCCEEDED",
       cascadedAt: { not: null },
+      deletedAt: null,
     },
-    _sum: { amountPaise: true },
+    select: {
+      id: true,
+      status: true,
+      amountPaise: true,
+      cascadedAt: true,
+      deletedAt: true,
+      metadata: true,
+    },
   });
-  const otherDisputes = await tx.dispute.findMany({
+  const disputes = await tx.dispute.findMany({
     where: { paymentId: dispute.paymentId, id: { not: dispute.id } },
     select: {
+      id: true,
       status: true,
       amountPaise: true,
       deductedAmountPaise: true,
       decidedAt: true,
     },
   });
-  return Math.max(
-    0,
-    dispute.payment.amountPaise -
-      sumPaise(refunded._sum.amountPaise) -
-      otherDisputes.reduce((total, d) => total + settledLossPaise(d), 0),
-  );
+  return takenOffPaise({ refunds, disputes });
 }
 
 /**
  * LOST / CHARGE_REFUNDED: a loss counts in full up to what is left of the sale
- * (`saleLeftPaise`), never above the disputed amount; that one figure reverses
+ * (`takenOffPaise`, from settled facts only), never above the disputed amount; that one figure reverses
  * its fraction of `payment.amountPaise` from every share on integers, sizes the
  * chargeback journal and the credit notes, then this dispute's hold is
  * released, so a partial loss leaves the rest payable. What the bank took
@@ -2236,11 +2237,15 @@ export async function settleLostDispute(
     await releaseDisputeHolds(tx, dispute);
     return NO_CLAWBACK_PAGE;
   }
-  const leftPaise = await saleLeftPaise(tx, dispute);
-  const salePaise = Math.min(lostPaise, leftPaise);
-  const reversedBeforePaise = Math.max(
-    0,
-    dispute.payment.amountPaise - leftPaise,
+  const takenBeforePaise = await takenBeforeLossPaise(tx, dispute);
+  const { appliedPaise: salePaise } = splitOnSale(
+    dispute.payment.amountPaise,
+    takenBeforePaise,
+    lostPaise,
+  );
+  const reversedBeforePaise = Math.min(
+    dispute.payment.amountPaise,
+    takenBeforePaise,
   );
   if (lostPaise > salePaise) {
     await raiseTakenTwice(tx, {

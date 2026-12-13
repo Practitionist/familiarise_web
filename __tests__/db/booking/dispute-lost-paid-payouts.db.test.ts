@@ -1028,3 +1028,136 @@ describe("a refund that went out after a loss took the rest of the sale is its o
     ]);
   });
 });
+
+/** What a payment's operator rows say was taken twice, in total. */
+const takenTwiceTotal = async (plan: SeededPlan) =>
+  (await moneyBack(plan)).takenTwice.reduce<number>(
+    (total, paise) => total + (paise ?? 0),
+    0,
+  );
+
+/** An unknown gateway refund of `paise` delivered as Razorpay would, with the gateway's status. */
+async function deliverGatewayRefund(
+  plan: SeededPlan,
+  gatewayRefundId: string,
+  paise: number,
+  status: "processed" | "pending" | "failed",
+) {
+  const { paymentIntent } = await prisma.payment.findUniqueOrThrow({
+    where: { id: plan.paymentId },
+    select: { paymentIntent: true },
+  });
+  await handleRefundCreated(
+    gatewayRefundId,
+    paymentIntent,
+    paise,
+    "INR",
+    status,
+    plan.gatewayPaymentId,
+  );
+}
+
+describe("money taken twice is what settled refunds and losses took beyond the payment, listed once against the event that crossed the line", () => {
+  it("a refund found at the gateway after the whole sale was lost is listed once, even redelivered after a second loss", async () => {
+    const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+    await loseDispute(plan, 600_000);
+    const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
+    await deliverGatewayRefund(plan, gatewayRefundId, 100_000, "processed");
+    await loseDispute(plan, 100_000);
+
+    await deliverGatewayRefund(plan, gatewayRefundId, 100_000, "processed");
+
+    // ₹6,000 + ₹1,000 + ₹1,000 against a ₹6,000 sale: ₹2,000 taken twice, the refund's and the second loss's.
+    expect(await takenTwiceTotal(plan)).toBe(200_000);
+  });
+
+  type Step =
+    | { kind: "lost"; paise: number }
+    | { kind: "confirmed"; refund: number }
+    | { kind: "failed"; refund: number };
+  const lose = (paise: number): Step => ({ kind: "lost", paise });
+  const confirm = (refund: number): Step => ({ kind: "confirmed", refund });
+  const fail = (refund: number): Step => ({ kind: "failed", refund });
+
+  it.each<[string, number[], Step[], { takenTwice: number; earnings: number }]>(
+    [
+      [
+        "two ₹3,000 refunds confirmed after a ₹3,000 loss",
+        [300_000, 300_000],
+        [lose(300_000), confirm(0), confirm(1)],
+        { takenTwice: 300_000, earnings: 480_000 },
+      ],
+      [
+        "two ₹3,000 refunds and a ₹3,000 loss, the second refund failing",
+        [300_000, 300_000],
+        [lose(300_000), confirm(0), fail(1)],
+        { takenTwice: 0, earnings: 480_000 },
+      ],
+      [
+        "₹2,000, ₹2,000 refunded, then ₹4,000 lost",
+        [200_000, 200_000],
+        [confirm(0), confirm(1), lose(400_000)],
+        { takenTwice: 200_000, earnings: 480_000 },
+      ],
+      [
+        "₹4,000 lost, then ₹2,000 and ₹2,000 refunded",
+        [200_000, 200_000],
+        [lose(400_000), confirm(0), confirm(1)],
+        { takenTwice: 200_000, earnings: 480_000 },
+      ],
+      [
+        "₹2,000 refunded, ₹4,000 lost, ₹2,000 refunded",
+        [200_000, 200_000],
+        [confirm(0), lose(400_000), confirm(1)],
+        { takenTwice: 200_000, earnings: 480_000 },
+      ],
+      [
+        "₹3,000 and ₹2,000 lost, then ₹2,000 refunded",
+        [200_000],
+        [lose(300_000), lose(200_000), confirm(0)],
+        { takenTwice: 100_000, earnings: 480_000 },
+      ],
+      [
+        "₹2,000 refunded, then ₹3,000 and ₹2,000 lost",
+        [200_000],
+        [confirm(0), lose(300_000), lose(200_000)],
+        { takenTwice: 100_000, earnings: 480_000 },
+      ],
+      [
+        "₹3,000 lost, ₹2,000 refunded, ₹2,000 lost",
+        [200_000],
+        [lose(300_000), confirm(0), lose(200_000)],
+        { takenTwice: 100_000, earnings: 480_000 },
+      ],
+      [
+        "a ₹3,000 refund pending at a ₹6,000 loss, then failed",
+        [300_000],
+        [lose(600_000), fail(0)],
+        { takenTwice: 0, earnings: 480_000 },
+      ],
+    ],
+  )(
+    "%s: the rows sum to what was taken beyond the sale, and the sale is reversed once",
+    async (_case, refunds, steps, expected) => {
+      const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+      const reserved = [];
+      for (const paise of refunds)
+        reserved.push(await reserveRefund(plan, paise));
+      for (const step of steps) {
+        if (step.kind === "lost") await loseDispute(plan, step.paise);
+        else
+          await settleReserved(
+            plan,
+            reserved[step.refund].id,
+            refunds[step.refund],
+            step.kind === "confirmed" ? "SUCCEEDED" : "FAILED",
+          );
+      }
+
+      expect({
+        takenTwice: await takenTwiceTotal(plan),
+        earnings: (await moneyBack(plan)).earningsReversedPaise,
+      }).toEqual(expected);
+    },
+  );
+});

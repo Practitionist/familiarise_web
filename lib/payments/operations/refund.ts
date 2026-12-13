@@ -135,13 +135,13 @@ import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import {
   REFUNDABLE_BALANCE_SELECT,
   RETURNED_DISPUTE_WHERE,
-  refundableBalancePaise,
-  settledLossPaise,
 } from "@/lib/payments/refundable-balance";
 import {
   latestLoss,
   lateRefundMessage,
   raiseLateRefund,
+  splitOnSale,
+  takenOffPaise,
 } from "@/lib/payments/dispute-taken-twice";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
@@ -1293,6 +1293,7 @@ export async function applyRefundCascade(
           cascadedAt: true,
           deletedAt: true,
           dedupeKey: true,
+          metadata: true,
         },
       },
       disputes: {
@@ -1315,16 +1316,19 @@ export async function applyRefundCascade(
     );
   }
 
-  // #1582 C-P0-03 — cumulative cap at cascade time closes the PENDING-then-LOST
-  // window: every other returned refund and every LOST/CHARGE_REFUNDED dispute
-  // bounds what this cascade may still reverse. Wallet credit, the *_REVERSAL
-  // legs, the `refund:<id>` journal and the org CN all consume the clamped figure.
-  const remaining = refundableBalancePaise(payment.amountPaise, {
-    refunds: payment.refunds.filter((r) => r.id !== rawInput.refundId),
-    disputes: payment.disputes,
+  // The cascade reverses only what the payment's settled facts (cascaded refunds,
+  // settled losses) have left of the sale; wallet credit, the *_REVERSAL legs, the
+  // `refund:<id>` journal and the org credit note all consume the clamped figure.
+  const takenBeforePaise = takenOffPaise(payment, {
+    refundRowId: rawInput.refundId,
   });
-  if (rawInput.amountPaise > remaining) {
-    input = { ...rawInput, amountPaise: Math.max(remaining, 0) };
+  const { appliedPaise: remaining, takenTwicePaise } = splitOnSale(
+    payment.amountPaise,
+    takenBeforePaise,
+    rawInput.amountPaise,
+  );
+  if (takenTwicePaise > 0) {
+    input = { ...rawInput, amountPaise: remaining };
     // A refund the gateway paid after a loss took the rest: the customer has the excess twice.
     const loss = latestLoss(payment.disputes);
     if (loss) {
@@ -1335,7 +1339,6 @@ export async function applyRefundCascade(
         gatewayRefundId && !gatewayRefundId.startsWith("pending_")
           ? gatewayRefundId
           : rawInput.refundId;
-      const takenTwicePaise = rawInput.amountPaise - Math.max(remaining, 0);
       await raiseLateRefund(tx, {
         disputeRowId: loss.id,
         disputeId: loss.disputeId,
@@ -1441,12 +1444,8 @@ export async function applyRefundCascade(
     prorate(original, input.amountPaise, payment.amountPaise);
   // A share's floored part of the sale reversed once this refund lands, with the
   // earlier refunds and losses, less what it already gave back, so split events round as one.
-  const reversedAfterPaise = Math.min(
-    payment.amountPaise,
-    otherCascadedPaise +
-      input.amountPaise +
-      payment.disputes.reduce((sum, d) => sum + settledLossPaise(d), 0),
-  );
+  const reversedAfterPaise =
+    Math.min(payment.amountPaise, takenBeforePaise) + input.amountPaise;
   const shareReversal = (total: number, reversed: number): number =>
     Math.max(
       0,

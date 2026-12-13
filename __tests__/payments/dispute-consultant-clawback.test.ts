@@ -308,6 +308,8 @@ function makeTxStub() {
       update: async () => ({}),
       create: async () => ({}),
       aggregate: async () => ({ _sum: { amountPaise: 0 } }),
+      // The payment's settled refunds before a loss: none.
+      findMany: async () => [],
     },
     billingAccount: { findFirst: async () => null },
     // null ⇒ applyB2cChargebackReversal bails (no booking journal to mirror).

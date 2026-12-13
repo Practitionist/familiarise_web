@@ -1,14 +1,79 @@
 /**
- * What the bank took beyond what was left of the sale never falls on the sale or
- * the expert: it is listed once per dispute, on the operator's Refunds list, for a
- * person to recover from the gateway. No ledger account holds money the gateway
- * owes back, so nothing is booked.
+ * Money taken twice on a payment is what its succeeded refunds and settled losses
+ * took beyond the payment amount, counted from settled rows only. Each rupee of it
+ * is listed once, on the operator's Refunds list, against the event that crossed
+ * the line: the dispute when its loss lands, or the refund when it succeeds. No
+ * ledger account holds money the gateway owes back, so nothing is booked.
  */
 import type { Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { DISPUTE_FIGURE_MISMATCH_PREFIX } from "@/lib/payments/dispute-status";
 import { settledLossPaise } from "@/lib/payments/refundable-balance";
+import { refundMetadataSchema } from "@/schemas/refund-metadata";
 import { formatCurrencyAmount } from "@/utils/formatting";
+
+/** A refund as the gateway paid it: the row's amount, or the whole gateway refund when only part was booked. */
+export function gatewayRefundPaise(refund: {
+  amountPaise: number;
+  metadata?: unknown;
+}): number {
+  const meta = refundMetadataSchema.safeParse(refund.metadata ?? {});
+  return (
+    (meta.success ? meta.data.gatewayAmountPaise : undefined) ??
+    refund.amountPaise
+  );
+}
+
+/**
+ * What a payment's settled facts have taken off it so far: refunds that succeeded
+ * and cascaded, at what the gateway paid, and every settled loss at its figure.
+ * A pending refund, and a dispute still waiting for its figure, count nothing.
+ */
+export function takenOffPaise(
+  payment: {
+    refunds: Array<{
+      id: string;
+      status: string;
+      amountPaise: number;
+      cascadedAt?: Date | null;
+      deletedAt?: Date | null;
+      metadata?: unknown;
+    }>;
+    disputes: Array<{
+      id?: string;
+      status: string;
+      amountPaise: number;
+      deductedAmountPaise?: number | null;
+      decidedAt?: Date | null;
+    }>;
+  },
+  except: { refundRowId?: string; disputeRowId?: string } = {},
+): number {
+  const refunded = payment.refunds
+    .filter(
+      (r) =>
+        r.id !== except.refundRowId &&
+        r.status === "SUCCEEDED" &&
+        (r.cascadedAt ?? null) !== null &&
+        (r.deletedAt ?? null) === null,
+    )
+    .reduce((total, r) => total + gatewayRefundPaise(r), 0);
+  const lost = payment.disputes
+    .filter((d) => d.id === undefined || d.id !== except.disputeRowId)
+    .reduce((total, d) => total + settledLossPaise(d), 0);
+  return refunded + lost;
+}
+
+/** How much of an event of `paise` the sale can still bear after `takenBeforePaise`, and how much is taken twice. */
+export function splitOnSale(
+  paymentPaise: number,
+  takenBeforePaise: number,
+  paise: number,
+): { appliedPaise: number; takenTwicePaise: number } {
+  const before = Math.min(paymentPaise, takenBeforePaise);
+  const appliedPaise = Math.min(paymentPaise, before + paise) - before;
+  return { appliedPaise, takenTwicePaise: paise - appliedPaise };
+}
 
 /** Raises the item for one dispute, in the caller's transaction, unless it is already raised. */
 export async function raiseTakenTwice(
@@ -44,7 +109,7 @@ export async function raiseTakenTwice(
 
 /**
  * A refund that went out after a loss already took the rest of the sale: its own
- * row on the Refunds list, keyed on the dispute and the refund, raised once in
+ * row on the Refunds list, keyed on the payment and the refund, raised once in
  * the caller's transaction. It never rewrites the dispute's own item.
  */
 export async function raiseLateRefund(
@@ -61,7 +126,8 @@ export async function raiseLateRefund(
   },
 ): Promise<void> {
   if (item.takenTwicePaise <= 0) return;
-  const correlationId = `${DISPUTE_FIGURE_MISMATCH_PREFIX}${item.disputeRowId}:${item.refundId}`;
+  // Keyed on the payment and the refund, never on the loss, so a redelivery after a later loss finds it.
+  const correlationId = `${DISPUTE_FIGURE_MISMATCH_PREFIX}${item.paymentId}:${item.refundId}`;
   const raised = await tx.systemEvent.findFirst({
     where: { correlationId },
     select: { id: true },

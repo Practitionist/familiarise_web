@@ -94,6 +94,7 @@ const txStub = {
   // Nothing refunded and no other loss: the whole sale is left.
   refund: {
     aggregate: jest.fn().mockResolvedValue({ _sum: { amountPaise: null } }),
+    findMany: jest.fn().mockResolvedValue([]),
   },
   dispute: { findMany: jest.fn().mockResolvedValue([]) },
 };
