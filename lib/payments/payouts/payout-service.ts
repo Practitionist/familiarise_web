@@ -1170,16 +1170,17 @@ export async function processApprovedPayouts(
       orderBy: [{ approvedAt: "asc" }, { createdAt: "asc" }],
     });
 
-    // Payouts this run's admin approved are skipped up front, so they never count toward the balance check.
+    // Payouts this run's admin approved, and a paused expert's, are skipped up front: no start, no cap headroom, no balance share.
     const results: PayoutResult[] = [];
     const disbursable: typeof approvedPayouts = [];
     for (const payout of approvedPayouts) {
       if (
-        await isMakerCheckerDisbursementBlocked(
+        payout.expertProfile.payoutsPausedAt ||
+        (await isMakerCheckerDisbursementBlocked(
           payout.id,
           payout.approvedBy,
           opts.triggeredByUserId,
-        )
+        ))
       ) {
         results.push({ payoutId: payout.id, success: false, skipped: true });
       } else {
@@ -1188,17 +1189,19 @@ export async function processApprovedPayouts(
     }
 
     // A payout a daily cap will hold takes no start and no share of the balance check.
-    const plannedCapWaits = await plannedDailyCapWaits(
-      prisma,
-      disbursable.map((p) => ({
-        id: p.id,
-        expertProfileId: p.expertProfileId,
-        amountPaise: p.amountPaise,
-        dailyCapBypassed: Boolean(p.dailyCapBypassedAt),
-      })),
-      controls,
-      new Date(),
-    );
+    const planCapWaits = (rest: typeof disbursable) =>
+      plannedDailyCapWaits(
+        prisma,
+        rest.map((p) => ({
+          id: p.id,
+          expertProfileId: p.expertProfileId,
+          amountPaise: p.amountPaise,
+          dailyCapBypassed: Boolean(p.dailyCapBypassedAt),
+        })),
+        controls,
+        new Date(),
+      );
+    let plannedCapWaits = await planCapWaits(disbursable);
     // The balance must cover what this run can disburse: the oldest `limit` rows the caps let go, or all of them.
     const batchTotalPaise = disbursable
       .filter((p) => !plannedCapWaits.has(p.id))
@@ -1214,7 +1217,7 @@ export async function processApprovedPayouts(
     let startedPaise = 0;
     const capWaits: Array<{ payoutId: string; amountPaise: number }> = [];
     const capsBiting = new Set<DailyPayoutCap>();
-    for (const payout of disbursable) {
+    for (const [index, payout] of disbursable.entries()) {
       if (opts.signal?.aborted) break;
       if (
         opts.budgetMs !== undefined &&
@@ -1250,6 +1253,11 @@ export async function processApprovedPayouts(
       if (result.capWait) {
         capWaits.push({ payoutId: payout.id, amountPaise: payout.amountPaise });
         for (const cap of result.capWait.caps) capsBiting.add(cap);
+      }
+      // A payout that did not go gives back the headroom the plan gave it: the rest are planned again from the day's totals.
+      const rest = disbursable.slice(index + 1);
+      if (!result.success && rest.some((p) => plannedCapWaits.has(p.id))) {
+        plannedCapWaits = await planCapWaits(rest);
       }
     }
 

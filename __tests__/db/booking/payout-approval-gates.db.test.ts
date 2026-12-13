@@ -794,6 +794,60 @@ describe("the daily caps", () => {
     expect(results.filter((r) => r.capWait)).toHaveLength(5);
   });
 
+  /** ₹10,000 of platform headroom today, an older ₹9,000 of one expert and a later ₹2,000 of another, alone in the run. */
+  async function nineThenTwo() {
+    atTime(TEN_AM_IST);
+    const already = await sentTodayPaise(prisma, new Date());
+    await setControls({
+      autoApproveLimitPaise: rupees(1_00_000),
+      perPayoutCapPaise: null,
+      platformDailyCapPaise: already + rupees(10_000),
+    });
+    const older = await trustedExpert();
+    const nine = await approved(older, 9_000);
+    const two = await approved(await trustedExpert(), 2_000);
+    await approvedInOrder([nine, two]);
+    await onlyInTheRun([nine, two]);
+    createPayout.mockClear();
+    return { older, nine, two };
+  }
+
+  it("a paused expert's ₹9,000 takes none of the platform headroom: another expert's ₹2,000 goes this run", async () => {
+    const { older, nine, two } = await nineThenTwo();
+    await prisma.$transaction((tx) =>
+      pauseExpertPayouts(tx, older, new Date()),
+    );
+
+    await processApprovedPayouts({});
+
+    expect(await status(nine)).toBe("APPROVED");
+    expect(await status(two)).toBe("PROCESSING");
+    expect(createPayout.mock.calls.map(([body]) => body.referenceId)).toEqual([
+      two,
+    ]);
+  });
+
+  it("a ₹9,000 the claim skips gives its headroom back: a pause landing after the plan still lets the ₹2,000 go", async () => {
+    const { older, nine, two } = await nineThenTwo();
+    // The run's own read of the controls plans the caps; the pause lands before the ₹9,000's claim reads them.
+    mockBeforeControlsRead = {
+      skip: 1,
+      run: async () => {
+        await prisma.$transaction((tx) =>
+          pauseExpertPayouts(tx, older, new Date()),
+        );
+      },
+    };
+
+    await processApprovedPayouts({});
+
+    expect(await status(nine)).toBe("APPROVED");
+    expect(await status(two)).toBe("PROCESSING");
+    expect(createPayout.mock.calls.map(([body]) => body.referenceId)).toEqual([
+      two,
+    ]);
+  });
+
   it("one instant decides the day a payout is checked against and the day it is recorded on", async () => {
     atTime(BEFORE_IST_MIDNIGHT);
     await setControls({
