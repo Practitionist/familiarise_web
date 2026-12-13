@@ -158,7 +158,7 @@ it("the 4th completion stamps tranche 0 only, anchored on that session's end plu
   expect(call.where.holdUntilAt).toBeNull();
   const fourthEnd = row(3, "COMPLETED").endsAt.getTime();
   expect(call.data.holdUntilAt).toEqual(
-    new Date(Math.max(fourthEnd, NOW.getTime()) + HOLD_HOURS * HOUR),
+    new Date(fourthEnd + HOLD_HOURS * HOUR),
   );
 });
 
@@ -171,9 +171,7 @@ it("a new expert's tranche waits the extra new-expert days", async () => {
 
   const fourthEnd = row(3, "COMPLETED").endsAt.getTime();
   expect(stampCall(updateMany).data.holdUntilAt).toEqual(
-    new Date(
-      Math.max(fourthEnd, NOW.getTime()) + HOLD_HOURS * HOUR + 3 * 24 * HOUR,
-    ),
+    new Date(fourthEnd + HOLD_HOURS * HOUR + 3 * 24 * HOUR),
   );
 });
 
