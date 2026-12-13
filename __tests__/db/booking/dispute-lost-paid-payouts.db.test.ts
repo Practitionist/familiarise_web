@@ -30,6 +30,7 @@ import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
 import { refundEarnings } from "../../../lib/payments/payouts/earnings-service";
 import { DISPUTE_FIGURE_MISMATCH_PREFIX } from "../../../lib/payments/dispute-status";
+import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
 import {
   balancePaise,
   clawback,
@@ -935,4 +936,95 @@ it("a refund found at the gateway after the bank took the whole sale books nothi
       where: { correlationId: `refund-unmatched:${gatewayRefundId}` },
     }),
   }).toEqual({ rows: 0, items: 1 });
+});
+
+/** The Refunds "needs a person" rows for one payment, as an administrator's list reads them. */
+const listedFor = async (plan: SeededPlan) =>
+  (await readRefundNeedsHuman())
+    .filter((item) => item.paymentId === plan.paymentId)
+    .map((item) => item.message)
+    .sort();
+
+/** ₹6,000 paid, ₹2,000 refunded, then the bank takes the whole ₹6,000; `pendingPaise` is a refund of ours still pending at the loss. */
+async function seedLateRefundCase(lostPaise: number, pendingPaise?: number) {
+  const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
+  if (lostPaise === 600_000) await refundAtGateway(plan, 200_000);
+  const reserved = pendingPaise
+    ? await prisma.refund.create({
+        data: {
+          paymentId: plan.paymentId,
+          amountPaise: BigInt(pendingPaise),
+          status: "PENDING",
+          refundId: `rfnd_dbtier_${randomUUID()}`,
+          paymentGateway: "RAZORPAY",
+        },
+        select: { id: true, refundId: true },
+      })
+    : null;
+  const { disputeId } = await loseDispute(plan, lostPaise);
+  return { plan, reserved, disputeId };
+}
+
+const disputeItem = (disputeId: string) =>
+  `Dispute ${disputeId}: the bank took ₹6,000.00, but only ₹4,000.00 of the sale was left after its refunds and earlier losses. Ask Razorpay to return the other ₹2,000.00, with proof of the earlier refund or loss.`;
+
+describe("a refund that went out after a loss took the rest of the sale is its own row on the Refunds list", () => {
+  it("a ₹1,000 refund found at the gateway: the dispute's ₹2,000 row and one row with the gateway sentence, however often it is delivered", async () => {
+    const { plan, disputeId } = await seedLateRefundCase(600_000);
+    const { paymentIntent } = await prisma.payment.findUniqueOrThrow({
+      where: { id: plan.paymentId },
+      select: { paymentIntent: true },
+    });
+    const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
+    const deliver = () =>
+      handleRefundCreated(
+        gatewayRefundId,
+        paymentIntent,
+        100_000,
+        "INR",
+        "processed",
+        plan.gatewayPaymentId,
+      );
+
+    await deliver();
+    await deliver();
+
+    expect(await listedFor(plan)).toEqual(
+      [
+        disputeItem(disputeId),
+        `Gateway refund ${gatewayRefundId} on order ${paymentIntent} was not booked: the bank already took this payment back on a lost dispute, so the refund returned money twice. Ask Razorpay to reverse the refund or return the chargeback.`,
+      ].sort(),
+    );
+  });
+
+  it("our ₹1,000 refund confirmed after the loss: one more row naming ₹1,000.00, and a second confirmation adds none", async () => {
+    const { plan, reserved, disputeId } = await seedLateRefundCase(
+      600_000,
+      100_000,
+    );
+
+    await settleReserved(plan, reserved!.id, 100_000, "SUCCEEDED");
+    await settleReserved(plan, reserved!.id, 100_000, "SUCCEEDED");
+
+    expect(await listedFor(plan)).toEqual(
+      [
+        disputeItem(disputeId),
+        `Dispute ${disputeId}: refund ${reserved!.refundId} of ₹1,000.00 went out after the bank had already taken the rest of the sale, so the customer has that ₹1,000.00 twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`,
+      ].sort(),
+    );
+  });
+
+  it("a refund only partly over what was left names only the excess", async () => {
+    // ₹5,500 lost leaves ₹500 of the sale; the ₹1,000 refund then has ₹500 over it.
+    const { plan, reserved, disputeId } = await seedLateRefundCase(
+      550_000,
+      100_000,
+    );
+
+    await settleReserved(plan, reserved!.id, 100_000, "SUCCEEDED");
+
+    expect(await listedFor(plan)).toEqual([
+      `Dispute ${disputeId}: refund ${reserved!.refundId} of ₹500.00 went out after the bank had already taken the rest of the sale, so the customer has that ₹500.00 twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`,
+    ]);
+  });
 });

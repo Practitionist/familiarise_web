@@ -138,7 +138,11 @@ import {
   refundableBalancePaise,
   settledLossPaise,
 } from "@/lib/payments/refundable-balance";
-import { raiseTakenTwice } from "@/lib/payments/dispute-taken-twice";
+import {
+  latestLoss,
+  lateRefundMessage,
+  raiseLateRefund,
+} from "@/lib/payments/dispute-taken-twice";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
   hasUnappliedReceipt,
@@ -1283,6 +1287,7 @@ export async function applyRefundCascade(
       refunds: {
         select: {
           id: true,
+          refundId: true,
           amountPaise: true,
           status: true,
           cascadedAt: true,
@@ -1320,28 +1325,24 @@ export async function applyRefundCascade(
   });
   if (rawInput.amountPaise > remaining) {
     input = { ...rawInput, amountPaise: Math.max(remaining, 0) };
-    // A refund the gateway paid after a loss took the rest: the bank took that part twice.
-    const latestLoss = payment.disputes
-      .filter((d) => settledLossPaise(d) > 0)
-      .reduce<(typeof payment.disputes)[number] | null>(
-        (latest, d) =>
-          !latest ||
-          (d.decidedAt?.getTime() ?? 0) > (latest.decidedAt?.getTime() ?? 0)
-            ? d
-            : latest,
-        null,
-      );
-    if (latestLoss) {
-      const lostPaise = settledLossPaise(latestLoss);
-      await raiseTakenTwice(tx, {
-        disputeRowId: latestLoss.id,
-        disputeId: latestLoss.disputeId,
+    // A refund the gateway paid after a loss took the rest: the customer has the excess twice.
+    const loss = latestLoss(payment.disputes);
+    if (loss) {
+      const gatewayRefundId = payment.refunds.find(
+        (r) => r.id === rawInput.refundId,
+      )?.refundId;
+      const refundId =
+        gatewayRefundId && !gatewayRefundId.startsWith("pending_")
+          ? gatewayRefundId
+          : rawInput.refundId;
+      const takenTwicePaise = rawInput.amountPaise - Math.max(remaining, 0);
+      await raiseLateRefund(tx, {
+        disputeRowId: loss.id,
+        disputeId: loss.disputeId,
         paymentId: payment.id,
-        lostPaise,
-        salePaise: Math.max(
-          0,
-          lostPaise - (rawInput.amountPaise - Math.max(remaining, 0)),
-        ),
+        refundId,
+        takenTwicePaise,
+        message: lateRefundMessage(loss.disputeId, refundId, takenTwicePaise),
       });
     }
     await recordSystemEventSafe({

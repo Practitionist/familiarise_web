@@ -29,7 +29,11 @@ import {
   refundableBalancePaise,
   settledLossPaise,
 } from "@/lib/payments/refundable-balance";
-import { raiseTakenTwice } from "@/lib/payments/dispute-taken-twice";
+import {
+  latestLoss,
+  raiseLateRefund,
+  raiseTakenTwice,
+} from "@/lib/payments/dispute-taken-twice";
 import {
   DisputeStatus,
   EarningStatus,
@@ -1296,12 +1300,36 @@ export async function handleRefundCreated(
         // A refund made at the gateway after a loss took the rest returns money twice: one item per refund, nothing booked.
         const left = await tx.payment.findUniqueOrThrow({
           where: { id: payment.id },
-          select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
+          select: {
+            amountPaise: true,
+            refunds: REFUNDABLE_BALANCE_SELECT.refunds,
+            disputes: {
+              select: {
+                ...REFUNDABLE_BALANCE_SELECT.disputes.select,
+                id: true,
+                disputeId: true,
+                decidedAt: true,
+              },
+            },
+          },
         });
+        const balancePaise = refundableBalancePaise(left.amountPaise, left);
         if (
-          amount > refundableBalancePaise(left.amountPaise, left) &&
+          amount > balancePaise &&
           left.disputes.some((d) => disputeReturnedPaise(d) > 0)
         ) {
+          // Listed on the Refunds list under the latest loss; the unmatched event below keeps its own once-only key.
+          const loss = latestLoss(left.disputes);
+          if (loss) {
+            await raiseLateRefund(tx, {
+              disputeRowId: loss.id,
+              disputeId: loss.disputeId,
+              paymentId: payment.id,
+              refundId,
+              takenTwicePaise: amount - balancePaise,
+              message: `Gateway refund ${refundId} on order ${payment.paymentIntent} was not booked: the bank already took this payment back on a lost dispute, so the refund returned money twice. Ask Razorpay to reverse the refund or return the chargeback.`,
+            });
+          }
           unmatched = await unrecordedUnmatchedRefund(tx, {
             gatewayRefundId: refundId,
             orderId: payment.paymentIntent,
