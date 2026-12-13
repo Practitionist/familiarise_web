@@ -2173,15 +2173,8 @@ export async function settleLostDispute(
       status: true,
       cycleOrdinal: true,
       holdUntilAt: true,
-      // Only a COMPLETED payout has cash to claw back; gross `amountPaise` and
-      // `tdsAmountPaise` scale the recovery to NET.
-      payout: {
-        select: {
-          status: true,
-          amountPaise: true,
-          tdsAmountPaise: true,
-        },
-      },
+      // Only a COMPLETED payout has cash to claw back.
+      payout: { select: { status: true } },
     },
   });
   const lostConsultantEarnings = consultantEarnings.filter((e) =>
@@ -2225,31 +2218,25 @@ export async function settleLostDispute(
 
     // Withholding deposited against a charged-back sale nets out of the next
     // return; the helper's dedup cap stops a double reversal after a refund.
-    if (earning.payoutId && consultantReversalApplied) {
-      await recordTdsReversal(tx, {
-        payoutId: earning.payoutId,
-        expertProfileId: earning.expertProfileId,
-        earningsId: earning.id,
-        ...tdsReversalBasis(earning, reversalNow, {
-          refundAmountPaise: lostPaise,
-          paymentAmountPaise: dispute.payment.amountPaise,
-        }),
-      });
-    }
+    const tdsBack =
+      earning.payoutId && consultantReversalApplied
+        ? await recordTdsReversal(tx, {
+            payoutId: earning.payoutId,
+            expertProfileId: earning.expertProfileId,
+            earningsId: earning.id,
+            ...tdsReversalBasis(earning, reversalNow, {
+              refundAmountPaise: lostPaise,
+              paymentAmountPaise: dispute.payment.amountPaise,
+            }),
+          })
+        : null;
 
-    // A PAID share already left in a COMPLETED payout: book the NET
-    // (amount - tdsAmountPaise) as a receivable; the withheld tax is
-    // reversed separately by recordTdsReversal.
-    const payoutGross = Number(earning.payout?.amountPaise ?? 0);
-    const payoutTds = Number(earning.payout?.tdsAmountPaise ?? 0);
-    const netClawbackPaise =
-      payoutGross > 0
-        ? prorate(
-            reversalNow,
-            Math.max(0, payoutGross - payoutTds),
-            payoutGross,
-          )
-        : reversalNow;
+    // A PAID share already left in a COMPLETED payout: the receivable is the
+    // share reversed less the tax given back on it.
+    const netClawbackPaise = Math.max(
+      0,
+      reversalNow - (tdsBack?.reversedPaise ?? 0),
+    );
 
     if (earning.status === "PAID" && consultantReversalApplied) {
       consultantManualRecoveryPaise += netClawbackPaise;

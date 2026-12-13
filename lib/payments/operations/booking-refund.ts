@@ -1183,24 +1183,24 @@ async function reverseFreeCreditSettlement(
           `(${reversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
       );
     }
-    if (earnings.payoutId && reversal.reversedPaise > 0) {
-      // Full reversal of this share → full TDS reversal for it; the helper's
-      // own dedup + original-cap keeps a re-run bounded. Numerator is the
-      // APPLIED paise; skipped at 0 so a refused CAS nets no withholding out.
-      await recordTdsReversal(tx, {
-        payoutId: earnings.payoutId,
-        expertProfileId: earnings.expertProfileId,
-        earningsId: earnings.id,
-        refundAmountPaise: reversal.reversedPaise,
-        paymentAmountPaise: earnings.expertSharePaise,
-        refundId: input.refundId,
-      });
-    }
+    // Numerator is the APPLIED paise; skipped at 0 so a refused CAS nets no withholding out.
+    const tdsBack =
+      earnings.payoutId && reversal.reversedPaise > 0
+        ? await recordTdsReversal(tx, {
+            payoutId: earnings.payoutId,
+            expertProfileId: earnings.expertProfileId,
+            earningsId: earnings.id,
+            refundAmountPaise: reversal.reversedPaise,
+            paymentAmountPaise: earnings.expertSharePaise,
+            refundId: input.refundId,
+          })
+        : null;
 
     accumulatePaidConsultantClawback(
       consultantClawbacks,
       earnings,
       reversal.reversedPaise,
+      tdsBack?.reversedPaise ?? 0,
     );
   }
 

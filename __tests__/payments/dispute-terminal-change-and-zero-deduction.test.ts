@@ -1589,9 +1589,15 @@ describe("the amount a lost dispute settles on, through each caller", () => {
         tdsAmountPaise: 1_000,
       },
     });
+    // The tax reversal gives back the 1000 withheld on the share.
+    (
+      jest.requireMock("@/lib/payments/tax/tds-service") as {
+        recordTdsReversal: jest.Mock;
+      }
+    ).recordTdsReversal.mockResolvedValueOnce({ reversedPaise: 1_000 });
     await verdict("webhook", "lost", 11_300);
 
-    // 9040 × (9040 − 1000) / 9040 is exactly 8040; 9040 × (1 − 1000/9040) floors to 8039.
+    // The share less the tax given back: 9040 − 1000.
     expect(settledOn()).toMatchObject({
       share: ["REFUNDED", 9_040],
       clawbacks: [8_040],

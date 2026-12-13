@@ -1660,18 +1660,19 @@ export async function applyRefundCascade(
     //
     // Skipped when the CAS applied 0. The basis is booking-level, except for a
     // plan tranche, which gives back the tax on what it absorbed.
-    if (earnings.payoutId && reversal.reversedPaise > 0) {
-      await recordTdsReversal(tx, {
-        payoutId: earnings.payoutId,
-        expertProfileId: earnings.expertProfileId,
-        earningsId: earnings.id,
-        ...tdsReversalBasis(earnings, reversal.reversedPaise, {
-          refundAmountPaise: input.amountPaise,
-          paymentAmountPaise: payment.amountPaise,
-        }),
-        refundId: input.refundId,
-      });
-    }
+    const tdsBack =
+      earnings.payoutId && reversal.reversedPaise > 0
+        ? await recordTdsReversal(tx, {
+            payoutId: earnings.payoutId,
+            expertProfileId: earnings.expertProfileId,
+            earningsId: earnings.id,
+            ...tdsReversalBasis(earnings, reversal.reversedPaise, {
+              refundAmountPaise: input.amountPaise,
+              paymentAmountPaise: payment.amountPaise,
+            }),
+            refundId: input.refundId,
+          })
+        : null;
 
     // Decided from the earning and its payout alone: whoever funded the
     // payment, a share already paid out is owed back by the consultant.
@@ -1679,6 +1680,7 @@ export async function applyRefundCascade(
       consultantClawbacks,
       earnings,
       reversal.reversedPaise,
+      tdsBack?.reversedPaise ?? 0,
     );
   }
 

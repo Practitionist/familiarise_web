@@ -66,11 +66,20 @@ const sum = (
   key: "grossPaise" | "feePaise" | "sharePaise",
 ) => tranches.reduce((total, t) => total + t[key], 0);
 
-/** A captured plan of `pricePaise` with its booking journal, its tranches, and each payout paying the tranches it indexes; `tdsRateBps` withholds that rate of the gross it pays. */
+/** An earning of another booking paid out alongside the plan's weeks, at its own fee. */
+type OtherEarning = { grossPaise: number; sharePaise: number };
+
+/**
+ * A captured plan of `pricePaise` with its booking journal, its tranches, and
+ * each payout paying the tranches it indexes; `tdsRateBps` withholds that rate
+ * of the gross it pays, and `withFirstPayout` is a consultation's earning the
+ * first payout also paid.
+ */
 async function seedPlan(
   pricePaise: number,
   tranches: Tranche[],
   tdsRateBps?: number,
+  withFirstPayout?: OtherEarning,
 ) {
   const host = await seedHost();
   const buyer = await seedConsultee();
@@ -121,14 +130,17 @@ async function seedPlan(
   const payoutIds: string[] = [];
   for (const t of tranches) {
     if (t.payout === null || payoutIds[t.payout]) continue;
-    const paidPaise = sum(
-      tranches.filter((other) => other.payout === t.payout),
-      "sharePaise",
-    );
-    const paidGross = sum(
-      tranches.filter((other) => other.payout === t.payout),
-      "grossPaise",
-    );
+    const other = t.payout === 0 ? withFirstPayout : undefined;
+    const paidPaise =
+      sum(
+        tranches.filter((o) => o.payout === t.payout),
+        "sharePaise",
+      ) + (other?.sharePaise ?? 0);
+    const paidGross =
+      sum(
+        tranches.filter((o) => o.payout === t.payout),
+        "grossPaise",
+      ) + (other?.grossPaise ?? 0);
     payoutIds[t.payout] = await seedCompletedPayout(
       consultantProfileId,
       paidPaise,
@@ -151,6 +163,41 @@ async function seedPlan(
         status: paid ? "PAID" : "PENDING",
         paidAt: paid ? new Date() : null,
         holdUntilAt: null,
+      },
+    });
+  }
+  if (withFirstPayout) {
+    const consultationAt = futureAt(2, 9);
+    const consultation = await seedOneToOne(
+      "consultation",
+      host,
+      buyer,
+      {
+        startsAt: consultationAt,
+        endsAt: new Date(consultationAt.getTime() + HOUR_MS),
+      },
+      {
+        status: "APPROVED",
+        isTentative: false,
+        payment: {
+          status: "SUCCEEDED",
+          expiresAt: null,
+          amount: withFirstPayout.grossPaise,
+        },
+      },
+    );
+    await prisma.expertEarnings.create({
+      data: {
+        expertProfileId: consultantProfileId,
+        paymentId: consultation.payment!.id,
+        payoutId: payoutIds[0],
+        grossAmountPaise: BigInt(withFirstPayout.grossPaise),
+        platformFeePaise: BigInt(
+          withFirstPayout.grossPaise - withFirstPayout.sharePaise,
+        ),
+        expertSharePaise: BigInt(withFirstPayout.sharePaise),
+        status: "PAID",
+        paidAt: new Date(),
       },
     });
   }
@@ -455,3 +502,22 @@ it("the dev mock's forced ₹4,500 refund gives back the newest paid week's own 
 
   expect(await tdsReversedPaise(plan.payoutIds[0])).toBe(7_500);
 });
+
+it.each<[string, MoneyBack]>([
+  ["lost", lost(450_000)],
+  ["refunded", refunded(450_000)],
+])(
+  "₹4,500 %s when the plan's paid weeks shared a payout with a fee-free ₹1,000 consultation: the tax given back plus the debt is the ₹1,200 week reversed",
+  async (_case, part) => {
+    // One ₹3,400 payout (₹4,000 gross, ₹200 withheld at 5%): two ₹1,200 weeks at ₹1,500 gross and the consultation at ₹1,000 gross.
+    const plan = await seedPlan(600_000, HALF_PAID_WEEKS, 500, {
+      grossPaise: 100_000,
+      sharePaise: 100_000,
+    });
+    await takeBack(plan, part);
+
+    const owed = (await tranchesAndDebt(plan)).owedByExpertPaise;
+    const taxBack = await tdsReversedPaise(plan.payoutIds[0]);
+    expect({ owed, taxBack }).toEqual({ owed: 112_500, taxBack: 7_500 });
+  },
+);

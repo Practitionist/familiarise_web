@@ -52,8 +52,8 @@ const applyReversal = jest
   .fn<Promise<unknown>, [unknown, unknown]>()
   .mockResolvedValue({ kind: "CONSULTANT_CLAWBACK", clawbackPosted: true });
 const recordTdsReversal = jest
-  .fn<Promise<void>, [unknown]>()
-  .mockResolvedValue();
+  .fn<Promise<{ reversedPaise: number } | null>, [unknown]>()
+  .mockResolvedValue(null);
 
 jest.mock("../../lib/enterprise/system-events", () => {
   const recordSystemEvent = jest.fn<Promise<void>, []>().mockResolvedValue();
@@ -485,15 +485,15 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
       },
     });
     seedOpenDispute(5_000); // 50 % of the payment
+    // The tax reversal gives back the 300 withheld on the reversed share.
+    recordTdsReversal.mockResolvedValueOnce({ reversedPaise: 300 });
 
     await loseWithFigure();
 
     // Earnings are reversed GROSS: the whole 3_000 share is no longer earned.
     expect(store.expertEarnings[0].refundedSharePaise).toBe(3_000);
 
-    // The receivable is NET: 3_000 × (1 − 1_000/10_000) = 2_700. Clawing back
-    // the gross would demand 300 paise the platform never sent — and that
-    // 300 is the tax, which `recordTdsReversal` owns, not us.
+    // The receivable is the share less the tax given back: 3_000 − 300 = 2_700.
     const calls = consultantClawbackCalls();
     expect(calls).toHaveLength(1);
     expect(calls[0].amountPaise).toBe(2_700);
