@@ -757,7 +757,7 @@ The database, for a direct reader such as a pinned mobile copy of the schema:
 
 The migration is `20261212020000_rename_membership_to_org_membership_contract`. The mobile backend regenerates its schema copy and applies the same renames in the same window; its raw SQL that names `"Membership"` or `"membershipId"` follows.
 
-### 6.21 Risk-gated payout approval and the payout controls (`feat/payout-approval-gates`)
+### 6.22 Risk-gated payout approval and the payout controls (`feat/payout-approval-gates`)
 
 The record is `docs/decisions/2026-12-12-payout-approval-gates-and-controls.md`. Nothing is renamed; codes, keys and routes are added, and one behaviour changes: with the automatic-approval limit at its starting ₹0, every new expert payout, batch or "Get paid now", is created `PENDING`, so `awaitingApproval` is `true` for every instant request until an administrator raises the limit.
 
