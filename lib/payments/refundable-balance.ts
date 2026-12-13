@@ -91,12 +91,13 @@ export function disputeReturnedPaise(dispute: DisputeAmount): number {
 export function settledLossPaise(dispute: {
   status: string;
   amountPaise: number;
-  deductedAmountPaise: number | null;
-  decidedAt: Date | null;
+  /** Absent on a row that never selected it: read as not recorded, as `disputeReturnedPaise` does. */
+  deductedAmountPaise?: number | null;
+  decidedAt?: Date | null;
 }): number {
   if (!RETURNED_DISPUTE_STATUSES.has(dispute.status)) return 0;
-  if (dispute.deductedAmountPaise !== null) return dispute.deductedAmountPaise;
-  return dispute.decidedAt === null ? dispute.amountPaise : 0;
+  if (dispute.deductedAmountPaise != null) return dispute.deductedAmountPaise;
+  return dispute.decidedAt == null ? dispute.amountPaise : 0;
 }
 
 export function refundableBalancePaise(
