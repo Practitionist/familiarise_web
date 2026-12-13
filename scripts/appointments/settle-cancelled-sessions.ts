@@ -54,7 +54,7 @@ import {
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { seatLedger } from "@/lib/booking/class-series";
-import { recordPartialCreditTx } from "@/lib/payments/operations/event-refunds";
+import { recordPartialCreditTx } from "@/lib/payments/operations/partial-credit";
 import {
   seatJoinedAt,
   seatSessionClaim,

@@ -8,10 +8,10 @@ import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import {
   creditSeatState,
   previewReleasedSeatShare,
-  recordPartialCreditTx,
   releasedSeatShareTx,
   type ReleasedSeatShare,
 } from "@/lib/payments/operations/event-refunds";
+import { recordPartialCreditTx } from "@/lib/payments/operations/partial-credit";
 import type { SeatLeaveClick, SeatSupportReason } from "@/schemas/seat-leave";
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { seatLedger } from "./class-series";

@@ -1,6 +1,7 @@
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import { recordPartialCreditTx } from "./partial-credit";
 import {
   recordSystemEvent,
   recordSystemEventsTx,
@@ -904,31 +905,6 @@ export async function releasedSeatSharesTx(
   // One unit, one obligation: an unpaid held top-up for a seat's own undelivered sessions is inside its share.
   await settleTopUpsIntoSeatSharesTx(tx, money, returnsUndeliveredSessionsOf);
   return shares;
-}
-
-/** The one operator item for a credit seat a person returns in part, written in the caller's commit. */
-export async function recordPartialCreditTx(
-  tx: Tx,
-  context: {
-    paymentId: string;
-    appointmentId: string;
-    delivered: number;
-    cause: string;
-    /** An operator already returned part of the credit. */
-    partlyReturned?: true;
-    /** The missed session the settle sweep queued it for. */
-    occurrenceId?: string;
-  },
-): Promise<void> {
-  await recordSystemEvent({
-    db: tx,
-    strict: true,
-    category: "BOOKING",
-    severity: "WARN",
-    message: `Credit seat ${context.paymentId} needs a partial credit return`,
-    context,
-    correlationId: `partial-credit:${context.paymentId}`,
-  });
 }
 
 /** Locks the payments' rows in one statement; the statement's ORDER BY takes the locks in id order. */
