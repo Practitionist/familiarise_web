@@ -90,15 +90,9 @@ export function accountFaceOf(
 }
 
 /** The detail line shown under the account card after a reverify check. */
-function describeReverifyResult(r: {
-  accountStatus: string;
-  registeredName?: string | null;
-}): string | null {
+function describeReverifyResult(r: { accountStatus: string }): string | null {
   if (r.accountStatus === "invalid") {
     return "The bank reported this account as invalid.";
-  }
-  if (r.registeredName) {
-    return `Bank has this account under "${r.registeredName}".`;
   }
   return null;
 }
@@ -230,13 +224,16 @@ function AccountCard({
           >
             {nameCheckLine({
               nameCheck: heldFace,
-              bankRegisteredName: defaultAccount.bankRegisteredName,
+              nameReview: defaultAccount.nameReview,
             })}
           </p>
-          {defaultAccount.bankRegisteredName && (
-            <p className="text-xs text-muted-foreground">
-              {`Your bank has this account under "${defaultAccount.bankRegisteredName}".`}
-            </p>
+          {defaultAccount.nameReview === "PROOF_OF_CONTROL" && (
+            <div className="pt-1">
+              <ReversePennyDrop
+                consultantId={consultantId}
+                disabled={!setup.razorpayConfigured}
+              />
+            </div>
           )}
           {heldFace === "REFUSED" && (
             <div className="pt-1">

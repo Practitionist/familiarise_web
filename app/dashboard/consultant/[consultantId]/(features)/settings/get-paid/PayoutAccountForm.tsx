@@ -61,10 +61,7 @@ type Mode = "BANK_ACCOUNT" | "UPI";
  */
 function describeAccountSaveOutcome(
   madeDefault: boolean,
-  account: Pick<
-    PayoutAccountView,
-    "isVerified" | "nameCheck" | "bankRegisteredName"
-  >,
+  account: Pick<PayoutAccountView, "isVerified" | "nameCheck" | "nameReview">,
 ): string {
   if (!madeDefault) {
     return "Saved, but we could not make it your payout account yet — use Change to pick it.";

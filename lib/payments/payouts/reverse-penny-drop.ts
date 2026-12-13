@@ -18,13 +18,12 @@ import prisma from "@/lib/prisma";
 import { acquireLock, releaseLock } from "@/lib/redis";
 import { isRefusal, Refusal } from "@/lib/errors/refusal";
 import { PaymentError } from "@/lib/payments/core/types";
+import { PaymentGateway, PayoutAccountType, Prisma } from "@prisma/client";
 import {
-  PaymentGateway,
-  PayoutAccountType,
-  Prisma,
-  type PayoutAccountNameCheck,
-} from "@prisma/client";
-import { PAYOUT_ACCOUNT_SAFE_SELECT } from "@/lib/data/consultant-payout-setup";
+  expertAccountView,
+  PAYOUT_ACCOUNT_READ,
+  type ExpertPayoutAccount,
+} from "@/lib/data/consultant-payout-setup";
 import {
   EXPERT_ERASED,
   recordAccountValidation,
@@ -47,20 +46,7 @@ export interface ReversePennyDropStart {
 export type ReversePennyDropOutcome =
   | { status: "pending" }
   | { status: "failed"; reason: string }
-  | {
-      status: "verified";
-      account: {
-        id: string;
-        accountHolderName: string | null;
-        bankName: string | null;
-        accountNumberLast4: string | null;
-        ifscCode: string | null;
-        isVerified: boolean;
-        nameCheck: PayoutAccountNameCheck | null;
-        bankRegisteredName: string | null;
-        isDefault: boolean;
-      };
-    };
+  | { status: "verified"; account: ExpertPayoutAccount };
 
 function requireRazorpayX() {
   if (!isRazorpayPayoutsConfigured()) {
@@ -235,9 +221,9 @@ async function persistVerifiedAccount(
   });
   const account = await prisma.payoutAccount.findUniqueOrThrow({
     where: { id },
-    select: PAYOUT_ACCOUNT_SAFE_SELECT,
+    select: PAYOUT_ACCOUNT_READ,
   });
-  return { status: "verified", account };
+  return { status: "verified", account: expertAccountView(account) };
 }
 
 async function accountForValidation(
@@ -249,9 +235,11 @@ async function accountForValidation(
       fundAccountValidationId: validationId,
       expertProfileId: consultantProfileId,
     },
-    select: PAYOUT_ACCOUNT_SAFE_SELECT,
+    select: PAYOUT_ACCOUNT_READ,
   });
-  return account ? { status: "verified", account } : null;
+  return account
+    ? { status: "verified", account: expertAccountView(account) }
+    : null;
 }
 
 interface ValidationWebhookEntity {

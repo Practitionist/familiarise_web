@@ -12,6 +12,7 @@ import prisma from "@/lib/prisma";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import { isRazorpayPayoutsConfigured } from "@/lib/payments/payouts/razorpay-payouts";
 import {
+  nameReviewNote,
   payoutEligibilityReason,
   payoutRequirements,
   type PayoutEligibilityReason,
@@ -20,14 +21,14 @@ import {
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 import { outstandingClawbackPaise } from "@/lib/payments/payouts/clawback-recovery";
 import { sumPaise } from "@/lib/payments/utils/money";
-import { EarningStatus } from "@prisma/client";
+import { EarningStatus, type Prisma } from "@prisma/client";
 
 /**
- * What the consultant may see of their own payout account: the masked tail,
- * the IFSC, the UPI id and the flags. Never the RazorpayX contact or fund
- * account ids — the gateway reference is ours, not theirs.
+ * What is read of the consultant's own payout account to build their view. The bank's registered
+ * name, the score and the ₹1 proof are read only so `expertAccountView` can word the account's
+ * state; they never reach the expert. Never the RazorpayX contact or fund account ids either.
  */
-export const PAYOUT_ACCOUNT_SAFE_SELECT = {
+export const PAYOUT_ACCOUNT_READ = {
   id: true,
   provider: true,
   accountType: true,
@@ -38,10 +39,35 @@ export const PAYOUT_ACCOUNT_SAFE_SELECT = {
   upiId: true,
   isVerified: true,
   nameCheck: true,
-  bankRegisteredName: true,
   isDefault: true,
   createdAt: true,
+  bankRegisteredName: true,
+  nameMatchScore: true,
+  fundAccountValidationId: true,
 } as const;
+
+/**
+ * The account as its expert sees it: the masked tail, the IFSC, the UPI id, the flags and why a held
+ * account waits. A ₹1-proven account's holder name came from the bank, so only a typed one is shown.
+ */
+export function expertAccountView(
+  row: Prisma.PayoutAccountGetPayload<{ select: typeof PAYOUT_ACCOUNT_READ }>,
+) {
+  const {
+    bankRegisteredName: _bankName,
+    nameMatchScore: _score,
+    fundAccountValidationId,
+    accountHolderName,
+    ...shown
+  } = row;
+  return {
+    ...shown,
+    accountHolderName: fundAccountValidationId ? null : accountHolderName,
+    nameReview: nameReviewNote(row),
+  };
+}
+
+export type ExpertPayoutAccount = ReturnType<typeof expertAccountView>;
 
 /** Mirrors the shape `GET /api/consultant/tax-info` answers with. */
 const TAX_INFO_SELECT = {
@@ -108,7 +134,7 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
       udyamNumber: true,
       writtenAgreementWithFamiliarise: true,
       payoutAccounts: {
-        select: PAYOUT_ACCOUNT_SAFE_SELECT,
+        select: PAYOUT_ACCOUNT_READ,
         orderBy: { createdAt: "desc" },
       },
     },
@@ -143,7 +169,7 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
     });
 
   return {
-    accounts: profile?.payoutAccounts ?? [],
+    accounts: (profile?.payoutAccounts ?? []).map(expertAccountView),
     taxInfo: {
       hasTaxInfo: taxInfo !== null,
       panMasked: taxInfo?.panLast4 ? `XXXXXX${taxInfo.panLast4}` : null,

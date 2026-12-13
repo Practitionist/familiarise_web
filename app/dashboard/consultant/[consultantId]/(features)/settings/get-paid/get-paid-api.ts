@@ -52,7 +52,6 @@ export async function createPayoutAccount(
 export interface ReverifyResult {
   accountStatus: "valid" | "invalid" | "unknown";
   verification: "created" | "completed" | "failed";
-  registeredName: string | null;
   account: PayoutAccountView;
 }
 

@@ -93,7 +93,7 @@ function refusedSetup(id: string, last4: string): PayoutSetup {
     upiId: null,
     isVerified: false,
     nameCheck: "REFUSED",
-    bankRegisteredName: "SUNITA DEVI",
+    nameReview: null,
     isDefault: true,
     createdAt: new Date("2026-12-01T00:00:00Z"),
   };

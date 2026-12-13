@@ -25,7 +25,10 @@ import {
   lockExpertPayoutDefault,
   recordAccountValidation,
 } from "@/lib/payments/payouts/payout-account-change";
-import { PAYOUT_ACCOUNT_SAFE_SELECT } from "@/lib/data/consultant-payout-setup";
+import {
+  expertAccountView,
+  PAYOUT_ACCOUNT_READ,
+} from "@/lib/data/consultant-payout-setup";
 interface RouteParams {
   params: Promise<{ id: string }>;
 }
@@ -111,7 +114,6 @@ async function handleReverify(account: PayoutAccountRecord) {
       success: true,
       accountStatus: validation.accountStatus,
       verification: validation.status,
-      registeredName: validation.registeredName,
       account: await safeAccount(account.id),
     });
   } catch (err) {
@@ -137,11 +139,12 @@ function accountChanged() {
 }
 
 /** What the expert may see of their own account. */
-function safeAccount(id: string) {
-  return prisma.payoutAccount.findUnique({
+async function safeAccount(id: string) {
+  const row = await prisma.payoutAccount.findUnique({
     where: { id },
-    select: PAYOUT_ACCOUNT_SAFE_SELECT,
+    select: PAYOUT_ACCOUNT_READ,
   });
+  return row ? expertAccountView(row) : null;
 }
 
 /** The caller's expert profile and the payout account of it named by `id`: 404 for either one that is not theirs. */

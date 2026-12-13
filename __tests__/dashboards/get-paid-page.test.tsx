@@ -61,6 +61,7 @@ import { settleReversePennyDrop } from "@/lib/payments/payouts/reverse-penny-dro
 import {
   NAME_CHECK_LINE,
   NO_BANK_NAME_LINE,
+  PROOF_OF_CONTROL_LINE,
   PAYOUT_ACCOUNT_WAIT_COPY,
   payoutRequirements,
 } from "@/lib/payments/payouts/payout-requirements";
@@ -94,7 +95,7 @@ function account(
     upiId: null,
     isVerified: true,
     nameCheck: "MATCHED",
-    bankRegisteredName: "ASHA RAO",
+    nameReview: null,
     isDefault: true,
     createdAt: new Date("2026-09-20T00:00:00Z"),
     ...overrides,
@@ -175,7 +176,7 @@ describe("Y2-2 Get-paid page faces", () => {
     const proven = {
       accountNumberLast4: "4321",
       nameCheck: "MATCHED",
-      bankRegisteredName: "ASHA RAO",
+      nameReview: null,
     };
     expect(verifiedAccountMessage({ ...proven, isDefault: true })).toBe(
       "Payouts will go to •••• 4321.",
@@ -236,7 +237,7 @@ describe("Y2-2 Get-paid page faces", () => {
     ["NEEDS_REVIEW", "Name under review", "NAME_UNDER_REVIEW"],
     ["REFUSED", "Name does not match", "NAME_MISMATCH"],
   ] as const)(
-    "an account held at %s shows its badge, its line, the bank's name and no Check again",
+    "an account held at %s shows its badge and its line, never the bank's name, and no Check again",
     (nameCheck, badge, eligibilityReason) => {
       const html = render(
         setup({
@@ -248,7 +249,7 @@ describe("Y2-2 Get-paid page faces", () => {
       expect(html).toContain(
         NAME_CHECK_LINE[nameCheck].replaceAll("'", "&#x27;"),
       );
-      expect(html).toContain("ASHA RAO");
+      expect(html).not.toContain("Your bank has this account under");
       expect(html).not.toContain("Check again");
     },
   );
@@ -260,13 +261,31 @@ describe("Y2-2 Get-paid page faces", () => {
           account({
             isVerified: false,
             nameCheck: "NEEDS_REVIEW",
-            bankRegisteredName: null,
+            nameReview: "NO_BANK_NAME",
           }),
         ],
         eligibilityReason: "NAME_UNDER_REVIEW",
       }),
     );
     expect(html).toContain(NO_BANK_NAME_LINE.replaceAll("'", "&#x27;"));
+    expect(html).not.toContain("close to the name on your PAN");
+  });
+
+  it("a typed account whose name matches says so and offers the ₹1 from it", () => {
+    const html = render(
+      setup({
+        accounts: [
+          account({
+            isVerified: false,
+            nameCheck: "NEEDS_REVIEW",
+            nameReview: "PROOF_OF_CONTROL",
+          }),
+        ],
+        eligibilityReason: "NAME_UNDER_REVIEW",
+      }),
+    );
+    expect(html).toContain(PROOF_OF_CONTROL_LINE.replaceAll("'", "&#x27;"));
+    expect(html).toContain("Show the ₹1 request");
     expect(html).not.toContain("close to the name on your PAN");
   });
 

@@ -20,7 +20,10 @@ import {
 } from "@/lib/payments/payouts/payout-account-change";
 import { refusalJson } from "@/lib/errors/refusal-json";
 import type { ValidationAnswer } from "@/lib/payments/payouts/payout-account-name-check";
-import { PAYOUT_ACCOUNT_SAFE_SELECT } from "@/lib/data/consultant-payout-setup";
+import {
+  expertAccountView,
+  PAYOUT_ACCOUNT_READ,
+} from "@/lib/data/consultant-payout-setup";
 import { readJsonBody } from "@/lib/api/parse";
 
 // Validation schemas
@@ -49,7 +52,7 @@ export async function GET() {
       where: { userId: session.user.id },
       select: {
         payoutAccounts: {
-          select: PAYOUT_ACCOUNT_SAFE_SELECT,
+          select: PAYOUT_ACCOUNT_READ,
           orderBy: { createdAt: "desc" },
         },
       },
@@ -63,7 +66,7 @@ export async function GET() {
     }
 
     return NextResponse.json({
-      accounts: expertProfile.payoutAccounts,
+      accounts: expertProfile.payoutAccounts.map(expertAccountView),
     });
   } catch (error) {
     console.error("Error fetching payout accounts:", error);
@@ -239,12 +242,12 @@ export async function POST(req: NextRequest) {
     }
     const payoutAccount = await prisma.payoutAccount.findUniqueOrThrow({
       where: { id: accountId },
-      select: PAYOUT_ACCOUNT_SAFE_SELECT,
+      select: PAYOUT_ACCOUNT_READ,
     });
 
     return NextResponse.json({
       success: true,
-      account: payoutAccount,
+      account: expertAccountView(payoutAccount),
     });
   } catch (error) {
     const refused = refusalJson(error);

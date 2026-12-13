@@ -98,7 +98,11 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   }),
 }));
 
-import { POST as addAccount } from "../../app/api/consultant/payout-accounts/route";
+import {
+  GET as listAccounts,
+  POST as addAccount,
+} from "../../app/api/consultant/payout-accounts/route";
+import { readConsultantPayoutSetup } from "../../lib/data/consultant-payout-setup";
 import { PATCH as changeAccount } from "../../app/api/consultant/payout-accounts/[id]/route";
 import { POST as verifyPan } from "../../app/api/admin/users/[userId]/tax-info/verify-pan/route";
 import { PUT as saveTaxInfo } from "../../app/api/consultant/tax-info/route";
@@ -846,4 +850,60 @@ it("another expert cannot open a case for, or link, an account that is not their
       select: { nameEvidenceCaseId: true },
     }),
   ).toEqual({ nameEvidenceCaseId: null });
+});
+
+it("no response or read the expert gets carries the name the bank holds a stranger's account under", async () => {
+  await confirmPan();
+  const id = await addBankAccount("SUNITA DEVI");
+  actAs("expert");
+  const added = await addAccount(
+    post({
+      accountType: "BANK_ACCOUNT",
+      accountHolderName: PAN_NAME,
+      accountNumber: `${Date.now()}`.slice(-12),
+      ifscCode: "HDFC0000001",
+    }),
+  );
+  const reverified = await reverify(id);
+  actAs("expert");
+  const listed = await listAccounts();
+  const setup = await readConsultantPayoutSetup(expert.expertProfileId);
+  const validationId = `fav_${randomUUID().slice(0, 12)}`;
+  mockValidations.set(validationId, {
+    id: validationId,
+    status: "completed",
+    referenceId: expert.expertProfileId,
+    accountStatus: "valid",
+    registeredName: "SUNITA DEVI",
+    bankAccount: {
+      accountNumber: "555566667777",
+      ifsc: "HDFC0000001",
+      bankName: "HDFC Bank",
+    },
+  });
+  const proven = await settleReversePennyDrop(
+    expert.expertProfileId,
+    validationId,
+  );
+
+  const bodies = [
+    await added.text(),
+    await reverified.text(),
+    await listed.text(),
+    JSON.stringify(setup),
+    JSON.stringify(proven),
+  ];
+  for (const body of bodies) {
+    expect(body).not.toMatch(/SUNITA/i);
+    expect(body).not.toMatch(
+      /nameMatchScore|bankRegisteredName|registeredName/,
+    );
+  }
+  // The administrator's review path keeps the bank's name.
+  expect(
+    await prisma.payoutAccount.findUniqueOrThrow({
+      where: { id },
+      select: { bankRegisteredName: true },
+    }),
+  ).toEqual({ bankRegisteredName: "SUNITA DEVI" });
 });

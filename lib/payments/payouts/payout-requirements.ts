@@ -13,6 +13,8 @@
  * the labels without dragging the database client into the bundle.
  */
 
+import { NAME_MATCH_AUTO_VERIFY_MIN } from "./holder-name-match";
+
 export type RequirementCode =
   | "PAN"
   | "PAN_NAME"
@@ -121,19 +123,41 @@ export const NAME_CHECK_LINE: Record<HeldNameCheck, string> = {
 export const NO_BANK_NAME_LINE =
   "Your bank didn't share the name on this account, so our team will check it before payouts start.";
 
+/** Under a typed account whose name matches the PAN: only the ₹1 from it proves the expert holds it. */
+export const PROOF_OF_CONTROL_LINE =
+  "The name on this account matches your PAN. Send ₹1 from this account with your UPI app to start payouts now, or our team will check it.";
+
+/** Why an account held for review waits, as the expert may read it: never the bank's name or the score. */
+export type NameReviewNote = "NO_BANK_NAME" | "PROOF_OF_CONTROL";
+
+/** The note for an account in review, from what only the server reads. */
+export function nameReviewNote(row: {
+  nameCheck: string | null;
+  bankRegisteredName: string | null;
+  nameMatchScore: number | null;
+  fundAccountValidationId: string | null;
+}): NameReviewNote | null {
+  if (row.nameCheck !== "NEEDS_REVIEW") return null;
+  if (!/[\p{L}\p{N}]/u.test(row.bankRegisteredName ?? ""))
+    return "NO_BANK_NAME";
+  const matched = (row.nameMatchScore ?? 0) >= NAME_MATCH_AUTO_VERIFY_MIN;
+  return matched && row.fundAccountValidationId === null
+    ? "PROOF_OF_CONTROL"
+    : null;
+}
+
 /** The line under an account its name check holds back, or null when none does. */
 export function nameCheckLine(account: {
   nameCheck: string | null;
-  bankRegisteredName: string | null;
+  nameReview: NameReviewNote | null;
 }): string | null {
   const held = heldNameCheck(account.nameCheck);
   if (!held) return null;
-  const bankGaveNoName = !/[\p{L}\p{N}]/u.test(
-    account.bankRegisteredName ?? "",
-  );
-  return held === "NEEDS_REVIEW" && bankGaveNoName
-    ? NO_BANK_NAME_LINE
-    : NAME_CHECK_LINE[held];
+  if (held === "NEEDS_REVIEW" && account.nameReview === "NO_BANK_NAME")
+    return NO_BANK_NAME_LINE;
+  if (held === "NEEDS_REVIEW" && account.nameReview === "PROOF_OF_CONTROL")
+    return PROOF_OF_CONTROL_LINE;
+  return NAME_CHECK_LINE[held];
 }
 
 function isHeldNameCheck(nameCheck: string): nameCheck is HeldNameCheck {
