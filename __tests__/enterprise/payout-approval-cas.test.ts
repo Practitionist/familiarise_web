@@ -69,10 +69,20 @@ const payoutRead = (createdBy: string | null, paused = false) => ({
   expertProfile: { payoutsPausedAt: paused ? new Date() : null },
 });
 
+/** The expert row approval reads again under its lock, in the claim's transaction. */
+const lockedExpert = { payoutsPausedAt: null as Date | null };
+
 beforeEach(() => {
   jest.clearAllMocks();
   delete process.env.PAYOUT_MAKER_CHECKER_REQUIRED;
   cp.systemEvent.create.mockResolvedValue({ id: "se_1" });
+  lockedExpert.payoutsPausedAt = null;
+  cp.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) =>
+    fn({
+      $queryRaw: async () => [{ ...lockedExpert }],
+      expertPayout: cp.expertPayout,
+    }),
+  );
 });
 
 describe("approvePayout CAS", () => {
