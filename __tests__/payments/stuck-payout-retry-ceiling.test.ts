@@ -2053,7 +2053,7 @@ describe("the staging step at the send", () => {
     );
   });
 
-  it("a serialization conflict that outlasts the retries leaves the payout claimed and unsent, never failed", async () => {
+  it("a serialization conflict that outlasts the retries returns the payout to APPROVED unsent, never failed", async () => {
     approvedUnsent();
     const { Prisma } = jest.requireActual("@prisma/client");
     const conflict = () =>
@@ -2074,11 +2074,12 @@ describe("the staging step at the send", () => {
     );
 
     expect(createPayout).not.toHaveBeenCalled();
-    expect(mockTrail).toEqual(["APPROVED", "PROCESSING"]);
+    expect(mockTrail).toEqual(["APPROVED", "PROCESSING", "APPROVED"]);
     expect(mockPayout).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       netAmountPaise: null,
       providerPayoutId: null,
+      dailyCapAdmittedAt: null,
     });
     expect(linked()).toEqual(STILL_LINKED);
     expect(novu.notifyPayoutFailed).not.toHaveBeenCalled();

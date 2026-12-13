@@ -2264,6 +2264,8 @@ async function processSinglePayout(
     }
     if (staged.kind === "held") {
       console.warn(`[Payouts] Payout ${payout.id} held — ${staged.reason}`);
+      // Nothing was staged or sent: the payout waits APPROVED and keeps no place under the day's caps.
+      await releaseUnsentClaim(payout.id, null);
       failures.add(
         "payout.held-at-send",
         new Error(
@@ -2340,7 +2342,10 @@ async function processSinglePayout(
 
     const payoutForGateway = { ...payout, amountPaise: payoutAmountAfterTDS };
     const stopped = leaseLost();
-    if (stopped) return stopped;
+    if (stopped) {
+      await releaseUnsentClaim(payout.id, null);
+      return stopped;
+    }
     // The last step before the gateway: a stop or a pause committed since the staging holds the payout here.
     const start = await sendStartOrConflict(() =>
       markExpertSendStarting(
@@ -2351,6 +2356,7 @@ async function processSinglePayout(
       ),
     );
     if (start.kind === "refused") {
+      if (start.why !== "MOVED") await releaseUnsentClaim(payout.id, null);
       return sendNotStarted(payout.id, start.why, failures);
     }
     sendStartedAt = start.at;
@@ -2378,9 +2384,9 @@ async function processSinglePayout(
       providerPayoutId,
     };
   } catch (error) {
-    // The transport refused to start the request: nothing was sent, so its start mark is cleared.
+    // The transport refused to start the request: nothing was sent, so the claim is released.
     if (signal?.aborted && error === signal.reason) {
-      if (sendStartedAt) await clearExpertSendStart(payout.id, sendStartedAt);
+      await releaseUnsentClaim(payout.id, sendStartedAt);
       return { payoutId: payout.id, success: false, skipped: true };
     }
     return handleProcessSinglePayoutError(
@@ -2393,7 +2399,7 @@ async function processSinglePayout(
   }
 }
 
-/** A staged payout whose gateway request did not start stays PROCESSING; the stuck-payout job sends it once the brake lifts. */
+/** A first send whose gateway request did not start; its claim is released first, so the next run sends it once the cause clears. */
 function sendNotStarted(
   payoutId: string,
   why: SendStartRefusal,
@@ -2451,11 +2457,25 @@ async function stagedDestinationPayable(
   return !retry || stagedRetryDestination(current).kind === "ok";
 }
 
-/** Clears the start mark of a request the transport never started. */
-async function clearExpertSendStart(payoutId: string, at: Date): Promise<void> {
+/**
+ * A claimed payout whose first gateway request never started goes back to APPROVED with nothing staged and no
+ * admission under the day's caps, by one conditional update on that unsent state; the next run claims it again.
+ */
+async function releaseUnsentClaim(
+  payoutId: string,
+  sendStartedAt: Date | null,
+): Promise<void> {
   await prisma.expertPayout.updateMany({
-    where: { id: payoutId, ...PROCESSING_UNSENT, sendStartedAt: at },
-    data: { sendStartedAt: null },
+    where: { id: payoutId, ...PROCESSING_UNSENT, ...NOT_PARKED, sendStartedAt },
+    data: {
+      status: PayoutStatus.APPROVED,
+      dailyCapAdmittedAt: null,
+      sendStartedAt: null,
+      tdsDeductedAt: null,
+      debitAccountHash: null,
+      sentFundAccountId: null,
+      ...NOTHING_WITHHELD,
+    },
   });
 }
 

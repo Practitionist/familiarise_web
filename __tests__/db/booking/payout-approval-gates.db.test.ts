@@ -305,6 +305,17 @@ async function mint(expertProfileId: string) {
 const payoutOf = (id: string) =>
   prisma.expertPayout.findUniqueOrThrow({ where: { id } });
 
+/** A first send whose request never started, as it is left for the next run: approved, nothing staged, no admission. */
+const RELEASED = {
+  status: "APPROVED",
+  tdsDeductedAt: null,
+  netAmountPaise: null,
+  dailyCapAdmittedAt: null,
+  sendStartedAt: null,
+  sentFundAccountId: null,
+  debitAccountHash: null,
+};
+
 describe("the risk gates at mint", () => {
   it("a first payout of ₹1,800 is held with FIRST_PAYOUT", async () => {
     const cp = await seedExpert();
@@ -971,6 +982,39 @@ describe("the daily caps", () => {
     ]);
   });
 
+  it("cap ₹10,000: a ₹9,000 claimed and then paused before its staging gives its place back, and another expert's ₹2,000 goes in the same run", async () => {
+    atTime(TEN_AM_IST);
+    const already = await sentTodayPaise(prisma, new Date());
+    await setControls({
+      autoApproveLimitPaise: rupees(1_00_000),
+      perPayoutCapPaise: null,
+      platformDailyCapPaise: already + rupees(10_000),
+    });
+    const a = await trustedExpert();
+    const nine = await approved(a, 9_000);
+    const two = await approved(await trustedExpert(), 2_000);
+    await approvedInOrder([nine, two]);
+    await onlyInTheRun([nine, two]);
+    createPayout.mockClear();
+    // The run's read and the ₹9,000's claim pass; A is paused before the ₹9,000's staging reads the pause.
+    mockBeforeControlsRead = {
+      skip: 2,
+      run: async () => {
+        await prisma.$transaction((tx) =>
+          pauseExpertPayouts(tx, a, new Date()),
+        );
+      },
+    };
+
+    await processApprovedPayouts({});
+
+    expect(await payoutOf(nine)).toMatchObject(RELEASED);
+    expect(await status(two)).toBe("PROCESSING");
+    expect(createPayout.mock.calls.map(([body]) => body.referenceId)).toEqual([
+      two,
+    ]);
+  });
+
   it("one instant decides the day a payout is checked against and the day it is recorded on", async () => {
     atTime(BEFORE_IST_MIDNIGHT);
     await setControls({
@@ -1012,21 +1056,11 @@ describe("the daily caps", () => {
     });
     const a = await trustedExpert();
     const claimed = await approved(a, 6_000);
-    // The claim reads the controls first; a pause lands before the staging reads them, so the claim stays unstaged.
-    mockBeforeControlsRead = {
-      skip: 1,
-      run: async () => {
-        await prisma.$transaction((tx) =>
-          pauseExpertPayouts(tx, a, new Date()),
-        );
-      },
-    };
-    expect(await processPayoutById(claimed)).toMatchObject({ skipped: true });
-    expect(await payoutOf(claimed)).toMatchObject({
-      status: "PROCESSING",
-      tdsDeductedAt: null,
+    // The process stops between the claim and the staging: the claim is recorded and nothing is staged.
+    await prisma.expertPayout.update({
+      where: { id: claimed },
+      data: { status: "PROCESSING", dailyCapAdmittedAt: new Date() },
     });
-    await prisma.$transaction((tx) => resumeExpertPayouts(tx, a));
     expect(await sentTodayPaise(prisma, new Date(), a)).toBe(rupees(6_000));
 
     atTime(AFTER_IST_MIDNIGHT);
@@ -1260,18 +1294,9 @@ describe("the stop switch", () => {
     expect(await processPayoutById(id)).toMatchObject({ skipped: true });
 
     expect(createPayout).not.toHaveBeenCalled();
-    expect(await payoutOf(id)).toMatchObject({
-      status: "PROCESSING",
-      tdsDeductedAt: expect.any(Date),
-      sendStartedAt: null,
-    });
+    expect(await payoutOf(id)).toMatchObject(RELEASED);
     await resume();
-    expect(
-      await retryStagedConsultantPayout(
-        id,
-        createRunFailureReporter("payments"),
-      ),
-    ).toMatchObject({ kind: "sent" });
+    expect(await processPayoutById(id)).toMatchObject({ success: true });
     expect(createPayout.mock.calls.map(([body]) => body.referenceId)).toEqual([
       id,
     ]);
@@ -1552,10 +1577,7 @@ describe("the stop switch", () => {
     expect(await processPayoutById(id)).toMatchObject({ skipped: true });
 
     expect(createPayout).not.toHaveBeenCalled();
-    expect(await payoutOf(id)).toMatchObject({
-      status: "PROCESSING",
-      sendStartedAt: null,
-    });
+    expect(await payoutOf(id)).toMatchObject(RELEASED);
   });
 
   it("a freeze committed during an expert payout's retry in place: nothing is sent and the attempt is handed back", async () => {
@@ -1698,8 +1720,7 @@ describe("the stop switch", () => {
     expect(await processPayoutById(id)).toMatchObject({ skipped: true });
 
     expect(createPayout).not.toHaveBeenCalled();
-    const payout = await payoutOf(id);
-    expect(payout.status).not.toBe("FAILED");
+    expect(await payoutOf(id)).toMatchObject(RELEASED);
     expect(
       await prisma.expertEarnings.count({
         where: { payoutId: id, status: "BATCHED" },
