@@ -297,6 +297,36 @@ it("a ₹1 that settles after the erasure creates nothing at RazorpayX", async (
   expect(mockRazorpayX.created).toBe(createdBefore);
 });
 
+it("a ₹1 webhook that arrives after the erasure creates nothing at RazorpayX and is answered", async () => {
+  const host = await seedHost();
+  await scrubUser(prisma, host.userId, { selfService: true });
+  const createdBefore = mockRazorpayX.created;
+
+  await expect(
+    handleFundAccountValidationWebhook("fund_account.validation.completed", {
+      id: `fav_${randomUUID().slice(0, 12)}`,
+      status: "completed",
+      reference_id: host.expertProfileId,
+      validation_results: {
+        account_status: "active",
+        registered_name: "ASHA RAO",
+        bank_account: {
+          account_number: "555566667777",
+          ifsc: "HDFC0000001",
+          bank_name: "HDFC Bank",
+        },
+      },
+    }),
+  ).resolves.toBeUndefined();
+
+  expect(mockRazorpayX.created).toBe(createdBefore);
+  expect(
+    await prisma.payoutAccount.count({
+      where: { expertProfileId: host.expertProfileId },
+    }),
+  ).toBe(0);
+});
+
 it("a ₹1 whose RazorpayX objects are made while the erasure commits leaves none of them active", async () => {
   const host = await seedHost();
   const validationId = completedReversePennyDrop(host.expertProfileId);
