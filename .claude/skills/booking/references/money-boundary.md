@@ -603,7 +603,7 @@ session") with `POST
 parsed by `SessionDropSchema`). It shares the return's read, guards and release
 (the appointment lock, a Serializable transaction, no open reschedule, no active
 dispute), refuses once the session has started (re-checked on the database clock as the
-release lands, `releaseToPlan`), and spends one of two drops
+release lands, `releaseToPlan`, whose one reading also decides the strike), and spends one of two drops
 (`Mentorship.sessionsDroppedByExpert`, CHECK
 `mentorship_sessions_dropped_by_expert_range`) in the write that moves `planEndsAt`
 seven days. A drop less than 24 hours ahead records an `EXPERT_SHORT_NOTICE_DROP` strike, and
@@ -614,10 +614,13 @@ moves; the session is undelivered and dates no tranche.
 An expert's confirmed no-show on a plan session (`HOST_ABSENT`, `VOIDED`, confirmed
 by the window-close pass, ops Confirm or ops set-outcome) runs `applyPlanNoShowTx`
 (`lib/booking/plan-no-show.ts`) in the confirming transaction, with the door's confirmation time: a live plan whose
-money for the session is still held (`planNoShowReopens`, `lib/booking/plan-no-show-rules.ts`)
+money for the session is still held (`planNoShowEffect`, `lib/booking/plan-no-show-rules.ts`)
 reopens until 7 days after the later of its end and the confirmation, by
 compare-and-set; a `CONSULTANT_NO_SHOW` strike is written, and both
-sides get a bell and an email (`PLAN_SESSION_MISSED`). It runs once per session: a
+sides get a required bell and email (`PLAN_SESSION_MISSED`, kind `NO_SHOW_CONFIRMED`)
+that says the plan's new end, or that it stays closed and why. Ops Set outcome
+records the absence on a session a cancelled or completed plan left parked, as
+a void stamped `seatsSettledAt`, so no settlement moves that plan's money. It runs once per session: a
 strike already naming the session makes a later confirmation a no-op. Nothing is
 refunded then; an undelivered session is refunded by the plan-end settlement. An
 operator's later overturn undoes neither, as no door removes a consultation's strike.
