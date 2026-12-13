@@ -313,13 +313,14 @@ async function relabel(
   return null;
 }
 
-/** A status move through the CAS helper, plus the class void side effects. */
+/** A status move through the CAS helper, plus the class void side effects; `settled` writes the void already settled. */
 async function moveStatus(
   tx: Tx,
   occ: OverturnRow,
   args: OverturnArgs,
   to: OccurrenceCompletionStatus,
   now: Date,
+  settled = false,
 ): Promise<ClassVoidNotices | null> {
   await transitionOccurrenceCompletion(tx, {
     where: {
@@ -336,6 +337,7 @@ async function moveStatus(
       outcomeAt: now,
       outcomeConfirmedAt: confirmedByOps(args.outcome, now),
       voidedAt: to === "VOIDED" ? now : null,
+      ...(settled && { seatsSettledAt: now }),
     },
     reason: `ops:session.set-outcome:${args.outcome}`,
     actorUserId: args.actorUserId,
@@ -733,24 +735,24 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   if (occ.completionStatus === "VOIDED" && to !== "VOIDED") {
     await assertUnvoidable(tx, occ);
   }
-  // A subscription's voids are settled with its plan; once the plan has ended
-  // or been cancelled nothing would ever refund a new one.
+  // A plan that has ended or been cancelled has settled its money. Only an expert absence is still
+  // recorded on it, as a void written settled, so no sweep refunds it and the plan stays closed.
   const plan = occ.appointment.mentorship;
-  if (
+  const closedPlanVoid =
     to === "VOIDED" &&
     occ.completionStatus !== "VOIDED" &&
-    plan &&
-    plan.status !== "APPROVED"
-  ) {
+    !!plan &&
+    plan.status !== "APPROVED";
+  if (closedPlanVoid && args.outcome !== "HOST_ABSENT") {
     throw new OpsRefusal(
       "PLAN_SETTLED",
-      "This plan has already ended or been cancelled, so its sessions can no longer be voided.",
+      "This plan has already ended or been cancelled, so its sessions can no longer be voided, except to record that the expert was absent.",
     );
   }
   const voided =
     to === occ.completionStatus
       ? await relabel(tx, occ, args, now)
-      : await moveStatus(tx, occ, args, to, now);
+      : await moveStatus(tx, occ, args, to, now, closedPlanVoid);
   // Once per session: the write above is a compare-and-set on the status, outcome and stamp read,
   // and a session read as already confirmed expert absent carries no strike to write.
   if (strike) await recordExpertStrike(tx, strike);
