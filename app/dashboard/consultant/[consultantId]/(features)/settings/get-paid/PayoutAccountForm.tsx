@@ -21,10 +21,7 @@ import {
   type PayoutAccountView,
   type ReverifyResult,
 } from "./get-paid-api";
-import {
-  heldNameCheck,
-  NAME_CHECK_LINE,
-} from "@/lib/payments/payouts/payout-requirements";
+import { nameCheckLine } from "@/lib/payments/payouts/payout-requirements";
 
 const IFSC = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 const UPI = /^[\w.-]{2,}@[a-zA-Z]{2,}$/;
@@ -64,7 +61,10 @@ type Mode = "BANK_ACCOUNT" | "UPI";
  */
 function describeAccountSaveOutcome(
   madeDefault: boolean,
-  account: Pick<PayoutAccountView, "isVerified" | "nameCheck">,
+  account: Pick<
+    PayoutAccountView,
+    "isVerified" | "nameCheck" | "bankRegisteredName"
+  >,
 ): string {
   if (!madeDefault) {
     return "Saved, but we could not make it your payout account yet — use Change to pick it.";
@@ -72,8 +72,8 @@ function describeAccountSaveOutcome(
   if (account.isVerified) {
     return "The ₹1 test deposit confirmed your account.";
   }
-  const held = heldNameCheck(account.nameCheck);
-  if (held) return NAME_CHECK_LINE[held];
+  const held = nameCheckLine(account);
+  if (held) return held;
   return "We are confirming it with a ₹1 test deposit; check back in a minute.";
 }
 

@@ -18,10 +18,7 @@ import {
   usePayoutSetupInvalidation,
   useRefusalToast,
 } from "./PayoutAccountForm";
-import {
-  heldNameCheck,
-  NAME_CHECK_LINE,
-} from "@/lib/payments/payouts/payout-requirements";
+import { nameCheckLine } from "@/lib/payments/payouts/payout-requirements";
 
 /** RazorpayX completes within seconds of the UPI payment; poll gently, give up politely. */
 const POLL_MS = 3_000;
@@ -47,9 +44,10 @@ export function verifiedAccountMessage(account: {
   accountNumberLast4: string | null;
   isDefault: boolean;
   nameCheck: string | null;
+  bankRegisteredName: string | null;
 }): string {
-  const held = heldNameCheck(account.nameCheck);
-  if (held) return NAME_CHECK_LINE[held];
+  const held = nameCheckLine(account);
+  if (held) return held;
   const tail = `•••• ${account.accountNumberLast4 ?? ""}`;
   return account.isDefault
     ? `Payouts will go to ${tail}.`

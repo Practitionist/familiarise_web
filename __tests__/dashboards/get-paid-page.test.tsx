@@ -60,6 +60,7 @@ import { getRazorpayPayoutsService } from "@/lib/payments/payouts/razorpay-payou
 import { settleReversePennyDrop } from "@/lib/payments/payouts/reverse-penny-drop";
 import {
   NAME_CHECK_LINE,
+  NO_BANK_NAME_LINE,
   PAYOUT_ACCOUNT_WAIT_COPY,
   payoutRequirements,
 } from "@/lib/payments/payouts/payout-requirements";
@@ -171,7 +172,11 @@ describe("Y2-2 Get-paid page faces", () => {
   });
 
   it("the ₹1 result names the account that paid, and says so when payouts still go elsewhere", () => {
-    const proven = { accountNumberLast4: "4321", nameCheck: "MATCHED" };
+    const proven = {
+      accountNumberLast4: "4321",
+      nameCheck: "MATCHED",
+      bankRegisteredName: "ASHA RAO",
+    };
     expect(verifiedAccountMessage({ ...proven, isDefault: true })).toBe(
       "Payouts will go to •••• 4321.",
     );
@@ -247,6 +252,23 @@ describe("Y2-2 Get-paid page faces", () => {
       expect(html).not.toContain("Check again");
     },
   );
+
+  it("an account the bank gave no name for says so, not that the names are close", () => {
+    const html = render(
+      setup({
+        accounts: [
+          account({
+            isVerified: false,
+            nameCheck: "NEEDS_REVIEW",
+            bankRegisteredName: null,
+          }),
+        ],
+        eligibilityReason: "NAME_UNDER_REVIEW",
+      }),
+    );
+    expect(html).toContain(NO_BANK_NAME_LINE.replaceAll("'", "&#x27;"));
+    expect(html).not.toContain("close to the name on your PAN");
+  });
 
   it("only a refused account offers the cheque, and its case parses as the case route parses it", () => {
     const shown = (nameCheck: "REFUSED" | "NEEDS_REVIEW") =>

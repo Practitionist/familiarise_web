@@ -117,6 +117,25 @@ export const NAME_CHECK_LINE: Record<HeldNameCheck, string> = {
     "The name on this account doesn't match the name on your PAN. Add an account in your own name, or send a cancelled cheque or bank statement for this account to support so our team can review it.",
 };
 
+/** Under an account held for review because the bank's answer carried no holder name to compare. */
+export const NO_BANK_NAME_LINE =
+  "Your bank didn't share the name on this account, so our team will check it before payouts start.";
+
+/** The line under an account its name check holds back, or null when none does. */
+export function nameCheckLine(account: {
+  nameCheck: string | null;
+  bankRegisteredName: string | null;
+}): string | null {
+  const held = heldNameCheck(account.nameCheck);
+  if (!held) return null;
+  const bankGaveNoName = !/[\p{L}\p{N}]/u.test(
+    account.bankRegisteredName ?? "",
+  );
+  return held === "NEEDS_REVIEW" && bankGaveNoName
+    ? NO_BANK_NAME_LINE
+    : NAME_CHECK_LINE[held];
+}
+
 function isHeldNameCheck(nameCheck: string): nameCheck is HeldNameCheck {
   return Object.hasOwn(NAME_CHECK_LINE, nameCheck);
 }

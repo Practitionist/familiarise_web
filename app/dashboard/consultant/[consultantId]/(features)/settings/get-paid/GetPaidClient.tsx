@@ -14,7 +14,7 @@ import { toneBadge, type Tone } from "@/lib/dashboard/money-state";
 import { newExpertHoldCopy } from "@/lib/dashboard/hold-copy";
 import {
   heldNameCheck,
-  NAME_CHECK_LINE,
+  nameCheckLine,
   PAYOUT_ACCOUNT_WAIT_COPY,
   type PayoutEligibilityReason,
   type Requirement,
@@ -237,7 +237,10 @@ function AccountCard({
                 : "text-muted-foreground"
             }
           >
-            {NAME_CHECK_LINE[heldFace]}
+            {nameCheckLine({
+              nameCheck: heldFace,
+              bankRegisteredName: defaultAccount.bankRegisteredName,
+            })}
           </p>
           {defaultAccount.bankRegisteredName && (
             <p className="text-xs text-muted-foreground">
