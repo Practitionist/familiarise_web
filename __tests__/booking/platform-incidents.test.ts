@@ -239,6 +239,7 @@ function occ(
   return {
     id: "occ-1",
     appointmentId: "appt-1",
+    ordinal: 1,
     startsAt: at(0),
     endsAt: at(60),
     completionStatus: "COMPLETED",
@@ -260,6 +261,7 @@ function occ(
           paymentId: "pay-1",
           createdAt: at(-60),
           holdStartedAt: null,
+          sessionsSold: [1],
         },
       ],
       payments: [{ id: "pay-1", userId: "u1" }],
@@ -353,6 +355,7 @@ describe("remedy rows", () => {
           paymentId: "pay-1",
           createdAt: at(5),
           holdStartedAt: null,
+          sessionsSold: [],
         },
       ],
     });

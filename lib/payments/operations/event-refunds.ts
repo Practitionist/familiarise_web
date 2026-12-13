@@ -1138,6 +1138,7 @@ function sizeReleasedSeatFrom(
     marker: sessionMarker,
     occurrences: sessions.occurrences,
     joinedAt,
+    sessionsSold: sessions.isClass ? storedSessionsSold(seat ?? {}) : null,
     releasedAt: args.releasedAt,
   });
   // Every door that releases a seat computes its share here.

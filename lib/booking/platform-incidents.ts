@@ -4,7 +4,11 @@
  * by the settle-platform-incidents sweep once its dueAt passes.
  */
 
-import { seatJoinedAt } from "@/lib/booking/seat-session";
+import {
+  seatHeldSession,
+  seatJoinedAt,
+  type SeatTimes,
+} from "@/lib/booking/seat-session";
 import {
   IncidentRemedyKind,
   OccurrenceCompletionStatus,
@@ -35,7 +39,7 @@ import {
   INCIDENT_UNDATED_SEAT_PREFIX,
   incidentRefundKey,
 } from "./incident-keys";
-import { isDelivered } from "./class-series";
+import { isDelivered, storedSessionsSold } from "./class-series";
 import { seatReleasedAt } from "./seat-history";
 import { onClassSessionVoided } from "./class-sessions";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
@@ -129,6 +133,7 @@ const overlapsIncident = (incident: IncidentRow) =>
 const RETRO_SELECT = {
   id: true,
   appointmentId: true,
+  ordinal: true,
   startsAt: true,
   endsAt: true,
   completionStatus: true,
@@ -162,6 +167,7 @@ const RETRO_SELECT = {
           paymentId: true,
           createdAt: true,
           holdStartedAt: true,
+          sessionsSold: true,
         },
       },
       payments: {
@@ -208,7 +214,9 @@ export function remedyRowsFor(
 ): Prisma.IncidentRemedyCreateManyInput[] {
   const appt = occ.appointment;
   return appt.participants
-    .filter((seat) => seatJoinedAt(seat) < occ.startsAt)
+    .filter((seat) =>
+      seatHeldSession(seat, { ...occ, isClass: !!appt.classId }),
+    )
     .flatMap((seat) => {
       const paymentId =
         appt.trial?.paymentId ??
@@ -247,6 +255,18 @@ function settledParent(occ: RetroOccurrence): boolean {
     return subscription.status !== "APPROVED";
   }
   return cls?.status === "CANCELLED";
+}
+
+/** A settled plan's seat held the session: a class seat by its stored list, which it must have; any other seat by its join time. */
+function seatHeldBy(
+  occ: RetroOccurrence,
+  seat: SeatTimes & { sessionsSold: readonly number[] },
+  payment: { createdAt: Date },
+): boolean {
+  if (occ.appointment.classId) {
+    return storedSessionsSold(seat).includes(occ.ordinal);
+  }
+  return occ.startsAt > seatJoinedAt(seat, payment);
 }
 
 /** Sessions a settled plan's seat paid for: one unit is its share of the price. */
@@ -350,6 +370,7 @@ async function stampSettledParentRefunds(
       holdStartedAt: true,
       updatedAt: true,
       sessionsPurchased: true,
+      sessionsSold: true,
     },
   });
   const releasedAt = await seatReleasedAt(
@@ -370,7 +391,7 @@ async function stampSettledParentRefunds(
         s.paymentId === payment.id ||
         (s.paymentId === null && s.userId === payment.userId),
     );
-    if (!seat || seatJoinedAt(seat, payment) >= occ.startsAt) continue;
+    if (!seat || !seatHeldBy(occ, seat, payment)) continue;
     if (LIVE_PARTICIPANT_STATUSES.includes(seat.status)) {
       held.push({ payment, seat });
     } else if (!occ.appointment.classId) {

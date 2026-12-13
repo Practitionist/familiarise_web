@@ -4,6 +4,8 @@
  */
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
+import { storedSessionsSold } from "@/lib/booking/class-series";
+import { reportSeatSessionsUnknown } from "@/lib/booking/seat-sessions-unknown";
 
 import prisma from "@/lib/prisma";
 import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
@@ -153,7 +155,12 @@ async function assertSessionOnPayment(paymentId: string, occurrenceId: string) {
   });
   const occurrence = await prisma.appointmentOccurrence.findUnique({
     where: { id: occurrenceId },
-    select: { appointmentId: true, startsAt: true },
+    select: {
+      appointmentId: true,
+      startsAt: true,
+      ordinal: true,
+      appointment: { select: { classId: true } },
+    },
   });
   const seat =
     payment?.appointmentId &&
@@ -165,7 +172,12 @@ async function assertSessionOnPayment(paymentId: string, occurrenceId: string) {
             status: { in: LIVE_PARTICIPANT_STATUSES },
             OR: [{ paymentId }, { paymentId: null }],
           },
-          select: { createdAt: true, holdStartedAt: true },
+          select: {
+            id: true,
+            createdAt: true,
+            holdStartedAt: true,
+            sessionsSold: true,
+          },
         })
       : null;
   if (!seat || !payment || !occurrence) {
@@ -173,6 +185,17 @@ async function assertSessionOnPayment(paymentId: string, occurrenceId: string) {
       "SESSION_NOT_ON_PAYMENT",
       "That session is not part of this payment's booking, or the payment holds no live seat for it.",
     );
+  }
+  // A class seat owns the session numbers it was sold, make-ups included.
+  if (occurrence.appointment.classId) {
+    if (seat.sessionsSold.length === 0) await reportSeatSessionsUnknown(seat.id);
+    if (!storedSessionsSold(seat).includes(occurrence.ordinal)) {
+      throw new OpsRefusal(
+        "SESSION_NOT_SOLD",
+        "This seat was not sold that session, so it was never owed it.",
+      );
+    }
+    return payment;
   }
   // The ledger's join time: the paid hold, or the later of the seat and payment rows on an unstamped seat.
   if (occurrence.startsAt <= seatJoinedAt(seat, payment)) {

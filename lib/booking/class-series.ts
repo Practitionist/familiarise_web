@@ -696,7 +696,8 @@ function incidentSessionOf(
 /**
  * What a platform incident already returned, or owes unsent under the
  * payment's marker, for sessions a release at `releasedAt` counts as
- * undelivered: sessions the seat held and had not been delivered by then,
+ * undelivered: sessions the seat held (a class seat's stored list, any other
+ * seat's sessions after it joined) and had not been delivered by then,
  * matched by the session each incident key names, on the refund or recorded on
  * a hand refund as settled ({@link refundPaidForPaise}). An incident's refund for a
  * session outside that set is a separate obligation and counts for nothing
@@ -708,13 +709,16 @@ export function incidentReturnsUndeliveredPaise(args: {
   marker: OwedMarker | null;
   occurrences: readonly LedgerOccurrence[];
   joinedAt: Date;
+  sessionsSold: readonly number[] | null;
   releasedAt: Date;
 }): { paise: number; unsentMarkerPaise: number } {
+  const held = (o: LedgerOccurrence) =>
+    args.sessionsSold
+      ? args.sessionsSold.includes(o.ordinal)
+      : o.startsAt > args.joinedAt;
   const undelivered = new Set(
     args.occurrences
-      .filter(
-        (o) => o.startsAt > args.joinedAt && !isDelivered(o, args.releasedAt),
-      )
+      .filter((o) => held(o) && !isDelivered(o, args.releasedAt))
       .flatMap((o) => (o.id ? [o.id] : [])),
   );
   const ofUndelivered = (key: string | null | undefined) => {

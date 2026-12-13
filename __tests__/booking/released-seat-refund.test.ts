@@ -248,6 +248,7 @@ describe("incidentReturnsUndeliveredPaise", () => {
       marker,
       occurrences,
       joinedAt,
+      sessionsSold: null,
       releasedAt,
     });
 
