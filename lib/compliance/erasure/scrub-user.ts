@@ -1379,8 +1379,9 @@ export async function scrubUser(
     }
 
     if (payoutAccounts.length > 0) {
+      // By owner, not the ids read before: the expert row above waited on any payout write, whose account is scrubbed too.
       await tx.payoutAccount.updateMany({
-        where: { id: { in: payoutAccounts.map((a) => a.id) } },
+        where: { expertProfile: { userId } },
         data: {
           accountHolderName: null,
           bankName: null,
@@ -1393,7 +1394,7 @@ export async function scrubUser(
       // An administrator's free text may quote names; the decision, who made it and when stay as the money record.
       await tx.payoutAccount.updateMany({
         where: {
-          id: { in: payoutAccounts.map((a) => a.id) },
+          expertProfile: { userId },
           nameDecisionReason: { not: null },
         },
         data: { nameDecisionReason: "Erased" },

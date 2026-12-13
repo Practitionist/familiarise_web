@@ -8,6 +8,7 @@ import { sendSecurityNoticeEmail } from "@/lib/email/senders/security";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { EarningStatus, type Prisma } from "@prisma/client";
+import { Refusal } from "@/lib/errors/refusal";
 import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "./payout-requirements";
 import {
   confirmedPanName,
@@ -37,6 +38,27 @@ export async function lockExpertPayoutDefault(
   expertProfileId: string,
 ): Promise<void> {
   await tx.$executeRaw`SELECT 1 FROM "ExpertProfile" WHERE id = ${expertProfileId} FOR UPDATE`;
+}
+
+/** Code of the refusal to save payout details for an expert erased meanwhile. */
+export const EXPERT_ERASED = "EXPERT_ERASED";
+
+/**
+ * The expert's user is not erased. Read under the payout lock: an erasure's own write to the
+ * expert row waits for it, so a write that passes lands before the erasure's scrub.
+ */
+async function requireLiveExpert(tx: Tx, expertProfileId: string) {
+  const live = await tx.expertProfile.count({
+    where: { id: expertProfileId, user: { erasedAt: null } },
+  });
+  if (live === 0) {
+    throw new Refusal({
+      code: EXPERT_ERASED,
+      httpStatus: 410,
+      userMessage:
+        "This account has been deleted, so no payout details were saved.",
+    });
+  }
 }
 
 /**
@@ -111,6 +133,7 @@ export async function saveExpertPayoutAccount(
   const validationId = details.fundAccountValidationId ?? null;
   const { id, submitted } = await prisma.$transaction(async (tx) => {
     await lockExpertPayoutDefault(tx, expertProfileId);
+    await requireLiveExpert(tx, expertProfileId);
     const saved = await tx.payoutAccount.findUnique({
       where: { razorpayFundAccId: details.razorpayFundAccId, expertProfileId },
       select: { id: true, fundAccountValidationId: true },
@@ -171,7 +194,7 @@ export async function saveExpertPayoutAccount(
   return id;
 }
 
-/** Writes the bank's answer for the accounts `where` names, scored under the expert's payout lock. */
+/** Writes the bank's answer for the accounts `where` names, scored under the expert's payout lock; never for an erased expert. */
 export async function recordAccountValidation(
   expertProfileId: string,
   where: Prisma.PayoutAccountWhereInput,
@@ -182,7 +205,11 @@ export async function recordAccountValidation(
     await lockExpertPayoutDefault(tx, expertProfileId);
     const panName = await confirmedPanName(tx, expertProfileId);
     const { count } = await tx.payoutAccount.updateMany({
-      where: { ...where, expertProfileId },
+      where: {
+        ...where,
+        expertProfileId,
+        expertProfile: { user: { erasedAt: null } },
+      },
       data: { ...extra, ...validationFields(panName, answer) },
     });
     return count;

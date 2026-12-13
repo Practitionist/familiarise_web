@@ -15,6 +15,7 @@ import {
 } from "@/lib/payments/payouts";
 import { requireFreshSession } from "@/lib/auth/step-up";
 import { saveExpertPayoutAccount } from "@/lib/payments/payouts/payout-account-change";
+import { refusalJson } from "@/lib/errors/refusal-json";
 import type { ValidationAnswer } from "@/lib/payments/payouts/payout-account-name-check";
 import { PAYOUT_ACCOUNT_SAFE_SELECT } from "@/lib/data/consultant-payout-setup";
 import { readJsonBody } from "@/lib/api/parse";
@@ -230,6 +231,8 @@ export async function POST(req: NextRequest) {
       account: payoutAccount,
     });
   } catch (error) {
+    const refused = refusalJson(error);
+    if (refused) return refused;
     console.error("Error creating payout account:", error);
     if (error instanceof z.ZodError) {
       return NextResponse.json(

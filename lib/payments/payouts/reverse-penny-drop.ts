@@ -16,7 +16,7 @@
 
 import prisma from "@/lib/prisma";
 import { acquireLock, releaseLock } from "@/lib/redis";
-import { Refusal } from "@/lib/errors/refusal";
+import { isRefusal, Refusal } from "@/lib/errors/refusal";
 import { PaymentError } from "@/lib/payments/core/types";
 import {
   PaymentGateway,
@@ -26,6 +26,7 @@ import {
 } from "@prisma/client";
 import { PAYOUT_ACCOUNT_SAFE_SELECT } from "@/lib/data/consultant-payout-setup";
 import {
+  EXPERT_ERASED,
   recordAccountValidation,
   saveExpertPayoutAccount,
 } from "./payout-account-change";
@@ -404,6 +405,9 @@ export async function handleFundAccountValidationWebhook(
           ...summary,
           bankAccount: summary.bankAccount,
         });
+      } catch (error) {
+        // An expert erased meanwhile has nothing saved, and the event is answered.
+        if (!(isRefusal(error) && error.code === EXPERT_ERASED)) throw error;
       } finally {
         await releaseLock(lockKey, lockToken);
       }

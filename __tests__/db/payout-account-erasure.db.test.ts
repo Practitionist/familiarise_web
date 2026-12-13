@@ -1,13 +1,22 @@
 /**
  * What the real erasure leaves on an expert's payout accounts, on Postgres: an administrator's
- * free-text reason reads "Erased" while the decision stays, and a fund-account validation that
- * completes afterwards (RazorpayX's late `fund_account.validation.completed`) writes nothing back.
+ * free-text reason reads "Erased" while the decision stays, and a bank answer that arrives
+ * afterwards (RazorpayX's late `fund_account.validation.completed`, or a reverify's synchronous
+ * reply) writes nothing back, nor can new payout details be saved for the erased expert.
  */
 import "../fixtures/erasure-vendors-succeed";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
 import { handleFundAccountValidationWebhook } from "../../lib/payments/payouts/reverse-penny-drop";
+import {
+  recordAccountValidation,
+  saveExpertPayoutAccount,
+} from "../../lib/payments/payouts/payout-account-change";
+
+jest.mock("../../lib/email/senders/security", () => ({
+  sendSecurityNoticeEmail: async () => undefined,
+}));
 import { seedHost } from "./booking/harness";
 import { seedUser } from "./seed";
 
@@ -126,4 +135,61 @@ it("an administrator's reason on an erased expert's account reads Erased, and th
       select: { nameDecisionReason: true },
     }),
   ).toEqual({ nameDecisionReason: null });
+});
+
+it("a reverify's synchronous answer that lands after the erasure writes nothing back", async () => {
+  const host = await seedHost();
+  // The account as a reverify leaves it while the bank is asked: no answer yet.
+  const account = await prisma.payoutAccount.create({
+    data: {
+      expertProfileId: host.expertProfileId,
+      provider: "RAZORPAY",
+      accountType: "BANK_ACCOUNT",
+      accountHolderName: "Asha Rao",
+      accountNumberLast4: "4321",
+      razorpayFundAccId: `fa_${randomUUID()}`,
+    },
+  });
+
+  await scrubUser(prisma, host.userId, { selfService: true });
+  const written = await recordAccountValidation(
+    host.expertProfileId,
+    { id: account.id, nameCheck: null },
+    { valid: true, registeredName: "ASHA RAO" },
+  );
+
+  expect(written).toBe(0);
+  expect(
+    await prisma.payoutAccount.findUniqueOrThrow({
+      where: { id: account.id },
+      select: { bankRegisteredName: true, nameCheck: true },
+    }),
+  ).toEqual({ bankRegisteredName: null, nameCheck: null });
+});
+
+it("no payout details are saved for an expert erased while they were on the way", async () => {
+  const host = await seedHost();
+  await scrubUser(prisma, host.userId, { selfService: true });
+
+  await expect(
+    saveExpertPayoutAccount({
+      expertProfileId: host.expertProfileId,
+      payeeUserId: host.userId,
+      details: {
+        provider: "RAZORPAY",
+        accountType: "BANK_ACCOUNT",
+        accountHolderName: "Asha Rao",
+        accountNumberLast4: "4321",
+        ifscCode: "HDFC0000001",
+        razorpayFundAccId: `fa_${randomUUID()}`,
+      },
+      validation: { valid: true, registeredName: "ASHA RAO" },
+      replacesUnverifiedDefault: false,
+    }),
+  ).rejects.toMatchObject({ code: "EXPERT_ERASED" });
+  expect(
+    await prisma.payoutAccount.count({
+      where: { expertProfileId: host.expertProfileId },
+    }),
+  ).toBe(0);
 });

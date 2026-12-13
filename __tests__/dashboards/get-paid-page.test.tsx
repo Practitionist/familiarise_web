@@ -27,7 +27,10 @@ jest.mock("../../lib/prisma", () => ({
     },
     expertPayout: { count: jest.fn().mockResolvedValue(0) },
     expertEarnings: { count: jest.fn().mockResolvedValue(0) },
-    expertProfile: { findUniqueOrThrow: jest.fn() },
+    expertProfile: {
+      findUniqueOrThrow: jest.fn(),
+      count: jest.fn().mockResolvedValue(1),
+    },
     expertTaxInfo: {
       findUnique: jest
         .fn()
