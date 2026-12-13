@@ -8,6 +8,7 @@
 import type { EarningStatus, PayoutStatus } from "@prisma/client";
 import type { Tone } from "@/lib/dashboard/money-state";
 import {
+  BELOW_MINIMUM_PAYOUT_LINE,
   UNSENT_PAYOUT_WORDS,
   deriveEarningPresentation,
   nextPayoutBatchAt,
@@ -150,9 +151,15 @@ function wordsFor(
   state: ScheduleState,
   row: EarningsScheduleRow,
   partLabel: string | null,
-  opts: { now: Date; live: boolean; readyPaise: number },
+  opts: {
+    now: Date;
+    live: boolean;
+    /** The available balance a batch starting at that instant would see. */
+    projectedAt: (batch: Date) => number;
+  },
 ): Words {
-  const { now, live, readyPaise } = opts;
+  const { now, live, projectedAt } = opts;
+  const readyPaise = projectedAt(nextPayoutBatchAt(now));
   const existing = (status: EarningStatus): Words => {
     const p = deriveEarningPresentation(
       {
@@ -176,7 +183,7 @@ function wordsFor(
         ? {
             label: "Not delivered yet",
             tone: "neutral",
-            line: `${partLabel}. You're paid ${WEEK_HOLD_DAYS} days after this week's sessions are delivered.`,
+            line: `${partLabel}. Available ${WEEK_HOLD_DAYS} days after this week's sessions are delivered.`,
             expectedPayoutOn: null,
           }
         : existing("PENDING");
@@ -184,13 +191,24 @@ function wordsFor(
       const on = toDate(row.holdUntilAt);
       if (!on || on <= now) return existing("PENDING");
       const batch = nextPayoutBatchAt(on);
+      const available = `Available on ${payoutDay(on)}.`;
+      if (!live) {
+        return {
+          label: "Pending",
+          tone: "neutral",
+          line: available,
+          expectedPayoutOn: null,
+        };
+      }
+      const payable =
+        projectedAt(batch) >= PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT;
       return {
         label: "Pending",
         tone: "neutral",
-        line: live
-          ? `Available on ${payoutDay(on)}. Goes out in the weekly payout on ${payoutDay(batch)}.`
-          : `Available on ${payoutDay(on)}.`,
-        expectedPayoutOn: live ? batch : null,
+        line: payable
+          ? `${available} Goes out in the weekly payout on ${payoutDay(batch)}.`
+          : `${available} ${BELOW_MINIMUM_PAYOUT_LINE}`,
+        expectedPayoutOn: payable ? batch : null,
       };
     }
     case "AVAILABLE":
@@ -263,7 +281,19 @@ export function deriveEarningsSchedule(
   const availablePaise = read.rows
     .filter((row) => scheduleStateOf(row) === "AVAILABLE")
     .reduce((sum, row) => sum + net(row), 0);
-  const wordOpts = { now: opts.now, live, readyPaise: availablePaise };
+  // Holds that end in time for a batch add to what that batch would see.
+  const releases = read.rows.flatMap((row) => {
+    const on = toDate(row.holdUntilAt);
+    return scheduleStateOf(row) === "IN_HOLD" && on && on > opts.now
+      ? [{ batchMs: nextPayoutBatchAt(on).getTime(), paise: net(row) }]
+      : [];
+  });
+  const projectedAt = (batch: Date) =>
+    availablePaise +
+    releases
+      .filter((r) => r.batchMs <= batch.getTime())
+      .reduce((sum, r) => sum + r.paise, 0);
+  const wordOpts = { now: opts.now, live, projectedAt };
   for (const row of read.rows) {
     const key = `${row.planType}:${row.planId ?? ""}:${row.appointmentId ?? ""}`;
     let group = groups.get(key);

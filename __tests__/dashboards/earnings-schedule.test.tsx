@@ -72,7 +72,7 @@ describe("deriveEarningsSchedule", () => {
     expect(week1.expectedPayoutOn).toEqual(TUE_19_JAN_BATCH);
     expect(week1.amountPaise).toBe(PART);
     expect(week2.line).toBe(
-      "Week 2. You're paid 7 days after this week's sessions are delivered.",
+      "Week 2. Available 7 days after this week's sessions are delivered.",
     );
     expect(week2.expectedPayoutOn).toBeNull();
   });
@@ -118,6 +118,44 @@ describe("deriveEarningsSchedule", () => {
       "Being sent",
       "Being sent to your bank.",
     ]);
+  });
+
+  it("names a Tuesday for money in hold only when that batch would see ₹250", () => {
+    const now = "2027-01-10T10:00:00Z";
+    const [alone] = derive(
+      [
+        row({
+          status: "PENDING",
+          holdUntilAt: WEEK_ONE_DATED,
+          sharePaise: 20_000,
+        }),
+      ],
+      now,
+    ).groups[0].lines;
+    expect(alone.line).toBe(
+      "Available on Wed 13 Jan. Goes out in a weekly payout once your available balance reaches ₹250.",
+    );
+    expect(alone.expectedPayoutOn).toBeNull();
+
+    // ₹200 already available and ₹100 out of hold before the same batch: ₹300.
+    const lines = derive(
+      [
+        row({ appointmentId: "a1", status: "READY", sharePaise: 20_000 }),
+        row({
+          appointmentId: "a2",
+          status: "PENDING",
+          holdUntilAt: WEEK_ONE_DATED,
+          sharePaise: 10_000,
+        }),
+      ],
+      now,
+    ).groups.flatMap((g) => g.lines);
+    expect(lines.map((l) => l.line)).toEqual(
+      expect.arrayContaining([
+        "Goes out in the weekly payout on Tue 19 Jan, or use Get paid now.",
+        "Available on Wed 13 Jan. Goes out in the weekly payout on Tue 19 Jan.",
+      ]),
+    );
   });
 
   it("tells money taken back after a payout from money refunded before one", () => {
