@@ -67,7 +67,7 @@ describe("Y2-0 payoutRequirements", () => {
     ["none", {}, ["PAYOUT_ACCOUNT", "PAN", "TAX_ENTITY_TYPE"], ["GSTIN"], true],
     [
       "PAN only",
-      { defaultAccount: { isVerified: true } },
+      { defaultAccount: { isVerified: true, nameCheck: "MATCHED" } },
       ["PAN", "TAX_ENTITY_TYPE"],
       ["GSTIN"],
       false,
@@ -75,19 +75,64 @@ describe("Y2-0 payoutRequirements", () => {
     [
       "account unverified",
       {
-        defaultAccount: { isVerified: false },
-        taxInfo: { panLast4: "234F", gstin: null, taxEntityType: "INDIVIDUAL" },
+        defaultAccount: { isVerified: false, nameCheck: null },
+        taxInfo: {
+          panLast4: "234F",
+          panHolderName: "Asha Rao",
+          gstin: null,
+          taxEntityType: "INDIVIDUAL",
+        },
       },
       ["ACCOUNT_VERIFICATION"],
+      ["GSTIN"],
+      true,
+    ],
+    ...(
+      [
+        ["AWAITING_PAN_NAME", "PAN_CONFIRMATION"],
+        ["NEEDS_REVIEW", "ACCOUNT_NAME_REVIEW"],
+        ["REFUSED", "ACCOUNT_NAME_MISMATCH"],
+      ] as const
+    ).map(
+      ([nameCheck, code]) =>
+        [
+          `account name ${nameCheck}`,
+          {
+            defaultAccount: { isVerified: false, nameCheck },
+            taxInfo: {
+              panLast4: "234F",
+              panHolderName: "Asha Rao",
+              gstin: null,
+              taxEntityType: "INDIVIDUAL",
+            },
+          },
+          [code],
+          ["GSTIN"],
+          true,
+        ] as const,
+    ),
+    [
+      "PAN without the name on it, account waiting for it",
+      {
+        defaultAccount: { isVerified: false, nameCheck: "AWAITING_PAN_NAME" },
+        taxInfo: {
+          panLast4: "234F",
+          panHolderName: null,
+          gstin: null,
+          taxEntityType: "INDIVIDUAL",
+        },
+      },
+      ["PAN_NAME"],
       ["GSTIN"],
       true,
     ],
     [
       "all set",
       {
-        defaultAccount: { isVerified: true },
+        defaultAccount: { isVerified: true, nameCheck: "MATCHED" },
         taxInfo: {
           panLast4: "234F",
+          panHolderName: "Asha Rao",
           gstin: "27AAAAA0000A1Z5",
           taxEntityType: "INDIVIDUAL",
         },
@@ -127,7 +172,7 @@ describe("Y2-1 payoutEligibilityReason", () => {
   const eligible = {
     livePayoutsEnabled: true,
     isIndianResident: true,
-    defaultAccount: { isVerified: true },
+    defaultAccount: { isVerified: true, nameCheck: "MATCHED" as const },
     readyAmount: 60_000,
     minimumAmount: 50_000,
     outstandingClawbackPaise: 0,
@@ -137,7 +182,19 @@ describe("Y2-1 payoutEligibilityReason", () => {
     ["LIVE_PAYOUTS_OFF", { livePayoutsEnabled: false }],
     ["NON_INDIA", { isIndianResident: false }],
     ["NO_ACCOUNT", { defaultAccount: null }],
-    ["UNVERIFIED", { defaultAccount: { isVerified: false } }],
+    ["UNVERIFIED", { defaultAccount: { isVerified: false, nameCheck: null } }],
+    [
+      "PAN_NOT_CONFIRMED",
+      { defaultAccount: { isVerified: false, nameCheck: "AWAITING_PAN_NAME" } },
+    ],
+    [
+      "NAME_UNDER_REVIEW",
+      { defaultAccount: { isVerified: false, nameCheck: "NEEDS_REVIEW" } },
+    ],
+    [
+      "NAME_MISMATCH",
+      { defaultAccount: { isVerified: false, nameCheck: "REFUSED" } },
+    ],
     ["CLAWBACK_RECOVERY_PAUSE", { outstandingClawbackPaise: 1_000_001 }],
     ["BELOW_MINIMUM", { readyAmount: 100 }],
   ] as const)("%s", (reason, overrides) => {

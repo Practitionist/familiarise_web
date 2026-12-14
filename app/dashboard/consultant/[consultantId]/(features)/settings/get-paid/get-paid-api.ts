@@ -52,8 +52,6 @@ export async function createPayoutAccount(
 export interface ReverifyResult {
   accountStatus: "valid" | "invalid" | "unknown";
   verification: "created" | "completed" | "failed";
-  registeredName: string | null;
-  nameMatchScore: number | null;
   account: PayoutAccountView;
 }
 
@@ -86,6 +84,20 @@ export async function makeDefaultPayoutAccount(
     },
   );
   await requireJsonResponse(res, "Could not switch the default account");
+}
+
+/** Opens, or returns, the support case for this account's cheque or statement, and links the account to it. */
+export async function openEvidenceCase(
+  accountId: string,
+): Promise<{ caseKey: string; reused: boolean }> {
+  const res = await fetchWithReauth(
+    `/api/consultant/payout-accounts/${encodeURIComponent(accountId)}/evidence-case`,
+    { method: "POST" },
+  );
+  return (await requireJsonResponse(
+    res,
+    "Could not open the case for this account. Try again.",
+  )) as { caseKey: string; reused: boolean };
 }
 
 export interface ReversePennyDropStartView {
@@ -128,6 +140,7 @@ export async function pollReversePennyDrop(
 
 export interface TaxInfoInput {
   panNumber?: string;
+  panHolderName?: string;
   taxEntityType?: "INDIVIDUAL" | "HUF" | "PARTNERSHIP" | "LLP" | "COMPANY";
   gstin?: string;
   msmeStatus?: "NONE" | "MICRO" | "SMALL" | "MEDIUM";
@@ -136,7 +149,7 @@ export interface TaxInfoInput {
 }
 
 export async function saveTaxInfo(input: TaxInfoInput): Promise<void> {
-  const res = await fetch("/api/consultant/tax-info", {
+  const res = await fetchWithReauth("/api/consultant/tax-info", {
     method: "PUT",
     headers: JSON_HEADERS,
     body: JSON.stringify(input),

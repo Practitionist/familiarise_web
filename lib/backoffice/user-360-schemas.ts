@@ -133,6 +133,10 @@ const expertVerificationSchema = z.object({
 const expertPanSchema = z.object({
   state: z.enum(["VERIFIED", "PENDING", "NOT_PROVIDED"]),
   panLast4: z.string().nullable(),
+  /** The name the expert stated is on the PAN; null when none is stated. */
+  panHolderName: z.string().nullable(),
+  /** The stamp of the PAN record shown, sent back with a decision; null without a record. */
+  reviewVersion: z.string().nullable(),
   payoutHolderName: z.string().nullable(),
   namesMatch: z.boolean(),
 });

@@ -9,6 +9,7 @@ import {
 import { readOwnStrikes } from "@/lib/booking/expert-reliability";
 import { EXPERT_STRIKE_THRESHOLD } from "@/lib/booking/expert-reliability-rules";
 import { reportSentryError } from "@/lib/observability/report";
+import { panReviewVersion } from "@/lib/payments/payouts/review-versions";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import {
   personNamesMatch,
@@ -22,11 +23,16 @@ const TAKE = USER_360_ROWS;
 const EXPERT_PAYOUTS_TAKE = 5;
 const newestFirst = [{ createdAt: "desc" as const }, { id: "asc" as const }];
 
-/** The PAN state the 194-O rate reads, and the names the Verify PAN door compares. */
+/** The PAN state the 194-O rate reads, the name stated on the PAN with the record's review stamp, and the names the Verify PAN door compares. */
 async function readPanState(expertProfileId: string, name: string) {
   const taxInfo = await prisma.expertTaxInfo.findUnique({
     where: { expertProfileId },
-    select: { panEncrypted: true, panLast4: true, isPanVerified: true },
+    select: {
+      panEncrypted: true,
+      panLast4: true,
+      panHolderName: true,
+      isPanVerified: true,
+    },
   });
   const payoutHolderName = await verifiedPayoutHolderName(
     prisma,
@@ -38,6 +44,8 @@ async function readPanState(expertProfileId: string, name: string) {
   return {
     state,
     panLast4: taxInfo?.panLast4 ?? null,
+    panHolderName: taxInfo?.panHolderName ?? null,
+    reviewVersion: taxInfo ? panReviewVersion(taxInfo) : null,
     payoutHolderName,
     namesMatch: personNamesMatch(name, payoutHolderName),
   };

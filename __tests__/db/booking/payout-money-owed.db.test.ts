@@ -50,6 +50,7 @@ async function seedTwoReadyEarnings() {
       accountType: "BANK_ACCOUNT",
       razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
       isVerified: true,
+      nameCheck: "MATCHED",
       isDefault: true,
     },
   });

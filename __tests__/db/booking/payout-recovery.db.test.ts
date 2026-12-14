@@ -107,6 +107,7 @@ async function seedPayee() {
       accountType: "BANK_ACCOUNT",
       razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
       isVerified: true,
+      nameCheck: "MATCHED",
       isDefault: true,
     },
   });
@@ -351,6 +352,7 @@ it("a payout the bank returns after it completed freezes the account it was sent
       accountType: "BANK_ACCOUNT",
       razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
       isVerified: true,
+      nameCheck: "MATCHED",
       isDefault: true,
     },
   });

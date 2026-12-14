@@ -60,6 +60,10 @@ import {
   user360BookingsSchema,
   user360ExpertSchema,
 } from "../../lib/backoffice/user-360-schemas";
+import {
+  panReviewVersion,
+  REVIEW_VERSION,
+} from "../../lib/payments/payouts/review-versions";
 import { CASE_OPEN_WHERE } from "../../lib/support/inbox-query";
 
 const NOW = new Date("2026-12-10T06:30:00.000Z");
@@ -280,6 +284,47 @@ describe("the Expert tab", () => {
     expect(mockCollaborations).toHaveBeenCalledWith("ep-1");
     expect(body.pan).toMatchObject({ state: "NOT_PROVIDED" });
     expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  it("carries the name stated on the PAN and the stamp of the record a decision sends back", async () => {
+    arrange();
+    const taxInfo = {
+      panEncrypted: new Uint8Array([1, 2, 3]),
+      panLast4: "234F",
+      panHolderName: "Ravi Kumar",
+      isPanVerified: false,
+    };
+    mockDb.expertTaxInfo.findUnique.mockResolvedValue(taxInfo);
+
+    const body = user360ExpertSchema.parse(
+      await readUser360Section("u-1", "expert"),
+    );
+
+    expect(mockDb.expertTaxInfo.findUnique.mock.calls[0][0]).toMatchObject({
+      where: { expertProfileId: "ep-1" },
+      select: { panHolderName: true, panEncrypted: true },
+    });
+    expect(body.pan).toEqual({
+      state: "PENDING",
+      panLast4: "234F",
+      panHolderName: "Ravi Kumar",
+      reviewVersion: panReviewVersion(taxInfo),
+      payoutHolderName: "Ravi Kumar",
+      namesMatch: true,
+    });
+    expect(body.pan?.reviewVersion).toMatch(REVIEW_VERSION);
+  });
+
+  it("a person with no tax record has no stated name and no stamp", async () => {
+    arrange();
+    const body = user360ExpertSchema.parse(
+      await readUser360Section("u-1", "expert"),
+    );
+    expect(body.pan).toMatchObject({
+      state: "NOT_PROVIDED",
+      panHolderName: null,
+      reviewVersion: null,
+    });
   });
 
   it("a part that fails reads as null beside the rest, reported once", async () => {

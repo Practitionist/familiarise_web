@@ -52,6 +52,10 @@ function PanDoor({
         await callOpsDoor(`/api/admin/users/${userId}/tax-info/verify-pan`, {
           decision,
           reason,
+          // What this panel showed, so a change since it loaded is refused, never attested.
+          reviewedPanLast4: pan.panLast4,
+          reviewedPanHolderName: pan.panHolderName,
+          reviewedPanVersion: pan.reviewVersion,
           ...(verify && override ? { overrideNameMismatch: true } : {}),
         });
         onDone();
@@ -80,7 +84,7 @@ function holderNameHint(pan: User360Pan): string | undefined {
   return `${verdict} the account name`;
 }
 
-/** The PAN on file beside the verified payout account's holder, with the decision for a viewer who may take it. */
+/** The PAN on file with the name stated on it, beside the verified payout account's holder, with the decision for a viewer who may take it. */
 export function ExpertPanSection({
   userId,
   pan,
@@ -114,6 +118,10 @@ export function ExpertPanSection({
             label: "PAN",
             value: <StatusBadge {...PAN_STATE[pan.state]} />,
             hint: pan.panLast4 ? `Ending ${pan.panLast4}` : undefined,
+          },
+          {
+            label: "Name stated on PAN",
+            value: pan.panHolderName ?? "Not stated",
           },
           {
             label: "Payout account holder",
