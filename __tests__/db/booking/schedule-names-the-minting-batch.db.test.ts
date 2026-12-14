@@ -36,8 +36,7 @@ import {
 } from "../../../lib/dashboard/earnings-state";
 import { createPayoutBatchSlice } from "../../../lib/payments/payouts/payout-service";
 
-const PAUSED =
-  "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.";
+const PAUSED_ROW = "Payouts are paused at the moment.";
 
 /** An expert with a default account, verified unless `isVerified` is false. */
 async function seedExpert(isVerified = true) {
@@ -243,7 +242,7 @@ it("while the expert is paused, or payouts are stopped, the page names no day an
   });
   const pausedLine = await scheduleLine(paused.expertProfileId, now);
   expect([pausedLine.line, pausedLine.expectedPayoutOn]).toEqual([
-    PAUSED,
+    PAUSED_ROW,
     null,
   ]);
   await runWindow(window);
@@ -268,7 +267,7 @@ it("while the expert is paused, or payouts are stopped, the page names no day an
   try {
     const stoppedLine = await scheduleLine(stopped.expertProfileId, now);
     expect([stoppedLine.line, stoppedLine.expectedPayoutOn]).toEqual([
-      PAUSED,
+      PAUSED_ROW,
       null,
     ]);
     await runWindow(window);

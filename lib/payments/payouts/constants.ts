@@ -65,9 +65,11 @@ export const PAYOUT_CONTROLS_START: Readonly<PayoutControlValues> = {
 /** A cap, when set, is never below the smallest payout. */
 export const PAYOUT_CAP_FLOOR_PAISE = PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT;
 
+/** The line on each available row while the stop switch or a pause holds payouts; it never says which. */
+export const PAYOUTS_PAUSED_SHORT = "Payouts are paused at the moment.";
+
 /** The one sentence a payee reads while the stop switch or a pause holds their payout; it never says which. */
-export const PAYOUTS_PAUSED_MESSAGE =
-  "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.";
+export const PAYOUTS_PAUSED_MESSAGE = `${PAYOUTS_PAUSED_SHORT} Your balance is unchanged. Contact support if you have a question.`;
 
 // ============================================================================
 // GST/Tax Constants

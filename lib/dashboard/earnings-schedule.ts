@@ -23,6 +23,7 @@ import {
 import {
   PAYOUT_CONSTANTS,
   PAYOUTS_PAUSED_MESSAGE,
+  PAYOUTS_PAUSED_SHORT,
 } from "@/lib/payments/payouts/constants";
 import { earningsWithinPayoutCap } from "@/lib/payments/payouts/payout-risk-gates";
 
@@ -256,7 +257,7 @@ function availableWords(
   if (opts.payoutsPaused) {
     return {
       ...available,
-      line: PAYOUTS_PAUSED_MESSAGE,
+      line: PAYOUTS_PAUSED_SHORT,
       expectedPayoutOn: null,
     };
   }

@@ -14,6 +14,10 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { EarningStatus, PayoutStatus } from "@prisma/client";
 import {
+  PAYOUTS_PAUSED_MESSAGE,
+  PAYOUTS_PAUSED_SHORT,
+} from "@/lib/payments/payouts/constants";
+import {
   deriveEarningPresentation,
   derivePayoutPresentation,
   moneyWalk,
@@ -43,6 +47,7 @@ const LIVE = {
 const OFF = { ...LIVE, livePayoutsEnabled: false };
 const PAUSED =
   "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.";
+const PAUSED_ROW = "Payouts are paused at the moment.";
 
 const earning = (
   status: EarningStatus,
@@ -296,7 +301,7 @@ describe("nextPayoutCopy and the tile sums", () => {
     // ₹1,200 available on Sun 20 Sep while payouts are paused.
     const paused = { ...LIVE, readyPaise: 120_000, payoutsPaused: true };
     expect(deriveEarningPresentation(earning("READY"), paused).line).toBe(
-      PAUSED,
+      PAUSED_ROW,
     );
     expect(nextPayoutCopy(NOW, true, false, true)).toBe(PAUSED);
     // A gate the expert can fix is named before the pause.
@@ -314,6 +319,12 @@ describe("nextPayoutCopy and the tile sums", () => {
     expect(nextPayoutCopy(NOW, false, false, true)).toBe(
       "Payouts begin at launch — your balance is safe with us",
     );
+  });
+
+  it("the full paused sentence is the short row line and the rest, unchanged", () => {
+    expect(PAYOUTS_PAUSED_SHORT).toBe(PAUSED_ROW);
+    expect(PAYOUTS_PAUSED_MESSAGE.startsWith(PAYOUTS_PAUSED_SHORT)).toBe(true);
+    expect(PAYOUTS_PAUSED_MESSAGE).toBe(PAUSED);
   });
 
   it("names this Tuesday's batch until its window closes at 04:30 IST", () => {

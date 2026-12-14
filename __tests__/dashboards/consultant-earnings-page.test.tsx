@@ -276,4 +276,10 @@ it("while payouts are paused the Summary and the Available rows name no Tuesday 
     "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.",
   );
   expect(html).not.toMatch(/Tuesday|Tue \d/);
+  // Each available row carries the short line; the full sentence is on the Summary once.
+  const rows = render(
+    <EarningsActivity consultantId="cp-1" data={paused} now={NOW} />,
+  );
+  expect(rows).toContain("Payouts are paused at the moment.");
+  expect(rows).not.toContain("Your balance is unchanged.");
 });

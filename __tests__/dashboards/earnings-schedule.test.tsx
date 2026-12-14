@@ -378,7 +378,7 @@ describe("deriveEarningsSchedule", () => {
       lines.map((l) => [l.state, l.amountPaise, l.line, l.expectedPayoutOn]),
     ).toEqual(
       expect.arrayContaining([
-        ["AVAILABLE", 120_000, PAUSED, null],
+        ["AVAILABLE", 120_000, "Payouts are paused at the moment.", null],
         ["IN_HOLD", 50_000, "Available on Thu 17 Dec.", null],
       ]),
     );

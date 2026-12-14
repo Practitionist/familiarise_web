@@ -22,6 +22,7 @@ import { toneBadge, type Tone } from "@/lib/dashboard/money-state";
 import {
   PAYOUT_CONSTANTS,
   PAYOUTS_PAUSED_MESSAGE,
+  PAYOUTS_PAUSED_SHORT,
 } from "@/lib/payments/payouts/constants";
 import type { PayoutEligibilityReason } from "@/lib/payments/payouts/payout-requirements";
 import { TARGET_WINDOWS } from "@/lib/cron/schedule";
@@ -190,7 +191,7 @@ export function bucketOf(status: EarningStatus): EarningBucket {
 function readyLine(opts: DeriveEarningOptions): string {
   if (!opts.livePayoutsEnabled) return "Reserved for you until payouts begin";
   if (opts.payoutBlocked) return BLOCKED_PAYOUT_LINE;
-  if (opts.payoutsPaused) return PAYOUTS_PAUSED_MESSAGE;
+  if (opts.payoutsPaused) return PAYOUTS_PAUSED_SHORT;
   if (opts.readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT) {
     return weeklyPayoutLine(null);
   }
