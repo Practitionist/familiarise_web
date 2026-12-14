@@ -97,7 +97,9 @@ describe("migrate status gate", () => {
       "20261211000000_drop_y_contract",
       "20261212000000_drop_z_contract",
     ];
-    expect(contractRefusal(pending, "20261211000000_drop_y_contract")).toContain(
+    expect(
+      contractRefusal(pending, "20261211000000_drop_y_contract"),
+    ).toContain(
       'the migration input "20261211000000_drop_y_contract,20261212000000_drop_z_contract"',
     );
     expect(
