@@ -1,6 +1,7 @@
 /**
  * Expert reliability strikes: one SystemEvent per expert-side cancel of a
- * confirmed booking, free or paid, or consultant no-show, on the
+ * confirmed booking, free or paid, plan session dropped inside 24 hours, or
+ * consultant no-show, on the
  * `expert-reliability:` correlation (the class-series flag keeps its own
  * `class-reliability:` one). No money moves.
  */
@@ -10,7 +11,9 @@ import { z } from "zod";
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
+  EXPERT_STRIKE_CAUSES,
   EXPERT_STRIKE_WINDOW_DAYS,
+  type ExpertStrikeCause,
   strikeWindowStart,
   type ExpertStrikeReviewRow,
   type OwnStrikes,
@@ -21,9 +24,8 @@ const PREFIX = "expert-reliability:";
 const expertReliabilityCorrelationId = (consultantProfileId: string) =>
   `${PREFIX}${consultantProfileId}`;
 
-type ExpertStrikeSource = "EXPERT_CANCEL" | "CONSULTANT_NO_SHOW";
 /** A platform void is the platform's miss, never the expert's: it records nothing. */
-type ExpertMissCause = ExpertStrikeSource | "PLATFORM_VOID";
+type ExpertMissCause = ExpertStrikeCause | "PLATFORM_VOID";
 
 /** Writes the strike on the caller's transaction, so it commits with the cancel or claim. */
 export async function recordExpertStrike(
@@ -166,7 +168,7 @@ export async function countExpertStrikes(
 }
 
 const ownStrikeCauseSchema = z.object({
-  strike: z.enum(["EXPERT_CANCEL", "CONSULTANT_NO_SHOW"]),
+  strike: z.enum(EXPERT_STRIKE_CAUSES),
 });
 const OWN_RECENT_LIMIT = 10;
 

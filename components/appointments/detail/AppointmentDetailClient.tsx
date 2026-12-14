@@ -107,6 +107,7 @@ import { RowPrimaryAction } from "../RowPrimaryAction";
 import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
 import { useSubscriptionReturnActions } from "./SubscriptionReturnControls";
+import { useSubscriptionDropActions } from "./SubscriptionDropControls";
 import { SessionSchedule, type SessionRowAction } from "./SessionSchedule";
 import { sessionTakesRating } from "@/components/appointments/SessionTimeline";
 import { SessionAttendance } from "./SessionAttendance";
@@ -415,6 +416,18 @@ export function AppointmentDetailClient({
     onChanged: refreshDetail,
     enabled:
       role === "consultee" &&
+      detail?.appointment.mentorship?.status === "APPROVED",
+  });
+  const dropActions = useSubscriptionDropActions({
+    appointmentId,
+    sessions: detail?.appointment.occurrences ?? [],
+    sessionsDropped:
+      detail?.appointment.mentorship?.sessionsDroppedByExpert ?? 0,
+    rescheduleOpen: !!detail?.appointment.rescheduleRequests?.[0],
+    onChanged: refreshDetail,
+    enabled:
+      role === "consultant" &&
+      !operatorView &&
       detail?.appointment.mentorship?.status === "APPROVED",
   });
 
@@ -960,10 +973,11 @@ export function AppointmentDetailClient({
               ? classActions.rowActions(session.occurrenceId)
               : []),
             ...returnActions.rowActions(session.occurrenceId),
+            ...dropActions.rowActions(session.occurrenceId),
             ...reportRowAction(session),
           ]}
           sessionsPerWeek={sessionsPerWeek}
-          footnote={returnActions.footnote}
+          footnote={returnActions.footnote ?? dropActions.footnote}
           cancelledNote={classCancelledNote}
           renderSessionFiles={
             isGroup && !resourcesWithheld
@@ -1622,6 +1636,7 @@ export function AppointmentDetailClient({
       {moveControl.dialog}
       {classActions.dialog}
       {returnActions.dialog}
+      {dropActions.dialog}
       <LazyAppointmentChatSheet target={chatTarget} onClose={closeChat} />
     </DashboardErrorBoundary>
   );

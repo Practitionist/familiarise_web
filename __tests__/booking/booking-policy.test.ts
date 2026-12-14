@@ -18,7 +18,10 @@ const state = {
   spentCount: 1,
 };
 const tx = {
-  $queryRaw: jest.fn(async () => [{ now: NOW }]),
+  // The clock read, then the release's re-check on the clock as its write lands.
+  $queryRaw: jest.fn(async (q: { sql: string }) =>
+    q.sql.includes("AS clear") ? [{ clear: true }] : [{ now: NOW }],
+  ),
   appointmentOccurrence: {
     findUnique: jest.fn(async () => ({
       id: "occ-1",
@@ -254,7 +257,8 @@ describe("the return route", () => {
       {
         params: Promise.resolve({
           appointmentId: "appt-1",
-          occurrenceId: "occ-1",
+          // The door refuses a non-uuid occurrence id before any read.
+          occurrenceId: "01934a1c-5b6f-7c2d-8e9f-0a1b2c3d4e60",
         }),
       },
     );

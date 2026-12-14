@@ -234,10 +234,10 @@ A completed trial is announced by `stageTrialCompletedNotices` (`lib/booking/tri
 
 ### Admin / System
 
-| Workflow ID                  | Trigger Function                                          | Recipients          | Payload Type                   |
-| ---------------------------- | --------------------------------------------------------- | ------------------- | ------------------------------ |
-| `general-announcement`       | `POST /api/announcements` with `postToInbox: true`        | Every eligible user | `AnnouncementPayload`          |
-| `new-consultant-application` | `notifyNewConsultantApplication(adminUserIds[], payload)` | Admin team          | `ConsultantApplicationPayload` |
+| Workflow ID                  | Trigger Function                                                                                                            | Recipients                                  | Payload Type                   |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------ |
+| `general-announcement`       | `POST /api/announcements` with `postToInbox: true`; a plan session the expert dropped or missed (`stagePlanSessionNotices`) | Every eligible user; both sides of the plan | `AnnouncementPayload`          |
+| `new-consultant-application` | `notifyNewConsultantApplication(adminUserIds[], payload)`                                                                   | Admin team                                  | `ConsultantApplicationPayload` |
 
 **AnnouncementPayload**: `title`, `content`, `linkUrl?`, `linkText?`
 
@@ -428,6 +428,7 @@ The owner's decisions of 2026-11-15 ([the decision record](../decisions/2026-11-
 | `EVENT_MOVED`              | The host moved a webinar                                   | The webinar re-time (`lib/booking/event-retime.ts`), for the attendees                                                                                                                                                                                                                                                 |
 | `SEAT_RELEASED`            | A host removed the recipient's seat                        | `notifySeatRemoved` (`lib/booking/seat-removed-notice.ts`) for a free seat, and the refund notice of a paid seat the organiser removed; the bell (`seatRemoved`) and email (`removedFrom`) say the host removed the learner, never that the event was cancelled                                                        |
 | `CLASS_SESSION_REFUNDED`   | A session the host cancelled, or voided, was never made up | The class sweep (`scripts/appointments/settle-cancelled-sessions.ts`), for the seat; a void the outcome sweep does not attribute to the host stays optional                                                                                                                                                            |
+| `NO_SHOW_CONFIRMED`        | An expert's no-show on a plan session was confirmed        | `applyPlanNoShowTx` (`lib/booking/plan-no-show.ts`), run by the window-close pass, ops Confirm and ops Set outcome, for the learner and the expert (owner decision, 2026-12-13): the strike it commits with makes a replay a no-op, so a muted recipient would never be told                                           |
 
 How each gate honours it:
 
