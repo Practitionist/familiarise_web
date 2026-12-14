@@ -203,6 +203,7 @@ describe("an incident after the plan was settled", () => {
           status: "CANCELLED",
           paymentId: payment.id,
           sessionsPurchased: 10,
+          sessionsSold: Array.from({ length: 10 }, (_, i) => i + 1),
           createdAt: boughtAt,
         },
       });

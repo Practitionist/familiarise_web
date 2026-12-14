@@ -128,6 +128,7 @@ import { holdReleaseForRevivedRefundTx } from "@/lib/payments/operations/revived
 import {
   restoreOwedOnFailedRefund,
   countOwedDriveFailure,
+  reportFailedSessionRefund,
 } from "@/lib/payments/operations/owed-refund-failure";
 import {
   EMAIL_BUDGET_MS,
@@ -1146,6 +1147,7 @@ export async function handleRefundCreated(
             if (newStatus === "FAILED") {
               await restoreOwedOnFailedRefund(tx, existingRefund.id);
               await countOwedDriveFailure(tx, existingRefund.id);
+              await reportFailedSessionRefund(tx, existingRefund.id);
             }
 
             // Run side effects when transitioning TO SUCCEEDED
@@ -1234,6 +1236,7 @@ export async function handleRefundCreated(
               if (mappedNewStatus === "FAILED") {
                 await restoreOwedOnFailedRefund(tx, reservation.id);
                 await countOwedDriveFailure(tx, reservation.id);
+                await reportFailedSessionRefund(tx, reservation.id);
               }
               // A late success takes its given-back owed refund off first; the hold then reads what is left.
               if (mappedNewStatus === "SUCCEEDED")

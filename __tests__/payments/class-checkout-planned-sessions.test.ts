@@ -42,11 +42,18 @@ function occurrence(
 ) {
   return {
     id,
+    // Session n is row "sn".
+    ordinal: Number(id.slice(1)),
     startsAt,
     endsAt: new Date(startsAt.getTime() + HOUR),
     isTentative: completionStatus === "RESCHEDULED",
     completionStatus,
     deletedAt: null,
+    hostCancelledAt: null,
+    voidedAt: null,
+    seatsSettledAt: null,
+    outcome: null,
+    outcomeConfirmedAt: null,
   };
 }
 
@@ -107,6 +114,12 @@ it("counts a RESCHEDULED session as planned: the gate opens and the meter says f
 
   expect(result.engagementsConsumed).toBe(4);
   expect(result.slotsLinked).toBe(4);
+  // The seat stores the sessions it was sold, by count and by number, in one write.
+  expect(tx.appointmentParticipant.updateMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: { sessionsPurchased: 4, sessionsSold: [1, 2, 3, 4] },
+    }),
+  );
   // One seat on the class wrapper, held until the payment captures.
   expect(
     (tx.appointmentParticipant.createMany as jest.Mock).mock.calls[0][0].data,
@@ -135,7 +148,7 @@ it("still refuses a class that is genuinely short of sessions", async () => {
       "buyer-1",
       false,
     ),
-  ).rejects.toThrow(/not fully scheduled yet \(3 of 4 sessions\)/);
+  ).rejects.toMatchObject({ code: "CLASS_NOT_SCHEDULED" });
 });
 
 describe("#1819 — late join", () => {

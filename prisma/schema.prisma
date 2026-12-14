@@ -4825,6 +4825,9 @@ model AppointmentParticipant {
 
   // #1819 — sessions this seat paid for; the refund unit is amount / this (null → derived).
   sessionsPurchased Int?
+  /// The class session numbers (`AppointmentOccurrence.ordinal`) this seat was sold, written with
+  /// `sessionsPurchased` at checkout; empty for every row that is not a class seat.
+  sessionsSold Int[] @default([])
 
   /// Who removed this seat (an organiser removal or a conduct removal); a set value blocks a rejoin.
   /// Cleared by compare-and-set when staff, the organiser or an overturn lifts it; Restrict keeps a remover's account from erasing it.

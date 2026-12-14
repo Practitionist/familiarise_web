@@ -37,6 +37,11 @@ import {
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { isSessionRefundKey } from "@/lib/booking/class-series";
+import {
+  SESSION_ALREADY_REFUNDED_MESSAGE,
+  sessionKeyAlreadyReturned,
+  sessionKeyOccurrence,
+} from "@/lib/booking/session-number-refunds";
 import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
@@ -47,6 +52,7 @@ import {
   CLEARED_MARKER,
   bumpOwedAttempt,
   countOwedDriveFailure,
+  reportFailedSessionRefund,
   FAILED_HAND_REFUND,
   MAX_REFUND_OWED_ATTEMPTS,
   nextAttempt,
@@ -411,17 +417,20 @@ export async function claimOwedMarker(
 /**
  * Moves a refund to FAILED through the caller's CAS and, in the same
  * transaction, gives back the owed refund it settled by hand and counts the
- * failed drive when it was the marker's own refund.
+ * failed drive when it was the marker's own refund. `afterAnswer`: its door was
+ * already answered PENDING, so a session unit's own refund is left to a person.
  */
 export function failRefund(
   refundRowId: string,
   fail: (tx: Tx) => Promise<{ count: number }>,
+  opts: { afterAnswer?: boolean } = {},
 ): Promise<{ count: number }> {
   return prisma.$transaction(async (tx) => {
     const moved = await fail(tx);
     if (moved.count === 1) {
       await restoreOwedOnFailedRefund(tx, refundRowId);
       await countOwedDriveFailure(tx, refundRowId);
+      if (opts.afterAnswer) await reportFailedSessionRefund(tx, refundRowId);
     }
     return moved;
   });
@@ -670,6 +679,22 @@ export async function stampRefundOwed(
   marker: RefundOwedMarker,
 ): Promise<boolean> {
   if (marker.amountPaise !== null && marker.amountPaise <= 0) return false;
+  // A class session owed under one occurrence's key is never stamped again under another's: the payment row is
+  // locked first, so a racing reservation either is seen here or meets this lock.
+  if (sessionKeyOccurrence(marker.key, marker.paymentId)) {
+    await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${marker.paymentId} FOR UPDATE`;
+    if (
+      await sessionKeyAlreadyReturned(tx, {
+        paymentId: marker.paymentId,
+        key: marker.key,
+      })
+    ) {
+      throw new RefundValidationError(
+        SESSION_ALREADY_REFUNDED_MESSAGE,
+        "SESSION_ALREADY_REFUNDED",
+      );
+    }
+  }
   const { count } = await tx.payment.updateMany({
     where: { id: marker.paymentId, ...STAMPABLE },
     data: {

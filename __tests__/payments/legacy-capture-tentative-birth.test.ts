@@ -106,6 +106,8 @@ const txStub = {
       }));
     },
     findMany: jest.fn().mockResolvedValue([]),
+    // The capture's read of the seat's sold sessions: no seat row here.
+    findFirst: jest.fn().mockResolvedValue(null),
   },
   appointment: {
     create: appointmentCreate,

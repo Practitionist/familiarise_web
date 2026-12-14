@@ -34,6 +34,7 @@
  */
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
+import { isLiveSession } from "@/lib/booking/misses";
 import {
   noticeReason,
   refundNoticeKind,
@@ -70,6 +71,10 @@ import {
   reverseCreditsForPayment,
 } from "@/lib/referrals/service";
 import { seatLedger } from "@/lib/booking/class-series";
+import {
+  SESSION_ALREADY_REFUNDED_MESSAGE,
+  sessionKeyAlreadyReturned,
+} from "@/lib/booking/session-number-refunds";
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
@@ -868,7 +873,7 @@ async function classSeatCreditBounds(
       createdAt: true,
       holdStartedAt: true,
       status: true,
-      sessionsPurchased: true,
+      sessionsSold: true,
     },
   });
   const joinedAt = seat ? seatJoinedAt(seat, payment) : payment.createdAt;
@@ -877,13 +882,13 @@ async function classSeatCreditBounds(
     {
       appointmentId,
       createdAt: joinedAt,
-      sessionsPurchased: seat?.sessionsPurchased,
+      sessionsSold: seat?.sessionsSold ?? [],
     },
     creditValue,
   );
   const seatLive = !!seat && !["CANCELLED", "REFUNDED"].includes(seat.status);
   const eligible = seatLive
-    ? await missedUnmadeSessions(tx, appointmentId, joinedAt)
+    ? await missedUnmadeSessions(tx, appointmentId, seat.sessionsSold)
     : Math.max(0, ledger.heldCount - ledger.deliveredHeld);
   return { ledger, eligible, seatLive };
 }
@@ -940,8 +945,6 @@ async function restoredOn(refundId: string): Promise<number> {
   return (parsed.success && parsed.data.restoredPaise) || 0;
 }
 
-const LIVE_SESSION = new Set<string>(["SCHEDULED", "COMPLETED", "UNVERIFIED"]);
-
 /**
  * #1771 owner decision — sessions a live seat may get credit back for: ones
  * it held that the host cancelled, with no live make-up and not yet settled.
@@ -949,7 +952,7 @@ const LIVE_SESSION = new Set<string>(["SCHEDULED", "COMPLETED", "UNVERIFIED"]);
 async function missedUnmadeSessions(
   tx: Tx,
   appointmentId: string,
-  joinedAt: Date,
+  sessionsSold: readonly number[],
 ): Promise<number> {
   const rows = await tx.appointmentOccurrence.findMany({
     where: { appointmentId, isTentative: false, deletedAt: null },
@@ -968,12 +971,9 @@ async function missedUnmadeSessions(
       // #1569 — a voided session is a miss exactly like a host cancel.
       (o.hostCancelledAt || o.voidedAt) &&
       !o.seatsSettledAt &&
-      o.startsAt > joinedAt &&
+      sessionsSold.includes(o.ordinal) &&
       !rows.some(
-        (m) =>
-          m.id !== o.id &&
-          m.ordinal === o.ordinal &&
-          LIVE_SESSION.has(m.completionStatus),
+        (m) => m.id !== o.id && m.ordinal === o.ordinal && isLiveSession(m),
       ),
   ).length;
 }
@@ -1487,6 +1487,21 @@ async function refundInternalFundedPayment(
           throw new RefundValidationError(
             `Refund amount ${requested} exceeds refundable ${refundable} on payment ${payment.id}`,
             "AMOUNT_EXCEEDS_REFUNDABLE",
+          );
+        }
+        // A class session goes back once per payment, as on the gateway rail; asked inside this Serializable reversal.
+        if (
+          input.dedupeKey &&
+          (await sessionKeyAlreadyReturned(tx, {
+            paymentId: payment.id,
+            key: input.dedupeKey,
+            amountPaise: requested,
+            drivesMarker: input.owedMarker?.key === input.dedupeKey,
+          }))
+        ) {
+          throw new RefundValidationError(
+            SESSION_ALREADY_REFUNDED_MESSAGE,
+            "SESSION_ALREADY_REFUNDED",
           );
         }
         const settledOwed = await claimOwedMarker(tx, payment.id, input, {

@@ -271,9 +271,22 @@ export async function seatPaidWith(
     paymentIntent: string;
     creditPaise?: number;
     sessionsPurchased: number | null;
+    /** The class session numbers sold; absent, the last `sessionsPurchased` of the class. */
+    sessionsSold?: number[];
   },
 ) {
   const buyer = await seedSeatBuyer();
+  const ordinals = (
+    await prisma.appointmentOccurrence.findMany({
+      where: { appointmentId, deletedAt: null },
+      select: { ordinal: true },
+      distinct: ["ordinal"],
+      orderBy: { ordinal: "asc" },
+    })
+  ).map((o) => o.ordinal);
+  const count = payment.sessionsPurchased;
+  const sessionsSold =
+    payment.sessionsSold ?? (count ? ordinals.slice(-count) : []);
   const boughtAt = new Date(Date.now() - 20 * DAY_MS);
   const row = await prisma.payment.create({
     data: {
@@ -304,6 +317,7 @@ export async function seatPaidWith(
       status: "CONFIRMED",
       paymentId: row.id,
       sessionsPurchased: payment.sessionsPurchased,
+      sessionsSold,
       createdAt: boughtAt,
     },
     select: { id: true },

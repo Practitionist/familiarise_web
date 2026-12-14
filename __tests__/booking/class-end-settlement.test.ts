@@ -163,10 +163,13 @@ function classDb(count: number) {
     createdAt: new Date(JOINED.getTime() + (i % 3) * DAY),
     appointmentId: `appt-${i % 2}`,
   }));
+  // Every fourth seat was sold sessions 3 to 10 of the 10.
   const seats = payments.map((p, i) => ({
     userId: p.userId,
     createdAt: JOINED,
-    sessionsPurchased: i % 4 === 0 ? null : 10,
+    sessionsSold: Array.from({ length: i % 4 === 0 ? 8 : 10 }, (_, n) =>
+      i % 4 === 0 ? n + 3 : n + 1,
+    ),
   }));
   const occurrences = [
     ...sessions(8).map((o) => ({ ...o, appointmentId: "appt-0" })),
@@ -227,7 +230,9 @@ it("classSeriesLedgers gives every seat its per-seat ledger in four reads, for 1
     const seat = {
       appointmentId: p.appointmentId,
       createdAt: p.createdAt,
-      sessionsPurchased: i % 4 === 0 ? null : 10,
+      sessionsSold: Array.from({ length: i % 4 === 0 ? 8 : 10 }, (_, n) =>
+        i % 4 === 0 ? n + 3 : n + 1,
+      ),
     };
     expect(ledgers.get(p.id)).toEqual(
       await seatLedger(fifty.db, seat, p.amountPaise),
@@ -282,6 +287,10 @@ function fakeTx(opts: {
           paymentId: s.id,
           createdAt: JOINED,
           sessionsPurchased: s.sessionsPurchased,
+          sessionsSold: Array.from(
+            { length: s.sessionsPurchased },
+            (_, n) => n + 1,
+          ),
         })),
       ),
     },

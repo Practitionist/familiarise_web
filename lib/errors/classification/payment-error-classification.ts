@@ -592,6 +592,8 @@ const BUSINESS_ERROR_ENTRIES = [
       "BACKUP_INTEREST_CAP",
       // #1819 — class batch enrolment closed, or re-priced mid-checkout.
       "ENROLMENT_CLOSED",
+      "CLASS_NOT_SCHEDULED",
+      "SEAT_SESSIONS_UNKNOWN",
       "CLASS_PRICE_CHANGED",
       // A webinar whose session has started is no longer sold.
       "WEBINAR_STARTED",

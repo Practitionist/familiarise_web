@@ -358,13 +358,14 @@ export async function stampRecordedSeat(
   throw alreadyHeldSeatError(args.kind);
 }
 
-/** #1819 — a batch past its host's cutoff refuses with ENROLMENT_CLOSED (409). */
+/** A batch with a session never placed refuses with CLASS_NOT_SCHEDULED, one past its cutoff with ENROLMENT_CLOSED (both 409). */
 export function assertClassEnrolmentOpen(
   enrolment: ReturnType<typeof classEnrolmentFrom>,
 ): OpenClassEnrolment {
   if (enrolment.state === "unscheduled") {
-    throw new Error(
-      "This class has not been scheduled yet. Enrollment opens once all sessions are scheduled.",
+    throw new BookingRuleError(
+      "CLASS_NOT_SCHEDULED",
+      "This class has not been fully scheduled yet. Enrolment opens once every session is scheduled. You have not been charged.",
     );
   }
   if (enrolment.state === "closed") {

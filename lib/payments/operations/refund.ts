@@ -142,6 +142,10 @@ import {
 } from "@/lib/payments/dispute-taken-twice";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
+  SESSION_ALREADY_REFUNDED_MESSAGE,
+  sessionKeyAlreadyReturned,
+} from "@/lib/booking/session-number-refunds";
+import {
   hasUnappliedReceipt,
   postUnappliedRefund,
 } from "@/lib/payments/ledger/unapplied-receipts";
@@ -658,6 +662,25 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             const err = new RefundValidationError(
               `Payment ${input.paymentId} has an open dispute; resolve it before refunding`,
               "REFUND_BLOCKED_BY_DISPUTE",
+            );
+            reportModelledRefundOutcome(err);
+            throw err;
+          }
+
+          // A class session is refunded once per payment, whichever occurrence's key names it; asked inside this
+          // Serializable reservation, so doors racing under different keys cannot both reserve it.
+          if (
+            input.dedupeKey &&
+            (await sessionKeyAlreadyReturned(tx, {
+              paymentId: input.paymentId,
+              key: input.dedupeKey,
+              amountPaise: requested,
+              drivesMarker: input.owedMarker?.key === input.dedupeKey,
+            }))
+          ) {
+            const err = new RefundValidationError(
+              SESSION_ALREADY_REFUNDED_MESSAGE,
+              "SESSION_ALREADY_REFUNDED",
             );
             reportModelledRefundOutcome(err);
             throw err;

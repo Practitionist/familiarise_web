@@ -145,6 +145,7 @@ async function seedCreditSeat(
       status: "CONFIRMED",
       paymentId,
       sessionsPurchased: sessions,
+      sessionsSold: Array.from({ length: sessions }, (_, i) => i + 1),
       createdAt: boughtAt,
     },
     select: { id: true },
