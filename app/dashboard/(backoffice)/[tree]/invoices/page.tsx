@@ -1,18 +1,11 @@
-import { InvoicesPage } from "@/components/dashboard/shared/InvoicesPage";
+import { InvoicesTaxPage } from "@/components/dashboard/backoffice/invoices/InvoicesTaxPage";
 import { requireBackofficePage } from "@/lib/auth-guard";
+import { ENABLE_TDS_ADMIN_VIEW } from "@/lib/feature-flags";
 
 export default async function BackofficeInvoicesPage({
   params,
 }: Readonly<{ params: Promise<{ tree: string }> }>) {
   const { tree } = await params;
   await requireBackofficePage("invoices.read", tree);
-  return (
-    <InvoicesPage
-      apiEndpoint="/api/admin/invoices"
-      title="Invoices"
-      description="View all platform payment invoices"
-      dashboardBasePath={`/dashboard/${tree}`}
-      queryKeyPrefix="admin-invoices"
-    />
-  );
+  return <InvoicesTaxPage tdsEnabled={ENABLE_TDS_ADMIN_VIEW} />;
 }

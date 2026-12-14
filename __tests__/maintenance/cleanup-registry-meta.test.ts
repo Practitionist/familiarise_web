@@ -3,8 +3,9 @@
  */
 
 /**
- * The registry is the only job list: the console's cards and the admin Run
- * door both derive from it, so a new job cannot be missing from either.
+ * The registry is the only job list: the console's job rows and the admin Run
+ * door both derive from it, so a new job cannot be missing from either. Each
+ * entry also says, in one operator sentence, what the job does.
  */
 
 import fs from "node:fs";
@@ -13,7 +14,7 @@ import path from "node:path";
 import { CLEANUP_JOB_BUILDERS } from "@/lib/cron/cleanup-registry";
 import { backgroundJobSchema } from "@/lib/cron/dispatch-background";
 import { JOB_CATEGORIES } from "@/lib/cron/job-categories";
-import { systemJobCards } from "@/lib/cron/job-catalog";
+import { systemJobRows } from "@/lib/cron/job-catalog";
 import { ITEM_KEYS } from "@/lib/cron/run-outcome";
 
 const ROOT = path.join(__dirname, "..", "..");
@@ -29,7 +30,43 @@ describe("cleanup registry metadata", () => {
       expect(JOB_CATEGORIES).toContain(meta.category);
       expect(["inline", "after"]).toContain(meta.manualRun);
     }
-    expect(systemJobCards().map((card) => card.id)).toEqual(slugs);
+    expect(systemJobRows().map((row) => row.id)).toEqual(slugs);
+  });
+
+  it("gives the console one plain sentence per job, on the registry entry itself", () => {
+    const rows = new Map(systemJobRows().map((row) => [row.id, row]));
+    const JARGON =
+      /\b(sweeps?|doors?|ladder|healers?|buckets?|outbox|lease|dead.?letter|novu|stream|cron|consultants?|consultees?)\b/i;
+    for (const [slug, { meta }] of Object.entries(CLEANUP_JOB_BUILDERS)) {
+      const sentence = meta.operatorDescription;
+      // The row carries the registry's sentence, or null for the page to fall back to the name.
+      expect(rows.get(slug)?.operatorDescription).toBe(sentence ?? null);
+      expect({ slug, title: JARGON.test(meta.title) }).toEqual({
+        slug,
+        title: false,
+      });
+      if (sentence === undefined) continue;
+      expect({ slug, ok: /^[A-Z][^.]*[^.\s]$/.test(sentence) }).toEqual({
+        slug,
+        ok: true,
+      });
+      expect(sentence.length).toBeLessThan(140);
+      expect({ slug, jargon: JARGON.test(sentence) }).toEqual({
+        slug,
+        jargon: false,
+      });
+    }
+    expect(rows.get("appointment-reminders")?.operatorDescription).toBe(
+      "Sends session reminders 24 hours, 1 hour and 15 minutes before a session",
+    );
+  });
+
+  it("names a job's run rows on its console row, so its runs and figures are found", () => {
+    const rows = new Map(systemJobRows().map((row) => [row.id, row]));
+    expect(rows.get("reconcile-refunds")?.jobName).toBe(
+      "reconcile-pending-refunds",
+    );
+    expect(rows.get("ops-digest")?.jobName).toBe("ops-digest");
   });
 
   it("lets the Run door accept exactly the registry slugs, background jobs included", () => {

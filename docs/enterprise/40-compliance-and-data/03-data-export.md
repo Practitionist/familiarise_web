@@ -120,7 +120,7 @@ retroactively revoke a token already issued. See
 The canonical implementation is
 `scripts/cleanup/process-data-exports.ts:processDataExports`, lazily imported by
 `lib/cron/cleanup-registry.ts`. The ticker runs it every ten minutes through the
-authenticated cleanup route. Staff can use the existing System Jobs door; there
+authenticated cleanup route. Staff can use the existing Run door on System health; there
 is no separate scheduled Actions owner. The Postgres job lease fails closed.
 
 `OrgDataExportJob` retains PENDING → PROCESSING → READY → EXPIRED, with FAILED

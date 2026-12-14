@@ -4,7 +4,7 @@
  * left says so instead of blaming the host.
  */
 
-import { staffStatus } from "@/components/dashboard/shared/OperatorAppointmentsClient";
+import { staffStatus } from "@/components/dashboard/shared/staff-appointment-status";
 import { bookingStatus } from "@/lib/appointments/booking-status";
 import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
 import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";

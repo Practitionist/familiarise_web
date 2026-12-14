@@ -24,7 +24,11 @@ const patch = (body: unknown) =>
       method: "PATCH",
       body: JSON.stringify(body),
     }),
-    { params: Promise.resolve({ disputeId: "d1" }) },
+    {
+      params: Promise.resolve({
+        disputeId: "0193a8b2-0000-7000-8000-0000000000d1",
+      }),
+    },
   );
 const assignment = {
   assignedToUserId: "admin-2",
@@ -41,7 +45,7 @@ beforeEach(() => {
     (callback: (client: typeof tx) => Promise<unknown>) => callback(tx),
   );
   tx.dispute.findUnique.mockResolvedValue({
-    id: "d1",
+    id: "0193a8b2-0000-7000-8000-0000000000d1",
     assignedToUserId: null,
     updatedAt,
   });
@@ -60,7 +64,11 @@ it("assigns an active admin using CAS and writes actor/reason/before/after in th
     select: { id: true },
   });
   expect(tx.dispute.updateMany).toHaveBeenCalledWith({
-    where: { id: "d1", assignedToUserId: null, updatedAt },
+    where: {
+      id: "0193a8b2-0000-7000-8000-0000000000d1",
+      assignedToUserId: null,
+      updatedAt,
+    },
     data: { assignedToUserId: "admin-2" },
   });
   expect(tx.opsActionLog.create).toHaveBeenCalledWith(
@@ -71,7 +79,7 @@ it("assigns an active admin using CAS and writes actor/reason/before/after in th
         surface: "disputes.manage",
         action: "dispute.assign",
         targetKind: "Dispute",
-        targetId: "d1",
+        targetId: "0193a8b2-0000-7000-8000-0000000000d1",
         reason: assignment.reason,
         before: { assignedToUserId: null },
         after: { assignedToUserId: "admin-2" },

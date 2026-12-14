@@ -137,7 +137,7 @@ jest.mock(
 
 import {
   EntityTraceView,
-  lookupDefaults,
+  lookupText,
 } from "../../components/dashboard/backoffice/EntityTraceView";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -217,57 +217,38 @@ const bookingTrace: EntityTrace = {
   sources: [],
 };
 
-it("prefills the lookup form from what is being traced", () => {
+it("fills the one lookup box from what is being traced", () => {
+  expect(lookupText({ mode: "trace", trace: bookingTrace })).toBe(
+    "0190a000-0000-7000-8000-000000000003",
+  );
+  // The text the operator typed stays in the box when it resolved to a trace.
   expect(
-    lookupDefaults({
-      mode: "trace",
-      trace: bookingTrace,
-      seesSystemEvents: false,
-    }),
-  ).toEqual({
-    kind: "appointment",
-    id: "0190a000-0000-7000-8000-000000000003",
-  });
+    lookupText({ mode: "trace", trace: bookingTrace, query: "pay_Abc123" }),
+  ).toBe("pay_Abc123");
   expect(
-    lookupDefaults({
+    lookupText({
       mode: "missing",
       kind: "user",
       id: "0190a000-0000-7000-8000-000000000004",
     }),
-  ).toEqual({
-    kind: "user",
-    id: "0190a000-0000-7000-8000-000000000004",
-  });
-  expect(lookupDefaults({ mode: "lookup", invalid: false })).toEqual({
-    kind: "payment",
-    id: "",
-  });
-
-  render(
-    <EntityTraceView
-      mode="trace"
-      trace={bookingTrace}
-      seesSystemEvents={false}
-    />,
+  ).toBe("0190a000-0000-7000-8000-000000000004");
+  expect(lookupText({ mode: "nothing", query: "nobody@x.test" })).toBe(
+    "nobody@x.test",
   );
-  expect(screen.getByLabelText("Id")).toHaveValue(
+  expect(lookupText({ mode: "lookup", invalid: false })).toBe("");
+
+  render(<EntityTraceView mode="trace" trace={bookingTrace} />);
+  expect(screen.getByLabelText("Record to trace")).toHaveValue(
     "0190a000-0000-7000-8000-000000000003",
   );
-  expect(screen.getByRole("combobox")).toHaveTextContent("Booking id");
-  // The form posts the kind through the shared Select's hidden native control.
-  expect(document.querySelector('select[name="kind"]')).toHaveValue(
-    "appointment",
-  );
+  // One box that reads any id: no kind to pick first.
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(document.querySelector('[name="kind"]')).toBeNull();
+  expect(document.querySelector('input[name="q"]')).not.toBeNull();
 });
 
 it("names the booking once and the customer by name", () => {
-  render(
-    <EntityTraceView
-      mode="trace"
-      trace={bookingTrace}
-      seesSystemEvents={false}
-    />,
-  );
+  render(<EntityTraceView mode="trace" trace={bookingTrace} />);
   expect(screen.getAllByText("Booking")).toHaveLength(1);
   const customer = screen.getByText("Priya Anderson").closest("a");
   expect(customer).toHaveAttribute(

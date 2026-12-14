@@ -1,7 +1,7 @@
 import { OperatorUsersPage } from "@/components/dashboard/shared/OperatorUsersPage";
 import { requireBackofficePage } from "@/lib/auth-guard";
 
-/** User directory + verification queue, for both trees. */
+/** The user directory, for both trees. */
 export default async function BackofficeOperatorUsersPageRoute({
   params,
 }: Readonly<{ params: Promise<{ tree: string }> }>) {

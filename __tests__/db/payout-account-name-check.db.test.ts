@@ -122,7 +122,7 @@ import { PATCH as changeAccount } from "../../app/api/consultant/payout-accounts
 import { POST as verifyPan } from "../../app/api/admin/users/[userId]/tax-info/verify-pan/route";
 import { PUT as saveTaxInfo } from "../../app/api/consultant/tax-info/route";
 import { POST as evidenceCase } from "../../app/api/consultant/payout-accounts/[id]/evidence-case/route";
-import { readUser360 } from "../../lib/backoffice/user-360";
+import { readUser360Section } from "../../lib/backoffice/user-360";
 import {
   GET as listNameChecks,
   POST as decideName,
@@ -176,9 +176,9 @@ function statePan(panHolderName = PAN_NAME) {
   });
 }
 
-/** The PAN panel as the administrator's User 360 page loads it. */
+/** The PAN panel as the administrator's User 360 page loads it, on the Expert tab. */
 async function panPanel() {
-  const view = await readUser360(expert.userId);
+  const view = await readUser360Section(expert.userId, "expert");
   if (!view?.pan) throw new Error("the page shows no PAN");
   return view.pan;
 }

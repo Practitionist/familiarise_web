@@ -369,7 +369,7 @@ export function CollapsibleSidebar({
  */
 export function CollapsibleSidebarSkeleton() {
   return (
-    <div className="flex h-screen-maintenance overflow-hidden bg-zinc-50 dark:bg-zinc-950">
+    <div className="flex h-screen-maintenance overflow-hidden bg-zinc-50 pt-[var(--announcement-bar-height,0px)] dark:bg-zinc-950">
       {/* Hidden below md, like the real sidebar (#1527). */}
       <aside className="hidden h-full w-64 border-r border-border bg-card p-4 md:block">
         <Skeleton className="mb-6 h-8 w-32" />

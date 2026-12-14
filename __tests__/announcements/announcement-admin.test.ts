@@ -52,20 +52,27 @@ import {
   UpdateAnnouncementSchema,
 } from "@/schemas/announcements";
 
-const params = { params: Promise.resolve({ id: "ann-1" }) };
+const params = {
+  params: Promise.resolve({ id: "0193a8b2-0000-7000-8000-0000000000a1" }),
+};
 
 function patchRequest(body: unknown) {
-  return new NextRequest("http://localhost/api/announcements/ann-1", {
-    method: "PATCH",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  return new NextRequest(
+    "http://localhost/api/announcements/0193a8b2-0000-7000-8000-0000000000a1",
+    {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockGetSession.mockResolvedValue({ user: { id: "admin-1", role: "ADMIN" } });
-  mockFindUnique.mockResolvedValue({ id: "ann-1" });
+  mockFindUnique.mockResolvedValue({
+    id: "0193a8b2-0000-7000-8000-0000000000a1",
+  });
   mockUpdate.mockImplementation(async (args: { data: unknown }) => args.data);
 });
 
@@ -170,7 +177,7 @@ describe("PATCH /api/announcements/[id]", () => {
 
     expect(response.status).toBe(200);
     expect(mockUpdate).toHaveBeenCalledWith({
-      where: { id: "ann-1" },
+      where: { id: "0193a8b2-0000-7000-8000-0000000000a1" },
       data: { isActive: false, endDate: null },
     });
   });
@@ -178,7 +185,7 @@ describe("PATCH /api/announcements/[id]", () => {
 
 describe("PATCH /api/announcements/[id] dates against the stored row", () => {
   const stored = {
-    id: "ann-1",
+    id: "0193a8b2-0000-7000-8000-0000000000a1",
     startDate: new Date("2027-02-01T00:00:00.000Z"),
     endDate: new Date("2027-03-01T00:00:00.000Z"),
   };
@@ -216,7 +223,9 @@ describe("GET /api/announcements/manage", () => {
   });
 
   it("lists inactive rows too, one page at a time, uncached", async () => {
-    mockFindMany.mockResolvedValue([{ id: "ann-1", isActive: false }]);
+    mockFindMany.mockResolvedValue([
+      { id: "0193a8b2-0000-7000-8000-0000000000a1", isActive: false },
+    ]);
 
     const response = await list("?page=2");
 
@@ -229,7 +238,7 @@ describe("GET /api/announcements/manage", () => {
     });
     await expect(response.json()).resolves.toEqual({
       success: true,
-      data: [{ id: "ann-1", isActive: false }],
+      data: [{ id: "0193a8b2-0000-7000-8000-0000000000a1", isActive: false }],
       total: 1,
       page: 2,
       limit: 20,

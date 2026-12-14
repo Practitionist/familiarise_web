@@ -8,7 +8,7 @@ import { parseCaseKey } from "@/lib/support/case-key";
 import { isId } from "@/schemas/common/id";
 
 /**
- * One breadcrumb hook for every dashboard shell (#1527), driven by per-tree
+ * One breadcrumb hook for the personal, organization and workspace shells, driven by per-tree
  * page labels. Parent crumbs link back; opaque record ids are dropped or
  * replaced by the page's override label (e.g. the appointment title).
  */
@@ -34,8 +34,6 @@ export interface DashboardBreadcrumbsInput {
   pathlessSegments?: ReadonlySet<string>;
   /** Consultant only: where an editor's `offerings/<type>` crumbs point. */
   offeringsConfig?: OfferingsCrumbConfig;
-  /** A list segment whose page lives elsewhere, by its path under `basePath` ("payments" → "money/payments"). */
-  listHrefs?: Readonly<Record<string, string>>;
 }
 
 // Opaque record IDs are replaced by the page’s human label or omitted.
@@ -116,28 +114,11 @@ function routeParamValues(
   return values;
 }
 
-/** A linked crumb whose list lives elsewhere points at that list. */
-function withListHome(
-  crumb: Crumb,
-  acc: string,
-  basePath: string,
-  listHrefs: Readonly<Record<string, string>> | undefined,
-): Crumb {
-  const home = listHrefs?.[acc.slice(basePath.length + 1)];
-  return home && crumb.href ? { ...crumb, href: `${basePath}/${home}` } : crumb;
-}
-
 export function useDashboardBreadcrumbs(
   input: Readonly<DashboardBreadcrumbsInput>,
 ): Crumb[] {
-  const {
-    pathname,
-    basePath,
-    pageLabels,
-    pathlessSegments,
-    offeringsConfig,
-    listHrefs,
-  } = input;
+  const { pathname, basePath, pageLabels, pathlessSegments, offeringsConfig } =
+    input;
   const { overrideLabel } = useBreadcrumbOverride();
   const routeParams = useParams();
   return useMemo(() => {
@@ -166,7 +147,7 @@ export function useDashboardBreadcrumbs(
         pathlessSegments,
         paramValues,
       });
-      if (crumb) crumbs.push(withListHome(crumb, acc, basePath, listHrefs));
+      if (crumb) crumbs.push(crumb);
     }
     // The current page is plain text; a trailing link survives only when the
     // last visible crumb is a parent (its record-id child was stripped).
@@ -182,7 +163,6 @@ export function useDashboardBreadcrumbs(
     pageLabels,
     pathlessSegments,
     offeringsConfig,
-    listHrefs,
     routeParams,
   ]);
 }

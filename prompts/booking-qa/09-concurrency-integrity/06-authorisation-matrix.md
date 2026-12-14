@@ -122,7 +122,7 @@ For OS, prove two exclusions with SQL: CO-14's booking (B4 paid personally on H1
 
 **Expect:** job run: `409` `JOB_RUN_PRODUCTION_ONLY` (AD) or `403` (ST lacks `systemJobs.manage`; record). Maintenance: `409` `MAINTENANCE_PRODUCTION_ONLY` "Maintenance changes run only on the production deploy." (AD) or `403` (ST). Missing tabs redirect to the first allowed tab. The UI explains the refusal in words (not "Error 409").
 
-**Probe further:** does the system jobs page warn before Run that it only works on production? MISSED-OPPORTUNITY if not.
+**Probe further:** does System health warn before Run now that it only works on production? MISSED-OPPORTUNITY if not.
 
 ## CC-65 — Suspended and banned users
 

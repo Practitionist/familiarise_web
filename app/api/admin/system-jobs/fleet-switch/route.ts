@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
-import redis, { redisSingleAttempt } from "@/lib/redis";
+import { redisSingleAttempt } from "@/lib/redis";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { opsActorOf, recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { opsReasonSchema } from "@/lib/backoffice/ops-reason";
@@ -18,6 +18,10 @@ import {
   ACTIVE_PLATFORM_KEY,
   FLEET_SWITCH_VALUES,
 } from "@/lib/cron/fleet-switch";
+import {
+  fleetSwitchView,
+  readFleetSwitchValue,
+} from "@/lib/cron/fleet-switch-read";
 import { reportSentryError } from "@/lib/observability/report";
 import { mayWriteProductionState } from "@/lib/production-state";
 import { newId } from "@/lib/ids/new-id";
@@ -33,19 +37,13 @@ const changeSchema = z.object({
 
 const storedValueSchema = z.string().nullable();
 
-async function readValue(): Promise<string | null> {
-  return storedValueSchema.parse(await redis.get<string>(ACTIVE_PLATFORM_KEY));
-}
-
-function view(value: string | null) {
-  return { value, netlifyTickerRuns: value === null || value === "netlify" };
-}
-
 export async function GET(): Promise<NextResponse> {
   const auth = await requireBackofficeSurface("systemJobs.manage");
   if (auth.error) return auth.error;
   try {
-    return NextResponse.json(view(await readValue()), { headers: HEADERS });
+    return NextResponse.json(fleetSwitchView(await readFleetSwitchValue()), {
+      headers: HEADERS,
+    });
   } catch {
     return NextResponse.json(
       {
@@ -95,7 +93,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   let before: string | null;
   try {
-    before = await readValue();
+    before = await readFleetSwitchValue();
   } catch {
     return unavailable;
   }
@@ -164,5 +162,5 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
 
   if (!succeeded) return unavailable;
-  return NextResponse.json(view(platform), { headers: HEADERS });
+  return NextResponse.json(fleetSwitchView(platform), { headers: HEADERS });
 }

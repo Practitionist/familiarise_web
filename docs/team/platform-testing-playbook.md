@@ -92,8 +92,8 @@ graph TB
 | -------------- | ---------------------------------- | -------------------------------------------------------------------------------- |
 | **Consultee**  | A client/learner seeking expertise | Browse experts, book sessions, join video calls, leave reviews, manage referrals |
 | **Consultant** | A professional offering expertise  | Create services, set availability, conduct sessions, earn money, manage payouts  |
-| **Staff**      | Operations team member             | Manage payments, refunds, disputes, moderation, support tickets, system jobs     |
-| **Admin**      | Platform owner/super admin         | Everything staff can do + configuration, maintenance mode, tax management        |
+| **Staff**      | Operations team member             | Manage payments, refunds, disputes, moderation, support tickets                  |
+| **Admin**      | Platform owner/super admin         | Everything staff can do + configuration, maintenance mode, tax, system jobs      |
 
 ## The 4 Service Types
 
@@ -1017,18 +1017,18 @@ graph TD
 **Sub-features:**
 
 - **Profile Verification** (its own page, `users.verify`): review consultant profiles and approve, reject or ask for more, with a reason for the audit log that the applicant does not see.
-- **Report Management:** handle user reports. Every decision, including Dismiss, opens a confirm that asks for a reason, and each writes an audit row. Suspend, Ban, Lift ban and removing a public review are ADMIN only.
-- **Review Moderation:** check reviews for spam or abuse and remove one with a reason (ADMIN). An anonymous review shows its author to staff, labelled "Anonymous to the public".
-- **Stats:** the four cards; "Resolved Today" counts from 00:00 IST.
-- Reports and reviews page 20 at a time with "1–20 of N".
+- **Report Management:** the Reports tab lists pending reports, oldest first; a row opens the report's own page. A decision is one choice and one reason, required for everything except Dismiss, and each writes an audit row. Suspend, Ban, Lift ban and removing a public review are ADMIN only; the suspension length is asked only after Suspend is picked. "Decide and next" opens the next open report.
+- **Review Moderation:** a reported review is a report of type Review. Its page shows the review, whether it was removed and by whom, and earlier actions on it; an admin removes it with a reason. An anonymous review shows its author to staff, labelled "Anonymous to the public".
+- **Tab counts:** Reports and Products each show their open count, and the two add up to the sidebar badge.
+- Reports page 20 at a time with "1–20 of N".
 
 ### Products
 
-**Where:** `/dashboard/<tree>/products` (`moderation.manage`)
+**Where:** `/dashboard/<tree>/moderation?tab=products` (`moderation.manage`)
 
-- Filter by status, category, open reports and taken down; the filters stay in the URL
-- Each row shows the owner, price, current files and size (video length for a video product), purchases and open reports
-- Open a product to read its file versions and reports; **Take down** asks for a reason in a confirm, and an unknown id shows "Page not found"
+- The tab opens on products with an open report, the oldest report first; "All products", "Taken down" and "Has reported reviews" are values of the same filter, beside status, category and search, and all stay in the URL
+- Each row shows the owner, open reports and the oldest one's age, status, price, current files and size (video length for a video product) and purchases
+- Open a product to read its file versions, reviews and reports. **Dismiss report** closes one report and leaves the product up; **Take down** and **Restore** (ADMIN) each ask for a reason in a confirm; an unknown id shows "Page not found"
 
 ### Recordings
 
@@ -1051,11 +1051,11 @@ graph TD
 - Track ticket priority (LOW, MEDIUM, HIGH, URGENT)
 - Resolve/close tickets
 
-### System Jobs (Cron/Maintenance)
+### System health (scheduled jobs)
 
-**Where:** `/dashboard/staff/[id]/system-jobs`
+**Where:** `/dashboard/admin/system-jobs` (`systemJobs.manage`, ADMIN only)
 
-The platform runs 25+ automated jobs. Staff can monitor them and trigger manual runs.
+The platform runs 25+ automated jobs. An admin monitors them on System health, which has four tabs: Problems, Backlog (stuck work), Incidents and All jobs. "Run now" on the All jobs tab triggers a manual run.
 
 | Category         | Jobs                                                                               | What They Do                                               |
 | ---------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -1069,17 +1069,16 @@ The platform runs 25+ automated jobs. Staff can monitor them and trigger manual 
 
 ### Metrics
 
-**Where:** `/dashboard/staff/metrics` and `/dashboard/admin/metrics` (the same page in both trees; both roles see every card, including revenue and refunds)
+**Where:** `/dashboard/staff/metrics` and `/dashboard/admin/metrics` (the same page in both trees)
 
-- Support-queue figures: SLA attainment and breaches, average first response, resolution rate, and queue volume for a chosen period (tickets resolved, open cases, users helped, active users)
-- Platform Overview: total appointments and pending payments
-- People: total users (with the new users this month), experts, learners (each with how many are active) and staff members
-- Sessions: total, completed and upcoming bookings, plus cancelled consultation requests (a different population: it counts `Consultation` rows, not the bookings in the total)
-- Revenue: total revenue (succeeded payments, all time), revenue this month (IST) and refunds (succeeded refunds, all time), shown in rupees and stored in paise
-- "This month (IST)" starts at 00:00 IST on the 1st, not at the start of the UTC month; the support-queue periods (today, this week, this month) are also cut in IST
+- One question, whether support is keeping up, for the last 7, 30 or 90 India days ending today; the period is in the URL (`?days=`) and every figure follows it
+- First reply within target and Resolved within target, each as a share with what it counted ("92% (184 of 200)")
+- Median first reply and median time to resolve in words ("1 h 40 min"), cases opened and resolved, and the share of resolutions reopened within 7 days
+- For an admin only: the self-serve figures for the same period and a table by assignee (cases resolved, median first reply). Staff see the team figures alone
+- A period with no cases reads "No cases in this period."; no tile prints "0%" or "NaN%"
 - IST with the UTC instant in a tooltip is the pass condition on every back-office screen, the support inbox and case workspace included. The same support components on a customer's own Support pages print that customer's profile zone instead
 
-There are no revenue trends, user growth, booking conversion or cancellation charts; the page never had them.
+The page holds no revenue, user or session totals: money for a day is on Home's Today line and on Payments with a day range.
 
 ### Announcements & Newsletters
 
@@ -1097,12 +1096,14 @@ There are no revenue trends, user growth, booking conversion or cancellation cha
 - Open User 360: each section loads on its own, so one that fails shows its own error with a retry
 - Suspend or ban users from User 360 (ADMIN, with a reason)
 
-### Referral credits and Platform fees
+### Pricing & referrals
 
-**Where:** `/dashboard/<tree>/referral-credits` and `/dashboard/<tree>/platform-fees`
+**Where:** `/dashboard/<tree>/referral-credits` (tabs in the URL, `?tab=`)
 
-- Referral credits: credits, fee waivers and the program economics (`referrals.read`, writes ADMIN); referrals held for review are ADMIN only (`referrals.manage`)
-- Platform fees: the take-rate schedules, who proposed and who approved each, and the propose and approve doors (`payments.read`, writes ADMIN); the effective-from time is typed in IST
+- Fee schedule: the fees as percentages, one ₹1,000 session priced at them, who proposed and who approved each schedule, and propose and approve (`payments.read`, writes ADMIN); the effective-from time is typed in IST
+- Trial pricing (ADMIN): the minimum trial price; Save stays disabled until the amount changes
+- Discount codes (ADMIN): create, edit, pause and resume; a used code keeps its code, type and value
+- Programme economics, Fee waivers and Credits (`referrals.read`, writes ADMIN); Held referrals is ADMIN only (`referrals.manage`)
 
 ---
 
@@ -1128,7 +1129,7 @@ Admins have everything staff has, plus:
 
 ### Tax & TDS Management
 
-**Where:** `/dashboard/admin` → Tax section
+**Where:** `/dashboard/admin/invoices?tab=tds`, the TDS tab of Invoices & tax (shown while `ENABLE_TDS_ADMIN_VIEW` is on)
 
 - View TDS records
 - Manage tax configurations
@@ -1314,28 +1315,26 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Handle a support ticket
 - [ ] Add internal notes to a ticket
 - [ ] Respond to a support ticket
-- [ ] Run a system job manually
-- [ ] View system job execution history
 - [ ] Create an announcement
 - [ ] View all users
-- [ ] View subscription status
+- [ ] View a mentorship's status on the Mentorships tab of Payments
 - [ ] Open Metrics and see the platform totals and the support-queue figures
 - [ ] Check that a time on a back-office page shows IST and its tooltip shows UTC
 - [ ] On Appointments, page through "Sessions that need a decision", sort it by Lost and by Waiting since, and check that each row names the booking, the expert and the learner (or the attendee count) and opens that booking when clicked
 - [ ] Open a booking's drawer and check that "Scheduled At" and every session print the same IST time, with UTC on hover
 - [ ] Filter Appointments by Trial, and find a cancelled trial under Issues and a scheduled one under Scheduled
 - [ ] Check that a booking's timeline lists an answered reschedule once as "Proposed" and once as its answer, with no "approved → approved" row
-- [ ] On Money, check that Payments, Refunds, Disputes and Earnings name the buyer and the booking on every row, and that the names match the payment in the database
+- [ ] On Money, check that Payments, Refunds, Disputes and the Earnings tab of Payouts name the buyer and the booking on every row, and that the names match the payment in the database
 - [ ] Page each money list to its last page and check that the "1–20 of N" total matches a count in the database
 - [ ] As STAFF, open the payments and refunds API responses in the network panel and check that no `payerVpaHash`, `payerPhoneHash`, `metadata` or `failureReason` appears, and that the disputes list carries no buyer email
-- [ ] Check that Audit and Support spend name the person and the booking a row points at, and fall back to the kind and id for anything else
-- [ ] On Payouts, page "Awaiting approval", export a page as CSV and check the file is named with today's IST date; check the trend's last bar is today in IST
+- [ ] Check that the Audit log names the person and the booking a row points at, and falls back to the kind and id for anything else
+- [ ] On Payouts, page "Awaiting approval", export the list as CSV with a filter applied and check the file is named with today's IST date and its row count matches the list's total
 - [ ] On Trace, open a booking trace and check that the form shows "Booking id" and the id, the summary lists Booking once and names the customer, and the timeline fits its card
 - [ ] On Moderation, page the reports and the reviews past their first page, and check "1–N of total" matches a count in the database
 - [ ] Dismiss a report with a reason and find its `OpsActionLog` row (`moderation.action.NO_ACTION`) with your name, the reason and the status before and after
 - [ ] As STAFF, check that Suspend, Ban and Lift ban are not offered, and that an anonymous review names its author under "Anonymous to the public"
 - [ ] On Verification, page the expert queue, decide a request with a reason, and check the network panel shows no document `fileUrl` in the list
-- [ ] On Feedback and Announcements, page past the first page; on Leads, check that a failed load says so instead of "No leads in this view"
+- [ ] On Feedback and Announcements, page past the first page; on the Leads tab of Organizations, check that a failed load says so instead of "No leads in this view"
 - [ ] Open a support case and check that every message time reads IST with UTC on hover; sign in as a seed learner whose profile zone is not IST and check the same case reads in their zone with no IST label
 - [ ] Filter the support inbox by one day and check the cases created between 00:00 and 23:59 IST that day are the ones listed
 
@@ -1349,11 +1348,13 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Enable maintenance mode
 - [ ] Disable maintenance mode
 - [ ] Verify bypass secret works during maintenance
+- [ ] Run a system job manually (System health, All jobs tab)
+- [ ] View system job execution history (a job's row on the All jobs tab)
 - [ ] View TDS records
-- [ ] On TDS, check that the financial year selected on load is the one open in India, record a filing dated today and check that it is stored as that calendar day at 00:00 UTC
-- [ ] Check that Approvals pages, badges each proposal's status and names the person and the booking it points at
+- [ ] On the TDS tab of Invoices & tax, check that the financial year selected on load is the one open in India, record a filing dated today and check that it is stored as that calendar day at 00:00 UTC
+- [ ] Check that the Approvals tab of Payouts pages, badges each proposal's status and names the person and the booking it points at
 - [ ] On Organizations, check that dates read as IST dates (not `9/14/2026`) and that the SSO approvals and the verification queue page past their first page
-- [ ] On Platform fees, propose a schedule with an IST effective-from time and approve it with a second admin; check that Referral credits no longer shows fee schedules
+- [ ] On the Fee schedule tab of Pricing & referrals, propose a schedule as a percentage with an IST effective-from time and approve it with a second admin; check the worked example against a real ₹1,000 booking
 - [ ] Send a newsletter test with a reason and find its audit row (`newsletter.broadcast`)
 - [ ] Manage platform configuration
 

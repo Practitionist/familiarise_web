@@ -4,12 +4,14 @@ import { PlatformRole } from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 
+import { malformedIdResponse } from "@/lib/api/parse";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import { isId } from "@/schemas/common/id";
 
 interface RouteParams {
   params: Promise<{
@@ -17,18 +19,18 @@ interface RouteParams {
   }>;
 }
 
-/** Attendance evidence in words; a session still waiting on Stream's record is pending, never absence. */
+/** Attendance evidence in words; a session whose call record is not stored yet is pending, never absence. */
 function attendanceSummary(present: number, pending: number): string {
   const pendingNote =
     pending > 0
-      ? ` Attendance for ${pending} session(s) is still being read from Stream, so absence cannot be inferred for them yet.`
+      ? ` Attendance for ${pending} session(s) is still being read from the call record, so absence cannot be inferred for them yet.`
       : "";
   if (present > 0) {
-    return `${present} participant attendance telemetry record(s) logged across session occurrences.${pendingNote}`;
+    return `${present} attendance record(s) across the booking's sessions.${pendingNote}`;
   }
   return pending > 0
     ? pendingNote.trim()
-    : "No meeting attendance telemetry records were recorded for this booking.";
+    : "No attendance was recorded for this booking.";
 }
 
 export async function GET(req: NextRequest, { params }: RouteParams) {
@@ -44,6 +46,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       hasBackofficePermission(parsedRole.data, "disputes.manage");
 
     const resolvedParams = await params;
+    const malformed = malformedIdResponse(resolvedParams.disputeId);
+    if (malformed) return malformed;
 
     const dispute = await prisma.dispute.findUnique({
       relationLoadStrategy: "join",
@@ -238,10 +242,12 @@ export const PATCH = withOpsAction(
   {
     mode: "tx",
     run: async (tx, { body, params }) => {
-      const before = await tx.dispute.findUnique({
-        where: { id: params.disputeId },
-        select: { id: true, assignedToUserId: true, updatedAt: true },
-      });
+      const before = isId(params.disputeId ?? "")
+        ? await tx.dispute.findUnique({
+            where: { id: params.disputeId },
+            select: { id: true, assignedToUserId: true, updatedAt: true },
+          })
+        : null;
       if (!before) throw new OpsRefusal("NOT_FOUND", "Dispute not found", 404);
       if (body.assignedToUserId) {
         const assignee = await tx.user.findFirst({

@@ -1,10 +1,24 @@
 import * as React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({ tree: "admin" }),
+  usePathname: () => "/dashboard/admin/money/refunds",
+  useRouter: () => ({ push: jest.fn() }),
+}));
+jest.mock(
+  "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
+  () => ({
+    useBackofficeCapability: () => ({
+      tree: "admin",
+      basePath: "/dashboard/admin",
+      can: () => true,
+    }),
+  }),
+);
+jest.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: jest.fn() }),
 }));
 jest.mock(
   "../../components/dashboard/backoffice/money/RefundDoorDialog",
@@ -13,14 +27,17 @@ jest.mock(
   }),
 );
 
-import { RefundDoorsPanel } from "../../components/dashboard/backoffice/money/RefundsTab";
+import { RefundsPage } from "../../components/dashboard/shared/RefundsPage";
+
+/** The Needs action table; the same rows also render as cards for narrow screens. */
+const table = () => within(screen.getByRole("table"));
 
 const originalFetch = global.fetch;
 afterEach(() => {
   global.fetch = originalFetch;
 });
 
-it("lists an unsent support refund and links its case instead of a refund door", async () => {
+it("lists an unsent support refund and links its case instead of a refund button", async () => {
   global.fetch = jest.fn().mockResolvedValue({
     ok: true,
     json: async () => ({
@@ -45,19 +62,28 @@ it("lists an unsent support refund and links its case instead of a refund door",
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <RefundDoorsPanel />
+      <RefundsPage />
     </QueryClientProvider>,
   );
   expect(
-    await screen.findByText(/SR-2026-0042: an approved refund/),
-  ).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Open case" })).toHaveAttribute(
+    (await screen.findAllByText(/SR-2026-0042: an approved refund/)).length,
+  ).toBeGreaterThan(0);
+  expect(table().getByRole("link", { name: "Open case" })).toHaveAttribute(
     "href",
     "/dashboard/admin/support/c_case_1",
+  );
+  expect(table().getByRole("link", { name: "Open payment" })).toHaveAttribute(
+    "href",
+    "/dashboard/admin/payments/pay_1",
   );
   expect(
     screen.queryByRole("button", { name: "Return credits" }),
   ).not.toBeInTheDocument();
+  // The tab is the default view and carries the list's own count.
+  expect(screen.getByRole("tab", { name: "Needs action (1)" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
 });
 
 it("keeps a session-count remedy's record refs in its details, not its message", async () => {
@@ -84,15 +110,16 @@ it("keeps a session-count remedy's record refs in its details, not its message",
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <RefundDoorsPanel />
+      <RefundsPage />
     </QueryClientProvider>,
   );
   expect(
-    await screen.findByText(/The plan end is waiting for this refund/),
-  ).toBeInTheDocument();
-  expect(screen.getByText("Details")).toBeInTheDocument();
-  expect(screen.getByText("Plan sub_2 · refund rec_2")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Open case" })).toHaveAttribute(
+    (await screen.findAllByText(/The plan end is waiting for this refund/))
+      .length,
+  ).toBeGreaterThan(0);
+  expect(table().getByText("Details")).toBeInTheDocument();
+  expect(table().getByText("Plan sub_2 · refund rec_2")).toBeInTheDocument();
+  expect(table().getByRole("link", { name: "Open case" })).toHaveAttribute(
     "href",
     "/dashboard/admin/support/c_case_2",
   );
@@ -128,15 +155,46 @@ it("offers Record the amount taken, and no hand refund, on a dispute waiting sev
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <RefundDoorsPanel />
+      <RefundsPage />
     </QueryClientProvider>,
   );
-  expect(await screen.findByText(/Asha Rao is owed/)).toBeInTheDocument();
   expect(
-    screen.getAllByRole("button", { name: "Record the amount taken" }),
+    (await screen.findAllByText(/Asha Rao is owed/)).length,
+  ).toBeGreaterThan(0);
+  expect(
+    table().getAllByRole("button", { name: "Record the amount taken" }),
   ).toHaveLength(1);
-  // The panel's own door and the failed marker's row; none on the dispute's row.
-  expect(screen.getAllByRole("button", { name: "Issue refund" })).toHaveLength(
-    2,
+  // The failed marker's row only; none on the dispute's row.
+  expect(table().getAllByRole("button", { name: "Issue refund" })).toHaveLength(
+    1,
   );
+});
+
+it("names the three ways to refund in plain words, with no door or ladder wording", async () => {
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ items: [] }),
+  });
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <RefundsPage />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("All caught up");
+  for (const name of [
+    "Issue refund",
+    "Override the refund amount",
+    "Give the sessions back as credit",
+  ]) {
+    expect(screen.getByRole("button", { name })).toBeInTheDocument();
+  }
+  const text = document.body.textContent ?? "";
+  expect(text).not.toMatch(/\bdoors?\b/i);
+  expect(text).not.toMatch(/ladder/i);
+  expect(text).not.toContain("Total");
+  expect(text).not.toContain("Succeeded");
 });

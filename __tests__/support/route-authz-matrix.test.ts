@@ -152,7 +152,7 @@ jest.mock("../../lib/support/case-service", () => ({
   patchSupportCaseLifecycle: jest.fn(async () => ({
     ok: true,
     previousStatus: "IN_PROGRESS",
-    supportCase: mockCaseRow("case-personal"),
+    supportCase: mockCaseRow("0193a8b2-0000-7000-8000-000000000023"),
   })),
 }));
 jest.mock("../../lib/support/case-notice", () => ({
@@ -570,9 +570,9 @@ const MEMBER_ROLES: Partial<Record<SignedIn, string>> = {
 
 function seed() {
   for (const key of Object.keys(mockTables)) delete mockTables[key];
-  const personal = mockCaseRow("case-personal");
+  const personal = mockCaseRow("0193a8b2-0000-7000-8000-000000000023");
   const orgOps = {
-    ...mockCaseRow("case-org-ops"),
+    ...mockCaseRow("0193a8b2-0000-7000-8000-000000000022"),
     ownershipScope: "ORG_OPERATIONS",
     organizationId: "org-1",
     requesterUserId: "u-org-owner",
@@ -580,7 +580,7 @@ function seed() {
     appointmentId: null,
   };
   const orgBilling = {
-    ...mockCaseRow("case-org-billing"),
+    ...mockCaseRow("0193a8b2-0000-7000-8000-000000000021"),
     ownershipScope: "ORG_BILLING",
     organizationId: "org-1",
     requesterUserId: "u-org-billing",
@@ -630,7 +630,7 @@ function seed() {
   });
   mockTable("supportCaseEvidenceRequest").push({
     id: "ev-1",
-    caseId: "case-personal",
+    caseId: "0193a8b2-0000-7000-8000-000000000023",
     recipientUserId: "u-expert",
     requestedById: "u-staff",
     prompt: "Describe what happened.",
@@ -644,7 +644,7 @@ function seed() {
   });
   mockTable("supportCaseDecision").push({
     id: "dec-1",
-    caseId: "case-personal",
+    caseId: "0193a8b2-0000-7000-8000-000000000023",
     outcome: "NO_REMEDY",
     decidedById: "u-staff",
     appealUntil: new Date(Date.now() + 10 * DAY),
@@ -653,7 +653,7 @@ function seed() {
     case: personal,
   });
   const attachmentBase = {
-    caseId: "case-personal",
+    caseId: "0193a8b2-0000-7000-8000-000000000023",
     uploadedById: "u-owner",
     originalName: "receipt.pdf",
     mimeType: "application/pdf",
@@ -668,19 +668,20 @@ function seed() {
     {
       ...attachmentBase,
       id: "att-1",
-      storagePath: "support-cases/case-personal/att-1",
+      storagePath: "support-cases/0193a8b2-0000-7000-8000-000000000023/att-1",
       completedAt: new Date(Date.now() - DAY),
     },
     {
       ...attachmentBase,
       id: "att-pending",
-      storagePath: "support-cases/case-personal/att-pending",
+      storagePath:
+        "support-cases/0193a8b2-0000-7000-8000-000000000023/att-pending",
       completedAt: null,
     },
   );
   mockTable("supportFinancialRecommendation").push({
-    id: "rec-1",
-    caseId: "case-personal",
+    id: "0193a8b2-0000-7000-8000-000000000012",
+    caseId: "0193a8b2-0000-7000-8000-000000000023",
     amountPaise: 1000,
   });
 }
@@ -699,7 +700,9 @@ function signIn(persona: Persona) {
 }
 
 function personalCase(): Row {
-  const row = mockTable("supportCase").find((c) => c.id === "case-personal");
+  const row = mockTable("supportCase").find(
+    (c) => c.id === "0193a8b2-0000-7000-8000-000000000023",
+  );
   if (!row) throw new Error("fixture missing");
   return row;
 }
@@ -747,7 +750,8 @@ function rows(matrix: Matrix): [Persona, Outcome][] {
   );
 }
 
-const caseParams = (caseId = "case-personal") => params({ caseId });
+const caseParams = (caseId = "0193a8b2-0000-7000-8000-000000000023") =>
+  params({ caseId });
 const BASE_CASE_BODY = {
   title: "Help",
   description: "Something broke",
@@ -865,7 +869,10 @@ const HANDLERS: HandlerCase[] = [
     name: "GET /api/support/cases/[caseId]/actions",
     call: () =>
       caseActions.GET(
-        request("GET", "/api/support/cases/case-personal/actions"),
+        request(
+          "GET",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/actions",
+        ),
         caseParams(),
       ),
     matrix: {
@@ -882,13 +889,17 @@ const HANDLERS: HandlerCase[] = [
     name: "POST /api/support/cases/[caseId]/actions (REQUEST_EVIDENCE)",
     call: () =>
       caseActions.POST(
-        request("POST", "/api/support/cases/case-personal/actions", {
-          action: "REQUEST_EVIDENCE",
-          clientActionId: "ca-1",
-          expectedUpdatedAt: new Date().toISOString(),
-          recipientUserId: "u-expert",
-          prompt: "Explain",
-        }),
+        request(
+          "POST",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/actions",
+          {
+            action: "REQUEST_EVIDENCE",
+            clientActionId: "ca-1",
+            expectedUpdatedAt: new Date().toISOString(),
+            recipientUserId: "u-expert",
+            prompt: "Explain",
+          },
+        ),
         caseParams(),
       ),
     // A replayed request keeps the authorized path free of the evidence writer.
@@ -896,7 +907,7 @@ const HANDLERS: HandlerCase[] = [
       if (persona === "anonymous") return;
       mockTable("supportCaseEvidenceRequest").push({
         id: "ev-replay",
-        caseId: "case-personal",
+        caseId: "0193a8b2-0000-7000-8000-000000000023",
         clientActionId: "ca-1",
         recipientUserId: "u-expert",
         prompt: "Explain",
@@ -917,7 +928,10 @@ const HANDLERS: HandlerCase[] = [
     name: "GET /api/support/cases/[caseId]/attachments",
     call: () =>
       caseAttachments.GET(
-        request("GET", "/api/support/cases/case-personal/attachments"),
+        request(
+          "GET",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/attachments",
+        ),
         caseParams(),
       ),
     matrix: {
@@ -936,7 +950,7 @@ const HANDLERS: HandlerCase[] = [
       caseAttachments.GET(
         request(
           "GET",
-          "/api/support/cases/case-personal/attachments?evidenceRequestId=ev-1",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/attachments?evidenceRequestId=ev-1",
         ),
         caseParams(),
       ),
@@ -953,11 +967,15 @@ const HANDLERS: HandlerCase[] = [
     name: "POST /api/support/cases/[caseId]/attachments",
     call: () =>
       caseAttachments.POST(
-        request("POST", "/api/support/cases/case-personal/attachments", {
-          originalName: "receipt.pdf",
-          mimeType: "application/pdf",
-          fileSize: 100,
-        }),
+        request(
+          "POST",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/attachments",
+          {
+            originalName: "receipt.pdf",
+            mimeType: "application/pdf",
+            fileSize: 100,
+          },
+        ),
         caseParams(),
       ),
     matrix: {
@@ -974,12 +992,16 @@ const HANDLERS: HandlerCase[] = [
     name: "POST /api/support/cases/[caseId]/attachments (evidence response)",
     call: () =>
       caseAttachments.POST(
-        request("POST", "/api/support/cases/case-personal/attachments", {
-          originalName: "notes.pdf",
-          mimeType: "application/pdf",
-          fileSize: 100,
-          evidenceRequestId: "ev-1",
-        }),
+        request(
+          "POST",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/attachments",
+          {
+            originalName: "notes.pdf",
+            mimeType: "application/pdf",
+            fileSize: 100,
+            evidenceRequestId: "ev-1",
+          },
+        ),
         caseParams(),
       ),
     matrix: {
@@ -994,9 +1016,13 @@ const HANDLERS: HandlerCase[] = [
     name: "PUT /api/support/cases/[caseId]/attachments",
     call: () =>
       caseAttachments.PUT(
-        request("PUT", "/api/support/cases/case-personal/attachments", {
-          attachmentId: "att-1",
-        }),
+        request(
+          "PUT",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/attachments",
+          {
+            attachmentId: "att-1",
+          },
+        ),
         caseParams(),
       ),
     // Only the uploader confirms their own upload.
@@ -1013,7 +1039,10 @@ const HANDLERS: HandlerCase[] = [
     name: "GET /api/support/cases/[caseId]/chat",
     call: () =>
       caseChat.GET(
-        request("GET", "/api/support/cases/case-personal/chat"),
+        request(
+          "GET",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/chat",
+        ),
         caseParams(),
       ),
     // Org admins never reach a booking chat; operators only.
@@ -1032,10 +1061,14 @@ const HANDLERS: HandlerCase[] = [
     name: "POST /api/support/cases/[caseId]/chat (OPEN_READ)",
     call: () =>
       caseChat.POST(
-        request("POST", "/api/support/cases/case-personal/chat", {
-          action: "OPEN_READ",
-          reason: "Reported messages",
-        }),
+        request(
+          "POST",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/chat",
+          {
+            action: "OPEN_READ",
+            reason: "Reported messages",
+          },
+        ),
         caseParams(),
       ),
     matrix: {
@@ -1053,11 +1086,15 @@ const HANDLERS: HandlerCase[] = [
     name: "POST /api/support/cases/[caseId]/chat (END_INTERVENTION)",
     call: () =>
       caseChat.POST(
-        request("POST", "/api/support/cases/case-personal/chat", {
-          action: "END_INTERVENTION",
-          grantId: "grant-1",
-          reason: "Evidence received",
-        }),
+        request(
+          "POST",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/chat",
+          {
+            action: "END_INTERVENTION",
+            grantId: "grant-1",
+            reason: "Evidence received",
+          },
+        ),
         caseParams(),
       ),
     matrix: {
@@ -1073,9 +1110,13 @@ const HANDLERS: HandlerCase[] = [
     name: "POST /api/support/cases/[caseId]/chat (malformed body)",
     call: () =>
       caseChat.POST(
-        request("POST", "/api/support/cases/case-personal/chat", {
-          action: "WATCH",
-        }),
+        request(
+          "POST",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/chat",
+          {
+            action: "WATCH",
+          },
+        ),
         caseParams(),
       ),
     // Authorization runs before the body is read.
@@ -1087,7 +1128,7 @@ const HANDLERS: HandlerCase[] = [
       caseChatTranscript.GET(
         request(
           "GET",
-          "/api/support/cases/case-personal/chat/transcript?grantId=grant-1",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/chat/transcript?grantId=grant-1",
         ),
         caseParams(),
       ),
@@ -1106,11 +1147,15 @@ const HANDLERS: HandlerCase[] = [
     name: "POST /api/support/cases/[caseId]/chat/messages",
     call: () =>
       caseChatMessages.POST(
-        request("POST", "/api/support/cases/case-personal/chat/messages", {
-          grantId: "grant-1",
-          clientActionId: "draft_0001",
-          text: "Please share the receipt here.",
-        }),
+        request(
+          "POST",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/chat/messages",
+          {
+            grantId: "grant-1",
+            clientActionId: "draft_0001",
+            text: "Please share the receipt here.",
+          },
+        ),
         caseParams(),
       ),
     matrix: {
@@ -1128,9 +1173,13 @@ const HANDLERS: HandlerCase[] = [
     name: "POST /api/support/cases/[caseId]/csat",
     call: () =>
       caseCsat.POST(
-        request("POST", "/api/support/cases/case-personal/csat", {
-          rating: 5,
-        }),
+        request(
+          "POST",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/csat",
+          {
+            rating: 5,
+          },
+        ),
         caseParams(),
       ),
     setup: () => {
@@ -1154,9 +1203,13 @@ const HANDLERS: HandlerCase[] = [
     name: "POST /api/support/cases/[caseId]/messages",
     call: () =>
       caseMessages.POST(
-        request("POST", "/api/support/cases/case-personal/messages", {
-          body: "Still broken",
-        }),
+        request(
+          "POST",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/messages",
+          {
+            body: "Still broken",
+          },
+        ),
         caseParams(),
       ),
     matrix: {
@@ -1173,10 +1226,14 @@ const HANDLERS: HandlerCase[] = [
     name: "POST /api/support/cases/[caseId]/messages (isInternal)",
     call: () =>
       caseMessages.POST(
-        request("POST", "/api/support/cases/case-personal/messages", {
-          body: "Internal note",
-          isInternal: true,
-        }),
+        request(
+          "POST",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/messages",
+          {
+            body: "Internal note",
+            isInternal: true,
+          },
+        ),
         caseParams(),
       ),
     matrix: { ...AUTHED, owner: 403, other: 404, staff: "pass" },
@@ -1185,7 +1242,10 @@ const HANDLERS: HandlerCase[] = [
     name: "GET /api/support/cases/[caseId]/messages",
     call: () =>
       caseMessages.GET(
-        request("GET", "/api/support/cases/case-personal/messages"),
+        request(
+          "GET",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/messages",
+        ),
         caseParams(),
       ),
     matrix: {
@@ -1202,7 +1262,10 @@ const HANDLERS: HandlerCase[] = [
     name: "GET /api/support/cases/[caseId]/receipt",
     call: () =>
       caseReceipt.GET(
-        request("GET", "/api/support/cases/case-personal/receipt"),
+        request(
+          "GET",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/receipt",
+        ),
         caseParams(),
       ),
     matrix: {
@@ -1221,9 +1284,12 @@ const HANDLERS: HandlerCase[] = [
       refundPreview.GET(
         request(
           "GET",
-          "/api/support/cases/case-personal/recommendations/rec-1/preview",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/recommendations/0193a8b2-0000-7000-8000-000000000012/preview",
         ),
-        params({ caseId: "case-personal", recommendationId: "rec-1" }),
+        params({
+          caseId: "0193a8b2-0000-7000-8000-000000000023",
+          recommendationId: "0193a8b2-0000-7000-8000-000000000012",
+        }),
       ),
     matrix: {
       ...AUTHED,
@@ -1239,7 +1305,10 @@ const HANDLERS: HandlerCase[] = [
     name: "GET /api/support/cases/[caseId]",
     call: () =>
       caseDetail.GET(
-        request("GET", "/api/support/cases/case-personal"),
+        request(
+          "GET",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023",
+        ),
         caseParams(),
       ),
     matrix: {
@@ -1256,10 +1325,14 @@ const HANDLERS: HandlerCase[] = [
     name: "PATCH /api/support/cases/[caseId]",
     call: () =>
       caseDetail.PATCH(
-        request("PATCH", "/api/support/cases/case-personal", {
-          expectedUpdatedAt: new Date().toISOString(),
-          status: "IN_PROGRESS",
-        }),
+        request(
+          "PATCH",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023",
+          {
+            expectedUpdatedAt: new Date().toISOString(),
+            status: "IN_PROGRESS",
+          },
+        ),
         caseParams(),
       ),
     matrix: {
@@ -1276,10 +1349,14 @@ const HANDLERS: HandlerCase[] = [
     name: "PATCH /api/support/cases/[caseId] (legalHold)",
     call: () =>
       caseDetail.PATCH(
-        request("PATCH", "/api/support/cases/case-personal", {
-          expectedUpdatedAt: new Date().toISOString(),
-          legalHold: true,
-        }),
+        request(
+          "PATCH",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023",
+          {
+            expectedUpdatedAt: new Date().toISOString(),
+            legalHold: true,
+          },
+        ),
         caseParams(),
       ),
     matrix: { ...AUTHED, owner: 403, staff: 403, admin: "pass" },
@@ -1432,8 +1509,11 @@ const HANDLERS: HandlerCase[] = [
     name: "GET /api/support/requests/[caseKey]",
     call: () =>
       ownRequest.GET(
-        request("GET", "/api/support/requests/c_case-personal"),
-        params({ caseKey: "c_case-personal" }),
+        request(
+          "GET",
+          "/api/support/requests/c_0193a8b2-0000-7000-8000-000000000023",
+        ),
+        params({ caseKey: "c_0193a8b2-0000-7000-8000-000000000023" }),
       ),
     // The customer inbox reader: operators open cases through the workspace.
     matrix: {
@@ -1537,7 +1617,7 @@ describe("organization-owned cases", () => {
   ];
   const SCOPES: [string, Matrix][] = [
     [
-      "case-org-ops",
+      "0193a8b2-0000-7000-8000-000000000022",
       {
         orgOwner: "pass",
         orgManager: "pass",
@@ -1548,7 +1628,7 @@ describe("organization-owned cases", () => {
       },
     ],
     [
-      "case-org-billing",
+      "0193a8b2-0000-7000-8000-000000000021",
       {
         orgBilling: "pass",
         orgOwner: "pass",
@@ -1647,12 +1727,25 @@ describe("list visibility", () => {
   }
 
   it.each([
-    ["owner", ["case-personal"]],
+    ["owner", ["0193a8b2-0000-7000-8000-000000000023"]],
     ["other", []],
-    ["orgManager", ["case-org-ops"]],
-    ["orgBilling", ["case-org-billing"]],
-    ["orgOwner", ["case-org-billing", "case-org-ops"]],
-    ["staff", ["case-org-billing", "case-org-ops", "case-personal"]],
+    ["orgManager", ["0193a8b2-0000-7000-8000-000000000022"]],
+    ["orgBilling", ["0193a8b2-0000-7000-8000-000000000021"]],
+    [
+      "orgOwner",
+      [
+        "0193a8b2-0000-7000-8000-000000000021",
+        "0193a8b2-0000-7000-8000-000000000022",
+      ],
+    ],
+    [
+      "staff",
+      [
+        "0193a8b2-0000-7000-8000-000000000021",
+        "0193a8b2-0000-7000-8000-000000000022",
+        "0193a8b2-0000-7000-8000-000000000023",
+      ],
+    ],
   ] as const)("GET /api/support/cases lists for %s", async (persona, ids) => {
     signIn(persona);
     expect(
@@ -1661,7 +1754,7 @@ describe("list visibility", () => {
   });
 
   it.each([
-    ["owner", ["case-personal"]],
+    ["owner", ["0193a8b2-0000-7000-8000-000000000023"]],
     ["other", []],
     ["staff", []],
   ] as const)(
@@ -1705,7 +1798,11 @@ describe("case actions money doors", () => {
     async (persona) => {
       signIn(persona);
       const res = await caseActions.POST(
-        request("POST", "/api/support/cases/case-personal/actions", HOLD),
+        request(
+          "POST",
+          "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/actions",
+          HOLD,
+        ),
         caseParams(),
       );
       expect(res.status).toBe(200);
@@ -1719,7 +1816,11 @@ describe("case actions money doors", () => {
   ] as const)("refuses %s before the door", async (persona, status) => {
     signIn(persona);
     const res = await caseActions.POST(
-      request("POST", "/api/support/cases/case-personal/actions", HOLD),
+      request(
+        "POST",
+        "/api/support/cases/0193a8b2-0000-7000-8000-000000000023/actions",
+        HOLD,
+      ),
       caseParams(),
     );
     expect(res.status).toBe(status);
@@ -1728,11 +1829,11 @@ describe("case actions money doors", () => {
 });
 
 describe("public external-verify link", () => {
-  const LINK = `case=case-personal&issued=${Date.now()}&token=${"a".repeat(64)}`;
+  const LINK = `case=0193a8b2-0000-7000-8000-000000000023&issued=${Date.now()}&token=${"a".repeat(64)}`;
 
   function form(token: string): NextRequest {
     const body = new FormData();
-    body.set("case", "case-personal");
+    body.set("case", "0193a8b2-0000-7000-8000-000000000023");
     body.set("issued", String(Date.now()));
     body.set("token", token);
     return new NextRequest("https://app.test/api/support/external-verify", {
@@ -1759,7 +1860,9 @@ describe("public external-verify link", () => {
     const res = await externalVerify.POST(form("a".repeat(64)));
     expect(res.status).toBe(200);
     expect(confirmExternalRequesterEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ caseId: "case-personal" }),
+      expect.objectContaining({
+        caseId: "0193a8b2-0000-7000-8000-000000000023",
+      }),
     );
   });
 

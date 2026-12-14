@@ -93,7 +93,7 @@ Verdicts: **SHIP** means no blocking issue. **POLISH** means shippable, with nam
 
 ## Collaborator script
 
-Use these cases when the PR touches the collaborator subsystem (`lib/collaborators/**`, `components/collaborators/**`, `app/api/collaborations/**`). Design and expected behaviour: `docs/collaborators/00-overview.md` onwards. Three seeded verified experts are enough: a host with a saved webinar or class, an invitee, and a third expert; add an organisation operator for case 9. Previews refuse every job run, so the expiry sweep, the reminder and the revocation redrive are "not verified" there; on an environment whose schedule is paused, run `expire-stale-collaborator-invites` and `drain-vendor-revocations` by hand from the System Jobs console and say that you did.
+Use these cases when the PR touches the collaborator subsystem (`lib/collaborators/**`, `components/collaborators/**`, `app/api/collaborations/**`). Design and expected behaviour: `docs/collaborators/00-overview.md` onwards. Three seeded verified experts are enough: a host with a saved webinar or class, an invitee, and a third expert; add an organisation operator for case 9. Previews refuse every job run, so the expiry sweep, the reminder and the revocation redrive are "not verified" there; on an environment whose schedule is paused, run `expire-stale-collaborator-invites` and `drain-vendor-revocations` by hand from the All jobs tab of System health and say that you did.
 
 1. **Invite.** Offering editor, saved plan, Collaborators tab, Invite: search, pick, role, share, Review. Expect "Step 2 of 2", the rupee line at the plan's price, the team total against 90% and a lapse date. Send: a toast, and the row appears as "Invited" without a reload. On a new unsaved plan the tab reads "Save this plan first, then invite collaborators here."
 2. **The nested form saves nothing else.** Send invitation, Save changes, Remove and Cancel invitation must not save, publish or validate the offering, and no "Offering saved" toast may appear; pressing Enter in the share field must not either.
@@ -112,7 +112,7 @@ Use these cases when the PR touches the collaborator subsystem (`lib/collaborato
 15. **Learners are told.** With a paid seat on the plan, accept and then remove a co-host: the seat holder gets one bell and one email each time, stating the fact only. A crew change sends them nothing.
 16. **Keyboard and screen reader.** Invite dialog by keyboard only: Tab to Expert, type, arrow down, Enter picks and focus lands on "Change"; Escape with the list open closes the list, not the dialog; after closing, focus returns to the Invite button. The search announces "N experts found" or "No verified expert matches"; the step change announces "Review the invitation"; a refusal in a dialog is announced; after a removal, focus is on the "Collaborators on <plan>" group.
 17. **At 360 px.** Dialogs open as bottom sheets and scroll, row buttons wrap, and nothing overflows sideways on the three card types. Check the class session list in the schedule first.
-18. **Back office.** The Collaborations list shows the rows above with status, period and who ended each, and changes nothing. The ops digest line for revocations still owed is "not verified" on a preview.
+18. **Back office.** The Expert tab of each expert's User 360 page lists that expert's collaborations from the rows above with status, period and who ended each, and changes nothing. The ops digest line for revocations still owed is "not verified" on a preview.
 
 ## Bug routing
 

@@ -29,7 +29,7 @@ Mock data allows four shortcuts: drop and recreate, run the migration against an
 
 The platform's maintenance state is a row in Postgres, mirrored to Redis for the edge. Every enforcing layer reads it within 15 seconds (`MAINTENANCE_CACHE_MS` in `lib/maintenance-keys.ts`). DEGRADED denies the selected booking and money writes with 503 and holds the financial cron jobs. OFFLINE denies every non-exempt API with 503 and holds every guarded cron job (`docs/maintenance/02-degraded-vs-offline.md`). The checklist to follow before publishing either is `docs/maintenance/05-pre-maintenance-checklist.md`.
 
-Admission is not cancellation. A request admitted a second before the phase changed finishes under the old rules. So a window starts later than the moment the operator publishes it. If Hannah's operator publishes OFFLINE at 02:00:00 IST, DDL starts after 02:00:15 plus the longest request that can be in flight, not at 02:00:01. The window ends when the operator publishes OFF and the same 15 seconds have passed. The money gate and the System Jobs pre-check read the window uncached, so they stop at once.
+Admission is not cancellation. A request admitted a second before the phase changed finishes under the old rules. So a window starts later than the moment the operator publishes it. If Hannah's operator publishes OFFLINE at 02:00:00 IST, DDL starts after 02:00:15 plus the longest request that can be in flight, not at 02:00:01. The window ends when the operator publishes OFF and the same 15 seconds have passed. The money gate and the System health run door's pre-check read the window uncached, so they stop at once.
 
 > **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 

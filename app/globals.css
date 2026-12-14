@@ -318,12 +318,14 @@ main > div:has(> .content-flush-bottom) {
   }
 
   /* Content-column fill under the context bar (3.5rem) and, below md, above
-     the mobile tab bar (4rem); subtracts both banners a shell can show. Every
-     full-height dashboard surface (messages, calendars, skeletons) uses this
-     rather than its own calc, so none can outgrow <main> when a banner is up. */
+     the mobile tab bar (4rem); subtracts every banner a shell can sit under
+     or show. Every full-height dashboard surface (messages, calendars,
+     skeletons) uses this rather than its own calc, so none can outgrow <main>
+     when a banner is up. */
   .h-dashboard-fill {
     height: calc(
       100dvh - 3.5rem - 4rem - var(--maintenance-banner-height, 0px) -
+        var(--announcement-bar-height, 0px) -
         var(--dashboard-banner-height, 0px)
     );
   }
@@ -331,6 +333,7 @@ main > div:has(> .content-flush-bottom) {
     .h-dashboard-fill {
       height: calc(
         100dvh - 3.5rem - var(--maintenance-banner-height, 0px) -
+          var(--announcement-bar-height, 0px) -
           var(--dashboard-banner-height, 0px)
       );
     }

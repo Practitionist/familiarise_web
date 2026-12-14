@@ -342,8 +342,12 @@ export function AvatarEditor({
 
 /**
  * Name, photo, phone, address and timezone. Saves through `PUT /api/user/:id`.
+ * With `timezone` off the field is not shown and the save leaves the stored
+ * timezone alone.
  */
-export function AccountDetailsSection() {
+export function AccountDetailsSection({
+  timezone: asksTimezone = true,
+}: Readonly<{ timezone?: boolean }>) {
   const { data: session } = useSession();
   const { toast } = useToast();
   const user = session?.user;
@@ -412,7 +416,7 @@ export function AccountDetailsSection() {
           name: form.name.trim(),
           phone: form.phone,
           address: form.address,
-          currentTimezone: form.timezone,
+          ...(asksTimezone ? { currentTimezone: form.timezone } : {}),
         }),
       });
       if (!res.ok) throw new Error("save failed");
@@ -475,24 +479,26 @@ export function AccountDetailsSection() {
               placeholder="+91 98765 43210"
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="account-timezone">Timezone</Label>
-            <Select
-              value={form.timezone || undefined}
-              onValueChange={set("timezone")}
-            >
-              <SelectTrigger id="account-timezone">
-                <SelectValue placeholder="Choose your timezone" />
-              </SelectTrigger>
-              <SelectContent className="max-h-72">
-                {zones.map((zone) => (
-                  <SelectItem key={zone} value={zone}>
-                    {zone.replaceAll("_", " ")}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {asksTimezone && (
+            <div className="space-y-2">
+              <Label htmlFor="account-timezone">Timezone</Label>
+              <Select
+                value={form.timezone || undefined}
+                onValueChange={set("timezone")}
+              >
+                <SelectTrigger id="account-timezone">
+                  <SelectValue placeholder="Choose your timezone" />
+                </SelectTrigger>
+                <SelectContent className="max-h-72">
+                  {zones.map((zone) => (
+                    <SelectItem key={zone} value={zone}>
+                      {zone.replaceAll("_", " ")}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="space-y-2 sm:col-span-2">
             <Label htmlFor="account-address">Address</Label>
             <Input
