@@ -4,7 +4,7 @@
 
 /** The migration-history gate and the migrate-status gate, pinned to Prisma 7.10.1's real output. */
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -147,6 +147,51 @@ describe("deploy to a database that was never migrated", () => {
       unmigratedRefusal([], { hasHistory: false, hasTables: true }),
     ).toBeNull();
   });
+});
+
+describe("the gate runs only as its own script", () => {
+  const ROOT = path.join(__dirname, "..", "..");
+  // Two URLs naming different databases make the build check stop at once, before Prisma.
+  const runTsx = (file: string) =>
+    spawnSync(
+      path.join(ROOT, "node_modules", ".bin", "tsx"),
+      [file, "--build"],
+      {
+        cwd: ROOT,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          CONTEXT: "production",
+          DATABASE_URL: "postgresql://u@127.0.0.1:1/one",
+          DIRECT_URL: "postgresql://u@127.0.0.1:1/two",
+        },
+      },
+    );
+
+  it("stays silent when imported from a folder whose name contains its own", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "migrate-gate-copy-"));
+    const importer = path.join(dir, "importer.ts");
+    fs.writeFileSync(
+      importer,
+      `import ${JSON.stringify(path.join(ROOT, "scripts", "ci", "migrate-gate.ts"))};\nconsole.log("imported");\n`,
+    );
+    try {
+      const run = runTsx(importer);
+      expect(run.stderr).not.toContain("Migration gate");
+      expect(run.stdout).toContain("imported");
+      expect(run.status).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("still runs as scripts/ci/migrate-gate.ts", () => {
+    const run = runTsx(path.join("scripts", "ci", "migrate-gate.ts"));
+    expect(run.stderr).toContain(
+      "::error title=Migration gate::DATABASE_URL and DIRECT_URL name different databases",
+    );
+    expect(run.status).toBe(1);
+  }, 30_000);
 });
 
 describe("a checkout without migration history", () => {

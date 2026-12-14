@@ -240,7 +240,8 @@ async function main(build: boolean): Promise<void> {
   );
 }
 
-if (process.argv[1] && /migrate-gate/.test(process.argv[1]))
+// Run only as this file: a folder name that contains the script's name must not start it.
+if (path.basename(process.argv[1] ?? "") === "migrate-gate.ts")
   main(process.argv.includes("--build")).catch((error: unknown) =>
     fail(error instanceof Error ? error.message : String(error)),
   );
