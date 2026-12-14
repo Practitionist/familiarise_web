@@ -383,20 +383,15 @@ describe("the consultant rail", () => {
 
     expect(mockAfterClaim).toBeNull();
     expect(createPayout).not.toHaveBeenCalled();
+    // Held with nothing staged or sent, it waits APPROVED with its earnings for the next run.
     expect(await payoutOf(s.payoutId)).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       netAmountPaise: null,
       providerPayoutId: null,
     });
     await linked(s.earningId, s.payoutId);
 
-    // A day on, the gateway holds nothing for it: never staged, it returns to APPROVED with its earnings.
     await memberPays(s.overage);
-    await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
-    await handleStuckPayouts({ limit: 500 });
-    expect((await payoutOf(s.payoutId)).status).toBe("APPROVED");
-    await linked(s.earningId, s.payoutId);
-
     await processPayoutById(s.payoutId);
 
     expect(createPayout).toHaveBeenCalledTimes(1);
@@ -429,7 +424,7 @@ describe("the consultant rail", () => {
         },
       }),
     ).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       tdsDeductedAt: null,
       netAmountPaise: null,
       sentFundAccountId: null,
@@ -438,8 +433,6 @@ describe("the consultant rail", () => {
     await linked(s.earningId, s.payoutId);
 
     await memberPays(s.overage);
-    await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
-    await handleStuckPayouts({ limit: 500 });
     await processPayoutById(s.payoutId);
     await processPayoutById(s.payoutId);
 
