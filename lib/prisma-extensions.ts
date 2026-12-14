@@ -187,6 +187,12 @@ export const moneyResultExtensions = {
   platformPricingConfig: {
     minTrialPricePaise: f("minTrialPricePaise"),
   },
+  platformPayoutConfig: {
+    autoApproveLimitPaise: f("autoApproveLimitPaise"),
+    perPayoutCapPaise: fn("perPayoutCapPaise"),
+    platformDailyCapPaise: fn("platformDailyCapPaise"),
+    expertDailyCapPaise: fn("expertDailyCapPaise"),
+  },
   referralCode: {
     totalEarnedPaise: f("totalEarnedPaise"),
     yearRewardPaise: f("yearRewardPaise"),

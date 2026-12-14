@@ -2228,6 +2228,8 @@ model OrganizationPayout {
   platformApprovalRequiredAt DateTime? @db.Timestamptz(3)
   /// A Familiarise hold: processing never sends this payout while set.
   platformHeldAt             DateTime? @db.Timestamptz(3)
+  /// When its latest gateway request started, marked after the stop switch was read under the send-start lock.
+  sendStartedAt              DateTime? @db.Timestamptz(3)
 
   /// A1: live RazorpayX submission response.
   /// `gatewayPayoutId` is the RazorpayX payout id. UTR — Unique Transaction Reference; the bank/RBI
@@ -3260,6 +3262,9 @@ model ExpertProfile {
   msmeStatus                      MsmeStatus      @default(NONE)
   udyamNumber                     String?         @db.VarChar(19)
   writtenAgreementWithFamiliarise Boolean         @default(false)
+
+  /// An administrator paused this expert's payouts: none is minted, approved or sent until it is cleared.
+  payoutsPausedAt DateTime? @db.Timestamptz(3)
 
   // #1778 — learners waiting on one of this consultant's held windows.
   windowBackupInterests WindowBackupInterest[]
@@ -6646,6 +6651,17 @@ model ExpertPayout {
   /// The destination snapshotted at mint; processing sends to exactly this account.
   payoutAccountId String? @db.Uuid
 
+  /// Every risk gate that held this payout for a person at mint, in gate order; never cleared.
+  /// Empty means it was approved automatically or minted before the gates existed.
+  holdGates PayoutHoldGate[] @default([])
+  /// An administrator let this approved payout go out over the day's payout caps (who and when).
+  dailyCapBypassedAt DateTime? @db.Timestamptz(3)
+  dailyCapBypassedBy String?
+  /// The instant its send was admitted under the daily caps, set at the claim; an unstaged claim counts on that IST day only.
+  dailyCapAdmittedAt DateTime? @db.Timestamptz(3)
+  /// When its latest gateway request started, marked after the stop switch and the pause were read under the send-start lock.
+  sendStartedAt      DateTime? @db.Timestamptz(3)
+
   expertProfile ExpertProfile    @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payoutAccount     PayoutAccount?       @relation(fields: [payoutAccountId], references: [id], onDelete: SetNull)
   earnings          ExpertEarnings[]
@@ -6655,6 +6671,16 @@ model ExpertPayout {
   @@index([batchId])
   @@index([status])
   @@index([createdAt])
+  @@index([tdsDeductedAt])
+}
+
+/// Why a minted expert payout waits for a person instead of being approved automatically.
+enum PayoutHoldGate {
+  FIRST_PAYOUT
+  ACCOUNT_CHANGED
+  ABOVE_AUTO_LIMIT
+  THREE_TIMES_LARGEST
+  ABOVE_PAYOUT_CAP
 }
 
 enum PayoutMethod {
@@ -7392,6 +7418,23 @@ enum VideoResolution {
   P480  @map("480p")
   P720  @map("720p")
   P1080 @map("1080p")
+}
+
+/// The administrator-set payout controls, one fixed row; a missing row reads as the starting values in
+/// lib/payments/payouts/constants.ts. A NULL cap means no cap.
+model PlatformPayoutConfig {
+  id                    String   @id @default("singleton")
+  /// Stops minting and sending on both payout rails; nothing is rejected.
+  payoutsStopped        Boolean
+  /// An expert payout above this waits for a person; 0 holds every payout.
+  autoApproveLimitPaise BigInt
+  perPayoutCapPaise     BigInt?
+  /// Money first sent on the expert rail per IST day, across all experts.
+  platformDailyCapPaise BigInt?
+  /// Money first sent to one expert per IST day.
+  expertDailyCapPaise   BigInt?
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(3)
 }
 
 enum ReferralStatus {

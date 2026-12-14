@@ -110,6 +110,8 @@ export interface CreatePayoutRequest {
   deadlineAt?: number;
   /** The calling run's lease; once it aborts the request is not started. */
   signal?: AbortSignal;
+  /** Runs immediately before the request is sent; a throw means nothing is sent. */
+  beforeSend?: () => Promise<void>;
 }
 
 export interface RazorpayPayout {
@@ -467,6 +469,7 @@ export class RazorpayPayoutsService {
     headers?: Record<string, string>,
     deadlineAt?: number,
     lease?: AbortSignal,
+    beforeSend?: () => Promise<void>,
   ): Promise<T> {
     // Live RazorpayX answers only allowlisted IPs; a live key never leaves without the static-egress proxy.
     const proxyUrl = process.env.RAZORPAYX_EGRESS_PROXY_URL;
@@ -532,6 +535,8 @@ export class RazorpayPayoutsService {
     } catch (cause) {
       throw didNotComplete(cause);
     }
+    // The caller's last check before the request; its throw is raised before any byte is sent.
+    await beforeSend?.();
     // Checked after the last await before the request: a run that lost its lease starts nothing.
     lease?.throwIfAborted();
     let response: RazorpayXResponse;
@@ -827,6 +832,7 @@ export class RazorpayPayoutsService {
       },
       request.deadlineAt,
       request.signal,
+      request.beforeSend,
     );
   }
 

@@ -91,6 +91,9 @@ type PrismaStub = {
   $executeRaw: jest.Mock;
 };
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => {
   const prismaStub: PrismaStub = {
     expertPayout: {
@@ -250,7 +253,11 @@ describe("#1407 — retry reset loses the CAS", () => {
         netAmountPaise: null,
         needsReconciliationAt: null,
       },
-      data: { status: "APPROVED", retryCount: { increment: 1 } },
+      data: {
+        status: "APPROVED",
+        retryCount: { increment: 1 },
+        dailyCapAdmittedAt: null,
+      },
     });
     // Not re-armed for a second disbursement, and no bare write behind the CAS.
     expect(result.retriedCount).toBe(0);

@@ -14,8 +14,17 @@
  * payout already claimed by a concurrent run must be skipped without ever
  * touching the gateway.
  */
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
+    platformPayoutConfig: {
+      findUnique: async () =>
+        jest.requireActual("../fixtures/payout-controls-open")
+          .OPEN_CONTROLS_ROW,
+    },
+    expertProfile: { findUnique: async () => ({ payoutsPausedAt: null }) },
     expertPayout: {
       findMany: jest.fn(),
       // The send boundary reads the payout and its account again.

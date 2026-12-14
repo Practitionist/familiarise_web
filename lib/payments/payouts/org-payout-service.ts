@@ -30,6 +30,16 @@ import { acquireLock, releaseLock } from "@/lib/redis";
 import { assertPayoutBalance, reportPayoutBalance } from "./balance-preflight";
 import { PAYOUT_CONSTANTS } from "./constants";
 import { isMakerCheckerDisbursementBlocked } from "./maker-checker";
+import {
+  markOrgSendStarting,
+  PayoutCreationStoppedError,
+  readPayoutControls,
+  lastBrakeCheck,
+  readPayoutControlsForMint,
+  SEND_START_REASONS,
+  SendRefusedBeforeRequest,
+  sendStartOrConflict,
+} from "./payout-controls";
 import { debitAccountFingerprint } from "./razorpay-payouts";
 import {
   payoutAccountChangedAt,
@@ -379,6 +389,10 @@ export async function createOrgPayoutBatch(
       () =>
         prisma.$transaction(
           async (tx) => {
+            // Ordered against Stop: once a stop returns, no mint that has not committed can create a payout.
+            if ((await readPayoutControlsForMint(tx)).payoutsStopped) {
+              throw new PayoutCreationStoppedError();
+            }
             const payoutAccount = await tx.organizationPayoutAccount.findUnique(
               {
                 where: { organizationId: orgId },
@@ -726,6 +740,16 @@ type OrgPayoutClaimResult = {
   short?: { reason: string; failure: UnpaidOrgPayoutFailure };
 };
 
+/** The organisation rail's platform hold: an administrator's hold on the payout, or the stop switch. */
+async function orgSendHeld(
+  tx: Tx,
+  row: { platformHeldAt: Date | null },
+): Promise<boolean> {
+  return (
+    row.platformHeldAt !== null || (await readPayoutControls(tx)).payoutsStopped
+  );
+}
+
 /** One payout, with its own balance read; a run reads the balance once and calls processOrgPayoutClaim. */
 export async function processOrgPayout(
   payoutId: string,
@@ -798,7 +822,7 @@ async function processOrgPayoutClaim(
           let destination: OrgPayoutDestination | null = null;
           const verdict = await decidePayoutSend({
             livePayoutsEnabled: liveEnabled,
-            platformHeld: async () => row.platformHeldAt !== null,
+            platformHeld: () => orgSendHeld(tx, row),
             destination: async () => {
               const check = await orgPayoutAccountRefusal(tx, row);
               if (check.kind !== "ok") {
@@ -1009,12 +1033,35 @@ async function processOrgPayoutClaim(
   if (atSend.kind === "moved") {
     return { status: "PROCESSING", submittedToGateway: false, claimed: true };
   }
+  let sendStartedAt: Date | null = null;
   try {
     const sdk = await loadPayoutSdk();
     // Unsent, a run that lost its lease leaves the claimed payout to the stuck-payout job.
     if (signal?.aborted) {
       return { status: "PROCESSING", submittedToGateway: false, claimed: true };
     }
+    // The last step before the gateway: a stop or a hold committed since the dating leaves it to the stuck-payout job.
+    const start = await sendStartOrConflict(() =>
+      markOrgSendStarting(
+        prisma,
+        payoutId,
+        { ...ORG_PROCESSING_UNSENT, ...NOT_PARKED },
+        (tx) => orgDestinationPayable(tx, payoutId),
+      ),
+    );
+    if (start.kind === "refused") {
+      const reason = SEND_START_REASONS[start.why];
+      console.warn(
+        `[OrgPayoutService] payout ${payoutId} not sent — ${reason}`,
+      );
+      return {
+        status: "PROCESSING",
+        submittedToGateway: false,
+        claimed: true,
+        heldAtSend: reason,
+      };
+    }
+    sendStartedAt = start.at;
     await submitOrgPayoutToGateway(
       sdk,
       payoutId,
@@ -1028,9 +1075,26 @@ async function processOrgPayoutClaim(
       claimed: true,
     };
   } catch (err) {
-    // The transport refused to start the request after the lease was lost: the claimed payout stays unsent.
-    if (signal?.aborted && err === signal.reason) {
-      return { status: "PROCESSING", submittedToGateway: false, claimed: true };
+    // Refused just before the request, or the transport refused to start it after the lease was lost: nothing was
+    // sent, and the claimed payout stays unsent for the stuck-payout job.
+    if (
+      err instanceof SendRefusedBeforeRequest ||
+      (signal?.aborted && err === signal.reason)
+    ) {
+      if (sendStartedAt) {
+        await prisma.organizationPayout.updateMany({
+          where: { id: payoutId, ...ORG_PROCESSING_UNSENT, sendStartedAt },
+          data: { sendStartedAt: null },
+        });
+      }
+      return {
+        status: "PROCESSING",
+        submittedToGateway: false,
+        claimed: true,
+        ...(err instanceof SendRefusedBeforeRequest
+          ? { heldAtSend: err.message }
+          : {}),
+      };
     }
     const cls = classifyGatewaySubmissionError(err);
     if (cls === "PERMANENT_4XX") {
@@ -1048,6 +1112,23 @@ async function processOrgPayoutClaim(
     reportSentryError(err, { subsystem: "payments" });
     throw err;
   }
+}
+
+/**
+ * The payout's destination can still be paid, read again under its account row's share lock: the account passes
+ * its refusals, is the fund account the claim recorded, and has not been written since the first submission's date.
+ */
+async function orgDestinationPayable(
+  tx: Tx,
+  payoutId: string,
+): Promise<boolean> {
+  const row = await readOrgPayoutDestinationRow(tx, payoutId);
+  const check = await orgPayoutAccountRefusal(tx, row);
+  return (
+    check.kind === "ok" &&
+    check.destination.fundAccountId === row.sentFundAccountId &&
+    (row.tdsDeductedAt === null || check.accountUpdatedAt <= row.tdsDeductedAt)
+  );
 }
 
 /** What the transaction that dates a payout's first submission decided. */
@@ -1074,7 +1155,7 @@ async function authorizeOrgFirstSendTx(
   const picked: { destination?: OrgPayoutDestination } = {};
   const verdict = await decidePayoutSend({
     livePayoutsEnabled: process.env.ENABLE_LIVE_PAYOUTS === "true",
-    platformHeld: async () => row.platformHeldAt !== null,
+    platformHeld: () => orgSendHeld(tx, row),
     destination: async () => {
       const check = await orgPayoutAccountRefusal(tx, row);
       if (check.kind !== "ok") return { kind: "refused", reason: check.reason };
@@ -1317,6 +1398,7 @@ async function submitOrgPayoutToGateway(
   signal?: AbortSignal,
 ): Promise<string> {
   const idempotencyKey = sdk.generateIdempotencyKey(payoutId);
+  // The stop switch is read once more immediately before the request; stopped or unreadable sends nothing.
   const mode = sdk.determinePayoutMode(destination.amountPaise, "bank_account");
 
   const response = await sdk.createPayout({
@@ -1331,6 +1413,7 @@ async function submitOrgPayoutToGateway(
     idempotencyKey,
     ...(deadlineAt === undefined ? {} : { deadlineAt }),
     signal,
+    beforeSend: lastBrakeCheck(prisma, null),
   });
 
   await prisma.organizationPayout.update({
@@ -1545,7 +1628,7 @@ export async function retryStagedOrgPayout(
           let destination: OrgPayoutDestination | null = null;
           const verdict = await decidePayoutSend({
             livePayoutsEnabled,
-            platformHeld: async () => row.platformHeldAt !== null,
+            platformHeld: () => orgSendHeld(tx, row),
             destination: async () => {
               const check = await orgPayoutAccountRefusal(tx, row);
               if (check.kind !== "ok") return check;
@@ -1618,6 +1701,36 @@ export async function retryStagedOrgPayout(
     return decision.kind === "moved" ? moved : decision;
   }
 
+  const thisAttempt = {
+    ...ORG_PROCESSING_UNSENT,
+    ...NOT_PARKED,
+    retryCount: decision.retryCount + 1,
+  } satisfies Prisma.OrganizationPayoutWhereInput;
+  // An attempt that never started is handed back, so the payout stays retryable.
+  const handBack = () =>
+    prisma.organizationPayout.updateMany({
+      where: { id: payoutId, ...thisAttempt },
+      data: { retryCount: decision.retryCount, sendStartedAt: null },
+    });
+  const start = await sendStartOrConflict(() =>
+    markOrgSendStarting(prisma, payoutId, thisAttempt, (tx) =>
+      orgDestinationPayable(tx, payoutId),
+    ),
+  );
+  if (start.kind === "refused") {
+    await handBack();
+    return start.why === "MOVED"
+      ? moved
+      : {
+          kind: "held",
+          reason: SEND_START_REASONS[start.why],
+          hold:
+            start.why === "DESTINATION"
+              ? "DESTINATION_CHANGED"
+              : "PLATFORM_HOLD",
+        };
+  }
+
   try {
     const providerPayoutId = await submitOrgPayoutToGateway(
       await loadPayoutSdk(),
@@ -1628,17 +1741,14 @@ export async function retryStagedOrgPayout(
     );
     return { kind: "sent", providerPayoutId };
   } catch (error) {
+    // Stopped or unreadable just before the request: nothing was sent, so the attempt is handed back.
+    if (error instanceof SendRefusedBeforeRequest) {
+      await handBack();
+      return { kind: "held", reason: error.message, hold: "PLATFORM_HOLD" };
+    }
     // The transport refused to start the request after the lease was lost: nothing was sent, so the attempt is handed back.
     if (opts.signal?.aborted && error === opts.signal.reason) {
-      await prisma.organizationPayout.updateMany({
-        where: {
-          id: payoutId,
-          ...ORG_PROCESSING_UNSENT,
-          ...NOT_PARKED,
-          retryCount: decision.retryCount + 1,
-        },
-        data: { retryCount: decision.retryCount },
-      });
+      await handBack();
       return { kind: "moved" };
     }
     const message = error instanceof Error ? error.message : String(error);
@@ -1843,7 +1953,7 @@ export interface OrgProcessingResult {
 }
 
 /** Org payouts the processing pass may claim; a platform hold parks the row. */
-function pendingOrgPayoutWhere(): Prisma.OrganizationPayoutWhereInput {
+export function pendingOrgPayoutWhere(): Prisma.OrganizationPayoutWhereInput {
   return {
     status: { in: PAYOUT_ALLOWED_FROM.PROCESSING },
     platformHeldAt: null,
@@ -3205,6 +3315,8 @@ export interface OrgBatchResult {
   failed: number;
   /** Eligible orgs this run did not reach because `limit` was spent. */
   remaining: number;
+  /** The stop switch was on, so the run minted nothing more once it read it. */
+  stopped: boolean;
   errors: string[];
 }
 
@@ -3235,8 +3347,15 @@ export async function createOrgPayoutBatches(opts?: {
     skippedNotEligible: 0,
     failed: 0,
     remaining: 0,
+    stopped: false,
     errors: [],
   };
+
+  if ((await readPayoutControls(prisma)).payoutsStopped) {
+    result.success = true;
+    result.stopped = true;
+    return result;
+  }
 
   const eligible = await prisma.organizationEarnings.groupBy({
     by: ["organizationId"],
@@ -3294,6 +3413,11 @@ export async function createOrgPayoutBatches(opts?: {
       if (err instanceof PayoutLockError) {
         result.errors.push(`${orgId}: payout lock held; skipped`);
         continue;
+      }
+      // A stop that lands mid-run ends it.
+      if (err instanceof PayoutCreationStoppedError) {
+        result.stopped = true;
+        break;
       }
       if (err instanceof PayoutValidationError) {
         result.skippedNotEligible++;

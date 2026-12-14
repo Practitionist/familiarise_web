@@ -18,6 +18,9 @@ const CP = "cp_1";
 const ORG = "org_1";
 const CREATED = new Date("2026-11-01T00:00:00.000Z");
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => {
   const mem = jest.requireActual("../fixtures/mem-db");
   const sum = (rows: Row[], key: string) =>
@@ -46,10 +49,15 @@ jest.mock("../../lib/prisma", () => {
       },
     })),
   };
+  const controls = jest.requireActual("../fixtures/payout-controls-open");
   const client = {
+    platformPayoutConfig: {
+      findUnique: async () => controls.OPEN_CONTROLS_ROW,
+    },
     expertEarnings,
     organizationEarnings: mem.memTable([], "oe"),
     expertPayout: {
+      aggregate: async () => controls.TRUSTED_EXPERT_PAYOUTS,
       create: jest.fn(async ({ data }: { data: Row }) => ({
         id: "po_1",
         ...data,
@@ -148,6 +156,7 @@ beforeEach(() => {
     ...Object.entries(payments).map(([key, payment]) => ({
       id: `ce_${key}`,
       expertProfileId: CP,
+      expertProfile: { payoutsPausedAt: null },
       status: "READY",
       payoutId: null,
       expertSharePaise: 40_000,
