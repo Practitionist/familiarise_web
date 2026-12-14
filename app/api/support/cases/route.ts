@@ -466,6 +466,17 @@ function withOnBehalfOwnership(
     : data;
 }
 
+/** A case staff open for a customer takes only the issue types an outbound request offers. */
+function onBehalfIssueTypeError(
+  issueType: ParsedCaseCreationBody["issueType"],
+  staff: boolean,
+  forSomeoneElse: boolean,
+) {
+  return staff && forSomeoneElse
+    ? outboundIssueTypeError(issueType, "support.cases")
+    : null;
+}
+
 /** Staff file personal cases as the customer; everyone else files as themselves. */
 function caseCreateInput(
   data: ParsedCaseCreationBody,
@@ -516,11 +527,11 @@ export async function POST(req: NextRequest) {
     if (!bodyRes.ok) return bodyRes.response;
 
     const requesterUserId = bodyRes.data.requesterUserId ?? user.id;
-    // A case staff open for a customer takes only the issue types an outbound request offers.
-    const issueTypeError =
-      staff && requesterUserId !== user.id
-        ? outboundIssueTypeError(bodyRes.data.issueType, "support.cases")
-        : null;
+    const issueTypeError = onBehalfIssueTypeError(
+      bodyRes.data.issueType,
+      staff,
+      requesterUserId !== user.id,
+    );
     if (issueTypeError) return issueTypeError;
     const targetOrgId = bodyRes.data.organizationId ?? null;
     const data = withOnBehalfOwnership(bodyRes.data, staff, user.id);
