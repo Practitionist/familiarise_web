@@ -16,7 +16,7 @@ function harness(
   const updateMany = jest.fn();
   for (const count of casCounts) updateMany.mockResolvedValueOnce({ count });
   const findUnique = jest.fn(async () => reread ?? null);
-  const create = jest.fn(async () => ({}));
+  const create: jest.Mock = jest.fn(async () => ({}));
   const tx = {
     expertEarnings: { updateMany, findUnique },
     expertEarningsReversal: { create },
