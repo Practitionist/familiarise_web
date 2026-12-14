@@ -32,6 +32,9 @@ export const SCHEDULE_PLAN_TYPES = [
 ] as const;
 export type SchedulePlanType = (typeof SCHEDULE_PLAN_TYPES)[number];
 
+/** When a paid earning's refunds reached it: all after the payout, all before, or some of each (or unknown). */
+type RefundTiming = "before" | "after" | "mixed";
+
 /** One grouped row of the read: earnings of one booking, part and state, summed. */
 export interface EarningsScheduleRow {
   planType: SchedulePlanType;
@@ -53,7 +56,7 @@ export interface EarningsScheduleRow {
    * For a paid earning with refunds: whether every refund of its payment reached
    * the earnings after it was paid, every one before, or some of each (or unknown).
    */
-  refundTiming: "before" | "after" | "mixed" | null;
+  refundTiming: RefundTiming | null;
   sharePaise: number;
   refundedPaise: number;
   paidAt: Date | string | null;
@@ -160,97 +163,126 @@ export function scheduleStateOf(row: EarningsScheduleRow): ScheduleState {
 
 type Words = Pick<ScheduleLine, "label" | "tone" | "line" | "expectedPayoutOn">;
 
+type WordOptions = {
+  now: Date;
+  live: boolean;
+  readyPaise: number;
+  batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
+  payoutBlocked: boolean;
+  /** Whether the batch starting at that instant mints a payout for this expert. */
+  pays: (batch: Date) => boolean;
+};
+
+/** The earning row's own words (`deriveEarningPresentation`), with no payout date. */
+function rowWords(
+  status: EarningStatus,
+  row: EarningsScheduleRow,
+  opts: WordOptions,
+): Words {
+  const p = deriveEarningPresentation(
+    {
+      status,
+      holdUntilAt: row.holdUntilAt,
+      holds: row.disputeHold ? [{ reason: "DISPUTE" }] : [],
+      expertSharePaise: row.sharePaise,
+    },
+    {
+      now: opts.now,
+      livePayoutsEnabled: opts.live,
+      readyPaise: opts.readyPaise,
+      batchPayoutsCreatedAt: opts.batchPayoutsCreatedAt,
+      payoutBlocked: opts.payoutBlocked,
+    },
+  );
+  return { label: p.label, tone: p.tone, line: p.line, expectedPayoutOn: null };
+}
+
+/** Money in its hold: the day it becomes available, then the batch that mints it, when one does. */
+function inHoldWords(row: EarningsScheduleRow, opts: WordOptions): Words {
+  const on = toDate(row.holdUntilAt);
+  if (!on || on <= opts.now) return rowWords("PENDING", row, opts);
+  const available = `Available on ${payoutDay(on)}.`;
+  const pending = { label: "Pending", tone: "neutral" as const };
+  if (!opts.live || opts.payoutBlocked) {
+    return { ...pending, line: available, expectedPayoutOn: null };
+  }
+  const batch = takingBatchAt(on, opts.batchPayoutsCreatedAt);
+  if (!opts.pays(batch)) {
+    return {
+      ...pending,
+      line: `${available} ${BELOW_MINIMUM_PAYOUT_LINE}`,
+      expectedPayoutOn: null,
+    };
+  }
+  return {
+    ...pending,
+    line: `${available} Goes into the weekly payout on ${payoutDay(batch)}.`,
+    expectedPayoutOn: batch,
+  };
+}
+
+/** Available money: reserved while payouts are off, no day while a gate refuses, else the batch that mints it. */
+function availableWords(row: EarningsScheduleRow, opts: WordOptions): Words {
+  if (!opts.live) return rowWords("READY", row, opts);
+  const available = { label: "Available", tone: "info" as const };
+  if (opts.payoutBlocked) {
+    return { ...available, line: BLOCKED_PAYOUT_LINE, expectedPayoutOn: null };
+  }
+  const next = takingBatchAt(opts.now, opts.batchPayoutsCreatedAt);
+  const batch = opts.pays(next) ? next : null;
+  return {
+    ...available,
+    line: weeklyPayoutLine(batch),
+    expectedPayoutOn: batch,
+  };
+}
+
+/** A week not yet delivered names when it becomes available; a whole booking keeps its row words. */
+function undeliveredWords(
+  row: EarningsScheduleRow,
+  partLabel: string | null,
+  opts: WordOptions,
+): Words {
+  if (!partLabel) return rowWords("PENDING", row, opts);
+  return {
+    label: "Not delivered yet",
+    tone: "neutral",
+    line: `${partLabel}. Available ${WEEK_HOLD_DAYS} days after this week's sessions are delivered.`,
+    expectedPayoutOn: null,
+  };
+}
+
+/** A paid earning's line: the day it was paid. */
+function paidWords(row: EarningsScheduleRow): Words {
+  const at = toDate(row.paidAt);
+  return {
+    label: "Paid",
+    tone: "success",
+    line: at ? `Paid on ${payoutDay(at)}.` : "Paid out to your bank",
+    expectedPayoutOn: null,
+  };
+}
+
+const TAKEN_BACK_WORDS: Words = {
+  label: "Taken back",
+  tone: "caution",
+  line: "Taken back after a refund.",
+  expectedPayoutOn: null,
+};
+
 function wordsFor(
   state: ScheduleState,
   row: EarningsScheduleRow,
   partLabel: string | null,
-  opts: {
-    now: Date;
-    live: boolean;
-    readyPaise: number;
-    batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
-    payoutBlocked: boolean;
-    /** Whether the batch starting at that instant mints a payout for this expert. */
-    pays: (batch: Date) => boolean;
-  },
+  opts: WordOptions,
 ): Words {
-  const { now, live, readyPaise, batchPayoutsCreatedAt, payoutBlocked, pays } =
-    opts;
-  const existing = (status: EarningStatus): Words => {
-    const p = deriveEarningPresentation(
-      {
-        status,
-        holdUntilAt: row.holdUntilAt,
-        holds: row.disputeHold ? [{ reason: "DISPUTE" }] : [],
-        expertSharePaise: row.sharePaise,
-      },
-      {
-        now,
-        livePayoutsEnabled: live,
-        readyPaise,
-        batchPayoutsCreatedAt,
-        payoutBlocked,
-      },
-    );
-    return {
-      label: p.label,
-      tone: p.tone,
-      line: p.line,
-      expectedPayoutOn: null,
-    };
-  };
   switch (state) {
     case "NOT_DELIVERED":
-      return partLabel
-        ? {
-            label: "Not delivered yet",
-            tone: "neutral",
-            line: `${partLabel}. Available ${WEEK_HOLD_DAYS} days after this week's sessions are delivered.`,
-            expectedPayoutOn: null,
-          }
-        : existing("PENDING");
-    case "IN_HOLD": {
-      const on = toDate(row.holdUntilAt);
-      if (!on || on <= now) return existing("PENDING");
-      const batch = takingBatchAt(on, batchPayoutsCreatedAt);
-      const available = `Available on ${payoutDay(on)}.`;
-      if (!live || payoutBlocked) {
-        return {
-          label: "Pending",
-          tone: "neutral",
-          line: available,
-          expectedPayoutOn: null,
-        };
-      }
-      const payable = pays(batch);
-      return {
-        label: "Pending",
-        tone: "neutral",
-        line: payable
-          ? `${available} Goes into the weekly payout on ${payoutDay(batch)}.`
-          : `${available} ${BELOW_MINIMUM_PAYOUT_LINE}`,
-        expectedPayoutOn: payable ? batch : null,
-      };
-    }
-    case "AVAILABLE": {
-      if (!live) return existing("READY");
-      if (payoutBlocked) {
-        return {
-          label: "Available",
-          tone: "info",
-          line: BLOCKED_PAYOUT_LINE,
-          expectedPayoutOn: null,
-        };
-      }
-      const next = takingBatchAt(now, batchPayoutsCreatedAt);
-      const batch = pays(next) ? next : null;
-      return {
-        label: "Available",
-        tone: "info",
-        line: weeklyPayoutLine(batch),
-        expectedPayoutOn: batch,
-      };
-    }
+      return undeliveredWords(row, partLabel, opts);
+    case "IN_HOLD":
+      return inHoldWords(row, opts);
+    case "AVAILABLE":
+      return availableWords(row, opts);
     case "IN_REVIEW":
       return { ...UNSENT_PAYOUT_WORDS.PENDING, expectedPayoutOn: null };
     case "APPROVED":
@@ -260,28 +292,16 @@ function wordsFor(
       return row.payoutSubmitted
         ? { ...UNSENT_PAYOUT_WORDS.PROCESSING, expectedPayoutOn: null }
         : { ...UNSENT_PAYOUT_WORDS.SENDING, expectedPayoutOn: null };
-    case "PAID": {
-      const at = toDate(row.paidAt);
-      return {
-        label: "Paid",
-        tone: "success",
-        line: at ? `Paid on ${payoutDay(at)}.` : "Paid out to your bank",
-        expectedPayoutOn: null,
-      };
-    }
+    case "PAID":
+      return paidWords(row);
     case "CLAWED_BACK":
-      return {
-        label: "Taken back",
-        tone: "caution",
-        line: "Taken back after a refund.",
-        expectedPayoutOn: null,
-      };
+      return TAKEN_BACK_WORDS;
     case "AWAITING_ORG":
-      return existing("PENDING_TRUST");
+      return rowWords("PENDING_TRUST", row, opts);
     case "HELD":
-      return existing("HELD");
+      return rowWords("HELD", row, opts);
     case "REFUNDED":
-      return existing("REFUNDED");
+      return rowWords("REFUNDED", row, opts);
   }
 }
 
@@ -299,48 +319,30 @@ function addLine(group: ScheduleGroup, line: ScheduleLine): void {
   else group.lines.push(line);
 }
 
+const netPaise = (row: EarningsScheduleRow) =>
+  Math.max(0, row.sharePaise - row.refundedPaise);
+
 /**
- * Groups the read by booking, one line per part and state (rows that read the
- * same line are summed), active bookings first by the soonest date, then
- * finished ones by the latest payment.
+ * The batches in date order, as the mint runs them: each sees what is available
+ * plus what has left its hold by then; one that reaches the minimum mints all it
+ * sees, so the next starts from nothing.
  */
-export function deriveEarningsSchedule(
-  read: EarningsScheduleRead,
-  opts: {
-    now: Date;
-    /** When the expert's batch payouts were created (`batchPayoutTimes`). */
-    batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
-    /** A gate refuses every payout whatever the balance (`isPayoutBlocked`). */
-    payoutBlocked: boolean;
-  },
-): EarningsSchedule {
-  const { batchPayoutsCreatedAt, payoutBlocked } = opts;
-  const live = read.livePayoutsEnabled;
-  const groups = new Map<string, ScheduleGroup>();
-  const lastPaidMs = new Map<string, number>();
-  const net = (row: EarningsScheduleRow) =>
-    Math.max(0, row.sharePaise - row.refundedPaise);
-  const availablePaise = read.rows
+function payingBatches(
+  rows: ReadonlyArray<EarningsScheduleRow>,
+  now: Date,
+  batchPayoutsCreatedAt: ReadonlyArray<Date | string>,
+): { availablePaise: number; pays: (batch: Date) => boolean } {
+  const availablePaise = rows
     .filter((row) => scheduleStateOf(row) === "AVAILABLE")
-    .reduce((sum, row) => sum + net(row), 0);
-  // Holds that end in time for a batch add to what that batch would see.
-  const releases = read.rows.flatMap((row) => {
-    const on = toDate(row.holdUntilAt);
-    return scheduleStateOf(row) === "IN_HOLD" && on && on > opts.now
-      ? [
-          {
-            batchMs: takingBatchAt(on, batchPayoutsCreatedAt).getTime(),
-            paise: net(row),
-          },
-        ]
-      : [];
-  });
-  // Batches in date order: one that sees the minimum mints everything it sees, so the next starts from nothing.
+    .reduce((sum, row) => sum + netPaise(row), 0);
   const seen = new Map<number, number>([
-    [takingBatchAt(opts.now, batchPayoutsCreatedAt).getTime(), availablePaise],
+    [takingBatchAt(now, batchPayoutsCreatedAt).getTime(), availablePaise],
   ]);
-  for (const r of releases) {
-    seen.set(r.batchMs, (seen.get(r.batchMs) ?? 0) + r.paise);
+  for (const row of rows) {
+    const on = toDate(row.holdUntilAt);
+    if (scheduleStateOf(row) !== "IN_HOLD" || !on || on <= now) continue;
+    const batchMs = takingBatchAt(on, batchPayoutsCreatedAt).getTime();
+    seen.set(batchMs, (seen.get(batchMs) ?? 0) + netPaise(row));
   }
   const paying = new Set<number>();
   let carried = 0;
@@ -351,65 +353,77 @@ export function deriveEarningsSchedule(
       carried = 0;
     }
   }
-  const pays = (batch: Date) => paying.has(batch.getTime());
-  const wordOpts = {
-    now: opts.now,
-    live,
-    readyPaise: availablePaise,
-    batchPayoutsCreatedAt,
-    payoutBlocked,
-    pays,
+  return {
+    availablePaise,
+    pays: (batch: Date) => paying.has(batch.getTime()),
   };
-  for (const row of read.rows) {
-    const key = `${row.planType}:${row.planId ?? ""}:${row.appointmentId ?? ""}`;
-    let group = groups.get(key);
-    if (!group) {
-      group = {
-        key,
-        planType: row.planType,
-        title: row.title ?? GROUP_TITLE_FALLBACK,
-        startedOn: toDate(row.startedOn),
-        lines: [],
-      };
-      groups.set(key, group);
-    }
-    const state = scheduleStateOf(row);
-    const partLabel = row.ordinal === null ? null : `Week ${row.ordinal + 1}`;
-    const words = wordsFor(state, row, partLabel, wordOpts);
-    // A paid earning refunded in part: it was paid in full when every refund came after the payout.
-    const reversedAfterPayout =
-      state === "PAID" && row.refundedPaise > 0 && row.refundTiming === "after";
-    let amountPaise = net(row);
-    if (state === "CLAWED_BACK" || state === "REFUNDED") {
-      amountPaise = row.refundedPaise;
-    } else if (reversedAfterPayout) {
-      amountPaise = row.sharePaise;
-    }
-    lastPaidMs.set(
-      key,
-      Math.max(lastPaidMs.get(key) ?? 0, toDate(row.paidAt)?.getTime() ?? 0),
-    );
-    addLine(group, {
-      ordinal: row.ordinal,
-      partLabel,
-      state,
-      ...words,
-      amountPaise,
-      availableOn: state === "IN_HOLD" ? toDate(row.holdUntilAt) : null,
-    });
-    if (state === "PAID" && row.refundedPaise > 0) {
-      const reversal = reversedAfterPayout ? "CLAWED_BACK" : "REFUNDED";
-      addLine(group, {
-        ordinal: row.ordinal,
-        partLabel,
-        state: reversal,
-        ...wordsFor(reversal, row, partLabel, wordOpts),
-        amountPaise: row.refundedPaise,
-        availableOn: null,
-      });
-    }
-  }
+}
 
+/** The booking a row belongs to, created on its first row. */
+function groupOf(
+  groups: Map<string, ScheduleGroup>,
+  row: EarningsScheduleRow,
+): ScheduleGroup {
+  const key = `${row.planType}:${row.planId ?? ""}:${row.appointmentId ?? ""}`;
+  let group = groups.get(key);
+  if (!group) {
+    group = {
+      key,
+      planType: row.planType,
+      title: row.title ?? GROUP_TITLE_FALLBACK,
+      startedOn: toDate(row.startedOn),
+      lines: [],
+    };
+    groups.set(key, group);
+  }
+  return group;
+}
+
+/**
+ * A row's lines. A reversal line shows the amount reversed; a paid earning
+ * refunded in part also shows its reversal, and was paid in full only when
+ * every refund came after the payout.
+ */
+function addRowLines(
+  group: ScheduleGroup,
+  row: EarningsScheduleRow,
+  opts: WordOptions,
+): void {
+  const state = scheduleStateOf(row);
+  const partLabel = row.ordinal === null ? null : `Week ${row.ordinal + 1}`;
+  const partReversal = state === "PAID" && row.refundedPaise > 0;
+  const reversedAfterPayout = partReversal && row.refundTiming === "after";
+  let amountPaise = netPaise(row);
+  if (state === "CLAWED_BACK" || state === "REFUNDED") {
+    amountPaise = row.refundedPaise;
+  } else if (reversedAfterPayout) {
+    amountPaise = row.sharePaise;
+  }
+  addLine(group, {
+    ordinal: row.ordinal,
+    partLabel,
+    state,
+    ...wordsFor(state, row, partLabel, opts),
+    amountPaise,
+    availableOn: state === "IN_HOLD" ? toDate(row.holdUntilAt) : null,
+  });
+  if (!partReversal) return;
+  const reversal = reversedAfterPayout ? "CLAWED_BACK" : "REFUNDED";
+  addLine(group, {
+    ordinal: row.ordinal,
+    partLabel,
+    state: reversal,
+    ...wordsFor(reversal, row, partLabel, opts),
+    amountPaise: row.refundedPaise,
+    availableOn: null,
+  });
+}
+
+/** Lines by part, then state; active bookings first by the soonest date, then finished ones by the latest payment. */
+function orderGroups(
+  groups: Iterable<ScheduleGroup>,
+  lastPaidMs: ReadonlyMap<string, number>,
+): ScheduleGroup[] {
   const soonest = (g: ScheduleGroup) =>
     Math.min(
       ...g.lines.map(
@@ -420,7 +434,7 @@ export function deriveEarningsSchedule(
     );
   const isActive = (g: ScheduleGroup) =>
     g.lines.some((l) => !FINISHED.has(l.state));
-  const ordered = [...groups.values()];
+  const ordered = [...groups];
   for (const g of ordered) {
     g.lines.sort(
       (a, b) =>
@@ -438,12 +452,23 @@ export function deriveEarningsSchedule(
       (Number.isNaN(byDate) ? 0 : byDate) || a.title.localeCompare(b.title)
     );
   });
+  return ordered;
+}
 
-  const payable = ordered.some((g) =>
-    g.lines.some((l) => l.expectedPayoutOn || l.state === "AVAILABLE"),
+/** The notes under the list: the gate that blocks, the minimum, and the new-expert hold for an undelivered week. */
+function scheduleNotes(
+  groups: ReadonlyArray<ScheduleGroup>,
+  live: boolean,
+  payoutBlocked: boolean,
+  availablePaise: number,
+): string[] {
+  const anyLine = (test: (l: ScheduleLine) => boolean) =>
+    groups.some((g) => g.lines.some(test));
+  const payable = anyLine(
+    (l) => !!l.expectedPayoutOn || l.state === "AVAILABLE",
   );
-  const waiting = ordered.some((g) =>
-    g.lines.some((l) => l.state === "AVAILABLE" || l.state === "IN_HOLD"),
+  const waiting = anyLine(
+    (l) => l.state === "AVAILABLE" || l.state === "IN_HOLD",
   );
   const notes: string[] = [];
   if (live && payoutBlocked && waiting) notes.push(BLOCKED_PAYOUT_NOTE);
@@ -458,9 +483,58 @@ export function deriveEarningsSchedule(
     );
   }
   // A week's line counts the standard hold; a new expert's holds run longer.
-  const undeliveredWeek = ordered.some((g) =>
-    g.lines.some((l) => l.state === "NOT_DELIVERED" && l.partLabel !== null),
+  if (anyLine((l) => l.state === "NOT_DELIVERED" && l.partLabel !== null)) {
+    notes.push(newExpertHoldCopy());
+  }
+  return notes;
+}
+
+/**
+ * Groups the read by booking, one line per part and state (rows that read the
+ * same line are summed), active bookings first by the soonest date, then
+ * finished ones by the latest payment.
+ */
+export function deriveEarningsSchedule(
+  read: EarningsScheduleRead,
+  opts: {
+    now: Date;
+    /** When the expert's batch payouts were created (`batchPayoutTimes`). */
+    batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
+    /** A gate refuses every payout whatever the balance (`isPayoutBlocked`). */
+    payoutBlocked: boolean;
+  },
+): EarningsSchedule {
+  const { now, batchPayoutsCreatedAt, payoutBlocked } = opts;
+  const live = read.livePayoutsEnabled;
+  const { availablePaise, pays } = payingBatches(
+    read.rows,
+    now,
+    batchPayoutsCreatedAt,
   );
-  if (undeliveredWeek) notes.push(newExpertHoldCopy());
-  return { groups: ordered, notes };
+  const wordOpts: WordOptions = {
+    now,
+    live,
+    readyPaise: availablePaise,
+    batchPayoutsCreatedAt,
+    payoutBlocked,
+    pays,
+  };
+  const groups = new Map<string, ScheduleGroup>();
+  const lastPaidMs = new Map<string, number>();
+  for (const row of read.rows) {
+    const group = groupOf(groups, row);
+    lastPaidMs.set(
+      group.key,
+      Math.max(
+        lastPaidMs.get(group.key) ?? 0,
+        toDate(row.paidAt)?.getTime() ?? 0,
+      ),
+    );
+    addRowLines(group, row, wordOpts);
+  }
+  const ordered = orderGroups(groups.values(), lastPaidMs);
+  return {
+    groups: ordered,
+    notes: scheduleNotes(ordered, live, payoutBlocked, availablePaise),
+  };
 }

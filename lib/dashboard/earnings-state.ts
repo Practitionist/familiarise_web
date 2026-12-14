@@ -181,6 +181,24 @@ export function bucketOf(status: EarningStatus): EarningBucket {
   }
 }
 
+/** A READY earning's line: reserved while payouts are off, no day while a gate refuses, else the batch that mints it. */
+function readyLine(opts: DeriveEarningOptions): string {
+  if (!opts.livePayoutsEnabled) return "Reserved for you until payouts begin";
+  if (opts.payoutBlocked) return BLOCKED_PAYOUT_LINE;
+  if (opts.readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT) {
+    return weeklyPayoutLine(null);
+  }
+  return weeklyPayoutLine(takingBatchAt(opts.now, opts.batchPayoutsCreatedAt));
+}
+
+/** A PENDING earning's line: its hold date while ahead, releasing once passed, or waiting on its sessions. */
+function pendingLine(availableOn: Date | null, now: Date): string {
+  if (!availableOn) return "available after your sessions";
+  return availableOn > now
+    ? `available on ${day(availableOn)}`
+    : "releasing shortly";
+}
+
 /** What an earning row says to the consultant who earned it. */
 export function deriveEarningPresentation(
   e: EarningRowInput,
@@ -194,15 +212,7 @@ export function deriveEarningPresentation(
         bucket,
         label: "Available",
         tone: "info",
-        line: !opts.livePayoutsEnabled
-          ? "Reserved for you until payouts begin"
-          : opts.payoutBlocked
-            ? BLOCKED_PAYOUT_LINE
-            : weeklyPayoutLine(
-                opts.readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
-                  ? null
-                  : takingBatchAt(opts.now, opts.batchPayoutsCreatedAt),
-              ),
+        line: readyLine(opts),
         availableOn: null,
       };
     case "BATCHED":
@@ -219,14 +229,13 @@ export function deriveEarningPresentation(
       };
     case "PENDING": {
       const availableOn = toDateOrNull(e.holdUntilAt);
-      let line = "available after your sessions";
-      if (availableOn) {
-        line =
-          availableOn > opts.now
-            ? `available on ${day(availableOn)}`
-            : "releasing shortly";
-      }
-      return { bucket, label: "Pending", tone: "neutral", line, availableOn };
+      return {
+        bucket,
+        label: "Pending",
+        tone: "neutral",
+        line: pendingLine(availableOn, opts.now),
+        availableOn,
+      };
     }
     case "HELD":
       return {
