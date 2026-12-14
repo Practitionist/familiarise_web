@@ -3675,7 +3675,7 @@ export async function handlePayoutWebhook(
   failureReason?: string,
   gatewayUtr?: string,
   referenceId?: string,
-): Promise<void> {
+): Promise<string | null> {
   let payout = await prisma.expertPayout.findFirst({
     where: { providerPayoutId },
     include: { earnings: true },
@@ -3702,7 +3702,7 @@ export async function handlePayoutWebhook(
       level: "warning",
       extra: { providerPayoutId, referenceId, status },
     });
-    return;
+    return null;
   }
   const matched = payout;
 
@@ -3713,7 +3713,7 @@ export async function handlePayoutWebhook(
       providerPayoutId,
       status: String(status),
     });
-    return;
+    return stampProviderId ? null : matched.id;
   }
 
   const stampWhere = stampProviderId ? { providerPayoutId: null } : {};
@@ -3732,8 +3732,11 @@ export async function handlePayoutWebhook(
   }
 
   let stagedNotice: StagedConsultantPayoutNotice | null = null;
+  // A row found by its reference is ours only once this call binds the RazorpayX id to it.
+  let bound = !stampProviderId;
   await withSerializableRetry(() => {
     stagedNotice = null;
+    bound = !stampProviderId;
     return prisma.$transaction(
       async (tx) => {
         const terminalIncoming =
@@ -3786,6 +3789,7 @@ export async function handlePayoutWebhook(
                 gatewayUtr,
                 stampProviderId,
               });
+              bound ||= stagedNotice !== null;
               return stagedNotice !== null;
             }
           }
@@ -3799,6 +3803,7 @@ export async function handlePayoutWebhook(
           });
           return false;
         }
+        bound = true;
 
         if (payoutStatus === PayoutStatus.COMPLETED) {
           await completeConsultantPayoutInTx(tx, matched);
@@ -3843,13 +3848,14 @@ export async function handlePayoutWebhook(
   });
 
   await flushConsultantPayoutNotice(stagedNotice);
+  return bound ? matched.id : null;
 }
 
 export async function markConsultantPayoutReversed(
   providerPayoutId: string,
   reason: string,
   referenceId?: string,
-): Promise<{ wasNoOp: boolean }> {
+): Promise<{ wasNoOp: boolean; payoutId?: string }> {
   let stagedNotice: StagedConsultantPayoutNotice | null = null;
   const result = await withSerializableRetry(() => {
     stagedNotice = null;
@@ -4018,7 +4024,7 @@ export async function markConsultantPayoutReversed(
             `↩️  Consultant payout ${payout.id} reversed after completion (provider=${providerPayoutId}): ${reason.slice(0, 200)}`,
           );
 
-          return { wasNoOp: false };
+          return { wasNoOp: false, payoutId: payout.id };
         }
 
         // 2. Pre-settlement reversal ([PENDING, PROCESSING] → REVERSED): detach BATCHED → READY without inverse journal.
@@ -4049,7 +4055,7 @@ export async function markConsultantPayoutReversed(
           console.log(
             `↩️  Consultant payout ${payout.id} reversed prior to completion (provider=${providerPayoutId}): ${reason.slice(0, 200)}`,
           );
-          return { wasNoOp: false };
+          return { wasNoOp: false, payoutId: payout.id };
         }
 
         reportSentryMessage("markConsultantPayoutReversed: no-op (terminal)", {
@@ -4065,7 +4071,7 @@ export async function markConsultantPayoutReversed(
 
   await flushConsultantPayoutNotice(stagedNotice);
 
-  return { wasNoOp: result.wasNoOp };
+  return result;
 }
 
 export async function getPayoutStats() {

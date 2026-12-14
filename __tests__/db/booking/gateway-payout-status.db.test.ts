@@ -4,8 +4,11 @@
  * stays when the row moved into its status), and `updatedAt`, which the payout jobs
  * age rows by, is never touched.
  */
+import "./harness-discovery";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
+import { logWebhookEvent } from "../../../lib/webhooks/event-log";
+import { processRazorpayWebhookEvent } from "../../../app/api/webhooks/razorpay-dispatch";
 import { recordGatewayPayoutStatus } from "../../../lib/payments/payouts/gateway-payout-status";
 import { seedHost } from "./harness";
 
@@ -105,4 +108,93 @@ it("an organisation payout: queued, processing, then a late queued changes nothi
       select: { gatewayStatus: true },
     }),
   ).toEqual({ gatewayStatus: "PROCESSING" });
+});
+
+/** Stores and dispatches one RazorpayX payout event, as the webhook route does. */
+async function deliverPayoutEvent(
+  event: string,
+  entity: Record<string, unknown>,
+) {
+  const eventId = `${event}:dbtier:${randomUUID()}`;
+  const payload = { payout: { entity: { currency: "INR", ...entity } } };
+  const { claim } = await logWebhookEvent(
+    "RAZORPAY",
+    eventId,
+    event,
+    payload as never,
+  );
+  await processRazorpayWebhookEvent(
+    {
+      entity: "event",
+      account_id: "acc_dbtier",
+      event,
+      contains: ["payout"],
+      created_at: Math.floor(Date.now() / 1000),
+      payload,
+    },
+    event,
+    eventId,
+    claim,
+  );
+}
+
+describe("a terminal payout webhook for a payout whose submission reply was lost", () => {
+  async function seedUnboundPayout() {
+    const host = await seedHost();
+    return prisma.expertPayout.create({
+      data: {
+        expertProfileId: host.expertProfileId,
+        provider: "RAZORPAY",
+        amountPaise: BigInt(80_000),
+        status: "PROCESSING",
+        method: "BANK_TRANSFER",
+        idempotencyKey: `payout_dbtier_${randomUUID()}`,
+      },
+      select: { id: true },
+    });
+  }
+
+  it("binds the payout, fails it and stores RazorpayX's terminal status on it", async () => {
+    const payout = await seedUnboundPayout();
+    const gatewayId = `pout_dbtier_${randomUUID()}`;
+
+    await deliverPayoutEvent("payout.rejected", {
+      id: gatewayId,
+      status: "rejected",
+      reference_id: payout.id,
+      failure_reason: "Rejected by the approver",
+    });
+
+    expect(
+      await prisma.expertPayout.findUniqueOrThrow({
+        where: { id: payout.id },
+        select: { providerPayoutId: true, status: true, gatewayStatus: true },
+      }),
+    ).toEqual({
+      providerPayoutId: gatewayId,
+      status: "FAILED",
+      gatewayStatus: "REJECTED",
+    });
+  });
+
+  it("an event for a payout that is not ours stores nothing", async () => {
+    const payout = await seedUnboundPayout();
+
+    await deliverPayoutEvent("payout.rejected", {
+      id: `pout_dbtier_${randomUUID()}`,
+      status: "rejected",
+      reference_id: randomUUID(),
+    });
+
+    expect(
+      await prisma.expertPayout.findUniqueOrThrow({
+        where: { id: payout.id },
+        select: { providerPayoutId: true, status: true, gatewayStatus: true },
+      }),
+    ).toEqual({
+      providerPayoutId: null,
+      status: "PROCESSING",
+      gatewayStatus: null,
+    });
+  });
 });

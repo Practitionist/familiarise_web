@@ -23,7 +23,7 @@ jest.mock("../../lib/payments/payouts/gateway-payout-status", () => ({
 }));
 jest.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
-  handlePayoutWebhook: jest.fn().mockResolvedValue(undefined),
+  handlePayoutWebhook: jest.fn().mockResolvedValue(null),
   markConsultantPayoutReversed: jest.fn().mockResolvedValue({ wasNoOp: true }),
   markOrgPayoutCompleted: jest.fn().mockResolvedValue({ wasNoOp: false }),
   markOrgPayoutFailed: jest.fn().mockResolvedValue({ wasNoOp: false }),
@@ -91,17 +91,15 @@ it("an organisation payout's queued event records QUEUED on that payout, and its
   expect(markOrgPayoutCompleted).not.toHaveBeenCalled();
 });
 
-it("an expert payout's initiated event records its status by the RazorpayX id, then hands the payout to its handler", async () => {
+it("an expert payout's event is handled first, then its status is stored on the row the handler bound", async () => {
   findOrgPayout.mockResolvedValue(null);
+  (handlePayoutWebhook as jest.Mock).mockResolvedValueOnce("po_9");
 
   await handleRazorpayPayoutWebhook("payout.initiated", {
     id: "pout_exp",
     status: "processing",
   });
 
-  expect(record.mock.calls.map((c) => c.slice(1))).toEqual([
-    [{ rail: "expert", providerPayoutId: "pout_exp" }, "processing"],
-  ]);
   expect(handlePayoutWebhook).toHaveBeenCalledWith(
     "RAZORPAY",
     "pout_exp",
@@ -110,6 +108,24 @@ it("an expert payout's initiated event records its status by the RazorpayX id, t
     undefined,
     undefined,
   );
+  expect(record.mock.calls.map((c) => c.slice(1))).toEqual([
+    [{ rail: "expert", id: "po_9" }, "processing"],
+  ]);
+  expect(
+    (handlePayoutWebhook as jest.Mock).mock.invocationCallOrder[0],
+  ).toBeLessThan(record.mock.invocationCallOrder[0]);
+});
+
+it("an expert payout event the handler matches to no payout of ours stores nothing", async () => {
+  findOrgPayout.mockResolvedValue(null);
+  (handlePayoutWebhook as jest.Mock).mockResolvedValueOnce(null);
+
+  await handleRazorpayPayoutWebhook("payout.rejected", {
+    id: "pout_other",
+    status: "rejected",
+  });
+
+  expect(record).not.toHaveBeenCalled();
 });
 
 it("a failed status write does not fail the delivery or skip the payout's handling", async () => {

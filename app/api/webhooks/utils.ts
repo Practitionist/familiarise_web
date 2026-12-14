@@ -3370,12 +3370,6 @@ export async function handleRazorpayPayoutWebhook(
     return;
   }
 
-  // A payout whose submission reply was lost is bound below; its status is recorded by the next read.
-  await recordWebhookStatus(
-    { rail: "expert", providerPayoutId: payoutData.id },
-    payoutData.status,
-  );
-
   // Fall through to the consultant-payout path. Map RazorpayX status to
   // our internal enum.
   const statusMap: Record<
@@ -3397,12 +3391,18 @@ export async function handleRazorpayPayoutWebhook(
   if (eventType === "payout.reversed" || payoutData.status === "reversed") {
     const { markConsultantPayoutReversed } =
       await import("@/lib/payments/payouts");
-    const { wasNoOp } = await markConsultantPayoutReversed(
+    const { wasNoOp, payoutId } = await markConsultantPayoutReversed(
       payoutData.id,
       payoutData.failure_reason ?? "RazorpayX reversal",
       payoutData.reference_id,
     );
     if (!wasNoOp) {
+      if (payoutId) {
+        await recordWebhookStatus(
+          { rail: "expert", id: payoutId },
+          payoutData.status,
+        );
+      }
       console.log(
         `✅ RazorpayX consultant payout ${payoutData.id} reversed after completion`,
       );
@@ -3412,6 +3412,11 @@ export async function handleRazorpayPayoutWebhook(
 
   // R-5 — an unknown status keeps the payout as it is instead of downgrading it to PENDING.
   if (!status) {
+    // A status the local machine does not map (such as scheduled) is stored on a row already bound to this id.
+    await recordWebhookStatus(
+      { rail: "expert", providerPayoutId: payoutData.id },
+      payoutData.status,
+    );
     await reportUnknownPayoutStatus({
       provider: PaymentGateway.RAZORPAY,
       providerPayoutId: payoutData.id,
@@ -3421,7 +3426,8 @@ export async function handleRazorpayPayoutWebhook(
     return;
   }
 
-  await handlePayoutWebhook(
+  // The row the handler matched and bound to this RazorpayX id, or null when the payout is not ours.
+  const boundPayoutId = await handlePayoutWebhook(
     PaymentGateway.RAZORPAY,
     payoutData.id,
     status,
@@ -3431,6 +3437,12 @@ export async function handleRazorpayPayoutWebhook(
     payoutData.utr,
     payoutData.reference_id,
   );
+  if (boundPayoutId) {
+    await recordWebhookStatus(
+      { rail: "expert", id: boundPayoutId },
+      payoutData.status,
+    );
+  }
 
   console.log(
     `✅ RazorpayX consultant payout ${payoutData.id} webhook processed: ${status}`,
