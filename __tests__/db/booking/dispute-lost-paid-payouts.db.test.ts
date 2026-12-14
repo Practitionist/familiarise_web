@@ -1046,6 +1046,19 @@ describe("a refund that went out after a loss took the rest of the sale is its o
   });
 });
 
+/** The refund rows booked for a gateway refund id, as plain values. */
+async function bookedRows(gatewayRefundId: string, extra?: { metadata: true }) {
+  const rows = await prisma.refund.findMany({
+    where: { refundId: gatewayRefundId },
+    select: { amountPaise: true, status: true, metadata: true },
+  });
+  return rows.map((r) => ({
+    amountPaise: Number(r.amountPaise),
+    status: r.status,
+    ...(extra?.metadata ? { metadata: r.metadata } : {}),
+  }));
+}
+
 /** What a payment's operator rows say was taken twice, in total. */
 const takenTwiceTotal = async (plan: SeededPlan) =>
   (await moneyBack(plan)).takenTwice.reduce<number>(
@@ -1083,12 +1096,7 @@ describe("money taken twice is what settled refunds and losses took beyond the p
     await deliverGatewayRefund(plan, gatewayRefundId, 400_000, "processed");
     await deliverGatewayRefund(plan, gatewayRefundId, 400_000, "processed");
 
-    expect(
-      await prisma.refund.findMany({
-        where: { refundId: gatewayRefundId },
-        select: { amountPaise: true, status: true, metadata: true },
-      }),
-    ).toEqual([
+    expect(await bookedRows(gatewayRefundId, { metadata: true })).toEqual([
       {
         amountPaise: 300_000,
         status: "SUCCEEDED",
@@ -1234,10 +1242,7 @@ it("a ₹4,000 refund found at the gateway after a ₹3,000 loss is recorded tho
 
   // ₹3,000 + ₹4,000 + ₹1,000 against a ₹6,000 sale: ₹2,000 taken twice, ₹1,000 by each refund.
   expect({
-    booked: await prisma.refund.findMany({
-      where: { refundId: gatewayRefundId },
-      select: { amountPaise: true, status: true },
-    }),
+    booked: await bookedRows(gatewayRefundId),
     takenTwice: await takenTwiceTotal(plan),
     earnings: (await moneyBack(plan)).earningsReversedPaise,
   }).toEqual({
