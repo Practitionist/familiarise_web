@@ -95,7 +95,15 @@ describe("ops overturn to VOIDED on a plan", () => {
           occurrences: [session("COMPLETED", 1), session("VOIDED", 8)],
         }),
       },
-      expertEarnings: { updateMany: unstamp },
+      // One tenured payee, so the re-dated tranche takes no new-expert days.
+      expertEarnings: {
+        updateMany: unstamp,
+        findMany: async () => [{ expertProfileId: "cp-1" }],
+        findFirst: async () => ({ createdAt: new Date("2020-01-01") }),
+        aggregate: async () => ({
+          _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
+        }),
+      },
       organizationEarnings: { updateMany: unstampOrg },
       appointmentOccurrence: {
         findUnique: async () => ({
@@ -134,7 +142,7 @@ describe("ops overturn to VOIDED on a plan", () => {
     },
   );
 
-  it("un-stamps the tranche and the organisation earning a live plan's voided session un-delivers", async () => {
+  it("un-stamps the tranche and the organisation earning a live plan's voided session un-delivers, and dates the first from the session left", async () => {
     await setSessionOutcome(txFor("APPROVED"), {
       occurrenceId: "occ-1",
       outcome: "PLATFORM_OUTAGE",
@@ -148,6 +156,10 @@ describe("ops overturn to VOIDED on a plan", () => {
         holdUntilAt: { not: null },
       }),
       data: { holdUntilAt: null },
+    });
+    expect(unstamp).toHaveBeenCalledWith({
+      where: expect.objectContaining({ cycleOrdinal: { in: [0] } }),
+      data: { holdUntilAt: new Date(Date.UTC(2026, 4, 8, 11)) },
     });
     expect(unstampOrg).toHaveBeenCalledWith({
       where: expect.objectContaining({

@@ -258,7 +258,9 @@ async function seedTwoHeldWeeks() {
       where: { id },
       select: OUTCOME_SLOT_SELECT,
     });
-    await decideSlotOutcome(slot, { now: new Date(), outages: [] });
+    expect(
+      await decideSlotOutcome(slot, { now: new Date(), outages: [] }),
+    ).toMatchObject({ kind: "written", to: "UNVERIFIED", moved: true });
     await prisma.$transaction((tx) =>
       setSessionOutcome(tx, {
         occurrenceId: id,
@@ -307,7 +309,14 @@ it.each<[string, (plan: HeldWeeks) => Promise<unknown>]>([
   ["sent back unverified as nobody joined", ruled("NOBODY_JOINED")],
   [
     "voided by a declared incident",
-    (plan) => declareOver(plan.sundayStartsAt, plan.operator.userId),
+    async (plan) => {
+      const id = await declareOver(plan.sundayStartsAt, plan.operator.userId);
+      // Stamped enumerated as the settle job does, so its window holds no later payment.
+      await prisma.platformIncident.update({
+        where: { id },
+        data: { enumeratedAt: new Date() },
+      });
+    },
   ],
 ])(
   "Sunday's held session %s before release: week one is dated from Monday's session, week two waits, and nothing releases on Sunday's clock",

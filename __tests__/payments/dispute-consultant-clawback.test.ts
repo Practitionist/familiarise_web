@@ -193,6 +193,8 @@ const store: {
 
 function makeTxStub() {
   return {
+    // No Refunds-list item is raised yet; the writer itself is mocked above.
+    systemEvent: { findFirst: async () => null },
     payment: {
       findFirst: async () => null,
       findUnique: async ({ where }: { where: { id?: string } }) =>
