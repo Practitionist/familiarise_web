@@ -184,12 +184,17 @@ describe("payments", () => {
     });
   });
 
-  it("answers 400 for a type it does not know, and has no gateway filter", async () => {
+  it("answers 400 for a type it does not know, and for the gateway filter it no longer has", async () => {
     expect(
       (await call(getPayments, "/api/admin/payments?type=gift")).status,
     ).toBe(400);
-    await call(getPayments, "/api/admin/payments?gateway=STRIPE");
-    expect(mockPrisma.payment.findMany.mock.calls[0][0].where).toEqual({});
+    const res = await call(getPayments, "/api/admin/payments?gateway=STRIPE");
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      code: "REMOVED_PARAMETER",
+      parameter: "gateway",
+    });
+    expect(mockPrisma.payment.findMany).not.toHaveBeenCalled();
   });
 });
 

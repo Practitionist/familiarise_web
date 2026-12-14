@@ -7,6 +7,7 @@
 import prisma from "@/lib/prisma";
 import { indianFyQuarterOf } from "@/lib/compliance/tds-return";
 
+import { CSV_EXPORT_ROW_CAP } from "./csv-export";
 import type {
   TdsDeducteeKind,
   TdsDueQuarter,
@@ -53,6 +54,28 @@ const deducteeId = (ref: DeducteeRef): string =>
   ref.expertProfileId
     ? `expert:${ref.expertProfileId}`
     : `org:${ref.organizationId ?? "unknown"}`;
+
+/** The most grouped rows one quarter read takes, for the page and its export alike. */
+export const TDS_QUARTER_GROUP_CAP = CSV_EXPORT_ROW_CAP;
+
+/**
+ * The groups to fold from a read, in deductee order, that took one row past the cap. A capped
+ * read stops partway through a deductee's groups, so that deductee is left out whole and every
+ * figure that remains is complete.
+ */
+export function wholeDeducteeGroups<Group extends DeducteeRef>(
+  groups: readonly Group[],
+  cap: number = TDS_QUARTER_GROUP_CAP,
+): { groups: readonly Group[]; capped: boolean } {
+  if (groups.length <= cap) return { groups, capped: false };
+  const cutDeductee = deducteeId(groups[cap]);
+  return {
+    groups: groups
+      .slice(0, cap)
+      .filter((group) => deducteeId(group) !== cutDeductee),
+    capped: true,
+  };
+}
 
 const deducteeKind = (ref: DeducteeRef): TdsDeducteeKind =>
   ref.expertProfileId ? "EXPERT" : "ORGANIZATION";
@@ -222,88 +245,150 @@ const matchesSearch = (identity: DeducteeIdentity, needle: string) =>
   identity.searchTerms.some((term) => term?.toLowerCase().includes(needle));
 
 /**
- * Every deductee with a record in the quarter, largest withholding first.
- * `q` matches a name, an email the viewer may see, or the last four of a PAN.
+ * The quarter's records grouped in the database, in deductee order so one deductee's groups are
+ * adjacent, with one row past the cap so a capped read is known.
+ */
+async function readQuarterGroups(
+  financialYear: string,
+  quarter: number,
+): Promise<TdsQuarterGroup[]> {
+  const groups = await prisma.tDSRecord.groupBy({
+    by: [
+      "expertProfileId",
+      "organizationId",
+      "tdsSection",
+      "challanNumber",
+      "certificateNumber",
+      "isReportedInForm26Q",
+    ],
+    where: { financialYear, quarter },
+    _sum: { tdsAmountPaise: true },
+    _max: { cumulativeAmountCreditedPaise: true },
+    _count: true,
+    orderBy: [
+      { expertProfileId: "asc" },
+      { organizationId: "asc" },
+      { tdsSection: "asc" },
+      { challanNumber: "asc" },
+      { certificateNumber: "asc" },
+      { isReportedInForm26Q: "asc" },
+    ],
+    take: TDS_QUARTER_GROUP_CAP + 1,
+  });
+  // Grouped sums arrive as BigInt; the client's number mapping covers rows only.
+  return groups.map((group) => ({
+    expertProfileId: group.expertProfileId,
+    organizationId: group.organizationId,
+    tdsSection: group.tdsSection,
+    challanNumber: group.challanNumber,
+    certificateNumber: group.certificateNumber,
+    isReportedInForm26Q: group.isReportedInForm26Q,
+    tdsPaise: Number(group._sum.tdsAmountPaise ?? 0),
+    creditedToDatePaise: Number(group._max.cumulativeAmountCreditedPaise ?? 0),
+    recordCount: group._count,
+  }));
+}
+
+const uniqueIds = (ids: readonly (string | null)[]): string[] => [
+  ...new Set(ids.flatMap((id) => (id ? [id] : []))),
+];
+
+/**
+ * The year-to-date figure each of the quarter's deductees reached in the quarters before. A
+ * record names one deductee, so the read answers at most one group for each of them.
+ */
+async function readEarlierGroups(
+  financialYear: string,
+  quarter: number,
+  deductees: readonly DeducteeRef[],
+): Promise<TdsEarlierGroup[]> {
+  if (quarter <= 1 || deductees.length === 0) return [];
+  const groups = await prisma.tDSRecord.groupBy({
+    by: ["expertProfileId", "organizationId"],
+    where: {
+      financialYear,
+      quarter: { lt: quarter },
+      OR: [
+        {
+          expertProfileId: {
+            in: uniqueIds(deductees.map((d) => d.expertProfileId)),
+          },
+        },
+        {
+          organizationId: {
+            in: uniqueIds(deductees.map((d) => d.organizationId)),
+          },
+        },
+      ],
+    },
+    _max: { cumulativeAmountCreditedPaise: true },
+  });
+  return groups.map((group) => ({
+    expertProfileId: group.expertProfileId,
+    organizationId: group.organizationId,
+    creditedToDatePaise: Number(group._max.cumulativeAmountCreditedPaise ?? 0),
+  }));
+}
+
+function toQuarterRow(
+  deductee: TdsQuarterDeductee,
+  identity: DeducteeIdentity,
+): TdsQuarterRow {
+  return {
+    id: deductee.id,
+    kind: deductee.kind,
+    name: identity.name,
+    email: identity.email,
+    userId: identity.userId,
+    panLast4: identity.panLast4,
+    isPanVerified: identity.isPanVerified,
+    organizationId:
+      deductee.kind === "ORGANIZATION" ? deductee.organizationId : null,
+    sections: deductee.sections,
+    creditedPaise: deductee.creditedPaise,
+    tdsPaise: deductee.tdsPaise,
+    challans: deductee.challans,
+    certificates: deductee.certificates,
+    recordCount: deductee.recordCount,
+    unfiledCount: deductee.unfiledCount,
+  };
+}
+
+export interface TdsQuarterRead {
+  rows: TdsQuarterRow[];
+  /**
+   * Set when the quarter holds more grouped rows than one read takes: how many deductees the
+   * read kept, before any search. Null when it read the whole quarter.
+   */
+  cappedDeductees: number | null;
+}
+
+/**
+ * The deductees with a record in the quarter, largest withholding first, from reads the
+ * database bounds. `q` matches a name, an email the viewer may see, or the last four of a PAN.
  */
 export async function readTdsQuarter(args: {
   financialYear: string;
   quarter: number;
   q?: string;
   showEmail: boolean;
-}): Promise<TdsQuarterRow[]> {
+}): Promise<TdsQuarterRead> {
   const { financialYear, quarter } = args;
-  const [groups, earlier] = await Promise.all([
-    prisma.tDSRecord.groupBy({
-      by: [
-        "expertProfileId",
-        "organizationId",
-        "tdsSection",
-        "challanNumber",
-        "certificateNumber",
-        "isReportedInForm26Q",
-      ],
-      where: { financialYear, quarter },
-      _sum: { tdsAmountPaise: true },
-      _max: { cumulativeAmountCreditedPaise: true },
-      _count: true,
-    }),
-    quarter > 1
-      ? prisma.tDSRecord.groupBy({
-          by: ["expertProfileId", "organizationId"],
-          where: { financialYear, quarter: { lt: quarter } },
-          _max: { cumulativeAmountCreditedPaise: true },
-        })
-      : [],
-  ]);
-  // Grouped sums arrive as BigInt; the client's number mapping covers rows only.
+  const { groups, capped } = wholeDeducteeGroups(
+    await readQuarterGroups(financialYear, quarter),
+  );
   const deductees = foldQuarterDeductees(
-    groups.map((group) => ({
-      expertProfileId: group.expertProfileId,
-      organizationId: group.organizationId,
-      tdsSection: group.tdsSection,
-      challanNumber: group.challanNumber,
-      certificateNumber: group.certificateNumber,
-      isReportedInForm26Q: group.isReportedInForm26Q,
-      tdsPaise: Number(group._sum.tdsAmountPaise ?? 0),
-      creditedToDatePaise: Number(
-        group._max.cumulativeAmountCreditedPaise ?? 0,
-      ),
-      recordCount: group._count,
-    })),
-    earlier.map((group) => ({
-      expertProfileId: group.expertProfileId,
-      organizationId: group.organizationId,
-      creditedToDatePaise: Number(
-        group._max.cumulativeAmountCreditedPaise ?? 0,
-      ),
-    })),
+    groups,
+    await readEarlierGroups(financialYear, quarter, groups),
   );
   const identities = await readIdentities(deductees, args.showEmail);
   const needle = args.q?.toLowerCase();
-  return deductees.flatMap((deductee) => {
+  const rows = deductees.flatMap((deductee) => {
     const identity = identities.get(deductee.id) ?? NO_IDENTITY;
     if (needle && !matchesSearch(identity, needle)) return [];
-    return [
-      {
-        id: deductee.id,
-        kind: deductee.kind,
-        name: identity.name,
-        email: identity.email,
-        userId: identity.userId,
-        panLast4: identity.panLast4,
-        isPanVerified: identity.isPanVerified,
-        organizationId:
-          deductee.kind === "ORGANIZATION" ? deductee.organizationId : null,
-        sections: deductee.sections,
-        creditedPaise: deductee.creditedPaise,
-        tdsPaise: deductee.tdsPaise,
-        challans: deductee.challans,
-        certificates: deductee.certificates,
-        recordCount: deductee.recordCount,
-        unfiledCount: deductee.unfiledCount,
-      },
-    ];
+    return [toQuarterRow(deductee, identity)];
   });
+  return { rows, cappedDeductees: capped ? deductees.length : null };
 }
 
 interface UnfiledQuarterGroup {

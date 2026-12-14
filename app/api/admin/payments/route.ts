@@ -23,6 +23,7 @@ import {
 } from "@/lib/backoffice/money-list-schemas";
 import { PARTIAL_SEARCH_COUNT_CAP } from "@/lib/backoffice/money-search";
 import { opsActorOf, recordCsvExport } from "@/lib/backoffice/ops-action-log";
+import { removedParamResponse } from "@/lib/backoffice/removed-param";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { gatewayLabel } from "@/lib/labels/money-labels";
 import { SESSION_TYPE_LABEL } from "@/lib/labels/org-labels";
@@ -130,12 +131,17 @@ const PAYMENT_CSV_COLUMNS: CsvColumn<PaymentListItem>[] = [
   { header: "Record ID", cell: (p) => p.id },
 ];
 
+/** Filters this list no longer has; a request that sends one is refused, not answered unfiltered. */
+const REMOVED_PARAMS = { gateway: null, appointmentType: "type" } as const;
+
 export async function GET(req: NextRequest) {
   try {
     const auth = await requireBackofficeSurface("payments.read");
     if (auth.error) return auth.error;
 
     const searchParams = req.nextUrl.searchParams;
+    const removed = removedParamResponse(searchParams, REMOVED_PARAMS);
+    if (removed) return removed;
     const query = paymentListQuerySchema.safeParse({
       status: searchParams.get("status") || undefined,
       type: searchParams.get("type") || undefined,

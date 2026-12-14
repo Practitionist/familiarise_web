@@ -104,6 +104,8 @@ export const tdsQuarterPageSchema = z.object({
   total: z.number().int().nonnegative(),
   page: z.number().int().positive(),
   pageSize: z.number().int().positive(),
+  /** How many deductees the read kept when the quarter holds more than it takes; null for a whole quarter. */
+  cappedDeductees: z.number().int().nonnegative().nullable(),
 });
 
 /** A closed quarter that still holds records with no filing recorded. */

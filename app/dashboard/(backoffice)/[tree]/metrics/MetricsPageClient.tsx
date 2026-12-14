@@ -67,6 +67,25 @@ function firstReplyHint(firstReply: SupportMetrics["firstReply"]): string {
   return parts.join(" · ");
 }
 
+/** How many cases the first-reply figures leave out because staff opened them. */
+const staffOpenedLine = (cases: number) =>
+  cases === 1
+    ? "1 case opened by staff is not counted here."
+    : `${countLabel(cases)} cases opened by staff are not counted here.`;
+
+function FirstReplyHint({
+  firstReply,
+}: Readonly<{ firstReply: SupportMetrics["firstReply"] }>) {
+  return (
+    <>
+      <span className="block">{firstReplyHint(firstReply)}</span>
+      {firstReply.staffOpened > 0 && (
+        <span className="block">{staffOpenedLine(firstReply.staffOpened)}</span>
+      )}
+    </>
+  );
+}
+
 function resolutionHint(resolution: SupportMetrics["resolution"]): string {
   const base = "Of the cases resolved in this period";
   return resolution.notJudged > 0
@@ -121,7 +140,7 @@ function SupportFigures({ metrics }: Readonly<{ metrics: SupportMetrics }>) {
         <Stat
           label="First reply within target"
           value={rateLabel(firstReply.met, firstReply.judged) ?? NONE}
-          hint={firstReplyHint(firstReply)}
+          hint={<FirstReplyHint firstReply={firstReply} />}
         />
         <Stat
           label="Resolved within target"
@@ -226,7 +245,10 @@ function MetricsBody({ metrics }: Readonly<{ metrics: SupportMetrics }>) {
         </Section>
       )}
       {metrics.byPerson && (
-        <Section title="By person">
+        <Section
+          title="By current assignee"
+          description="Each case is counted under the person it is assigned to now."
+        >
           <ResponsiveTable
             columns={PERSON_COLUMNS}
             rows={metrics.byPerson}

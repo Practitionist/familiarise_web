@@ -31,6 +31,7 @@ import {
   withOpsAction,
 } from "@/lib/backoffice/ops-action-log";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
+import { removedParamResponse } from "@/lib/backoffice/removed-param";
 import { gatewayLabel, payoutMethodLabel } from "@/lib/labels/money-labels";
 import { payoutStatusBadge } from "@/lib/labels/session-labels";
 import {
@@ -58,6 +59,9 @@ const PAYOUT_CSV_COLUMNS: CsvColumn<OperatorPayout>[] = [
   { header: "Payout ID", cell: (p) => p.id },
 ];
 
+/** A filter this list no longer has; a request that sends it is refused, not answered unfiltered. */
+const REMOVED_PARAMS = { statusIn: "group" } as const;
+
 /**
  * GET /api/admin/payouts
  * Expert payouts by status or status group, search, day range and kind;
@@ -69,6 +73,8 @@ export async function GET(req: NextRequest) {
     if (auth.error) return auth.error;
 
     const { searchParams } = new URL(req.url);
+    const removed = removedParamResponse(searchParams, REMOVED_PARAMS);
+    if (removed) return removed;
     const { data: query, error: queryError } = parseRequestBody(
       adminPayoutsQuerySchema,
       {

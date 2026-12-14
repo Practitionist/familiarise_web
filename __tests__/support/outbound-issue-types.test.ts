@@ -3,13 +3,19 @@
 /**
  * The outbound request dialog offers an allowlist of issue types, grouped by
  * inbox topic: each one is an issue type the create route accepts and files
- * under exactly one topic.
+ * under exactly one topic. The route refuses any other issue type on a case
+ * staff open for a customer, and no one else's filing.
  */
 
 jest.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: jest.fn(async () => ({
     session: { user: { id: "staff-1", role: "STAFF" } },
+  })),
+  requireBackofficeSurface: jest.fn(async () => ({
+    session: {
+      user: { id: "staff-1", role: "STAFF", email: "Staff.One@example.test" },
+    },
   })),
 }));
 jest.mock("../../lib/rate-limit", () => ({
@@ -29,7 +35,11 @@ jest.mock("../../lib/support/case-service", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: { findFirst: jest.fn(), findMany: jest.fn(async () => []) },
+    orgMembership: { findFirst: jest.fn(), findMany: jest.fn(async () => []) },
+    user: {
+      findFirst: jest.fn(async () => ({ id: "customer-1" })),
+      findUnique: jest.fn(async () => ({ id: "customer-1" })),
+    },
     appointment: { findUnique: jest.fn() },
     payment: { findFirst: jest.fn() },
   },
@@ -39,6 +49,8 @@ import { SupportIssueType } from "@prisma/client";
 import { NextRequest } from "next/server";
 
 import { POST } from "../../app/api/support/cases/route";
+import { POST as postTicket } from "../../app/api/support/tickets/route";
+import { requireApiAuth } from "../../lib/auth-helpers";
 import { createOrReuseSupportCase } from "../../lib/support/case-service";
 import {
   CASE_TOPICS,
@@ -50,7 +62,33 @@ import { ISSUE_TYPE_LABELS } from "../../utils/supportTicketUrl";
 
 const groups = outboundIssueTypesByTopic();
 
-beforeEach(() => jest.clearAllMocks());
+const OTHER_ISSUE_TYPES = Object.values(SupportIssueType).filter(
+  (issueType) => !OUTBOUND_ISSUE_TYPES.some((offered) => offered === issueType),
+);
+
+const signIn = (id: string, role: string) =>
+  jest
+    .mocked(requireApiAuth)
+    .mockResolvedValue({ session: { user: { id, role } } } as never);
+
+const post = (body: Record<string, unknown>) =>
+  POST(
+    new NextRequest("https://test/api/support/cases", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "Your invoice",
+        description: "We corrected it.",
+        clientIntakeId: "intake-1",
+        ...body,
+      }),
+    }),
+  );
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  signIn("staff-1", "STAFF");
+});
 
 it("offers the ten issue types the dialog has always offered", () => {
   expect([...OUTBOUND_ISSUE_TYPES].sort()).toEqual(
@@ -117,4 +155,128 @@ it("lists the groups in the inbox's topic order with no empty group", () => {
   expect(groups.flatMap((group) => group.issueTypes).sort()).toEqual(
     [...OUTBOUND_ISSUE_TYPES].sort(),
   );
+});
+
+describe("an issue type the dialog does not offer", () => {
+  it("is every issue type outside the allowlist", () => {
+    expect(OTHER_ISSUE_TYPES.length).toBeGreaterThan(0);
+    expect(OTHER_ISSUE_TYPES.length + OUTBOUND_ISSUE_TYPES.length).toBe(
+      Object.values(SupportIssueType).length,
+    );
+  });
+
+  it.each(OTHER_ISSUE_TYPES)(
+    "%s is refused on a case staff open for a customer, and nothing is created",
+    async (issueType) => {
+      const response = await post({
+        requesterUserId: "customer-1",
+        issueType,
+        category: issueType,
+        priority: "MEDIUM",
+        activeChannel: "HUMAN",
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        code: "VALIDATION_FAILED",
+        error:
+          "A request opened for a customer cannot use this issue type. Choose one from the list.",
+        detail: { issueType },
+      });
+      expect(createOrReuseSupportCase).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(OTHER_ISSUE_TYPES)(
+    "%s is still accepted from a customer opening their own case",
+    async (issueType) => {
+      signIn("customer-1", "USER");
+      const response = await post({ issueType, category: issueType });
+      expect(response.status).toBe(201);
+      expect(createOrReuseSupportCase).toHaveBeenCalledWith(
+        expect.objectContaining({
+          issueType,
+          category: issueType,
+          requesterUserId: "customer-1",
+          submitterUserId: "customer-1",
+          initialSender: "USER",
+        }),
+      );
+    },
+  );
+
+  it("is still accepted from a staff member filing a case of their own", async () => {
+    const [issueType] = OTHER_ISSUE_TYPES;
+    for (const own of [{}, { requesterUserId: "staff-1" }]) {
+      const response = await post({ ...own, issueType, category: issueType });
+      expect(response.status).toBe(201);
+    }
+    expect(createOrReuseSupportCase).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not stop a request for a customer that names no issue type", async () => {
+    const response = await post({
+      requesterUserId: "customer-1",
+      category: "GENERAL_INQUIRY",
+    });
+    expect(response.status).toBe(201);
+    expect(createOrReuseSupportCase).toHaveBeenCalledWith(
+      expect.objectContaining({ category: "GENERAL_INQUIRY" }),
+    );
+  });
+});
+
+describe("the staff-only outbound door, POST /api/support/tickets", () => {
+  const post = (body: Record<string, unknown>) =>
+    postTicket(
+      new NextRequest("https://test/api/support/tickets", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          title: "Your invoice",
+          description: "We corrected it.",
+          ...body,
+        }),
+      }),
+    );
+
+  it.each(OTHER_ISSUE_TYPES)(
+    "refuses %s for a customer with the same 400, and nothing is created",
+    async (issueType) => {
+      const response = await post({ targetUserId: "customer-1", issueType });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        code: "VALIDATION_FAILED",
+        error:
+          "A request opened for a customer cannot use this issue type. Choose one from the list.",
+        detail: { issueType },
+      });
+      expect(createOrReuseSupportCase).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(OUTBOUND_ISSUE_TYPES)(
+    "opens a case for a customer under %s",
+    async (issueType) => {
+      const response = await post({ targetUserId: "customer-1", issueType });
+      expect(response.status).toBe(201);
+      expect(createOrReuseSupportCase).toHaveBeenCalledWith(
+        expect.objectContaining({ issueType, initialSender: "AGENT" }),
+      );
+    },
+  );
+
+  it("opens a case that names no issue type", async () => {
+    const response = await post({ targetUserId: "customer-1" });
+    expect(response.status).toBe(201);
+    expect(createOrReuseSupportCase).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not restrict a staff member who names themselves, by id or by email", async () => {
+    const [issueType] = OTHER_ISSUE_TYPES;
+    for (const targetUserId of ["staff-1", "staff.one@EXAMPLE.test"]) {
+      const response = await post({ targetUserId, issueType });
+      expect(response.status).toBe(201);
+    }
+    expect(createOrReuseSupportCase).toHaveBeenCalledTimes(2);
+  });
 });

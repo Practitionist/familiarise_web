@@ -26,6 +26,7 @@ import type {
 import { readPageParams, type PageParams } from "@/lib/backoffice/list-paging";
 import { opsActorOf, recordCsvExport } from "@/lib/backoffice/ops-action-log";
 import { OVERDUE_ORG_INVOICE_WHERE } from "@/lib/backoffice/queue-predicates";
+import { removedParamResponse } from "@/lib/backoffice/removed-param";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import {
   consumerInvoiceStatus,
@@ -332,12 +333,17 @@ async function orgInvoices(sp: URLSearchParams, session: Session) {
   });
 }
 
+/** Old names of `scope` and `q`; a request that sends one is refused, not answered with the default tab or unsearched. */
+const REMOVED_PARAMS = { tab: "scope", search: "q" } as const;
+
 export async function GET(request: NextRequest) {
   try {
     const auth = await requireBackofficeSurface("invoices.read");
     if (auth.error) return auth.error;
 
     const sp = request.nextUrl.searchParams;
+    const removed = removedParamResponse(sp, REMOVED_PARAMS);
+    if (removed) return removed;
     const scope = invoiceScopeSchema.safeParse(sp.get("scope") ?? undefined);
     if (!scope.success) return invalidQuery();
 

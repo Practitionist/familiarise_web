@@ -20,6 +20,7 @@ import {
 import {
   closedUnfiledQuarters,
   foldQuarterDeductees,
+  wholeDeducteeGroups,
 } from "../../lib/backoffice/tds-quarter";
 import {
   getCurrentFY,
@@ -208,6 +209,37 @@ describe("a quarter's deductees", () => {
       recordCount: 3,
       unfiledCount: 2,
     });
+  });
+});
+
+describe("a quarter read that took one group past its cap", () => {
+  const expert = (expertProfileId: string) => ({
+    expertProfileId,
+    organizationId: null,
+  });
+  const org = (organizationId: string) => ({
+    expertProfileId: null,
+    organizationId,
+  });
+
+  it("keeps every group of a read within the cap", () => {
+    const groups = [expert("a"), expert("a"), org("o")];
+    expect(wholeDeducteeGroups(groups, 3)).toEqual({ groups, capped: false });
+  });
+
+  it("leaves out the deductee the cap cut through, whole", () => {
+    expect(
+      wholeDeducteeGroups(
+        [expert("a"), expert("b"), expert("b"), expert("b")],
+        3,
+      ),
+    ).toEqual({ groups: [expert("a")], capped: true });
+  });
+
+  it("keeps every deductee inside the cap when the extra group starts another", () => {
+    expect(
+      wholeDeducteeGroups([expert("a"), expert("b"), org("o")], 2),
+    ).toEqual({ groups: [expert("a"), expert("b")], capped: true });
   });
 });
 

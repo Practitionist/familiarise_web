@@ -7,13 +7,16 @@
  * judged on the cases that reached staff in the period, resolution on the cases
  * resolved in it. The fixture holds a case on each period boundary, a case
  * opened before the period and resolved inside it, and one case for every
- * verdict, so every numerator, denominator and median is a known number.
+ * verdict, so every numerator, denominator and median is a known number. Cases
+ * staff opened sit on both sides of each boundary: they are stored as replied
+ * to at the instant they were opened, and no first-reply figure counts them.
  */
 
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
 
 const mockCases: Row[] = [];
+const mockCaseReads: Row[] = [];
 const mockEvents: Row[] = [];
 const mockOperators: Row[] = [];
 const mockDeflection = jest.fn();
@@ -80,7 +83,10 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCase: {
-      findMany: (args: FindManyArgs) => mockFindMany(mockCases)(args),
+      findMany: (args: FindManyArgs & Row) => {
+        mockCaseReads.push(args);
+        return mockFindMany(mockCases)(args);
+      },
     },
     supportCaseEvent: {
       findMany: (args: FindManyArgs) => mockFindMany(mockEvents)(args),
@@ -135,9 +141,13 @@ function supportCase(id: string, fields: Partial<FixtureCase>): FixtureCase {
     awaitingUserSinceAt: null,
     pausedSeconds: 0,
     assignedToId: null,
+    messages: [],
     ...fields,
   };
 }
+
+/** What the read returns for a case whose opening message staff wrote. */
+const STAFF_OPENING = [{ id: "opening-message" }];
 
 const FIXTURE: Row[] = [
   // Reached staff at the period's first instant; replied to in 60 minutes, on time.
@@ -226,6 +236,41 @@ const FIXTURE: Row[] = [
   supportCase("self-serve", { resolvedAt: ist(12) }),
   // Resolved before the period and reopened inside it; still open.
   supportCase("old-reopen", { receivedAt: ist(1), reopenedAt: ist(11) }),
+  // Opened by staff inside the period; resolved 48 hours later, on time.
+  supportCase("staff-opened", {
+    messages: STAFF_OPENING,
+    receivedAt: ist(12, 9),
+    ackDueAt: ist(13, 9),
+    firstAgentReplyAt: ist(12, 9),
+    resolvedAt: ist(14, 9),
+    resolutionDueAt: ist(15, 9),
+    assignedToId: "op-a",
+  }),
+  // Opened by staff at the period's first instant; still open.
+  supportCase("staff-opened-on-from", {
+    messages: STAFF_OPENING,
+    receivedAt: FROM,
+    ackDueAt: ist(11),
+    firstAgentReplyAt: FROM,
+    assignedToId: "op-b",
+  }),
+  // Opened by staff a minute before the period; resolved inside it 24 hours later, half a day late.
+  supportCase("staff-opened-before-from", {
+    messages: STAFF_OPENING,
+    receivedAt: ist(9, 23, 59),
+    ackDueAt: ist(10, 23, 59),
+    firstAgentReplyAt: ist(9, 23, 59),
+    resolvedAt: ist(10, 23, 59),
+    resolutionDueAt: ist(10, 12),
+    assignedToId: "op-b",
+  }),
+  // Opened by staff at the period's end, which the period excludes.
+  supportCase("staff-opened-on-to", {
+    messages: STAFF_OPENING,
+    receivedAt: TO,
+    ackDueAt: ist(18),
+    firstAgentReplyAt: TO,
+  }),
 ];
 
 const statusEvent = (
@@ -286,6 +331,7 @@ const STAFF_VIEW = { selfServe: false, byPerson: false };
 
 beforeEach(() => {
   mockCases.splice(0, mockCases.length, ...FIXTURE);
+  mockCaseReads.length = 0;
   mockEvents.splice(0, mockEvents.length, ...EVENTS);
   mockOperators.splice(0, mockOperators.length, ...OPERATORS);
   mockReads.inFlight = 0;
@@ -309,39 +355,86 @@ describe("the period", () => {
 describe("readSupportMetrics", () => {
   it("judges first reply on the cases that reached staff in the period", async () => {
     const metrics = await readSupportMetrics(7, STAFF_VIEW, NOW);
-    // on-from, late-both, still-within, unanswered-late, closed-unanswered, paused, statutory.
-    expect(metrics.opened).toBe(7);
+    // on-from, late-both, still-within, unanswered-late, closed-unanswered, paused, statutory,
+    // and the two staff opened in the period.
+    expect(metrics.opened).toBe(9);
     expect(metrics.firstReply).toEqual({
       met: 3, // on-from, paused, statutory
       judged: 5, // plus late-both and unanswered-late, which missed
       stillWithinTarget: 1,
       notJudged: 1, // closed-unanswered
+      staffOpened: 2, // staff-opened, staff-opened-on-from
       replied: 4,
       medianMs: 90 * MINUTE, // 30, 60, 120, 540
     });
     const { firstReply } = metrics;
     expect(
-      firstReply.judged + firstReply.stillWithinTarget + firstReply.notJudged,
+      firstReply.judged +
+        firstReply.stillWithinTarget +
+        firstReply.notJudged +
+        firstReply.staffOpened,
     ).toBe(metrics.opened);
+  });
+
+  it("leaves a case staff opened out of every first-reply figure, and says how many", async () => {
+    const withStaffOpened = await readSupportMetrics(7, STAFF_VIEW, NOW);
+    mockCases.splice(
+      0,
+      mockCases.length,
+      ...FIXTURE.filter((row) => !String(row.id).startsWith("staff-opened")),
+    );
+    const without = await readSupportMetrics(7, STAFF_VIEW, NOW);
+    expect(without.firstReply.staffOpened).toBe(0);
+    expect(withStaffOpened.firstReply).toEqual({
+      ...without.firstReply,
+      staffOpened: 2,
+    });
+    // They are still cases that were opened and resolved.
+    expect(withStaffOpened.opened).toBe(without.opened + 2);
+    expect(withStaffOpened.resolved).toBe(without.resolved + 2);
+  });
+
+  it("tells a case staff opened by its stored opening message, read in the cohort's own statement", async () => {
+    await readSupportMetrics(7, STAFF_VIEW, NOW);
+    const cohortReads = mockCaseReads.filter(
+      (args) =>
+        args.take === METRICS_COHORT_CAP + 1 &&
+        "select" in args &&
+        "resolvedAt" in Object(args.select),
+    );
+    expect(cohortReads).toHaveLength(2);
+    for (const args of cohortReads) {
+      expect(args).toMatchObject({
+        relationLoadStrategy: "join",
+        select: {
+          messages: {
+            where: { seq: 1, sender: "AGENT" },
+            select: { id: true },
+          },
+        },
+      });
+    }
   });
 
   it("judges resolution on the cases resolved in the period, wherever they were opened", async () => {
     const metrics = await readSupportMetrics(7, STAFF_VIEW, NOW);
-    // before-from, late-both, closed-unanswered, paused, resolved-on-from, statutory.
-    expect(metrics.resolved).toBe(6);
+    // before-from, late-both, closed-unanswered, paused, resolved-on-from, statutory,
+    // staff-opened and staff-opened-before-from.
+    expect(metrics.resolved).toBe(8);
     expect(metrics.resolution).toEqual({
-      met: 3, // before-from, paused (its wait moves the deadline), resolved-on-from
-      judged: 5, // plus late-both and statutory, which missed
+      // before-from, paused (its wait moves the deadline), resolved-on-from, staff-opened
+      met: 4,
+      judged: 7, // plus late-both, statutory and staff-opened-before-from, which missed
       notJudged: 1, // closed-unanswered stores no deadline
-      // 2 h, 30 h, 48 h, 58 h 1 min, 96 h, 120 h.
-      medianMs: (48 * HOUR + 58 * HOUR + MINUTE) / 2,
+      // 2 h, 24 h, 30 h, 48 h, 48 h, 58 h 1 min, 96 h, 120 h.
+      medianMs: 48 * HOUR,
     });
   });
 
   it("counts a resolution as reopened only when its own reopen is in the history", async () => {
     const metrics = await readSupportMetrics(7, STAFF_VIEW, NOW);
-    // The six that stand, and the first resolution of "paused".
-    expect(metrics.reopened).toEqual({ within7Days: 1, resolutions: 7 });
+    // The eight that stand, and the first resolution of "paused".
+    expect(metrics.reopened).toEqual({ within7Days: 1, resolutions: 9 });
   });
 
   it("names the period and reports an uncapped read", async () => {
@@ -364,14 +457,14 @@ describe("readSupportMetrics", () => {
     expect(admin.byPerson).toEqual([
       {
         operator: OPERATORS[0],
-        resolved: 3, // before-from, resolved-on-from, statutory
-        replied: 2, // on-from 60 min, statutory 120 min
+        resolved: 4, // before-from, resolved-on-from, statutory, staff-opened
+        replied: 2, // on-from 60 min, statutory 120 min; not the case staff opened
         medianFirstReplyMs: 90 * MINUTE,
       },
       {
         operator: OPERATORS[1],
-        resolved: 2, // late-both, paused
-        replied: 2, // 540 min and 30 min
+        resolved: 3, // late-both, paused, staff-opened-before-from
+        replied: 2, // 540 min and 30 min; not the case staff opened
         medianFirstReplyMs: 285 * MINUTE,
       },
       { operator: null, resolved: 1, replied: 0, medianFirstReplyMs: null },
@@ -393,7 +486,13 @@ describe("readSupportMetrics", () => {
     expect(metrics).toMatchObject({
       opened: 0,
       resolved: 0,
-      firstReply: { met: 0, judged: 0, replied: 0, medianMs: null },
+      firstReply: {
+        met: 0,
+        judged: 0,
+        staffOpened: 0,
+        replied: 0,
+        medianMs: null,
+      },
       resolution: { met: 0, judged: 0, medianMs: null },
       reopened: { within7Days: 0, resolutions: 0 },
       byPerson: [],

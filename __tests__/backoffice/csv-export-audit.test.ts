@@ -14,7 +14,7 @@ import { CSV_EXPORT_ROW_CAP } from "@/lib/backoffice/csv-export";
 const UUID = "0193a8b2-5c4e-7abc-8def-0123456789ab";
 
 const mockCreate = jest.fn(async (_args: unknown) => ({ id: "log-1" }));
-/** Rows a model's `findMany` answers with; every other read is empty. */
+/** Rows a model's `findMany` answers with, or its `groupBy` under `<model>.groupBy`; every other read is empty. */
 let mockRows: Record<string, unknown[]> = {};
 /** The last `findMany` arguments each model was read with. */
 let mockRead: Record<string, unknown> = {};
@@ -32,7 +32,7 @@ jest.mock("@/lib/prisma", () => {
             mockRead[name] = args;
             return mockRows[name] ?? [];
           }
-          if (method === "groupBy") return [];
+          if (method === "groupBy") return mockRows[`${name}.groupBy`] ?? [];
           if (method === "count") return 0;
           return null;
         },
@@ -347,6 +347,34 @@ describe("the row count an export records", () => {
       ),
     };
     await call(paymentsGet, "/api/admin/payments?format=csv");
+    expect(rowWritten().after).toMatchObject({
+      rows: CSV_EXPORT_ROW_CAP,
+      truncated: true,
+    });
+  });
+
+  it("says a TDS quarter's file was cut short when its grouped read was capped, with the rows the file holds", async () => {
+    // One group for each deductee, in the read's order, and one past the cap.
+    mockRows = {
+      "tDSRecord.groupBy": Array.from(
+        { length: CSV_EXPORT_ROW_CAP + 1 },
+        (_, i) => ({
+          expertProfileId: `cp-${String(i).padStart(5, "0")}`,
+          organizationId: null,
+          tdsSection: "194O",
+          challanNumber: null,
+          certificateNumber: null,
+          isReportedInForm26Q: false,
+          _sum: { tdsAmountPaise: BigInt(1_000) },
+          _max: { cumulativeAmountCreditedPaise: BigInt(100_000) },
+          _count: 1,
+        }),
+      ),
+    };
+    await call(
+      tdsGet,
+      "/api/admin/tds?view=quarter&fy=2026-27&quarter=1&format=csv",
+    );
     expect(rowWritten().after).toMatchObject({
       rows: CSV_EXPORT_ROW_CAP,
       truncated: true,

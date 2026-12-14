@@ -108,6 +108,8 @@ export interface CsvExportAudit {
   filters: Prisma.InputJsonObject;
   /** Rows read for the file; it holds at most `CSV_EXPORT_ROW_CAP` of them. */
   rowsRead: number;
+  /** For a list whose read is capped before its rows are counted: the file is incomplete. */
+  truncated?: boolean;
 }
 
 /**
@@ -115,7 +117,7 @@ export interface CsvExportAudit {
  * the file, so an export that cannot be recorded sends none.
  */
 export async function recordCsvExport(input: CsvExportAudit): Promise<void> {
-  const truncated = input.rowsRead > CSV_EXPORT_ROW_CAP;
+  const pastRowCap = input.rowsRead > CSV_EXPORT_ROW_CAP;
   await recordOpsAction(prisma, {
     actorUserId: input.actor.userId,
     actorRole: input.actor.role,
@@ -126,8 +128,8 @@ export async function recordCsvExport(input: CsvExportAudit): Promise<void> {
     reason: "CSV export",
     after: {
       filters: input.filters,
-      rows: truncated ? CSV_EXPORT_ROW_CAP : input.rowsRead,
-      truncated,
+      rows: pastRowCap ? CSV_EXPORT_ROW_CAP : input.rowsRead,
+      truncated: pastRowCap || input.truncated === true,
     },
   });
 }

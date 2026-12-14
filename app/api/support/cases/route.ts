@@ -25,6 +25,7 @@ import {
 } from "@/lib/support/case-service";
 import { sessionRole } from "@/lib/auth/session-role";
 import { CaseConflictError } from "@/lib/support/case-transitions";
+import { outboundIssueTypeError } from "@/lib/support/outbound-issue-type";
 import {
   SupportIssueTypeEnum,
   SupportThreadCategoryEnum,
@@ -515,6 +516,12 @@ export async function POST(req: NextRequest) {
     if (!bodyRes.ok) return bodyRes.response;
 
     const requesterUserId = bodyRes.data.requesterUserId ?? user.id;
+    // A case staff open for a customer takes only the issue types an outbound request offers.
+    const issueTypeError =
+      staff && requesterUserId !== user.id
+        ? outboundIssueTypeError(bodyRes.data.issueType, "support.cases")
+        : null;
+    if (issueTypeError) return issueTypeError;
     const targetOrgId = bodyRes.data.organizationId ?? null;
     const data = withOnBehalfOwnership(bodyRes.data, staff, user.id);
 

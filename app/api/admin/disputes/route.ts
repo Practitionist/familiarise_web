@@ -25,6 +25,7 @@ import {
 import { PARTIAL_SEARCH_COUNT_CAP } from "@/lib/backoffice/money-search";
 import type { DisputeListItem } from "@/lib/backoffice/money-list-schemas";
 import { opsActorOf, recordCsvExport } from "@/lib/backoffice/ops-action-log";
+import { removedParamResponse } from "@/lib/backoffice/removed-param";
 import { RESPONSE_DUE_DISPUTE_STATUSES } from "@/lib/backoffice/queue-predicates";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { disputeReasonText } from "@/lib/labels/money-labels";
@@ -175,12 +176,17 @@ const DISPUTE_CSV_COLUMNS: CsvColumn<DisputeListItem>[] = [
   { header: "Record ID", cell: (d) => d.id },
 ];
 
+/** Filters this list no longer has; a request that sends one is refused, not answered unfiltered. */
+const REMOVED_PARAMS = { status: "state", gateway: null } as const;
+
 export async function GET(req: NextRequest) {
   try {
     const auth = await requireBackofficeSurface("disputes.read");
     if (auth.error) return auth.error;
 
     const searchParams = req.nextUrl.searchParams;
+    const removed = removedParamResponse(searchParams, REMOVED_PARAMS);
+    if (removed) return removed;
     const query = disputeListQuerySchema.safeParse({
       state: searchParams.get("state") || undefined,
       search: searchParams.get("search") || undefined,

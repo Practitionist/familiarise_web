@@ -69,6 +69,8 @@ export const supportMetricsSchema = z.object({
     stillWithinTarget: count,
     /** No stored deadline, or closed before it without a staff reply; in neither. */
     notJudged: count,
+    /** Opened by staff for a customer; in `opened`, and in none of the other first-reply figures. */
+    staffOpened: count,
     replied: count,
     medianMs,
   }),

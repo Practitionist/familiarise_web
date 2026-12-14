@@ -120,6 +120,7 @@ const quarterPage = (rows: unknown[] = []) => ({
   total: rows.length,
   page: 1,
   pageSize: 20,
+  cappedDeductees: null,
 });
 
 const quarterOne = {

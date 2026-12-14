@@ -17,7 +17,10 @@ import {
   getIndianFinancialYear,
 } from "@/lib/payments/tax/tds-service";
 import { istFilingDate } from "@/lib/compliance/ist-period";
-import { csvExportResponse } from "@/lib/backoffice/csv-export";
+import {
+  CSV_EXPORT_TRUNCATED_HEADER,
+  csvExportResponse,
+} from "@/lib/backoffice/csv-export";
 import {
   MAX_PAGE_SIZE,
   pageNumberSchema,
@@ -254,25 +257,30 @@ async function quarterView(
     );
   }
   const { quarter, page, pageSize, q, format } = query.data;
-  const rows = await readTdsQuarter({
+  const { rows, cappedDeductees } = await readTdsQuarter({
     financialYear: fy,
     quarter,
     q,
     showEmail: showPii,
   });
   if (format === "csv") {
+    const truncated = cappedDeductees !== null;
     await recordCsvExport({
       actor: opsActorOf(session),
       surface: "tds.read",
       list: "tds",
       filters: { financialYear: fy, quarter, searchApplied: Boolean(q) },
       rowsRead: rows.length,
+      truncated,
     });
-    return csvExportResponse(
+    const file = csvExportResponse(
       `tds-${fy}-q${quarter}`,
       rows,
       TDS_QUARTER_CSV_COLUMNS,
     );
+    // The read stops at its cap before the rows are counted, so the file cannot tell by its length.
+    if (truncated) file.headers.set(CSV_EXPORT_TRUNCATED_HEADER, "1");
+    return file;
   }
   return NextResponse.json({
     financialYear: fy,
@@ -281,6 +289,7 @@ async function quarterView(
     total: rows.length,
     page,
     pageSize,
+    cappedDeductees,
   });
 }
 

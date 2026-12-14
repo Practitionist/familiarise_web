@@ -68,6 +68,10 @@ function periodOf(
   };
 }
 
+/** Said under the table when the quarter holds more deductees than one read takes. */
+const cappedNotice = (deductees: number) =>
+  `Showing the first ${deductees.toLocaleString("en-IN")} deductees of this quarter. Search covers only these.`;
+
 /** The quarter view's filters for what the URL holds; the CSV export sends the same. */
 function tdsRequest(list: MoneyListParams): URLSearchParams {
   const { financialYear, quarter } = periodOf(list.filters);
@@ -344,6 +348,13 @@ export function TdsTab() {
             onPageChange={list.setPage}
           />
         )}
+        {!otherQuarter &&
+          answered !== undefined &&
+          answered.cappedDeductees !== null && (
+            <p className="text-xs text-muted-foreground">
+              {cappedNotice(answered.cappedDeductees)}
+            </p>
+          )}
       </section>
       {filing && (
         <RecordFilingDialog

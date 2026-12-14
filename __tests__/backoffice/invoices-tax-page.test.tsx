@@ -141,6 +141,7 @@ interface Served {
   org?: unknown[];
   overdueCount?: number;
   due?: unknown[];
+  cappedDeductees?: number;
 }
 
 let requests: { url: string; init?: RequestInit }[] = [];
@@ -163,6 +164,7 @@ function tdsBody(url: string, served: Served, init?: RequestInit): unknown {
       total: 1,
       page: 1,
       pageSize: 20,
+      cappedDeductees: served.cappedDeductees ?? null,
     };
   }
   if (url.includes("view=due")) {
@@ -658,6 +660,24 @@ describe("TDS tab", () => {
       page: "1",
       pageSize: "20",
     });
+  });
+
+  it("says how many deductees it shows when the quarter holds more than one read takes", async () => {
+    serve({ cappedDeductees: 4980 });
+    renderPage(TDS);
+    await screen.findByRole("table");
+    expect(
+      screen.getByText(
+        "Showing the first 4,980 deductees of this quarter. Search covers only these.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says nothing of the kind for a quarter it read whole", async () => {
+    serve();
+    renderPage(TDS);
+    await screen.findByRole("table");
+    expect(pageText()).not.toMatch(/Showing the first/);
   });
 
   it("names no statute section in a heading, shows no tile, and never says Consultant", async () => {

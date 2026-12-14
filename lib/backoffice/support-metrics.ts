@@ -46,6 +46,8 @@ const CASE_SELECT = {
   awaitingUserSinceAt: true,
   pausedSeconds: true,
   assignedToId: true,
+  // The opening message, only when staff wrote it. At most one row: a case has one message per number.
+  messages: { where: { seq: 1, sender: "AGENT" }, select: { id: true } },
 } satisfies Prisma.SupportCaseSelect;
 
 export type MetricsCase = Prisma.SupportCaseGetPayload<{
@@ -56,6 +58,11 @@ type OpenedCase = MetricsCase & { receivedAt: Date };
 type ResolvedCase = OpenedCase & { resolvedAt: Date };
 
 const reachedStaff = (c: MetricsCase): c is OpenedCase => c.receivedAt !== null;
+/**
+ * Staff wrote the opening message, so the case is stored as replied to from the instant it was
+ * opened. It has no first reply to time and is left out of every first-reply figure.
+ */
+const openedByStaff = (c: MetricsCase) => c.messages.length > 0;
 const isResolved = (c: MetricsCase): c is ResolvedCase =>
   c.receivedAt !== null && c.resolvedAt !== null;
 
@@ -134,13 +141,15 @@ function firstReplyFigures(
     stillWithinTarget: 0,
     notJudged: 0,
   };
-  for (const c of opened) counts[firstReplyVerdict(c, now)] += 1;
-  const times = firstReplyTimes(opened);
+  const awaitedReply = opened.filter((c) => !openedByStaff(c));
+  for (const c of awaitedReply) counts[firstReplyVerdict(c, now)] += 1;
+  const times = firstReplyTimes(awaitedReply);
   return {
     met: counts.met,
     judged: counts.met + counts.missed,
     stillWithinTarget: counts.stillWithinTarget,
     notJudged: counts.notJudged,
+    staffOpened: opened.length - awaitedReply.length,
     replied: times.length,
     medianMs: median(times),
   };
@@ -216,7 +225,8 @@ function byResolvedThenName(
 
 /**
  * The same cohorts split by the person each case is assigned to now: cases they resolved, and
- * the median first reply on the cases opened in the period. Unassigned cases share one row.
+ * the median first reply on the cases opened in the period, less those staff opened.
+ * Unassigned cases share one row.
  */
 export function summariseByPerson(
   cohorts: MetricsCohorts,
@@ -227,7 +237,7 @@ export function summariseByPerson(
     tallyFor(tallies, c.assignedToId).resolved += 1;
   }
   for (const c of cohorts.opened.filter(reachedStaff)) {
-    if (!c.firstAgentReplyAt) continue;
+    if (!c.firstAgentReplyAt || openedByStaff(c)) continue;
     tallyFor(tallies, c.assignedToId).replyTimes.push(
       sinceReceived(c, c.firstAgentReplyAt),
     );
@@ -364,13 +374,14 @@ async function readSelfServe(
   };
 }
 
-/** One cohort, oldest first, with one row past the cap so a capped read is known. */
+/** One cohort in one statement, oldest first, with one row past the cap so a capped read is known. */
 function readCohort(
   where: Prisma.SupportCaseWhereInput,
   oldestFirst: Prisma.SupportCaseOrderByWithRelationInput,
 ) {
   return prisma.supportCase.findMany({
     where,
+    relationLoadStrategy: "join",
     select: CASE_SELECT,
     orderBy: [oldestFirst, { id: "asc" }],
     take: METRICS_COHORT_CAP + 1,
@@ -386,8 +397,9 @@ export interface SupportMetricsViewer {
 
 /**
  * Metrics for one period. Each rate comes from one cohort: first reply from the cases that
- * reached staff in the period, resolution from the cases resolved in it. A resolution counts
- * as reopened only once it has been; one made in the last 7 days may still be.
+ * reached staff in the period and that a customer opened, resolution from the cases resolved
+ * in it. A resolution counts as reopened only once it has been; one made in the last 7 days
+ * may still be.
  */
 export async function readSupportMetrics(
   days: MetricsPeriodDays,

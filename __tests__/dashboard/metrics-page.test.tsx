@@ -55,6 +55,7 @@ const teamFigures = {
     judged: 200,
     stillWithinTarget: 7,
     notJudged: 3,
+    staffOpened: 0,
     replied: 196,
     medianMs: HOUR + 40 * MINUTE,
   },
@@ -94,6 +95,7 @@ const emptyFigures = {
     judged: 0,
     stillWithinTarget: 0,
     notJudged: 0,
+    staffOpened: 0,
     replied: 0,
     medianMs: null,
   },
@@ -163,10 +165,42 @@ it("shows each rate with what it counted, and medians in words", async () => {
   expect(tile("Cases resolved").getByText("188")).toBeInTheDocument();
 });
 
+it("says how many cases staff opened are left out of first reply, only when there are some", async () => {
+  renderPage({
+    ...teamFigures,
+    firstReply: { ...teamFigures.firstReply, staffOpened: 12 },
+  });
+  await screen.findByText("92% (184 of 200)");
+  expect(
+    tile("First reply within target").getByText(
+      "12 cases opened by staff are not counted here.",
+    ),
+  ).toBeInTheDocument();
+});
+
+it("says it in the singular for one case", async () => {
+  renderPage({
+    ...teamFigures,
+    firstReply: { ...teamFigures.firstReply, staffOpened: 1 },
+  });
+  await screen.findByText("92% (184 of 200)");
+  expect(
+    tile("First reply within target").getByText(
+      "1 case opened by staff is not counted here.",
+    ),
+  ).toBeInTheDocument();
+});
+
+it("does not mention cases opened by staff when none were", async () => {
+  renderPage(teamFigures);
+  await screen.findByText("92% (184 of 200)");
+  expect(document.body.textContent).not.toMatch(/opened by staff/);
+});
+
 it("shows team figures only when the API sends no per-person rows or self-serve figures", async () => {
   renderPage(teamFigures);
   await screen.findByText("92% (184 of 200)");
-  expect(screen.queryByText("By person")).not.toBeInTheDocument();
+  expect(screen.queryByText("By current assignee")).not.toBeInTheDocument();
   expect(screen.queryByText("Self-serve help")).not.toBeInTheDocument();
   expect(requested()).toEqual(["/api/staff/metrics?days=7"]);
 });
@@ -180,6 +214,16 @@ it("shows the self-serve figures and the per-person table when the API sends the
   expect(tile("Passed to staff").getByText("10")).toBeInTheDocument();
   expect(
     tile("Came back within 7 days").getByText("13% (3 of 24)"),
+  ).toBeInTheDocument();
+
+  // The table says whom it credits: the person a case is assigned to now.
+  expect(
+    screen.getByRole("heading", { name: "By current assignee" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      "Each case is counted under the person it is assigned to now.",
+    ),
   ).toBeInTheDocument();
 
   const ravi = screen.getByRole("row", { name: /Ravi Kumar/ });
@@ -208,6 +252,7 @@ it("prints a dash, not 0%, for a rate that judged nothing while other figures ha
       judged: 0,
       stillWithinTarget: 2,
       notJudged: 0,
+      staffOpened: 0,
       replied: 0,
       medianMs: null,
     },
