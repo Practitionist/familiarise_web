@@ -29,6 +29,8 @@ import {
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
 import { refundEarnings } from "../../../lib/payments/payouts/earnings-service";
+import { earningsGrossPaise } from "../../../lib/payments/payouts/consultant-tds";
+import { prorate } from "../../../lib/payments/utils/money";
 import { DISPUTE_FIGURE_MISMATCH_PREFIX } from "../../../lib/payments/dispute-status";
 import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
 import {
@@ -508,6 +510,128 @@ it("the dev mock's forced ₹4,500 refund gives back the newest paid week's own 
   );
 
   expect(await tdsReversedPaise(plan.payoutIds[0])).toBe(7_500);
+});
+
+/**
+ * A ₹1,000 sale of one ₹800 share, half refunded before its payout: the payout
+ * pays the ₹400 left and withholds 5% of the ₹500 gross the payout reads, ₹25.
+ * `cycleOrdinal` null makes the earning a consultation's instead of a plan week's.
+ */
+async function seedHalfRefundedThenPaid(cycleOrdinal: 0 | null) {
+  const sale = await seedPlan(100_000, [
+    { grossPaise: 100_000, feePaise: 20_000, sharePaise: 80_000, payout: null },
+  ]);
+  if (cycleOrdinal === null) {
+    await prisma.expertEarnings.updateMany({
+      where: { paymentId: sale.paymentId },
+      data: { cycleOrdinal: null },
+    });
+  }
+  await refundAtGateway(sale, 50_000);
+  const earning = await prisma.expertEarnings.findFirstOrThrow({
+    where: { paymentId: sale.paymentId },
+    select: { id: true, expertSharePaise: true, refundedSharePaise: true },
+  });
+  const paidPaise =
+    Number(earning.expertSharePaise) - Number(earning.refundedSharePaise);
+  const withheldPaise = prorate(
+    await earningsGrossPaise(prisma, { id: earning.id }, paidPaise),
+    500,
+    10_000,
+  );
+  const payoutId = await seedCompletedPayout(sale.expertProfileId, paidPaise, {
+    paise: withheldPaise,
+    rateBps: 500,
+  });
+  await prisma.expertEarnings.update({
+    where: { id: earning.id },
+    data: { status: "PAID", payoutId, paidAt: new Date() },
+  });
+  return { ...sale, payoutIds: [payoutId] };
+}
+
+/** The tax given back on the sale's payout and what the expert owes back, as one figure each. */
+async function taxBackAndOwed(sale: SeededPlan) {
+  return {
+    taxBackPaise: await tdsReversedPaise(sale.payoutIds[0]),
+    owedByExpertPaise: await balancePaise(
+      "EXPERT_RECEIVABLE",
+      sale.expertProfileId,
+    ),
+  };
+}
+
+describe("the tax a paid earning gives back is what its payout withheld on it, whatever was refunded before the payout", () => {
+  it("a payout after a ₹500 refund pays ₹375 and withholds ₹25, and with nothing reversed after it nothing comes back", async () => {
+    const sale = await seedHalfRefundedThenPaid(0);
+
+    const payout = await prisma.expertPayout.findUniqueOrThrow({
+      where: { id: sale.payoutIds[0] },
+      select: { tdsAmountPaise: true, netAmountPaise: true },
+    });
+    expect({
+      withheldPaise: Number(payout.tdsAmountPaise),
+      cashPaise: Number(payout.netAmountPaise),
+      ...(await taxBackAndOwed(sale)),
+    }).toEqual({
+      withheldPaise: 2_500,
+      cashPaise: 37_500,
+      taxBackPaise: 0,
+      owedByExpertPaise: 0,
+    });
+  });
+
+  it.each<[string, 0 | null, MoneyBack]>([
+    ["a plan week, refunded", 0, refunded(50_000)],
+    ["a plan week, lost", 0, lost(50_000)],
+    ["a consultation, refunded", null, refunded(50_000)],
+    ["a consultation, lost", null, lost(50_000)],
+  ])(
+    "the other ₹500 taken back after the payout gives back the ₹25 withheld and claws back the ₹375 paid: %s",
+    async (_case, cycleOrdinal, part) => {
+      const sale = await seedHalfRefundedThenPaid(cycleOrdinal);
+      await takeBack(sale, part);
+
+      expect(await taxBackAndOwed(sale)).toEqual({
+        taxBackPaise: 2_500,
+        owedByExpertPaise: 37_500,
+      });
+      expect(await clawbacksAgainst(sale.payoutIds[0])).toEqual([
+        clawback(37_500),
+      ]);
+    },
+  );
+
+  it.each<[string, 0 | null]>([
+    ["a plan week", 0],
+    ["a consultation", null],
+  ])(
+    "₹170 and then ₹330 refunded after the payout give back ₹25 and claw back ₹375 in all: %s",
+    async (_case, cycleOrdinal) => {
+      const sale = await seedHalfRefundedThenPaid(cycleOrdinal);
+      await refundAtGateway(sale, 17_000);
+      await refundAtGateway(sale, 33_000);
+
+      expect(await taxBackAndOwed(sale)).toEqual({
+        taxBackPaise: 2_500,
+        owedByExpertPaise: 37_500,
+      });
+    },
+  );
+
+  it("the dev mock's forced refund of the other ₹500 gives back the ₹25 withheld", async () => {
+    const sale = await seedHalfRefundedThenPaid(0);
+    await prisma.$transaction((tx) =>
+      refundEarnings(sale.paymentId, {
+        forceRefund: true,
+        refundAmount: 50_000,
+        paymentAmount: 100_000,
+        tx,
+      }),
+    );
+
+    expect(await tdsReversedPaise(sale.payoutIds[0])).toBe(2_500);
+  });
 });
 
 it.each<[string, MoneyBack]>([

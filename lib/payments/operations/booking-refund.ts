@@ -1183,15 +1183,16 @@ async function reverseFreeCreditSettlement(
           `(${reversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
       );
     }
-    // Numerator is the APPLIED paise; skipped at 0 so a refused CAS nets no withholding out.
+    // The APPLIED paise; skipped at 0 so a refused CAS nets no withholding out.
     const tdsBack =
       earnings.payoutId && reversal.reversedPaise > 0
         ? await recordTdsReversal(tx, {
             payoutId: earnings.payoutId,
             expertProfileId: earnings.expertProfileId,
-            earningsId: earnings.id,
-            refundAmountPaise: reversal.reversedPaise,
-            paymentAmountPaise: earnings.expertSharePaise,
+            earning: {
+              id: earnings.id,
+              reversedSharePaise: reversal.reversedPaise,
+            },
             refundId: input.refundId,
           })
         : null;

@@ -49,9 +49,7 @@ const recordTdsReversal = jest.fn<
     {
       payoutId: string;
       expertProfileId: string;
-      earningsId: string;
-      refundAmountPaise: number;
-      paymentAmountPaise: number;
+      earning: { id: string; reversedSharePaise: number };
     },
   ]
 >();

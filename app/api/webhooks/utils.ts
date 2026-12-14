@@ -98,10 +98,7 @@ import {
 } from "@/lib/payments/billing/org-invoice-settlement";
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
-import {
-  allocateCycleClawback,
-  tdsReversalBasis,
-} from "@/lib/payments/payouts/earnings-reversal";
+import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
 import { revokeStandaloneSaleEntitlement } from "@/lib/payments/digital-product-entitlement";
 import {
   applyReversal,
@@ -2375,11 +2372,7 @@ export async function settleLostDispute(
         ? await recordTdsReversal(tx, {
             payoutId: earning.payoutId,
             expertProfileId: earning.expertProfileId,
-            earningsId: earning.id,
-            ...tdsReversalBasis(earning, reversalNow, {
-              refundAmountPaise: salePaise,
-              paymentAmountPaise: dispute.payment.amountPaise,
-            }),
+            earning: { id: earning.id, reversedSharePaise: reversalNow },
           })
         : null;
 

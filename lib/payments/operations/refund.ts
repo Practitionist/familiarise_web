@@ -91,10 +91,7 @@ import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpe
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
-import {
-  allocateCycleClawback,
-  tdsReversalBasis,
-} from "@/lib/payments/payouts/earnings-reversal";
+import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
@@ -1700,18 +1697,16 @@ export async function applyRefundCascade(
     // the dedup/cap against double-reversal, and the filed-aware FY/quarter
     // policy (pending CA sign-off).
     //
-    // Skipped when the CAS applied 0. The basis is booking-level, except for a
-    // plan tranche, which gives back the tax on what it absorbed.
+    // Skipped when the CAS applied 0; the tax given back is what the payout withheld on the slice applied.
     const tdsBack =
       earnings.payoutId && reversal.reversedPaise > 0
         ? await recordTdsReversal(tx, {
             payoutId: earnings.payoutId,
             expertProfileId: earnings.expertProfileId,
-            earningsId: earnings.id,
-            ...tdsReversalBasis(earnings, reversal.reversedPaise, {
-              refundAmountPaise: input.amountPaise,
-              paymentAmountPaise: payment.amountPaise,
-            }),
+            earning: {
+              id: earnings.id,
+              reversedSharePaise: reversal.reversedPaise,
+            },
             refundId: input.refundId,
           })
         : null;

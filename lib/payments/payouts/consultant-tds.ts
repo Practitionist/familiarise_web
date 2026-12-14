@@ -11,7 +11,8 @@ import {
   getFYDateRange,
   TDS_THRESHOLD_PAISE,
 } from "@/lib/payments/tax/tds-service";
-import { prorate, sumPaise } from "@/lib/payments/utils/money";
+import { sumPaise } from "@/lib/payments/utils/money";
+import { grossStandingPaise } from "./earnings-reversal";
 import { computeResidentPayoutTds } from "./shared-lifecycle";
 
 /** Payouts whose staged TDS counts toward the expert's history. */
@@ -65,31 +66,11 @@ export async function earningsGrossPaise(
   });
   const raw = sumPaise(agg._sum.grossAmountPaise);
   if (raw <= 0) return fallbackPaise;
-  return subtractProportionalGrossRefund(
+  return grossStandingPaise(
     raw,
     sumPaise(agg._sum.expertSharePaise),
     sumPaise(agg._sum.refundedSharePaise),
   );
-}
-
-function subtractProportionalGrossRefund(
-  grossPaise: number,
-  sharePaise: number,
-  refundedSharePaise: number,
-): number {
-  if (grossPaise <= 0 || refundedSharePaise <= 0) {
-    return Math.max(0, grossPaise);
-  }
-  if (sharePaise > 0) {
-    const proportionalGrossRefund = prorate(
-      grossPaise,
-      refundedSharePaise,
-      sharePaise,
-      "round",
-    );
-    return Math.max(0, grossPaise - proportionalGrossRefund);
-  }
-  return Math.max(0, grossPaise - refundedSharePaise);
 }
 
 // A PAN counts as on file for 194-O only once it is verified; an unverified PAN takes the no-PAN rate.

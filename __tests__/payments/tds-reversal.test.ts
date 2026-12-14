@@ -3,11 +3,10 @@
  */
 
 /**
- * #813 review follow-up — pins recordTdsReversal's three safety properties:
- * integer-floor proportion (no float drift, tiny slices round DOWN to zero),
- * the dedup/cap against double-reversal on a second cascade, and the
- * filed-aware (FY, quarter) policy. Pure unit test over a stubbed tx — the
- * helper's reads/writes are the only prisma surface it touches.
+ * Pins recordTdsReversal: a paid earning gives back its payout's rate on the
+ * gross each reversed slice carried, so its slices sum to the whole; the cap
+ * against a double reversal; and the filed-aware (FY, quarter) policy. Unit
+ * test over a stubbed tx, the helper's only prisma surface.
  */
 
 import {
@@ -60,17 +59,31 @@ const ORIGINAL = {
   isReportedInForm26Q: false,
 };
 
+/** A fee-free ₹100 earning at the original's 10 %: its whole slice carries ₹10 of tax. */
+const EARNING = {
+  grossAmountPaise: 10_000,
+  expertSharePaise: 10_000,
+  refundedSharePaise: 10_000,
+};
+
 const PARAMS = {
   payoutId: "po_1",
   expertProfileId: "cp_1",
-  earningsId: "earn_1",
-  refundAmountPaise: 10_000,
-  paymentAmountPaise: 10_000,
+  earning: { id: "earn_1", reversedSharePaise: 10_000 },
 };
+
+/** The earning after `reversedSharePaise` more of it was reversed, `refundedBefore` already. */
+const reversedSlice = (refundedBefore: number, reversedSharePaise: number) => ({
+  stub: makeTx({ ...ORIGINAL }, [], {
+    ...EARNING,
+    refundedSharePaise: refundedBefore + reversedSharePaise,
+  }),
+  params: { ...PARAMS, earning: { id: "earn_1", reversedSharePaise } },
+});
 
 describe("recordTdsReversal", () => {
   it("full refund reverses the full withholding, copying FY+quarter from an unfiled original", async () => {
-    const { tx, created } = makeTx({ ...ORIGINAL });
+    const { tx, created } = makeTx({ ...ORIGINAL }, [], EARNING);
     const result = await recordTdsReversal(tx, PARAMS);
 
     expect(result).not.toBeNull();
@@ -88,7 +101,11 @@ describe("recordTdsReversal", () => {
   });
 
   it("stamps the CURRENT IST FY+quarter when the original is already filed in 26Q", async () => {
-    const { tx, created } = makeTx({ ...ORIGINAL, isReportedInForm26Q: true });
+    const { tx, created } = makeTx(
+      { ...ORIGINAL, isReportedInForm26Q: true },
+      [],
+      EARNING,
+    );
     await recordTdsReversal(tx, PARAMS);
 
     expect(created).toHaveLength(1);
@@ -98,9 +115,11 @@ describe("recordTdsReversal", () => {
   });
 
   it("caps a second cascade at zero — no double reversal after a full reversal exists", async () => {
-    const { tx, created } = makeTx({ ...ORIGINAL }, [
-      { tdsAmountPaise: -1_000 },
-    ]);
+    const { tx, created } = makeTx(
+      { ...ORIGINAL },
+      [{ tdsAmountPaise: -1_000 }],
+      EARNING,
+    );
     const result = await recordTdsReversal(tx, PARAMS);
 
     expect(result).toBeNull();
@@ -108,27 +127,44 @@ describe("recordTdsReversal", () => {
   });
 
   it("caps accumulated partial reversals at the original withholding", async () => {
-    // 600 already reversed; a 70% refund wants floor(700) but only 400 remains.
-    const { tx, created } = makeTx({ ...ORIGINAL }, [{ tdsAmountPaise: -600 }]);
+    // 600 already reversed; a 70 % slice carries 700 but only 400 remains.
+    const { tx, created } = makeTx(
+      { ...ORIGINAL },
+      [{ tdsAmountPaise: -600 }],
+      {
+        ...EARNING,
+        refundedSharePaise: 7_000,
+      },
+    );
     await recordTdsReversal(tx, {
       ...PARAMS,
-      refundAmountPaise: 7_000,
+      earning: { id: "earn_1", reversedSharePaise: 7_000 },
     });
 
     expect(created).toHaveLength(1);
     expect(created[0].tdsAmountPaise).toBe(-400);
   });
 
-  it("floors tiny slices to zero instead of float-rounding up (3334/10000 of 1 paisa)", async () => {
-    const { tx, created } = makeTx({ ...ORIGINAL, tdsAmountPaise: 1 });
-    const result = await recordTdsReversal(tx, {
-      ...PARAMS,
-      refundAmountPaise: 3_334,
-    });
+  it("gives back the tax on the slice reversed after the payout, whatever was refunded before it", async () => {
+    // ₹50 refunded before the payout; the other ₹50 after it carries the ₹5 withheld on it.
+    const { stub, params } = reversedSlice(5_000, 5_000);
+    await recordTdsReversal(stub.tx, params);
 
-    // Math.round(0.3334) would have created a 0-paise record path; floor no-ops.
-    expect(result).toBeNull();
-    expect(created).toHaveLength(0);
+    expect(stub.created[0].tdsAmountPaise).toBe(-500);
+  });
+
+  it("slices of one earning give back its whole withholding, to the paisa", async () => {
+    const slices = [3_333, 3_333, 3_334];
+    let refunded = 0;
+    let back = 0;
+    for (const slice of slices) {
+      const { stub, params } = reversedSlice(refunded, slice);
+      await recordTdsReversal(stub.tx, params);
+      back -= (stub.created[0]?.tdsAmountPaise as number | undefined) ?? 0;
+      refunded += slice;
+    }
+
+    expect(back).toBe(1_000);
   });
 
   it("reverses only the refunded booking's own 0.1 %, leaving a year-to-date catch-up withheld", async () => {
@@ -141,11 +177,25 @@ describe("recordTdsReversal", () => {
         tdsSection: "194O",
       },
       [],
-      { grossAmountPaise: 2_000_000 },
+      {
+        grossAmountPaise: 2_000_000,
+        expertSharePaise: 1_600_000,
+        refundedSharePaise: 1_600_000,
+      },
     );
-    await recordTdsReversal(tx, PARAMS);
+    await recordTdsReversal(tx, {
+      ...PARAMS,
+      earning: { id: "earn_1", reversedSharePaise: 1_600_000 },
+    });
 
     expect(created[0].tdsAmountPaise).toBe(-2_000);
+  });
+
+  it("a payout that came back whole gives back its whole withholding", async () => {
+    const { tx, created } = makeTx({ ...ORIGINAL });
+    await recordTdsReversal(tx, { payoutId: "po_1", expertProfileId: "cp_1" });
+
+    expect(created[0]).toMatchObject({ tdsAmountPaise: -1_000 });
   });
 
   it("no-ops when there is no original withholding", async () => {
@@ -161,6 +211,7 @@ describe("two reversals on one payout in one quarter", () => {
   it("both commit, and the one reversal row the unique key allows sums them", async () => {
     // A stateful tx that enforces (consultant, FY, quarter, payout, isReversal).
     const rows: Row[] = [{ ...ORIGINAL, challanNumber: null }];
+    const earning = { ...EARNING, refundedSharePaise: 0 };
     const adjustments: Row[] = [];
     const key = (r: Row) =>
       [
@@ -210,7 +261,7 @@ describe("two reversals on one payout in one quarter", () => {
           },
         ),
       },
-      expertEarnings: { findUnique: jest.fn(async () => null) },
+      expertEarnings: { findUnique: jest.fn(async () => ({ ...earning })) },
       tdsAdjustment: {
         create: jest.fn(async ({ data }: { data: Row }) => {
           adjustments.push(data);
@@ -219,15 +270,17 @@ describe("two reversals on one payout in one quarter", () => {
       },
     } as never;
 
-    // Two bookings of the one payout refunded: 30 % then 20 % of the withholding.
+    // Two refunds of the one earning: 30 % then 20 % of it, each applied to the row first.
+    earning.refundedSharePaise = 3_000;
     await recordTdsReversal(tx, {
       ...PARAMS,
-      refundAmountPaise: 3_000,
+      earning: { id: "earn_1", reversedSharePaise: 3_000 },
       refundId: "rf_1",
     });
+    earning.refundedSharePaise = 5_000;
     await recordTdsReversal(tx, {
       ...PARAMS,
-      refundAmountPaise: 2_000,
+      earning: { id: "earn_1", reversedSharePaise: 2_000 },
       refundId: "rf_2",
     });
 

@@ -178,7 +178,7 @@ export {
   IllegalEarningStatusTransitionError,
   assertEarningStatusTransitionLegal,
 } from "./earning-status";
-import { allocateCycleClawback, tdsReversalBasis } from "./earnings-reversal";
+import { allocateCycleClawback } from "./earnings-reversal";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import { applyCaseHoldsToNewEarnings } from "@/lib/support/case-holds";
 import { holdNewEarningsForUnpaidMemberOverage } from "@/lib/payments/billing/overage-base-carve";
@@ -2549,8 +2549,6 @@ async function reverseSingleConsultantEarning(
     >[number];
     paymentId: string;
     forceRefund?: boolean;
-    refundNumPaise: number;
-    refundDenPaise: number;
     prorateRefundPaise: (paise: number) => number;
     trancheAbsorb: Map<string, number>;
   },
@@ -2559,8 +2557,6 @@ async function reverseSingleConsultantEarning(
     earnings,
     paymentId,
     forceRefund,
-    refundNumPaise,
-    refundDenPaise,
     prorateRefundPaise,
     trancheAbsorb,
   } = params;
@@ -2606,11 +2602,10 @@ async function reverseSingleConsultantEarning(
       await recordTdsReversal(db, {
         payoutId: earnings.payoutId,
         expertProfileId: earnings.expertProfileId,
-        earningsId: earnings.id,
-        ...tdsReversalBasis(earnings, paidReversal.reversedPaise, {
-          refundAmountPaise: refundNumPaise,
-          paymentAmountPaise: refundDenPaise,
-        }),
+        earning: {
+          id: earnings.id,
+          reversedSharePaise: paidReversal.reversedPaise,
+        },
       });
     }
     if (paidReversal.lostRace) {
@@ -2714,8 +2709,6 @@ export async function refundEarnings(
       earnings,
       paymentId,
       forceRefund: options?.forceRefund,
-      refundNumPaise,
-      refundDenPaise,
       prorateRefundPaise,
       trancheAbsorb,
     });
