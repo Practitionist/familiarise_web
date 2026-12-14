@@ -496,7 +496,7 @@ async function settleSeat(
   return refundSeatForSession(session, payment, joinedAt, seat.sessionsSold);
 }
 
-/** The credit seat's review item for this session, written once per seat and session. */
+/** The credit seat's review item for this session number, written once per seat whichever occurrence carried it. */
 async function queueCreditSeatSession(
   session: CancelledSession,
   payment: SweptPayment,
@@ -504,10 +504,16 @@ async function queueCreditSeatSession(
 ): Promise<void> {
   const correlationId = `partial-credit:${payment.id}`;
   await prisma.$transaction(async (tx) => {
+    const carriers = await tx.appointmentOccurrence.findMany({
+      where: { appointmentId: session.appointmentId, ordinal: session.ordinal },
+      select: { id: true },
+    });
     const seen = await tx.systemEvent.findFirst({
       where: {
         correlationId,
-        context: { path: ["occurrenceId"], equals: session.id },
+        OR: carriers.map((c) => ({
+          context: { path: ["occurrenceId"], equals: c.id },
+        })),
       },
       select: { id: true },
     });

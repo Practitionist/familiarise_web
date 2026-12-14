@@ -12,6 +12,7 @@ import { shownSeatTerms } from "./harness-seat-leave";
 import {
   atClock,
   DAY_MS,
+  freeIntentSeat,
   leaveSeat,
   seatPaidWith,
   startOf,
@@ -226,4 +227,53 @@ it("session 2's ₹333.33 is answered PENDING, the learner leaves for ₹666.67,
 
   expect(await refundedPaise(paymentId)).toBe(UNIT);
   expect(await listed()).toEqual([]);
+});
+
+it("a ₹3,000 credit seat's session 2 and its make-up both lapse unmade, and one session's credit is returned: nothing is left listed for session 2", async () => {
+  const host = await seedHost();
+  const cls = await seedClassUnderWay(host, {
+    price: 3 * UNIT,
+    sessions: 3,
+    delivered: 1,
+  });
+  const seat = await freeIntentSeat(cls.appointmentId, 3 * UNIT, 3 * UNIT, 3);
+  const session2 = cls.occurrenceIds[1];
+  await cancelledLongAgo(session2);
+  // Hand-set: session 2's make-up, placed and then cancelled by the host, also past its window.
+  const original = await startOf(session2);
+  const makeUp = await prisma.appointmentOccurrence.create({
+    data: {
+      appointmentId: cls.appointmentId,
+      ordinal: 2,
+      startsAt: new Date(original.getTime() - 12 * HOUR_MS),
+      endsAt: new Date(original.getTime() - 11 * HOUR_MS),
+      isTentative: false,
+      expertProfileId: host.expertProfileId,
+      completionStatus: "CANCELLED",
+      hostCancelledAt: new Date(Date.now() - 15 * DAY_MS),
+    },
+  });
+
+  await settleCancelledSessionForOne(session2);
+  await settleCancelledSessionForOne(makeUp.id);
+  // An operator returns one session's credit.
+  await prisma.refund.create({
+    data: {
+      paymentId: seat.paymentId,
+      amountPaise: BigInt(0),
+      status: "SUCCEEDED",
+      refundId: `credits_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      metadata: {
+        source: "free-credit-partial",
+        sessions: 1,
+        restoredPaise: UNIT,
+      },
+    },
+  });
+
+  const open = (await readRefundNeedsHuman()).filter(
+    (i) => i.paymentId === seat.paymentId && i.kind === "credit",
+  );
+  expect(open).toEqual([]);
 });
