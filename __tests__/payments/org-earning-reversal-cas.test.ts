@@ -398,7 +398,7 @@ describe("org capped earning reversal — the cap under a partial race", () => {
 
 describe("org capped earning reversal — PAID, and the terminal row", () => {
   it("PAID still moves to REFUNDED: on the org rail, being a legal SOURCE is the force equivalent", async () => {
-    // The consultant arm gates a PAID row behind `refundEarnings(forceRefund)`.
+    // The consultant arm takes a PAID row only from callers that pass it as a source.
     // The org twins never had that gate — `assertEarningStatusTransitionLegal`
     // permits PAID → REFUNDED, and a paid-out host share is recovered through the
     // COMPLETED-payout clawback in the CALLER. That behaviour is preserved

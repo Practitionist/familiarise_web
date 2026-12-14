@@ -1786,9 +1786,8 @@ export async function applyRefundCascade(
     // (org-payout-service.ts), and the consultant slice is tracked separately on
     // `ConsultantEarnings.refundedSharePaise`. Incrementing by org+consultant
     // here double-counts the consultant slice and under-pays the org (or drives
-    // readyAmount negative, blocking the whole batch) — and it diverged from the
-    // gateway-refund path (`refundEarnings`), which already reverses org-share
-    // only. `floor` proportion matches the leg/consultant reversals to the paise.
+    // readyAmount negative, blocking the whole batch). `floor` proportion
+    // matches the leg/consultant reversals to the paise.
     const orgShareRev = shareReversal(
       orgEarn.orgSharePaise,
       orgEarn.refundedAmountPaise,

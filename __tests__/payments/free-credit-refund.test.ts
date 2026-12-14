@@ -50,8 +50,6 @@ const tx = {
   },
   expertEarnings: {
     update: jest.fn(),
-    // `refundEarnings` reads a payment's earnings before reversing any, so the
-    // read surface has to exist or the first call throws.
     findMany: jest.fn(async (..._a: unknown[]) => []),
     // W1c — `reverseFreeCreditSettlement` now writes through a CAS
     // `updateMany` (status-in-WHERE + `refundedSharePaise` pinned to the

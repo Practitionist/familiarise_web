@@ -37,7 +37,6 @@ jest.mock("../../lib/prisma", () => ({
 jest.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
   handlePayoutWebhook: jest.fn().mockResolvedValue(undefined),
-  refundEarnings: jest.fn(),
   markOrgPayoutCompleted: jest.fn().mockResolvedValue({
     wasNoOp: false,
     status: "COMPLETED",

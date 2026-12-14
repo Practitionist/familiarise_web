@@ -1064,10 +1064,7 @@ export async function handleRefundCreated(
           // #776 — route gateway refunds through the canonical cascade so card/app/cron
           // refunds share ONE engine: earnings + funding-leg + wallet + ledger +
           // booking-utilization + GST credit-note reversal, idempotent on
-          // `Refund.cascadedAt`. This replaces the old earnings-only `refundEarnings`
-          // path, which left the refund ledger posting + leg/wallet reversal undone on
-          // gateway refunds (a divergence from the app/cron paths). The cascade allows
-          // PAID→REFUNDED, so the legacy `forceRefund` override is no longer needed.
+          // `Refund.cascadedAt`. The cascade allows PAID→REFUNDED.
           try {
             await applyRefundCascade(tx, {
               paymentId,

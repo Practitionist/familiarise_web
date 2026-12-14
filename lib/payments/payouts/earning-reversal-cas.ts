@@ -17,10 +17,6 @@ export const REFUNDABLE_EARNING_SOURCE: EarningStatus[] = [
   EarningStatus.PAID,
 ];
 
-/** The same set minus PAID, for callers that must not reverse paid-out money. */
-export const REFUNDABLE_UNPAID_EARNING_SOURCE: EarningStatus[] =
-  REFUNDABLE_EARNING_SOURCE.filter((s) => s !== EarningStatus.PAID);
-
 /** The org twin's set: spelled out so the two tables can diverge in one line. */
 export const REFUNDABLE_ORG_EARNING_SOURCE: EarningStatus[] = [
   EarningStatus.PENDING,
@@ -229,10 +225,7 @@ async function applyCappedReversal(
   };
 }
 
-/**
- * The consultant rail. Pass `REFUNDABLE_UNPAID_EARNING_SOURCE` from any path
- * that must not reverse a PAID row (no TDS reversal / clawback there).
- */
+/** The consultant rail; a caller narrows `refundableSource` to the statuses it may reverse. */
 export async function applyCappedEarningReversal(
   db: PrismaLike,
   row: {
