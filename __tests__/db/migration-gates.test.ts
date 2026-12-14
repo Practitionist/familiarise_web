@@ -77,8 +77,8 @@ describe("migrate status gate", () => {
 
   it("applies a pending _contract folder only when the dispatch input names it", () => {
     const pending = ["20261210000000_add_x", "20261211000000_drop_y_contract"];
-    expect(contractRefusal(pending, "")).toMatch(
-      /names every pending _contract/,
+    expect(contractRefusal(pending, "")).toContain(
+      'Start DB Migrate by hand on this branch with the migration input "20261211000000_drop_y_contract"',
     );
     expect(contractRefusal(pending, "20261211000000_drop_y")).toMatch(
       /not a _contract folder/,
@@ -97,8 +97,8 @@ describe("migrate status gate", () => {
       "20261211000000_drop_y_contract",
       "20261212000000_drop_z_contract",
     ];
-    expect(contractRefusal(pending, "20261211000000_drop_y_contract")).toMatch(
-      /20261212000000_drop_z_contract/,
+    expect(contractRefusal(pending, "20261211000000_drop_y_contract")).toContain(
+      'the migration input "20261211000000_drop_y_contract,20261212000000_drop_z_contract"',
     );
     expect(
       contractRefusal(
