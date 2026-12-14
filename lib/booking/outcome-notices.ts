@@ -48,6 +48,7 @@ import {
   type SeatRefund,
 } from "./outcome-notice-copy";
 import { liveLearnerSeat } from "./participants";
+import { planNoShowReopens } from "./plan-no-show-rules";
 import { occurrenceRefundKey } from "./class-sessions";
 import {
   SEAT_HELD_SESSION_SELECT,
@@ -74,13 +75,17 @@ const SEAT_PAYMENT = {
   ...REFUNDABLE_BALANCE_SELECT,
   refunds: { select: { amountPaise: true, status: true, dedupeKey: true } },
   legs: { select: { source: true, amountPaise: true } },
+  // With the refunds and disputes above, what `planNoShowReopens` reads.
+  refundOwedKey: true,
 } satisfies Prisma.PaymentSelect;
 
 /** Who is on each side of the booking, what it is, and what each learner seat's refund would return, and where. */
 const PARTIES_SELECT = {
   organizationId: true,
   consultation: { select: { consultationPlan: { select: TITLED_PLAN } } },
-  mentorship: { select: { mentorshipPlan: { select: TITLED_PLAN } } },
+  mentorship: {
+    select: { status: true, mentorshipPlan: { select: TITLED_PLAN } },
+  },
   trial: { select: { mentorshipPlan: { select: TITLED_PLAN } } },
   webinar: {
     select: {
@@ -390,6 +395,14 @@ export async function prepareProposedOutcomeNotices(
   if (!read || read.parties.length === 0) return null;
   const { booking, plan, parties } = read;
   const closesAt = windowClosesAt(session.outcomeAt);
+  const mentorship = read.row.mentorship;
+  // The plan the confirmation would reopen, read now: the proposal promises only what the rule would do.
+  const planReopens = mentorship
+    ? planNoShowReopens(
+        { status: mentorship.status, payments: read.row.payments },
+        session.occurrenceId,
+      )
+    : undefined;
   const hasRecording =
     session.outcome === "LEARNER_ABSENT" &&
     plan.recordingEnabled &&
@@ -410,6 +423,7 @@ export async function prepareProposedOutcomeNotices(
       refund: party.refund,
       priorRefund: party.priorRefund,
       hasRecording,
+      planReopens,
     }),
     href: reportHref(party, session.appointmentId, session.occurrenceId),
   });

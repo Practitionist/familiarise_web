@@ -390,7 +390,7 @@ const TYPED_CODE_TOAST_MAP: Record<string, ToastMessage> = {
   [ErrorTypes.SLOT_TAKEN]: ERROR_TOAST_MAP[ErrorTypes.SLOT_TAKEN],
   // Booking refusals: the server's sentence names the next step, so only the title lives here.
   EXPERT_RESCHEDULE_CAP: {
-    title: "No reschedules left on this booking",
+    title: "No moves left for this session",
     description: null,
   },
   MAX_RESCHEDULES_EXCEEDED: {

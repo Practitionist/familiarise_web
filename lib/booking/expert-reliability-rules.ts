@@ -19,6 +19,14 @@ export const strikeWindowStart = (
   days = EXPERT_STRIKE_WINDOW_DAYS,
 ): Date => new Date(now.getTime() - days * DAY_MS);
 
+/** Every strike cause written on the `expert-reliability:` correlation. */
+export const EXPERT_STRIKE_CAUSES = [
+  "EXPERT_CANCEL",
+  "CONSULTANT_NO_SHOW",
+  "EXPERT_SHORT_NOTICE_DROP",
+] as const;
+export type ExpertStrikeCause = (typeof EXPERT_STRIKE_CAUSES)[number];
+
 export interface ExpertStrikeReviewRow {
   expertProfileId: string;
   name: string | null;
@@ -33,7 +41,7 @@ export const ownStrikesSchema = z.object({
   recent: z.array(
     z.object({
       at: z.string(),
-      cause: z.enum(["EXPERT_CANCEL", "CONSULTANT_NO_SHOW"]),
+      cause: z.enum(EXPERT_STRIKE_CAUSES),
       /** The booking's plan and its earliest named session; null on a strike that names no session. */
       planTitle: z.string().nullable(),
       sessionAt: z.string().nullable(),
@@ -49,4 +57,5 @@ export const OWN_STRIKE_CAUSE_LABEL: Record<
 > = {
   EXPERT_CANCEL: "You cancelled a confirmed booking",
   CONSULTANT_NO_SHOW: "You did not join a session",
+  EXPERT_SHORT_NOTICE_DROP: "You dropped a session at short notice",
 };

@@ -84,10 +84,10 @@ import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { holdHoursFor } from "@/lib/payments/payouts/earnings-hold";
 import {
   MAX_CONSULTEE_RESCHEDULES,
-  MAX_EXPERT_RESCHEDULES,
   expertProposalRefusedMessage,
   expertRescheduleCapMessage,
   consulteeCapReached,
+  expertCapReached,
   priorReschedules as priorRescheduleCount,
   trialCapReached,
 } from "@/lib/booking/reschedule-caps";
@@ -729,21 +729,23 @@ async function requestReschedule(
               appointmentId,
               role: initiatorRole,
             });
+            const ordinals = slotsToReschedule.map((s) => s.ordinal);
             if (
               initiatorRole === "EXPERT" &&
-              prior.total >= MAX_EXPERT_RESCHEDULES
+              expertCapReached(prior, ordinals)
             ) {
               throw Object.assign(
-                new Error(expertRescheduleCapMessage("booking")),
+                new Error(
+                  expertRescheduleCapMessage(
+                    appointment.mentorship ? "plan" : "booking",
+                  ),
+                ),
                 { httpStatus: 409, code: "EXPERT_RESCHEDULE_CAP" },
               );
             }
             if (
               initiatorRole === "LEARNER" &&
-              consulteeCapReached(
-                prior,
-                slotsToReschedule.map((s) => s.ordinal),
-              )
+              consulteeCapReached(prior, ordinals)
             ) {
               throw Object.assign(
                 new Error(
