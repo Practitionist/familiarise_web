@@ -57,6 +57,8 @@ export interface EarningsScheduleRow {
    * the earnings after it was paid, every one before, or some of each (or unknown).
    */
   refundTiming: RefundTiming | null;
+  /** Money is owed on its payment (a refund in flight or owed, a chargeback, an unpaid overage), so no batch takes it yet. */
+  moneyOwed: boolean;
   sharePaise: number;
   refundedPaise: number;
   paidAt: Date | string | null;
@@ -110,6 +112,10 @@ export interface EarningsSchedule {
   /** Shown under the list: why no payout day is named, or what the dates leave out. */
   notes: string[];
 }
+
+/** The line under available money the batch leaves while something is owed on its payment. */
+export const MONEY_OWED_LINE =
+  "Goes into a weekly payout once this booking's refund or payment review is settled.";
 
 /** Under the schedule while a gate refuses every payout. */
 export const BLOCKED_PAYOUT_NOTE =
@@ -203,7 +209,7 @@ function inHoldWords(row: EarningsScheduleRow, opts: WordOptions): Words {
   if (!on || on <= opts.now) return rowWords("PENDING", row, opts);
   const available = `Available on ${payoutDay(on)}.`;
   const pending = { label: "Pending", tone: "neutral" as const };
-  if (!opts.live || opts.payoutBlocked) {
+  if (!opts.live || opts.payoutBlocked || row.moneyOwed) {
     return { ...pending, line: available, expectedPayoutOn: null };
   }
   const paidOn = opts.paidBy(takingBatchAt(on, opts.batchPayoutsCreatedAt));
@@ -227,6 +233,9 @@ function availableWords(row: EarningsScheduleRow, opts: WordOptions): Words {
   const available = { label: "Available", tone: "info" as const };
   if (opts.payoutBlocked) {
     return { ...available, line: BLOCKED_PAYOUT_LINE, expectedPayoutOn: null };
+  }
+  if (row.moneyOwed) {
+    return { ...available, line: MONEY_OWED_LINE, expectedPayoutOn: null };
   }
   const batch = opts.paidBy(
     takingBatchAt(opts.now, opts.batchPayoutsCreatedAt),
@@ -333,15 +342,17 @@ function payingBatches(
   now: Date,
   batchPayoutsCreatedAt: ReadonlyArray<Date | string>,
 ): { availablePaise: number; paidBy: (batch: Date) => Date | null } {
+  // Only what the batch would take: nothing owed on the payment.
   const availablePaise = rows
-    .filter((row) => scheduleStateOf(row) === "AVAILABLE")
+    .filter((row) => scheduleStateOf(row) === "AVAILABLE" && !row.moneyOwed)
     .reduce((sum, row) => sum + netPaise(row), 0);
   const seen = new Map<number, number>([
     [takingBatchAt(now, batchPayoutsCreatedAt).getTime(), availablePaise],
   ]);
   for (const row of rows) {
     const on = toDate(row.holdUntilAt);
-    if (scheduleStateOf(row) !== "IN_HOLD" || !on || on <= now) continue;
+    if (scheduleStateOf(row) !== "IN_HOLD" || row.moneyOwed) continue;
+    if (!on || on <= now) continue;
     const batchMs = takingBatchAt(on, batchPayoutsCreatedAt).getTime();
     seen.set(batchMs, (seen.get(batchMs) ?? 0) + netPaise(row));
   }

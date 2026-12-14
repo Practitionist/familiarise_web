@@ -32,6 +32,7 @@ const read: EarningsScheduleRead = {
       payoutSubmitted: false,
       disputeHold: false,
       refundTiming: null,
+      moneyOwed: false,
       sharePaise: 300_000,
       refundedPaise: 0,
       paidAt: null,

@@ -8,6 +8,7 @@ import {
   type EarningsScheduleRow,
 } from "@/lib/dashboard/earnings-schedule";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
 
 /** Paid and refunded earnings stay on the schedule this long after they settled. */
 export const SCHEDULE_SETTLED_DAYS = 90;
@@ -26,6 +27,7 @@ const rawRowSchema = z.object({
   payoutSubmitted: z.boolean(),
   disputeHold: z.boolean(),
   refundTiming: z.enum(["before", "after", "mixed"]).nullable(),
+  moneyOwed: z.boolean(),
   sharePaise: z.bigint(),
   refundedPaise: z.bigint(),
   paidAt: z.date().nullable(),
@@ -33,13 +35,25 @@ const rawRowSchema = z.object({
 
 /**
  * Every earning of one expert, personal and organisation-funded (one payout
- * carries both), summed per booking, part and state in one statement: every
- * unsettled earning, and those paid or refunded in the last 90 days.
+ * carries both), summed per booking, part and state: every unsettled earning,
+ * and those paid or refunded in the last 90 days. Two statements: the earnings
+ * the batch would leave for money owed on their payment, by the batch's own
+ * predicate, then the grouped read that marks them.
  */
 export async function readEarningsSchedule(
   expertProfileId: string,
   now: Date,
 ): Promise<EarningsScheduleRow[]> {
+  // The batch takes a READY earning only while nothing is owed on its payment (BATCHABLE_EARNINGS).
+  const owed = await prisma.expertEarnings.findMany({
+    where: {
+      expertProfileId,
+      status: { in: [EarningStatus.READY, EarningStatus.PENDING] },
+      NOT: { payment: NO_MONEY_OWED_PAYMENT },
+    },
+    select: { id: true },
+  });
+  const owedIds = owed.map((e) => e.id);
   const raw = await prisma.$queryRaw<unknown[]>`
     SELECT
       CASE WHEN a."classId" IS NOT NULL THEN 'class'
@@ -66,6 +80,7 @@ export async function readEarningsSchedule(
            WHEN rf."first" > e."paidAt" THEN 'after'
            WHEN rf."last" < e."paidAt" THEN 'before'
            ELSE 'mixed' END                                  AS "refundTiming",
+      (e."id" = ANY(${owedIds}::uuid[]))                     AS "moneyOwed",
       SUM(e."expertSharePaise")::bigint                      AS "sharePaise",
       SUM(e."refundedSharePaise")::bigint                    AS "refundedPaise",
       MAX(e."paidAt")                                        AS "paidAt"
@@ -114,7 +129,7 @@ export async function readEarningsSchedule(
                    THEN e."updatedAt"
                    ELSE COALESCE(e."paidAt", e."updatedAt") END
               >= ${now}::timestamptz - make_interval(days => ${SCHEDULE_SETTLED_DAYS}::int))
-    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13`;
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14`;
   return raw.map((value) => {
     const row = rawRowSchema.parse(value);
     return {

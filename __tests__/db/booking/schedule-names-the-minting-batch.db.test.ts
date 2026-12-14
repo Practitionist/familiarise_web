@@ -188,3 +188,49 @@ it("with no verified payout account the page names no Tuesday and the batch mint
     0,
   );
 });
+
+it("the page dates only what the batch takes: an owed refund keeps an earning out of both", async () => {
+  const now = new Date();
+  const expertProfileId = await seedExpert();
+  const owedId = await addReadyEarning(expertProfileId, 30_000);
+  const clearId = await addReadyEarning(expertProfileId, 30_000);
+  const { paymentId } = await prisma.expertEarnings.findUniqueOrThrow({
+    where: { id: owedId },
+    select: { paymentId: true },
+  });
+  await prisma.payment.update({
+    where: { id: paymentId },
+    data: {
+      refundOwedKey: `dbtier-owed:${paymentId}`,
+      refundOwedPaise: BigInt(5_000),
+      refundOwedReason: "database tier",
+      refundOwedAt: new Date(),
+    },
+  });
+  const rows = await readEarningsSchedule(expertProfileId, now);
+  const { groups } = deriveEarningsSchedule(
+    { rows, livePayoutsEnabled: true },
+    {
+      now,
+      batchPayoutsCreatedAt: [],
+      payoutBlocked: isPayoutBlocked(
+        (await checkPayoutEligibility(expertProfileId)).reason,
+      ),
+    },
+  );
+  const lines = groups.flatMap((g) => g.lines);
+  const dated = lines.filter((l) => l.expectedPayoutOn !== null);
+  expect(dated.map((l) => [l.amountPaise, l.expectedPayoutOn])).toEqual([
+    [30_000, nextPayoutBatchAt(now)],
+  ]);
+  expect(lines.map((l) => l.line)).toContain(
+    "Goes into a weekly payout once this booking's refund or payment review is settled.",
+  );
+
+  await runWindow(nextPayoutBatchAt(now));
+  const batched = await prisma.expertEarnings.findMany({
+    where: { expertProfileId, status: "BATCHED" },
+    select: { id: true },
+  });
+  expect(batched.map((e) => e.id)).toEqual([clearId]);
+});

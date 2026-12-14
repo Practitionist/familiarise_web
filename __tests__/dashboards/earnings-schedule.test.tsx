@@ -35,6 +35,7 @@ const row = (over: Partial<EarningsScheduleRow>): EarningsScheduleRow => ({
   payoutSubmitted: false,
   disputeHold: false,
   refundTiming: null,
+  moneyOwed: false,
   sharePaise: PART,
   refundedPaise: 0,
   paidAt: null,
@@ -332,6 +333,46 @@ describe("deriveEarningsSchedule", () => {
           "Available on Wed 13 Jan. Goes into the weekly payout on Tue 19 Jan.",
           TUE_19_JAN_BATCH,
         ],
+      ]),
+    );
+  });
+
+  it("money the batch leaves for an owed refund gets no day and is not counted", () => {
+    // ₹300 whose payment owes a refund and ₹300 that is clear: the batch takes ₹300.
+    const lines = derive(
+      [
+        row({
+          appointmentId: "a1",
+          status: "READY",
+          sharePaise: 30_000,
+          moneyOwed: true,
+        }),
+        row({ appointmentId: "a2", status: "READY", sharePaise: 30_000 }),
+        row({
+          appointmentId: "a3",
+          status: "PENDING",
+          holdUntilAt: WEEK_ONE_DATED,
+          sharePaise: 20_000,
+          moneyOwed: true,
+        }),
+      ],
+      "2027-01-10T10:00:00Z",
+    ).groups.flatMap((g) => g.lines);
+    expect(
+      lines.map((l) => [l.amountPaise, l.line, l.expectedPayoutOn]),
+    ).toEqual(
+      expect.arrayContaining([
+        [
+          30_000,
+          "Goes into a weekly payout once this booking's refund or payment review is settled.",
+          null,
+        ],
+        [
+          30_000,
+          "Goes into the weekly payout on Tue 12 Jan, or use Get paid now.",
+          new Date("2027-01-11T20:00:00.000Z"),
+        ],
+        [20_000, "Available on Wed 13 Jan.", null],
       ]),
     );
   });

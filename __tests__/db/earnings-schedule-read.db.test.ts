@@ -2,7 +2,7 @@
  * The "When you get paid" read on real Postgres: a 20-seat class and a
  * four-week mentorship come back as one grouped row per booking, part and
  * state whose sums equal the rows', money as safe numbers, paid rows older
- * than 90 days left out, in one statement.
+ * than 90 days left out, in two statements.
  */
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -159,7 +159,8 @@ it("groups a class and a mentorship by booking, part and state in one statement"
   const statements = await statementsOf(async () => {
     rows = await readEarningsSchedule(host.expertProfileId, now);
   });
-  expect(statements).toBe(1);
+  // The money-owed ids by the batch's own predicate, then the grouped read.
+  expect(statements).toBe(2);
 
   const classRows = rows.filter((r) => r.planType === "class");
   expect(classRows).toHaveLength(1);
@@ -267,7 +268,8 @@ it("keeps an earning paid long ago while its refund is recent", async () => {
   const statements = await statementsOf(async () => {
     rows = await readEarningsSchedule(host.expertProfileId, now);
   });
-  expect(statements).toBe(1);
+  // The money-owed ids by the batch's own predicate, then the grouped read.
+  expect(statements).toBe(2);
   expect(
     rows
       .sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
