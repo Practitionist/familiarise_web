@@ -4717,6 +4717,7 @@ model Appointment {
   trial Trial?
 
   payments          Payment[]
+  sessionReturns    SessionReturn[]
   documents         AppointmentDocument[]
   // #appt-support — per-appointment support conversations + private CSAT.
   feedbackEntries   AppointmentFeedback[]
@@ -6092,6 +6093,7 @@ model Payment {
 
   refunds  Refund[] // Refunds associated with this payment
   disputes Dispute[] // Disputes associated with this payment
+  sessionReturns SessionReturn[]
 
   supportRecommendations SupportFinancialRecommendation[]
 
@@ -6313,7 +6315,8 @@ model Refund {
   // Polling progress is separate from business modification and aging.
   lastReconciledAt DateTime? @db.Timestamptz(3)
 
-  earningReversals ExpertEarningsReversal[]
+  earningReversals     ExpertEarningsReversal[]
+  sessionReturnEntries SessionReturnEntry[]
 
   @@index([paymentId, status])
   @@index([status, cascadedAt])
@@ -6581,6 +6584,68 @@ enum EarningReversalCause {
   REFUND
   CREDIT_RETURN
   CHARGEBACK
+}
+
+/// What a class seat got back for one session number: one row per payment and session (`ordinal` 0 is the
+/// seat's rounding residue, so the units sum to the price). Written only by `lib/booking/session-returns.ts`,
+/// in the transaction that returns the money or credit. `unitPaise` follows the payment's current amount; a
+/// session already given back more than a lowered unit keeps what it got as its unit and cap, so the rows can
+/// then sum to more than the payment: the session was returned at the price it had then. A seat release closes
+/// the sessions it settles (`closedAt`, `capPaise` = what it returned). Guards in migration 20261215100000:
+/// `session_return_within_cap`, `session_return_open_cap`, `session_return_fixed`,
+/// `session_return_starts_empty`, `session_return_matches_entries`.
+model SessionReturn {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  paymentId     String    @db.Uuid
+  appointmentId String    @db.Uuid
+  ordinal       Int
+  unitPaise     BigInt
+  /// The most this session may get back: the unit, or what a seat release left it.
+  capPaise      BigInt
+  /// What it got back or is owed, net of refunds that failed.
+  returnedPaise BigInt    @default(0)
+  closedAt      DateTime? @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+
+  payment     Payment              @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  appointment Appointment          @relation(fields: [appointmentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  entries     SessionReturnEntry[]
+
+  @@unique([paymentId, ordinal])
+  @@index([appointmentId])
+}
+
+/// One change to a `SessionReturn`'s returned total, append-only: `returnedTotalPaise` is the total after it,
+/// and the entries of a row sum to its total at commit. `sourceKey` is the refund key, owed-marker key or
+/// release key that made it. Guards: `session_return_entry_*`, `session_return_entry_append_only`,
+/// `session_return_entry_chained`, `session_return_entry_matches_row`.
+model SessionReturnEntry {
+  id                 String            @id @default(uuid(7)) @db.Uuid
+  sessionReturnId    String            @db.Uuid
+  kind               SessionReturnKind
+  deltaPaise         BigInt
+  returnedTotalPaise BigInt
+  sourceKey          String
+  refundId           String?           @db.Uuid
+  createdAt          DateTime          @default(now()) @db.Timestamptz(3)
+
+  sessionReturn SessionReturn @relation(fields: [sessionReturnId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  refund        Refund?       @relation(fields: [refundId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+
+  @@index([sessionReturnId])
+  @@index([refundId])
+  @@index([sourceKey])
+}
+
+/// What changed a session's returned total.
+enum SessionReturnKind {
+  REFUND
+  OWED_MARKER
+  CREDIT_RETURN
+  SEAT_CLOSE
+  GIVE_BACK
+  RETAKE
 }
 
 /// One reason an earning is frozen. An earning is HELD iff it has an active

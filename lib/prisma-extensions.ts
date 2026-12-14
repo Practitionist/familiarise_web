@@ -137,6 +137,15 @@ export const moneyResultExtensions = {
     amountPaise: f("amountPaise"),
     refundedTotalPaise: f("refundedTotalPaise"),
   },
+  sessionReturn: {
+    unitPaise: f("unitPaise"),
+    capPaise: f("capPaise"),
+    returnedPaise: f("returnedPaise"),
+  },
+  sessionReturnEntry: {
+    deltaPaise: f("deltaPaise"),
+    returnedTotalPaise: f("returnedTotalPaise"),
+  },
   expertPayout: {
     amountPaise: f("amountPaise"),
     tdsAmountPaise: f("tdsAmountPaise"),
