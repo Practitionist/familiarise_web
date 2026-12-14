@@ -5,8 +5,10 @@ import {
   refundPaidForPaise,
   type SessionRefund,
 } from "./class-series";
+import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 
 const SESSION_KEY = /^occ:([^:]+):pay:([^:]+)$/;
+const keyBase = (key: string) => key.split(":restored:")[0];
 
 /** The occurrence a refund key of this payment returns one session for: its own session key or an incident's; else null. */
 export function sessionKeyOccurrence(
@@ -93,13 +95,45 @@ export function paymentReturnsSession(
   );
 }
 
+/**
+ * A seat that left settled every session it still held, so a session's own key is not sent on it afterwards; only
+ * the drive of the owed marker under that key, which the leave counted, still runs.
+ */
+async function seatLeftBeforeSessionKey(
+  db: PrismaLike,
+  args: { appointmentId: string; paymentId: string; key: string },
+): Promise<boolean> {
+  const payment = await db.payment.findUnique({
+    where: { id: args.paymentId },
+    select: { userId: true, refundOwedKey: true },
+  });
+  if (!payment) return false;
+  const live = await db.appointmentParticipant.findFirst({
+    where: {
+      appointmentId: args.appointmentId,
+      status: { in: LIVE_PARTICIPANT_STATUSES },
+      OR: [
+        { paymentId: args.paymentId },
+        { paymentId: null, userId: payment.userId },
+      ],
+    },
+    select: { id: true },
+  });
+  if (live) return false;
+  return !(
+    payment.refundOwedKey &&
+    keyBase(payment.refundOwedKey) === keyBase(args.key)
+  );
+}
+
 /** The refusal a door gets for a class session its payment already got back or owes under another key. */
 export const SESSION_ALREADY_REFUNDED_MESSAGE =
   "This session can no longer be refunded.";
 
 /**
  * Whether a refund or owed marker under `key` would return a class session this payment already got back, or owes,
- * under another key. Asked inside the transaction that reserves or stamps it, so racing doors cannot both pass.
+ * under another key, or that its seat settled when it left. Asked inside the transaction that reserves or stamps it,
+ * so racing doors cannot both pass.
  */
 export async function sessionKeyAlreadyReturned(
   db: PrismaLike,
@@ -116,6 +150,16 @@ export async function sessionKeyAlreadyReturned(
     },
   });
   if (!occurrence?.appointment.classId) return false;
+  if (
+    SESSION_KEY.test(keyBase(args.key)) &&
+    (await seatLeftBeforeSessionKey(db, {
+      appointmentId: occurrence.appointmentId,
+      paymentId: args.paymentId,
+      key: args.key,
+    }))
+  ) {
+    return true;
+  }
   return sessionNumberRefunded(db, {
     appointmentId: occurrence.appointmentId,
     paymentId: args.paymentId,
