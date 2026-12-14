@@ -169,8 +169,8 @@ type WordOptions = {
   readyPaise: number;
   batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
   payoutBlocked: boolean;
-  /** Whether the batch starting at that instant mints a payout for this expert. */
-  pays: (batch: Date) => boolean;
+  /** The batch that mints money seen by the batch starting at that instant; null when none does. */
+  paidBy: (batch: Date) => Date | null;
 };
 
 /** The earning row's own words (`deriveEarningPresentation`), with no payout date. */
@@ -206,8 +206,8 @@ function inHoldWords(row: EarningsScheduleRow, opts: WordOptions): Words {
   if (!opts.live || opts.payoutBlocked) {
     return { ...pending, line: available, expectedPayoutOn: null };
   }
-  const batch = takingBatchAt(on, opts.batchPayoutsCreatedAt);
-  if (!opts.pays(batch)) {
+  const paidOn = opts.paidBy(takingBatchAt(on, opts.batchPayoutsCreatedAt));
+  if (!paidOn) {
     return {
       ...pending,
       line: `${available} ${BELOW_MINIMUM_PAYOUT_LINE}`,
@@ -216,8 +216,8 @@ function inHoldWords(row: EarningsScheduleRow, opts: WordOptions): Words {
   }
   return {
     ...pending,
-    line: `${available} Goes into the weekly payout on ${payoutDay(batch)}.`,
-    expectedPayoutOn: batch,
+    line: `${available} Goes into the weekly payout on ${payoutDay(paidOn)}.`,
+    expectedPayoutOn: paidOn,
   };
 }
 
@@ -228,8 +228,9 @@ function availableWords(row: EarningsScheduleRow, opts: WordOptions): Words {
   if (opts.payoutBlocked) {
     return { ...available, line: BLOCKED_PAYOUT_LINE, expectedPayoutOn: null };
   }
-  const next = takingBatchAt(opts.now, opts.batchPayoutsCreatedAt);
-  const batch = opts.pays(next) ? next : null;
+  const batch = opts.paidBy(
+    takingBatchAt(opts.now, opts.batchPayoutsCreatedAt),
+  );
   return {
     ...available,
     line: weeklyPayoutLine(batch),
@@ -331,7 +332,7 @@ function payingBatches(
   rows: ReadonlyArray<EarningsScheduleRow>,
   now: Date,
   batchPayoutsCreatedAt: ReadonlyArray<Date | string>,
-): { availablePaise: number; pays: (batch: Date) => boolean } {
+): { availablePaise: number; paidBy: (batch: Date) => Date | null } {
   const availablePaise = rows
     .filter((row) => scheduleStateOf(row) === "AVAILABLE")
     .reduce((sum, row) => sum + netPaise(row), 0);
@@ -355,7 +356,13 @@ function payingBatches(
   }
   return {
     availablePaise,
-    pays: (batch: Date) => paying.has(batch.getTime()),
+    // Money a batch below the minimum leaves carries to the next batch that mints.
+    paidBy: (batch: Date) => {
+      const paidMs = [...paying]
+        .sort((a, b) => a - b)
+        .find((ms) => ms >= batch.getTime());
+      return paidMs === undefined ? null : new Date(paidMs);
+    },
   };
 }
 
@@ -506,7 +513,7 @@ export function deriveEarningsSchedule(
 ): EarningsSchedule {
   const { now, batchPayoutsCreatedAt, payoutBlocked } = opts;
   const live = read.livePayoutsEnabled;
-  const { availablePaise, pays } = payingBatches(
+  const { availablePaise, paidBy } = payingBatches(
     read.rows,
     now,
     batchPayoutsCreatedAt,
@@ -517,7 +524,7 @@ export function deriveEarningsSchedule(
     readyPaise: availablePaise,
     batchPayoutsCreatedAt,
     payoutBlocked,
-    pays,
+    paidBy,
   };
   const groups = new Map<string, ScheduleGroup>();
   const lastPaidMs = new Map<string, number>();

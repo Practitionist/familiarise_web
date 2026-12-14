@@ -305,6 +305,37 @@ describe("deriveEarningsSchedule", () => {
     ]);
   });
 
+  it("money a below-minimum batch leaves is dated by the batch that mints it", () => {
+    // Sun 10 Jan: ₹100 is available for Tue 12 Jan, below ₹250, so that batch
+    // mints nothing; ₹150 leaves its hold on Wed 13 Jan and Tue 19 Jan mints ₹250.
+    const lines = derive(
+      [
+        row({ appointmentId: "a1", status: "READY", sharePaise: 10_000 }),
+        row({
+          appointmentId: "a2",
+          status: "PENDING",
+          holdUntilAt: WEEK_ONE_DATED,
+          sharePaise: 15_000,
+        }),
+      ],
+      "2027-01-10T10:00:00Z",
+    ).groups.flatMap((g) => g.lines);
+    expect(lines.map((l) => [l.state, l.line, l.expectedPayoutOn])).toEqual(
+      expect.arrayContaining([
+        [
+          "AVAILABLE",
+          "Goes into the weekly payout on Tue 19 Jan, or use Get paid now.",
+          TUE_19_JAN_BATCH,
+        ],
+        [
+          "IN_HOLD",
+          "Available on Wed 13 Jan. Goes into the weekly payout on Tue 19 Jan.",
+          TUE_19_JAN_BATCH,
+        ],
+      ]),
+    );
+  });
+
   it("tells money taken back after a payout from money refunded before one", () => {
     const lines = derive(
       [
