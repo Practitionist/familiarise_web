@@ -1256,7 +1256,10 @@ it("the bank's failed answer to the validation an account waits on ends the wait
     status: "failed",
     reference_id: expert.expertProfileId,
     fund_account: { id: razorpayFundAccId ?? "", account_type: "bank_account" },
-    validation_results: { account_status: "invalid", registered_name: null },
+    validation_results: {
+      account_status: "invalid" as const,
+      registered_name: null,
+    },
   };
 
   await handleFundAccountValidationWebhook(
