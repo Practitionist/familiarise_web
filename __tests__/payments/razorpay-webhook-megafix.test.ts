@@ -222,9 +222,13 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       );
     });
 
-    it("marks organization payout account FAILED_VERIFICATION when validation fails with fund_account.id", async () => {
+    it("marks organization payout account FAILED_VERIFICATION when validation fails with fund_account.id, and looks for an expert's account waiting on it", async () => {
       const db = getMockDb();
-      db.payoutAccount = { updateMany: jest.fn(async () => ({ count: 0 })) };
+      const findFirst = jest.fn(async () => null);
+      db.payoutAccount = {
+        updateMany: jest.fn(async () => ({ count: 0 })),
+        findFirst,
+      };
       db.organizationPayoutAccount = {
         updateMany: jest.fn(async () => ({ count: 1 })),
       };
@@ -238,6 +242,16 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         },
       );
 
+      expect(findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            pendingValidationId: "fav_fail",
+            nameCheck: null,
+            razorpayFundAccId: "fa_fail",
+            expertProfile: { user: { erasedAt: null } },
+          },
+        }),
+      );
       expect(db.organizationPayoutAccount.updateMany).toHaveBeenCalledWith({
         where: {
           status: "PENDING_VERIFICATION",

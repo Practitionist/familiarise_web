@@ -366,21 +366,17 @@ function resolveValidationSummary(
   });
 }
 
-async function applyVerifiedFundAccountUpdate(params: {
-  validationId: string;
-  fundAccountId: string;
-  referenceId: string | null;
-  vpaAddress?: string;
-  registeredName: string | null;
-}): Promise<void> {
-  const {
-    validationId,
-    fundAccountId,
-    referenceId,
-    vpaAddress,
-    registeredName,
-  } = params;
-  // Only an account waiting on this very validation, of an expert not erased; the typed holder name stays as typed.
+/**
+ * Writes the bank's answer to the expert account waiting on this very validation, of an expert not
+ * erased; the typed holder name stays as typed. An answer redelivered after the wait ended writes nothing.
+ */
+async function answerAwaitingExpertAccount(
+  validationId: string,
+  fundAccountId: string,
+  referenceId: string | null,
+  answer: { valid: boolean; registeredName: string | null },
+  extra: { upiId?: string } = {},
+): Promise<void> {
   const unanswered: Prisma.PayoutAccountWhereInput = {
     pendingValidationId: validationId,
     nameCheck: null,
@@ -398,10 +394,33 @@ async function applyVerifiedFundAccountUpdate(params: {
     await recordAccountValidation(
       account.expertProfileId,
       unanswered,
-      { valid: true, registeredName },
-      vpaAddress ? { upiId: vpaAddress } : {},
+      answer,
+      extra,
     );
   }
+}
+
+async function applyVerifiedFundAccountUpdate(params: {
+  validationId: string;
+  fundAccountId: string;
+  referenceId: string | null;
+  vpaAddress?: string;
+  registeredName: string | null;
+}): Promise<void> {
+  const {
+    validationId,
+    fundAccountId,
+    referenceId,
+    vpaAddress,
+    registeredName,
+  } = params;
+  await answerAwaitingExpertAccount(
+    validationId,
+    fundAccountId,
+    referenceId,
+    { valid: true, registeredName },
+    vpaAddress ? { upiId: vpaAddress } : {},
+  );
 
   const orgWhere: Prisma.OrganizationPayoutAccountWhereInput = {
     status: { in: ["PENDING_VERIFICATION", "FAILED_VERIFICATION"] },
@@ -514,5 +533,11 @@ export async function handleFundAccountValidationWebhook(
     return;
   }
 
+  if (fundAccountId && summary.accountStatus === "invalid") {
+    await answerAwaitingExpertAccount(entity.id, fundAccountId, referenceId, {
+      valid: false,
+      registeredName: null,
+    });
+  }
   await applyFailedFundAccountUpdate(fundAccountId, referenceId);
 }

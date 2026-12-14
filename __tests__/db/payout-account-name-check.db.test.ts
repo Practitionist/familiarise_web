@@ -1239,3 +1239,39 @@ it("an account the ₹1 proved, held in a business's name, still needs a documen
   expect((await res.json()).code).toBe("DOCUMENT_REQUIRED");
   expect(await accountRow(id)).toMatchObject({ isVerified: false });
 });
+
+it("the bank's failed answer to the validation an account waits on ends the wait, once", async () => {
+  await confirmPan();
+  const id = await addBankAccount("SUNITA DEVI");
+  mockBank.answersLater = true;
+  expect((await reverify(id)).status).toBe(200);
+  const awaited = mockBank.lastValidationId;
+  expect(await waitOf(id)).toBe(awaited);
+  const { razorpayFundAccId } = await prisma.payoutAccount.findUniqueOrThrow({
+    where: { id },
+    select: { razorpayFundAccId: true },
+  });
+  const failed = {
+    id: awaited,
+    status: "failed",
+    reference_id: expert.expertProfileId,
+    fund_account: { id: razorpayFundAccId ?? "", account_type: "bank_account" },
+    validation_results: { account_status: "invalid", registered_name: null },
+  };
+
+  await handleFundAccountValidationWebhook(
+    "fund_account.validation.failed",
+    failed,
+  );
+  await handleFundAccountValidationWebhook(
+    "fund_account.validation.failed",
+    failed,
+  );
+
+  expect(await waitOf(id)).toBeNull();
+  expect(await accountRow(id)).toEqual({
+    nameCheck: null,
+    isVerified: false,
+    nameMatchScore: null,
+  });
+});
