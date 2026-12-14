@@ -14,6 +14,7 @@
  * in-memory row; RazorpayX is the faked transport.
  */
 
+import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 import {
   DISPUTE_GATED_PAYMENT_WHERE,
   MEMBER_OVERAGE_GATED_PAYMENT_WHERE,
@@ -90,6 +91,9 @@ let mockTrail: string[];
 const mockPlanTds = jest.fn();
 
 const mockDb = strict("prisma", {
+  platformPayoutConfig: strict("prisma.platformPayoutConfig", {
+    findUnique: async () => OPEN_CONTROLS_ROW,
+  }),
   expertPayout: strict("prisma.expertPayout", {
     // Copies, as Prisma returns: a later write never changes what a reader saw.
     findMany: jest.fn(async ({ where }: { where: Where }) =>
@@ -186,6 +190,9 @@ const mockDb = strict("prisma", {
   $executeRaw: jest.fn(async () => 0),
 });
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default(): unknown {
@@ -841,7 +848,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
     );
   });
 
-  it("a lease lost while the send is staged sends nothing and leaves the staged row for the stuck-payout job", async () => {
+  it("a lease lost while the send is staged sends nothing and returns the payout to APPROVED for the next run", async () => {
     approvedUnsent();
     const lease = new AbortController();
     // The takeover lands while the run awaits the TDS plan, between the claim and the send.
@@ -858,8 +865,9 @@ describe("a payout that fails before anything was sent tells the expert why", ()
       },
     ]);
     expect(mockPayout).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       providerPayoutId: null,
+      netAmountPaise: null,
     });
     expect(linked()).toEqual(STILL_LINKED);
   });
@@ -900,7 +908,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
     expect(linked()).toEqual(RELEASED);
   });
 
-  it("a refund that becomes owed after the claim stops the send: the payout is held with nothing staged", async () => {
+  it("a refund that becomes owed after the claim stops the send: the payout is held APPROVED with nothing staged", async () => {
     approvedUnsent();
     const taxInfo = (mockDb.expertTaxInfo as Row).findUnique as jest.Mock;
     // Read after the claim and before the send.
@@ -913,7 +921,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
 
     expect(createPayout).not.toHaveBeenCalled();
     expect(mockPayout).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       netAmountPaise: null,
       providerPayoutId: null,
     });
@@ -936,7 +944,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
     });
   });
 
-  it("a member overage that becomes unpaid after the claim stops the send: held with nothing staged", async () => {
+  it("a member overage that becomes unpaid after the claim stops the send: held APPROVED with nothing staged", async () => {
     approvedUnsent();
     const taxInfo = (mockDb.expertTaxInfo as Row).findUnique as jest.Mock;
     taxInfo.mockImplementationOnce(async () => {
@@ -948,7 +956,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
 
     expect(createPayout).not.toHaveBeenCalled();
     expect(mockPayout).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       netAmountPaise: null,
       providerPayoutId: null,
     });
@@ -2046,7 +2054,7 @@ describe("the staging step at the send", () => {
     );
   });
 
-  it("a serialization conflict that outlasts the retries leaves the payout claimed and unsent, never failed", async () => {
+  it("a serialization conflict that outlasts the retries returns the payout to APPROVED unsent, never failed", async () => {
     approvedUnsent();
     const { Prisma } = jest.requireActual("@prisma/client");
     const conflict = () =>
@@ -2067,11 +2075,12 @@ describe("the staging step at the send", () => {
     );
 
     expect(createPayout).not.toHaveBeenCalled();
-    expect(mockTrail).toEqual(["APPROVED", "PROCESSING"]);
+    expect(mockTrail).toEqual(["APPROVED", "PROCESSING", "APPROVED"]);
     expect(mockPayout).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       netAmountPaise: null,
       providerPayoutId: null,
+      dailyCapAdmittedAt: null,
     });
     expect(linked()).toEqual(STILL_LINKED);
     expect(novu.notifyPayoutFailed).not.toHaveBeenCalled();

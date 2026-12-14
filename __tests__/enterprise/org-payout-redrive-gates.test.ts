@@ -19,6 +19,7 @@ import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "../../lib/payments/payouts/payout
 import { sanitizePayoutFailure } from "../../lib/dashboard/earnings-state";
 import { AUDIT_ACTIONS } from "../../lib/enterprise/audit-actions";
 import { matchesWhere } from "../fixtures/mem-db";
+import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
@@ -108,6 +109,9 @@ const mockConsultantPayoutFindFirst = jest.fn(
   async (_a: { where: Where }): Promise<Row | null> => null,
 );
 const mockDb = strict("prisma", {
+  platformPayoutConfig: strict("prisma.platformPayoutConfig", {
+    findUnique: async () => OPEN_CONTROLS_ROW,
+  }),
   expertPayout: strict("prisma.expertPayout", {
     findFirst: (a: { where: Where }) => mockConsultantPayoutFindFirst(a),
   }),
@@ -221,6 +225,9 @@ const mockDb = strict("prisma", {
   ),
 });
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default(): unknown {

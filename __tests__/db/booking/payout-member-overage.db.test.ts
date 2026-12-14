@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { seedConsultee, seedHost } from "./harness";
+import { openPayoutControlsForSuite } from "./harness-payout-controls";
 import { seedLicensedMember } from "./harness-overage";
 
 let mockUserId = "";
@@ -120,6 +121,7 @@ const BASE = 160_000;
 
 let mine: Set<string>;
 let savedDebitAccount: string | undefined;
+openPayoutControlsForSuite();
 beforeAll(() => {
   process.env.ENABLE_LIVE_PAYOUTS = "true";
   // The first sends here record this debit account, so the stuck-payout job may look them up.
@@ -382,20 +384,15 @@ describe("the consultant rail", () => {
 
     expect(mockAfterClaim).toBeNull();
     expect(createPayout).not.toHaveBeenCalled();
+    // Held with nothing staged or sent, it waits APPROVED with its earnings for the next run.
     expect(await payoutOf(s.payoutId)).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       netAmountPaise: null,
       providerPayoutId: null,
     });
     await linked(s.earningId, s.payoutId);
 
-    // A day on, the gateway holds nothing for it: never staged, it returns to APPROVED with its earnings.
     await memberPays(s.overage);
-    await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
-    await handleStuckPayouts({ limit: 500 });
-    expect((await payoutOf(s.payoutId)).status).toBe("APPROVED");
-    await linked(s.earningId, s.payoutId);
-
     await processPayoutById(s.payoutId);
 
     expect(createPayout).toHaveBeenCalledTimes(1);
@@ -428,7 +425,7 @@ describe("the consultant rail", () => {
         },
       }),
     ).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       tdsDeductedAt: null,
       netAmountPaise: null,
       sentFundAccountId: null,
@@ -437,8 +434,6 @@ describe("the consultant rail", () => {
     await linked(s.earningId, s.payoutId);
 
     await memberPays(s.overage);
-    await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
-    await handleStuckPayouts({ limit: 500 });
     await processPayoutById(s.payoutId);
     await processPayoutById(s.payoutId);
 
