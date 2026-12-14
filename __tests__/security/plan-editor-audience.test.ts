@@ -17,7 +17,7 @@ const mockEditorDb = {
   webinarPlan: { findUnique: jest.fn() },
   expertProfile: { findFirst: jest.fn() },
   collaborator: { findFirst: jest.fn() },
-  membership: { findUnique: jest.fn(), count: jest.fn() },
+  orgMembership: { findUnique: jest.fn(), count: jest.fn() },
 };
 const mockEditorAuth = jest.fn();
 
@@ -74,7 +74,7 @@ function seedPlan(organizationId: string | null = null) {
     }) =>
       args.include
         ? {
-            id: "cplan0000000000000000001a",
+            id: "0193b2c4-cb4f-7515-87ae-f98f3b7db4ab",
             title: "Deep work",
             collaborators: [
               pick(STORED_COLLABORATOR, args.include.collaborators.select),
@@ -96,8 +96,8 @@ function seedPlan(organizationId: string | null = null) {
       TEAM[args.where.expertProfileId] ?? null,
   );
   // The named expert holds no active membership of the owning organisation.
-  mockEditorDb.membership.count.mockResolvedValue(0);
-  mockEditorDb.membership.findUnique.mockImplementation(
+  mockEditorDb.orgMembership.count.mockResolvedValue(0);
+  mockEditorDb.orgMembership.findUnique.mockImplementation(
     async (args: { where: { userId_organizationId: { userId: string } } }) =>
       args.where.userId_organizationId.userId === "operator-user"
         ? {
@@ -113,7 +113,9 @@ async function readAs(id: string) {
   const { GET } =
     await import("../../app/api/plans/webinars/[webinarPlanId]/editor/route");
   const res = await GET(new Request("http://x") as never, {
-    params: Promise.resolve({ webinarPlanId: "cplan0000000000000000001a" }),
+    params: Promise.resolve({
+      webinarPlanId: "0193b2c4-cb4f-7515-87ae-f98f3b7db4ab",
+    }),
   });
   const body = (await res.json()) as {
     data?: { collaborators: Record<string, unknown>[] };

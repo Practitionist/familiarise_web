@@ -36,7 +36,7 @@ const plan = (organizationId: string | null) => ({
     id: "cp-1",
     deletedAt: null,
     verificationStatus: "VERIFIED",
-    acceptingRequests: true,
+    isAcceptingRequests: true,
     user: { id: "u-host" },
   },
 });

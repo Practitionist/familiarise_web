@@ -1,6 +1,7 @@
 import { ORG_OWNER_WHERE } from "@/lib/backoffice/org-list";
 import { OVERDUE_ORG_INVOICE_WHERE } from "@/lib/backoffice/queue-predicates";
 import { toPlain } from "@/lib/data/serialize";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";
 import prisma from "@/lib/prisma";
 import { providerDomains } from "@/lib/sso/domains";
@@ -43,13 +44,12 @@ export async function readOrgDetail(orgId: string) {
         select: {
           id: true,
           fundingSource: true,
-          currency: true,
           walletBalancePaise: true,
         },
       },
       ssoSettings: { select: { enforceSSO: true } },
       // The longest-standing active owner, as the list names it.
-      memberships: {
+      orgMemberships: {
         where: ORG_OWNER_WHERE,
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: 1,
@@ -59,7 +59,7 @@ export async function readOrgDetail(orgId: string) {
       },
       _count: {
         select: {
-          memberships: true,
+          orgMemberships: true,
           contracts: true,
           invoices: { where: OVERDUE_ORG_INVOICE_WHERE },
         },
@@ -67,7 +67,7 @@ export async function readOrgDetail(orgId: string) {
     },
   });
   if (!found) return null;
-  const { memberships, _count, ...org } = found;
+  const { orgMemberships, _count, ...org } = found;
   const walletFrozen = org.billingAccount
     ? await isWalletFrozen(prisma, org.billingAccount.id)
     : false;
@@ -100,9 +100,12 @@ export async function readOrgDetail(orgId: string) {
   // toPlain: the page hands this to client components.
   return toPlain({
     ...org,
-    owner: memberships.at(0)?.user ?? null,
+    // The account stores no currency; the wallet balance goes out naming it.
+    billingAccount:
+      org.billingAccount && withSettlementCurrency(org.billingAccount),
+    owner: orgMemberships.at(0)?.user ?? null,
     counts: {
-      members: _count.memberships,
+      members: _count.orgMemberships,
       contracts: _count.contracts,
       overdueInvoices: _count.invoices,
     },

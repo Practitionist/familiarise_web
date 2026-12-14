@@ -38,17 +38,9 @@ export function sanitizeEmail(email: string): string {
   return `${localPart}@${domainPart}`;
 }
 
-/**
- * Sanitizes a phone number while preserving format
- */
-export function sanitizePhone(phone: string): string {
-  if (!phone) return phone;
-
-  // Remove null bytes and control characters, but keep phone number characters
-  return phone
-    .replace(/\0/g, "")
-    .replace(/[\x00-\x08\x0B-\x1F\x7F]/g, "")
-    .trim();
+/** An Indian mobile in E.164 (`+91` and ten digits from 6 to 9), as `schemas/phone.ts` stores one. */
+export function seedPhone(): string {
+  return `+91${faker.helpers.arrayElement(["6", "7", "8", "9"])}${faker.string.numeric(9)}`;
 }
 
 /**
@@ -906,9 +898,9 @@ export function generateHoldPeriodDays(): number {
  */
 export function generateHoldUntilDate(fromDate: Date): Date {
   const holdDays = generateHoldPeriodDays();
-  const holdUntil = new Date(fromDate);
-  holdUntil.setDate(holdUntil.getDate() + holdDays);
-  return holdUntil;
+  const holdUntilAt = new Date(fromDate);
+  holdUntilAt.setDate(holdUntilAt.getDate() + holdDays);
+  return holdUntilAt;
 }
 
 /**

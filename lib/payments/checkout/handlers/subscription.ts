@@ -142,9 +142,9 @@ export async function handleSubscriptionCheckout(
       },
     });
   } catch (createErr) {
-    // Postgres names the column, which the field maps to as renewedFromSubscriptionId.
+    // Postgres names the column, which carries the field name renewedFromMentorshipId.
     if (
-      isUniqueViolationOn(createErr, "renewedFromSubscriptionId") ||
+      isUniqueViolationOn(createErr, "renewedFromMentorshipId") ||
       isUniqueViolationOn(createErr, "renewsSubscriptionId")
     ) {
       throw Object.assign(

@@ -154,7 +154,7 @@ describe("runDispatchTick — success path", () => {
     expect(finalUpdate).toMatchObject({
       where: { id: "del-1" },
       data: expect.objectContaining({
-        status: "SUCCESS",
+        status: "SENT",
         httpStatusCode: 200,
         attempts: 1,
       }),

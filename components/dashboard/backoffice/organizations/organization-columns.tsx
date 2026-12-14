@@ -126,7 +126,7 @@ export const ALL_ORGANIZATION_COLUMNS: ResponsiveColumn<OrganizationListItem>[] 
       key: "members",
       header: "Members",
       className: "tabular-nums",
-      cell: (org) => org._count.memberships,
+      cell: (org) => org._count.orgMemberships,
     },
     {
       key: "funding",

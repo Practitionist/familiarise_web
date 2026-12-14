@@ -10,6 +10,8 @@
  */
 
 import { useState } from "react";
+import type { OutboxStatus } from "@prisma/client";
+import { OUTBOX_DELIVERED, OUTBOX_PARKED } from "@/lib/outbox/status";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { carriesMemberData } from "@/lib/enterprise/outbound-webhooks/event-types";
 
@@ -84,12 +86,13 @@ const DELIVERY_STATUS: Record<string, { label: string; tone: Tone }> = {
   PENDING: { label: "Queued", tone: "info" },
   IN_FLIGHT: { label: "Delivering", tone: "neutral" },
   RETRY: { label: "Retrying", tone: "caution" },
-  SUCCESS: { label: "Delivered", tone: "success" },
+  SENT: { label: "Delivered", tone: "success" },
   FAILED: { label: "Failed (permanent)", tone: "critical" },
   DEAD_LETTER: { label: "Gave up", tone: "critical" },
-};
+} satisfies Record<OutboxStatus, { label: string; tone: Tone }>;
 
-const REDELIVERABLE = new Set(["SUCCESS", "FAILED", "DEAD_LETTER"]);
+/** The statuses the redeliver route accepts. */
+const REDELIVERABLE = new Set<string>([...OUTBOX_DELIVERED, ...OUTBOX_PARKED]);
 
 async function send(url: string, method: string, body?: unknown) {
   const res = await fetch(url, {

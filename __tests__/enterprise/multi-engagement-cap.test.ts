@@ -62,7 +62,7 @@ function makeAssignmentLookup(opts: {
 }) {
   return jest.fn().mockResolvedValue({
     programId: "prog-1",
-    membershipId: "mem-1",
+    orgMembershipId: "mem-1",
     program: {
       licensedSeatConfig: {
         coveredEngagementsPerCycle: opts.cap,
@@ -361,7 +361,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
       priceAtBookingPaise: 200_000,
       wasOverage: false,
       reversedAt: null,
-      programAssignment: { membershipId: "mem-1" },
+      programAssignment: { orgMembershipId: "mem-1" },
     });
     withLedger(tx, { engagements: 8, pricePaise: 200_000 });
     const result = await reverseBookingUtilization(tx as never, {
@@ -403,7 +403,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
       priceAtBookingPaise: 200_000,
       wasOverage: false,
       reversedAt: null,
-      programAssignment: { membershipId: "mem-1" },
+      programAssignment: { orgMembershipId: "mem-1" },
     });
     withLedger(tx, { engagements: 8, pricePaise: 200_000 });
     const result = await reverseBookingUtilization(tx as never, {
@@ -444,7 +444,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
       priceAtBookingPaise: 200_000,
       wasOverage: false,
       reversedAt: null,
-      programAssignment: { membershipId: "mem-1" },
+      programAssignment: { orgMembershipId: "mem-1" },
     });
     withLedger(tx, { engagements: 8, pricePaise: 200_000 }, [
       { engagements: 3 },
@@ -474,7 +474,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
       priceAtBookingPaise: 200_000,
       wasOverage: false,
       reversedAt: null,
-      programAssignment: { membershipId: "mem-1" },
+      programAssignment: { orgMembershipId: "mem-1" },
     });
     withLedger(tx, { engagements: 8, pricePaise: 200_000 }, [
       { engagements: 6 },
@@ -495,7 +495,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
       priceAtBookingPaise: 200_000,
       wasOverage: false,
       reversedAt: new Date(),
-      programAssignment: { membershipId: "mem-1" },
+      programAssignment: { orgMembershipId: "mem-1" },
     });
     withLedger(tx, { engagements: 8, pricePaise: 200_000 }, [
       { engagements: 8 },
@@ -529,7 +529,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
       priceAtBookingPaise: 200_000,
       wasOverage: false,
       reversedAt: null,
-      programAssignment: { membershipId: "mem-1" },
+      programAssignment: { orgMembershipId: "mem-1" },
     });
     withLedger(tx, { engagements: 8, pricePaise: 200_000 });
     const result = await reverseBookingUtilization(tx as never, {
@@ -553,7 +553,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
       wasOverage: false,
       reversedAt: null,
       programAssignment: {
-        membershipId: "mem-1",
+        orgMembershipId: "mem-1",
         program: { type: "CREDIT_POOL" },
       },
     });
@@ -583,7 +583,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
       wasOverage: false,
       reversedAt: null,
       programAssignment: {
-        membershipId: "mem-1",
+        orgMembershipId: "mem-1",
         program: { type: "LICENSED_SEAT" },
       },
     });
@@ -616,7 +616,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
       wasOverage: false,
       reversedAt: null,
       programAssignment: {
-        membershipId: "mem-1",
+        orgMembershipId: "mem-1",
         program: { type: "CREDIT_POOL" },
       },
     });
@@ -657,7 +657,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
       priceAtBookingPaise: 200_000,
       wasOverage: true, // booking went over cap
       reversedAt: null,
-      programAssignment: { membershipId: "mem-1" },
+      programAssignment: { orgMembershipId: "mem-1" },
     });
     withLedger(tx, { engagements: 8, pricePaise: 200_000, wasOverage: true });
     // First partial: 4 of 8 — overageCount should NOT decrement
@@ -705,7 +705,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
         wasOverage: true,
         reversedAt: null,
         programAssignment: {
-          membershipId: "mem-1",
+          orgMembershipId: "mem-1",
           program: { type: "CREDIT_POOL" },
         },
       });
@@ -781,7 +781,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
         wasOverage: false,
         reversedAt: null,
         programAssignment: {
-          membershipId: "mem-1",
+          orgMembershipId: "mem-1",
           program: { type: "LICENSED_SEAT" },
         },
       });

@@ -18,6 +18,7 @@ import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 export async function GET(req: NextRequest) {
   const isDev = process.env.NODE_ENV === "development";
@@ -59,17 +60,19 @@ export async function GET(req: NextRequest) {
     }
 
     // Get user details from database
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        name: true,
-        email: isDev, // Only include email in dev
-        role: true,
-        expertProfileId: true,
-        learnerProfileId: true,
-      },
-    });
+    const user = await prisma.user
+      .findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          name: true,
+          email: isDev, // Only include email in dev
+          role: true,
+          ...PERSONA_PROFILE_SELECT,
+        },
+        relationLoadStrategy: "join",
+      })
+      .then((row) => row && { ...row, ...personaProfileIds(row) });
 
     if (!user) {
       return NextResponse.json(

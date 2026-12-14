@@ -71,7 +71,7 @@ async function seedPlanWithLearnerAbsence() {
     data: {
       amountPaise: BigInt(PRICE),
       originalAmountPaise: BigInt(PRICE),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -89,12 +89,12 @@ async function seedPlanWithLearnerAbsence() {
       data: {
         expertProfileId: host.expertProfileId,
         paymentId: payment.id,
-        grossAmount: BigInt(PRICE / 2),
+        grossAmountPaise: BigInt(PRICE / 2),
         platformFeePaise: BigInt(10_000),
         expertSharePaise: BigInt(35_000),
         cycleOrdinal,
         status: "PENDING",
-        holdUntil: pastHold,
+        holdUntilAt: pastHold,
       },
     });
     trancheIds.push(tranche.id);
@@ -108,7 +108,7 @@ async function seedPlanWithLearnerAbsence() {
       orgSharePaise: BigInt(10_000),
       expertSharePaise: BigInt(70_000),
       status: "PENDING",
-      holdUntil: pastHold,
+      holdUntilAt: pastHold,
     },
   });
   return { absentId, trancheIds, orgEarningId: orgEarning.id };

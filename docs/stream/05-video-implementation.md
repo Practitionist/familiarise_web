@@ -312,32 +312,32 @@ Receive-side cost also depends on what each participant subscribes to, which `li
 
 ## End Reasons: The Decision Table
 
-`Meeting.endedReason` stays a string column but holds only the values in `MEETING_END_REASONS` (`lib/meetings/end-reasons.ts`). A Zod enum (`meetingEndReasonSchema`) validates them in the application, and the sidecar CHECK `meeting_ended_reason_known` (`prisma/sql/check-constraints.sql`, added `NOT VALID` and then validated) admits only the same vocabulary in Postgres. The table `END_REASON_POLICY` answers four questions for each reason:
+`Meeting.endedReason` is the Prisma enum `MeetingEndReason`, so Postgres refuses any other value. Each value is stored as its lowercase label through `@map` (`CALL_ENDED` is stored as `call_ended`); a Prisma read returns the value, and a raw-SQL read returns the label, which `endReasonFromStored` (`lib/meetings/end-reasons.ts`) maps back before any comparison. `meetingEndReasonSchema` is `z.nativeEnum(MeetingEndReason)`. The table `END_REASON_POLICY` answers four questions for each reason:
 
 | Reason                  | deliberate | rejoinable | hostReopenable | money      | Written by                                                             |
 | ----------------------- | ---------- | ---------- | -------------- | ---------- | ---------------------------------------------------------------------- |
-| `call_ended`            | yes        | no         | yes            | `host_end` | the synchronous end route; `handleCallEnded` for a person or no reason |
-| `maintenance`           | yes        | no         | yes            | `outage`   | the maintenance drain (`actions/maintenance/drain-sessions.ts`)        |
-| `org_deactivated`       | yes        | no         | no             | `none`     | the org wind-down job (`jobs/stream/wind-down-deactivated-orgs.ts`)    |
-| `org_deleted`           | yes        | no         | no             | `none`     | org hard delete (`app/api/organizations/[orgId]/route.ts`)             |
-| `session_timeout`       | no         | yes        | no             | `none`     | `handleSessionEnded` (Stream inactivity timeout)                       |
-| `ended_early`           | no         | yes        | no             | `none`     | a host's end before the booked start; the room is rotated and reusable |
-| `stream_ended`          | no         | no         | yes            | `none`     | `handleCallEnded` for any other Stream reason                          |
-| `reconciled`            | no         | no         | no             | `none`     | the orphan reconciler (`lib/meetings/reconcile-orphaned-sessions.ts`)  |
-| `reconciled_no_end`     | no         | no         | no             | `none`     | the orphan reconciler                                                  |
-| `stream_not_found`      | no         | no         | no             | `none`     | the orphan reconciler                                                  |
-| `stream_not_configured` | no         | no         | no             | `none`     | the orphan reconciler                                                  |
+| `CALL_ENDED`            | yes        | no         | yes            | `host_end` | the synchronous end route; `handleCallEnded` for a person or no reason |
+| `MAINTENANCE`           | yes        | no         | yes            | `outage`   | the maintenance drain (`actions/maintenance/drain-sessions.ts`)        |
+| `ORG_DEACTIVATED`       | yes        | no         | no             | `none`     | the org wind-down job (`jobs/stream/wind-down-deactivated-orgs.ts`)    |
+| `ORG_DELETED`           | yes        | no         | no             | `none`     | org hard delete (`app/api/organizations/[orgId]/route.ts`)             |
+| `SESSION_TIMEOUT`       | no         | yes        | no             | `none`     | `handleSessionEnded` (Stream inactivity timeout)                       |
+| `ENDED_EARLY`           | no         | yes        | no             | `none`     | a host's end before the booked start; the room is rotated and reusable |
+| `STREAM_ENDED`          | no         | no         | yes            | `none`     | `handleCallEnded` for any other Stream reason                          |
+| `RECONCILED`            | no         | no         | no             | `none`     | the orphan reconciler (`lib/meetings/reconcile-orphaned-sessions.ts`)  |
+| `RECONCILED_NO_END`     | no         | no         | no             | `none`     | the orphan reconciler                                                  |
+| `STREAM_NOT_FOUND`      | no         | no         | no             | `none`     | the orphan reconciler                                                  |
+| `STREAM_NOT_CONFIGURED` | no         | no         | no             | `none`     | the orphan reconciler                                                  |
 
 How each column is enforced:
 
-- **deliberate**: `isDeliberateEnd` (`lib/appointments/occurrences.ts`) reads this column. `recordMeetingEndedSynchronously`, `handleCallEnded` and `handleSessionEnded` all refuse to overwrite a deliberate end, so a late `call.ended` can no longer turn `maintenance` or `org_deactivated` into `call_ended`. The same writers also keep a sealed end (deliberate no, rejoinable no, such as `stream_ended`) unless the newcomer is deliberate, so a later `call.session_ended` cannot turn `stream_ended` into a rejoinable `session_timeout`; the check is `recordedEndHolds` in `lib/meetings/end-reasons.ts`.
+- **deliberate**: `isDeliberateEnd` (`lib/appointments/occurrences.ts`) reads this column. `recordMeetingEndedSynchronously`, `handleCallEnded` and `handleSessionEnded` all refuse to overwrite a deliberate end, so a late `call.ended` can no longer turn `MAINTENANCE` or `ORG_DEACTIVATED` into `CALL_ENDED`. The same writers also keep a sealed end (deliberate no, rejoinable no, such as `STREAM_ENDED`) unless the newcomer is deliberate, so a later `call.session_ended` cannot turn `STREAM_ENDED` into a rejoinable `SESSION_TIMEOUT`; the check is `recordedEndHolds` in `lib/meetings/end-reasons.ts`.
 - **rejoinable** (`endBlocksRejoin`): the access gate answers `SESSION_ENDED` to every role for an ended meeting whose reason is not rejoinable, and the provisioner will not create a room for it.
 - **hostReopenable** (`endAllowsHostReopen`): the gate offers `canReopen` to a host only when the reason allows it, the occurrence is live, and now is within the room end plus 30 minutes. The reopen route applies the same test. Together with the previous rule, there is no state where participants may join but the room is neither live nor reopenable.
 - **money**: the outcome classifier (`classifySessionOutcome` in `lib/booking/session-outcome.ts`) treats `host_end` as a deliberate host end and `outage` as a maintenance outage.
 
-Two fallbacks cover legacy and unexpected rows. An ended row with a NULL reason is read as deliberate and host-reopenable with no money meaning. A stored value outside the vocabulary is read with the `stream_ended` policy.
+Two fallbacks cover legacy and unexpected rows. An ended row with a NULL reason is read as deliberate and host-reopenable with no money meaning. A stored value outside the vocabulary is read with the `STREAM_ENDED` policy.
 
-`mapStreamCallEndedReason` converts a `call.ended` webhook into a reason. An end before the booked start becomes `ended_early`. An end by a user, or with no Stream reason, or with `call_ended` or `end_call`, becomes `call_ended`. Any other Stream reason becomes `stream_ended`, and the raw Stream value is only logged, never stored.
+`mapStreamCallEndedReason` converts a `call.ended` webhook into a reason. An end before the booked start becomes `ENDED_EARLY`. An end by a user, or with no Stream reason, or with Stream's own `call_ended` or `end_call`, becomes `CALL_ENDED`. Any other Stream reason becomes `STREAM_ENDED`, and the raw Stream value is only logged, never stored.
 
 ---
 
@@ -348,7 +348,8 @@ Two fallbacks cover legacy and unexpected rows. An ended row with a NULL reason 
 - **Pre-Start Host Hangup Permanently Closing Scheduled Slots**: Superseded by `"ended_early"` detection (`endedAt < startsAt`) + immediate `occurrence-<uuid>-r<base36>` rotation so pre-call device checks keep the session upcoming.
 - **Unconditional `appointmentOccurrenceId` Fallback on End Webhooks**: Superseded by asymmetric webhook routing (`ADR-02`), preventing delayed `call.ended` webhooks from closed segments from killing reopened rooms.
 - **Extending by Moving `AppointmentOccurrence.endsAt`**: Superseded by `Meeting.extendedSeconds` (ADR-04), because moving the booked end lost the 15 minutes at classification and a Stream-held counter was reset by reopen. Delete any extend-path write to `endsAt`.
-- **Freeform `endedReason` Strings and Per-Site Deliberate Sets**: Superseded by `END_REASON_POLICY` and the `meeting_ended_reason_known` CHECK; raw Stream reasons are no longer persisted.
+- **Freeform `endedReason` Strings and Per-Site Deliberate Sets**: Superseded by `END_REASON_POLICY` and the `MeetingEndReason` enum; raw Stream reasons are no longer persisted.
+- **The `meeting_ended_reason_known` CHECK and the `MEETING_END_REASONS` list**: Superseded on the cutover baseline by the `MeetingEndReason` enum, which is the only guard and the only list.
 - **Reopen That Rotated the Row Before Creating the Call**: Superseded by Stream-first reopen, so a Stream failure leaves the ended row untouched.
 - **Unbounded `TOO_EARLY` Retry Loops on Client Clock Skew**: Superseded by a bounded per-mount attempt counter (`MAX_AUTO_RETRIES = 3`, `5_000ms` linear backoff) in `MeetingLobbyGateCard.tsx`. The earlier module-level `autoRetryAttemptsByWindow` map was removed along with the single-fire effect.
 - **One "Meeting Error" Screen for Every Join Failure**: Superseded by the classified `JoinFailureCard` faces, so a Stream outage no longer ends on a dead end with only Go Back.

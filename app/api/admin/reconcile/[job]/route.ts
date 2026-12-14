@@ -39,13 +39,13 @@ export const POST = withOpsAction(
       const ledger =
         job === "ledgers"
           ? z
-              .object({ summary: ledgerSummarySchema, ok: z.boolean() })
+              .object({ summary: ledgerSummarySchema, isBalanced: z.boolean() })
               .parse(result)
           : null;
       return {
         target: { kind: "ReconcileJob", id: job },
         after: ledger
-          ? { job, reportStatus: ledger.summary.status, ok: ledger.ok }
+          ? { job, reportStatus: ledger.summary.status, ok: ledger.isBalanced }
           : batch
             ? { job, ...batch }
             : { job },
@@ -53,7 +53,7 @@ export const POST = withOpsAction(
         status: ledger
           ? statusFor(
               { success: ledger.summary.status !== "FAILED" },
-              ledger.summary.status === "COMPLETED" && !ledger.ok,
+              ledger.summary.status === "COMPLETED" && !ledger.isBalanced,
             )
           : 200,
       };

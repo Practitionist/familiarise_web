@@ -37,6 +37,7 @@ import {
   DIGITAL_PRODUCT_SALE_PREFIX,
   notSettledElsewhereWhere,
 } from "@/lib/payments/webhooks/auto-refund-marker";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /** The `SystemEvent.category` every orphaned-payment row is filed under. */
 const EVENT_CATEGORY = "PAYMENT";
@@ -119,7 +120,6 @@ async function recordOrphanedPayment(payment: {
   paymentIntent: string | null;
   gatewayPaymentId: string | null;
   amountPaise: number;
-  currency: string;
   paymentGateway: string;
   createdAt: Date;
   user: { email: string | null; name: string | null } | null;
@@ -139,7 +139,7 @@ async function recordOrphanedPayment(payment: {
     severity: "ERROR",
     message:
       `SUCCEEDED payment ${payment.id} has no appointment — ` +
-      `customer charged ${payment.currency} ${(payment.amountPaise / 100).toFixed(2)} and nothing was booked`,
+      `customer charged ${SETTLEMENT_CURRENCY} ${(payment.amountPaise / 100).toFixed(2)} and nothing was booked`,
     context: {
       paymentId: payment.id,
       // The gateway ids are what an operator reconciles against; without them
@@ -148,7 +148,7 @@ async function recordOrphanedPayment(payment: {
       gatewayPaymentId: payment.gatewayPaymentId,
       gateway: payment.paymentGateway,
       amountPaise: Number(payment.amountPaise),
-      currency: payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       // Present in the row, never rendered to an org, so the PII boundary the
       // SystemEvent docstring draws holds.
       userEmail: payment.user?.email ?? null,
@@ -243,7 +243,7 @@ async function alertOrphanedPaymentsUnlocked(
       `   User: ${payment.user?.name || "Unknown"} (${payment.user?.email || "no email"})`,
     );
     console.error(
-      `   Amount: ${payment.currency} ${(payment.amountPaise / 100).toFixed(2)}`,
+      `   Amount: ${SETTLEMENT_CURRENCY} ${(payment.amountPaise / 100).toFixed(2)}`,
     );
     console.error(`   Gateway: ${payment.paymentGateway}`);
     console.error(`   Payment Intent: ${payment.paymentIntent}`);
@@ -255,7 +255,7 @@ async function alertOrphanedPaymentsUnlocked(
       id: payment.id,
       paymentIntent: payment.paymentIntent,
       amountPaise: payment.amountPaise,
-      currency: payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       gateway: payment.paymentGateway,
       userEmail: payment.user?.email || null,
       createdAt: payment.createdAt,

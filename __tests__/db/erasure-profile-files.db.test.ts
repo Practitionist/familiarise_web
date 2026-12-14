@@ -40,7 +40,6 @@ async function material(
       originalName: "Handout.pdf",
       fileSize: 1024,
       mimeType: "application/pdf",
-      fileUrl: "",
       storagePath,
       ...plan,
     },
@@ -57,7 +56,6 @@ async function verificationDocument(data: {
       originalName: "Identity.pdf",
       fileSize: 2048,
       mimeType: "application/pdf",
-      fileUrl: "",
       storagePath: `verification/${data.uploadedByUserId}/${randomUUID()}.pdf`,
       ...data,
     },
@@ -131,7 +129,7 @@ describe("scrubProfileFilesTx", () => {
     ).toBe(3);
   });
 
-  it("nulls the profile file columns, deletes verification document rows and collects every path", async () => {
+  it("nulls the profile file columns, deletes certificate and verification document rows and collects every path", async () => {
     const host = await seedHost();
     const cover = `covers/${host.expertProfileId}/${randomUUID()}.jpg`;
     const intro = `intro/${host.expertProfileId}/${randomUUID()}.mp4`;
@@ -195,11 +193,8 @@ describe("scrubProfileFilesTx", () => {
       videoIntroDurationSeconds: null,
     });
     expect(
-      await prisma.certification.findUniqueOrThrow({
-        where: { id: certification.id },
-        select: { fileStoragePath: true, fileSize: true },
-      }),
-    ).toEqual({ fileStoragePath: null, fileSize: null });
+      await prisma.certification.count({ where: { id: certification.id } }),
+    ).toBe(0);
     expect(
       await prisma.profileVerificationDocument.count({
         where: { id: { in: [linked.id, unlinked.id] } },
@@ -265,7 +260,7 @@ describe("decidedDocumentWhere", () => {
       },
     });
     await prisma.$executeRaw`
-      UPDATE "ConsultantProfileVerification"
+      UPDATE "ExpertProfileVerification"
       SET "updatedAt" = ${new Date(now - updatedDaysAgo * DAY_MS)}
       WHERE id = ${verification.id}`;
     return verificationDocument({

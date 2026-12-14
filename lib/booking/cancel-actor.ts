@@ -69,7 +69,7 @@ async function isHostOrgOperatorOf(
   hostOrganizationId: string | null,
 ): Promise<boolean> {
   if (!hostOrganizationId) return false;
-  const membership = await prisma.membership.findUnique({
+  const membership = await prisma.orgMembership.findUnique({
     where: {
       userId_organizationId: { userId, organizationId: hostOrganizationId },
     },
@@ -82,7 +82,7 @@ async function isHostOrgOperatorOf(
   return (
     membership?.status === "ACTIVE" &&
     membership.organization.status !== "DEACTIVATED" &&
-    hasOrgPermission(membership.role, "catalog.manage")
+    hasOrgPermission(membership, "catalog.manage")
   );
 }
 

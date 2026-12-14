@@ -1,7 +1,7 @@
 /**
- * The Run metrics card buckets runs by IST day on real Postgres. The day must
- * be the same whether `startedAt` is a plain timestamp (today) or a timestamptz
- * (after the schema cutover), and whatever the session's time zone.
+ * The Run metrics card buckets runs by IST day on real Postgres. The day is the
+ * same for a plain timestamp and a timestamptz expression, whatever the
+ * session's time zone.
  */
 import { Prisma } from "@prisma/client";
 

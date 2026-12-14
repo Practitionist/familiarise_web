@@ -9,14 +9,14 @@ const reporter = {
   name: "Asha Rao",
   email: "asha@example.com",
   image: null,
-  role: "CONSULTANT",
+  role: "USER",
 };
 const target = {
   id: "u-target",
   name: "Kiran Shah",
   email: "kiran@example.com",
   image: null,
-  role: "LEARNER",
+  role: "USER",
   banned: false,
   banExpires: null,
 };

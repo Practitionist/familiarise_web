@@ -29,6 +29,7 @@ import {
   decidedStamp,
   disputeKeepsBookingFrozen,
 } from "@/lib/payments/dispute-status";
+import { toSettlementCurrency } from "@/lib/payments/validation/currency-guards";
 import { ensurePlanFrozenForDispute } from "@/lib/booking/dispute-freeze";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
@@ -169,7 +170,7 @@ function nearDeadlineDisputeWhere(
 ): Prisma.DisputeWhereInput {
   return {
     ...OPEN_RAZORPAY_DISPUTE_WHERE,
-    dueBy: { lte: approachingDeadline },
+    dueAt: { lte: approachingDeadline },
   };
 }
 
@@ -180,7 +181,7 @@ function staleDisputeWhere(
   return {
     ...OPEN_RAZORPAY_DISPUTE_WHERE,
     updatedAt: { lt: staleThreshold },
-    OR: [{ dueBy: null }, { dueBy: { gt: approachingDeadline } }],
+    OR: [{ dueAt: null }, { dueAt: { gt: approachingDeadline } }],
   };
 }
 
@@ -223,10 +224,10 @@ async function reconcileDisputesUnlocked(
   // updatedAt rotates a limited run.
   const query = {
     include: { payment: true },
-    orderBy: [{ updatedAt: "asc" }, { dueBy: "asc" }],
+    orderBy: [{ updatedAt: "asc" }, { dueAt: "asc" }],
   } satisfies Omit<Prisma.DisputeFindManyArgs, "where">;
   // A bounded run reserves a third for the stale cohort, since UNDER_REVIEW rows keep
-  // a past dueBy for weeks; whichever cohort is short hands its share to the other.
+  // a past dueAt for weeks; whichever cohort is short hands its share to the other.
   const limit = opts.limit;
   const staleReserve =
     limit !== undefined && limit >= 2 ? Math.ceil(limit / 3) : 0;
@@ -288,7 +289,7 @@ async function reconcileDisputesUnlocked(
               ),
               evidence: gatewayDispute.evidence as Prisma.InputJsonValue,
               isChargeRefundable: gatewayDispute.isChargeRefundable,
-              dueBy: gatewayDispute.dueBy,
+              dueAt: gatewayDispute.dueAt,
             },
           });
           if (count === 0) return null;
@@ -339,16 +340,18 @@ async function reconcileDisputesUnlocked(
     try {
       // Check if dispute is urgent
       if (
-        dispute.dueBy &&
-        dispute.dueBy.getTime() < urgentThreshold.getTime()
+        dispute.dueAt &&
+        dispute.dueAt.getTime() < urgentThreshold.getTime()
       ) {
         urgentCount++;
         console.warn(
-          `⚠️ URGENT: Dispute ${dispute.disputeId} due by ${dispute.dueBy.toISOString()}`,
+          `⚠️ URGENT: Dispute ${dispute.disputeId} due by ${dispute.dueAt.toISOString()}`,
         );
       }
 
       const gatewayDispute = await getRazorpayDispute(dispute.disputeId);
+      // Its figures are paise only in INR, so any other currency fails the dispute before a write.
+      toSettlementCurrency(gatewayDispute.currency);
       const settlementPayment = await resolveRazorpayDisputePayment(
         dispute,
         gatewayDispute.paymentId,
@@ -402,11 +405,11 @@ async function reconcileDisputesUnlocked(
         );
         reconciledCount++;
       } else {
-        // Update dueBy and evidence even if status unchanged
+        // Update dueAt and evidence even if status unchanged
         await prisma.dispute.updateMany({
           where: casWhere,
           data: {
-            dueBy: gatewayDispute.dueBy,
+            dueAt: gatewayDispute.dueAt,
             evidence: gatewayDispute.evidence as Prisma.InputJsonValue,
             isChargeRefundable: gatewayDispute.isChargeRefundable,
           },

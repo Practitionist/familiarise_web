@@ -36,17 +36,16 @@ export function organizationCanSell(
 
 /** Whether the user holds `catalog.manage` through an ACTIVE membership of the organisation. */
 export async function isOrgCatalogManager(
-  db: Pick<PrismaLike, "membership">,
+  db: Pick<PrismaLike, "orgMembership">,
   userId: string,
   organizationId: string,
 ): Promise<boolean> {
-  const member = await db.membership.findUnique({
+  const member = await db.orgMembership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
     select: { status: true, role: true },
   });
   return (
-    member?.status === "ACTIVE" &&
-    hasAnyOrgPermission(member.role, "catalog.manage")
+    member?.status === "ACTIVE" && hasAnyOrgPermission(member, "catalog.manage")
   );
 }
 
@@ -76,7 +75,7 @@ export function sellerOpensProductWhere(
       {
         expertProfileId: null,
         organization: {
-          memberships: {
+          orgMemberships: {
             some: {
               userId: viewerId,
               status: "ACTIVE",

@@ -43,7 +43,7 @@ const CASE_SELECT = {
   resolutionDueAt: true,
   statutoryDueAt: true,
   reopenedAt: true,
-  awaitingUserSince: true,
+  awaitingUserSinceAt: true,
   pausedSeconds: true,
   assignedToId: true,
 } satisfies Prisma.SupportCaseSelect;

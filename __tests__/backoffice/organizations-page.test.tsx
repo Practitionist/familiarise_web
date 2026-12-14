@@ -78,7 +78,7 @@ const base = {
   // 20:00 UTC on 1 Dec is 01:30 on 2 Dec in India.
   lastBookingAt: "2026-12-01T20:00:00.000Z",
   awaitingVerification: false,
-  _count: { memberships: 42 },
+  _count: { orgMemberships: 42 },
   needsAction: null,
 };
 const waiting = {

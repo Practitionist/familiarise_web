@@ -34,6 +34,8 @@ const mockPrisma = {
   dispute: { findMany: jest.fn(), count: jest.fn() },
   expertPayout: { findMany: jest.fn(), count: jest.fn() },
   user: { findMany: jest.fn() },
+  // A CSV export writes its audit row here before it answers the file.
+  opsActionLog: { create: jest.fn() },
 };
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
@@ -165,19 +167,19 @@ describe("payments", () => {
     expect(where.AND[0].OR).toHaveLength(2);
   });
 
-  it("splits by type on the stored payment method and the booking's kind", () => {
+  it("splits by type on whose money paid the payment's legs and the booking's kind", () => {
     const where = (type: string) =>
       paymentListWhere(paymentListQuerySchema.parse({ type })).where;
-    const orgMethods = ["WALLET", "INVOICE", "LICENSE"];
-    expect(where("org_funded")).toEqual({
-      paymentMethod: { in: orgMethods },
-    });
+    const orgSources = {
+      source: { in: ["WALLET", "INVOICE_ACCRUAL", "LICENSE"] },
+    };
+    expect(where("org_funded")).toEqual({ legs: { some: orgSources } });
     expect(where("mentorship")).toEqual({
-      paymentMethod: { notIn: orgMethods },
+      legs: { none: orgSources },
       appointment: { appointmentType: "MENTORSHIP" },
     });
     expect(where("one_off")).toEqual({
-      paymentMethod: { notIn: orgMethods },
+      legs: { none: orgSources },
       NOT: { appointment: { appointmentType: "MENTORSHIP" } },
     });
   });
@@ -190,6 +192,8 @@ describe("payments", () => {
     expect(mockPrisma.payment.findMany.mock.calls[0][0].where).toEqual({});
   });
 });
+
+const ADMIN_ID = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 
 describe("refunds", () => {
   it("filters by the day a refund was created, on the list and on its CSV", async () => {
@@ -230,30 +234,29 @@ describe("refunds", () => {
       id,
       refundId: `rfnd_${id}`,
       amountPaise: 50_000,
-      currency: "INR",
       status: "PENDING",
       reason: "admin refund: duplicate charge",
       paymentGateway: "RAZORPAY",
       createdAt: new Date("2026-12-09T04:00:00Z"),
       metadata,
       supportRecommendation: caseRef
-        ? { supportCase: { id: "case-1", referenceNumber: caseRef } }
+        ? { case: { id: "case-1", referenceNumber: caseRef } }
         : null,
       payment: null,
     });
     mockPrisma.refund.findMany.mockResolvedValue([
-      row("r1", { initiatedByUserId: "admin-7", source: "app" }, null),
-      row("r2", { initiatedByUserId: "admin-7" }, "FAM-2026-000042"),
+      row("r1", { initiatedByUserId: ADMIN_ID, source: "app" }, null),
+      row("r2", { initiatedByUserId: ADMIN_ID }, "FAM-2026-000042"),
       row("r3", { initiatedByUserId: null, gateway_error: "x" }, null),
       row("r4", null, null),
     ]);
     mockPrisma.user.findMany.mockResolvedValue([
-      { id: "admin-7", name: "Meera Iyer", email: "meera@example.test" },
+      { id: ADMIN_ID, name: "Meera Iyer", email: "meera@example.test" },
     ]);
     const body = await (await call(getRefunds, "/api/admin/refunds")).json();
     expect(mockPrisma.user.findMany).toHaveBeenCalledTimes(1);
     expect(mockPrisma.user.findMany.mock.calls[0][0].where).toEqual({
-      id: { in: ["admin-7"] },
+      id: { in: [ADMIN_ID] },
     });
     expect(
       body.refunds.map(
@@ -293,7 +296,7 @@ describe("disputes", () => {
     const reads = mockPrisma.dispute.findMany.mock.calls.map(([args]) => args);
     expect(reads[0].where.AND[0]).toEqual(OPEN_DISPUTE_WHERE);
     expect(reads[0].orderBy).toEqual([
-      { dueBy: { sort: "asc", nulls: "last" } },
+      { dueAt: { sort: "asc", nulls: "last" } },
       { createdAt: "desc" },
       { id: "desc" },
     ]);
@@ -305,7 +308,7 @@ describe("disputes", () => {
     expect(page.where).toEqual({
       status: { in: ["WARNING_NEEDS_RESPONSE", "NEEDS_RESPONSE"] },
     });
-    expect(page.orderBy[0]).toEqual({ dueBy: { sort: "asc", nulls: "last" } });
+    expect(page.orderBy[0]).toEqual({ dueAt: { sort: "asc", nulls: "last" } });
   });
 
   it("answers 400 for a state it does not know, a stored status included", async () => {
@@ -325,7 +328,7 @@ describe("disputes", () => {
       status: "WARNING_NEEDS_RESPONSE",
       reason: "fraudulent",
       paymentGateway: "RAZORPAY",
-      dueBy: new Date("2026-12-12T04:00:00Z"),
+      dueAt: new Date("2026-12-12T04:00:00Z"),
       createdAt: new Date("2026-12-09T04:00:00Z"),
       evidence: { secret: "evidence-body" },
       internalNotes: "internal-note",

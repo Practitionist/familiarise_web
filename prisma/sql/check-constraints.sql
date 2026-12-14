@@ -11,9 +11,6 @@
 --
 -- Every function pins `SET search_path = public, pg_temp`, so its bare names
 -- resolve in public and a session temp table can never stand in for them.
---
--- Staged for the #1729 reset (#1771 row 7): ALTER TABLE "OrganizationPayoutAccount"
--- DROP COLUMN "accountNumberEncrypted"; it is no longer written, as bank data is reference-only.
 
 ALTER TABLE "AppointmentOccurrence" DROP CONSTRAINT IF EXISTS "occurrence_time_order";
 -- SPLIT
@@ -40,7 +37,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "appointment_feedback_level_key"
 ALTER TABLE "Payment" DROP CONSTRAINT IF EXISTS "payment_amounts_nonnegative";
 -- SPLIT
 ALTER TABLE "Payment" ADD CONSTRAINT "payment_amounts_nonnegative"
-  CHECK ("amount" >= 0 AND "originalAmount" >= 0 AND "taxAmount" >= 0);
+  CHECK ("amountPaise" >= 0 AND "originalAmountPaise" >= 0 AND "taxAmountPaise" >= 0);
 -- SPLIT
 -- #1582 A-P0-02 — a funding leg is non-negative unless it is a *_REVERSAL
 -- sibling (INVOICE_ACCRUAL_REVERSAL / OVERAGE_INVOICE_ACCRUAL_REVERSAL), the
@@ -52,19 +49,19 @@ ALTER TABLE "PaymentLeg" ADD CONSTRAINT "payment_leg_nonreversal_nonnegative"
 -- SPLIT
 ALTER TABLE "ConsultationPlan" DROP CONSTRAINT IF EXISTS "consultation_plan_price_nonnegative";
 -- SPLIT
-ALTER TABLE "ConsultationPlan" ADD CONSTRAINT "consultation_plan_price_nonnegative" CHECK ("price" >= 0);
+ALTER TABLE "ConsultationPlan" ADD CONSTRAINT "consultation_plan_price_nonnegative" CHECK ("pricePaise" >= 0);
 -- SPLIT
-ALTER TABLE "SubscriptionPlan" DROP CONSTRAINT IF EXISTS "subscription_plan_price_nonnegative";
+ALTER TABLE "MentorshipPlan" DROP CONSTRAINT IF EXISTS "subscription_plan_price_nonnegative";
 -- SPLIT
-ALTER TABLE "SubscriptionPlan" ADD CONSTRAINT "subscription_plan_price_nonnegative" CHECK ("price" >= 0);
+ALTER TABLE "MentorshipPlan" ADD CONSTRAINT "subscription_plan_price_nonnegative" CHECK ("pricePaise" >= 0);
 -- SPLIT
 ALTER TABLE "WebinarPlan" DROP CONSTRAINT IF EXISTS "webinar_plan_price_nonnegative";
 -- SPLIT
-ALTER TABLE "WebinarPlan" ADD CONSTRAINT "webinar_plan_price_nonnegative" CHECK ("price" >= 0);
+ALTER TABLE "WebinarPlan" ADD CONSTRAINT "webinar_plan_price_nonnegative" CHECK ("pricePaise" >= 0);
 -- SPLIT
 ALTER TABLE "ClassPlan" DROP CONSTRAINT IF EXISTS "class_plan_price_nonnegative";
 -- SPLIT
-ALTER TABLE "ClassPlan" ADD CONSTRAINT "class_plan_price_nonnegative" CHECK ("price" >= 0);
+ALTER TABLE "ClassPlan" ADD CONSTRAINT "class_plan_price_nonnegative" CHECK ("pricePaise" >= 0);
 -- SPLIT
 ALTER TABLE "WebinarPlan" DROP CONSTRAINT IF EXISTS "webinar_plan_max_participants_min";
 -- SPLIT
@@ -102,10 +99,10 @@ ALTER TABLE "AppointmentOccurrence" DROP CONSTRAINT IF EXISTS "occurrence_no_con
 -- SPLIT
 ALTER TABLE "AppointmentOccurrence" ADD CONSTRAINT "occurrence_no_confirmed_overlap"
   EXCLUDE USING gist (
-    "consultantProfileId" WITH =,
+    "expertProfileId" WITH =,
     tstzrange("startsAt", "endsAt") WITH &&
   )
-  WHERE ("consultantProfileId" IS NOT NULL AND NOT "isTentative" AND "deletedAt" IS NULL AND "completionStatus" NOT IN ('CANCELLED', 'RESCHEDULED'));
+  WHERE ("expertProfileId" IS NOT NULL AND NOT "isTentative" AND "deletedAt" IS NULL AND "completionStatus" NOT IN ('CANCELLED', 'RESCHEDULED'));
 
 -- SPLIT
 -- #2010 — every confirmed, live occurrence must carry its host
@@ -117,22 +114,12 @@ ALTER TABLE "AppointmentOccurrence"
     CHECK (
       "isTentative"
       OR "deletedAt" IS NOT NULL
-      OR "consultantProfileId" IS NOT NULL
+      OR "expertProfileId" IS NOT NULL
       OR "completionStatus" IN ('CANCELLED', 'RESCHEDULED')
     ) NOT VALID;
 -- SPLIT
 ALTER TABLE "AppointmentOccurrence"
   VALIDATE CONSTRAINT "occurrence_confirmed_requires_consultant_chk";
-
--- SPLIT
--- The refund choice and the one move of a make-up are recorded on the missed
--- session: a row that was neither voided nor host-cancelled carries neither.
-ALTER TABLE "AppointmentOccurrence" DROP CONSTRAINT IF EXISTS "occurrence_replacement_stamps_on_miss";
--- SPLIT
-ALTER TABLE "AppointmentOccurrence" ADD CONSTRAINT "occurrence_replacement_stamps_on_miss"
-  CHECK (("replacementRefundChosenAt" IS NULL AND "replacementMovedAt" IS NULL)
-    OR "voidedAt" IS NOT NULL
-    OR "hostCancelledAt" IS NOT NULL);
 
 -- SPLIT
 -- #747 / #685 — DB-enforced "at most one pending invite per (org, email)".
@@ -147,7 +134,7 @@ ALTER TABLE "AppointmentOccurrence" ADD CONSTRAINT "occurrence_replacement_stamp
 DROP INDEX IF EXISTS "invitations_org_email_pending_key";
 -- SPLIT
 CREATE UNIQUE INDEX "invitations_org_email_pending_key"
-  ON "invitations" ("organizationId", lower("email"))
+  ON "Invitation" ("organizationId", lower("email"))
   WHERE "status" = 'PENDING';
 
 -- SPLIT
@@ -156,7 +143,7 @@ CREATE UNIQUE INDEX "invitations_org_email_pending_key"
 -- Payment). We deliberately do NOT use > 0: zero is legitimate across the
 -- board — fully-refunded or credit/org-sponsored rows, LICENSE-funded
 -- bookings (amount = 0), and refund/earnings reversal counter-entries that
--- net a row back to zero. NULLable columns (e.g. tdsAmountPaise, netAmount)
+-- net a row back to zero. NULLable columns (e.g. tdsAmountPaise, netAmountPaise)
 -- are exempted automatically: a CHECK passes when its operand is NULL.
 ALTER TABLE "Refund" DROP CONSTRAINT IF EXISTS "refund_amount_nonnegative";
 -- SPLIT
@@ -166,10 +153,10 @@ ALTER TABLE "Dispute" DROP CONSTRAINT IF EXISTS "dispute_amount_nonnegative";
 -- SPLIT
 ALTER TABLE "Dispute" ADD CONSTRAINT "dispute_amount_nonnegative" CHECK ("amountPaise" >= 0);
 -- SPLIT
-ALTER TABLE "ConsultantPayout" DROP CONSTRAINT IF EXISTS "consultant_payout_amounts_nonnegative";
+ALTER TABLE "ExpertPayout" DROP CONSTRAINT IF EXISTS "consultant_payout_amounts_nonnegative";
 -- SPLIT
-ALTER TABLE "ConsultantPayout" ADD CONSTRAINT "consultant_payout_amounts_nonnegative"
-  CHECK ("amount" >= 0 AND "tdsDeducted" >= 0 AND "clawbackAmountPaise" >= 0 AND ("netAmount" IS NULL OR "netAmount" >= 0));
+ALTER TABLE "ExpertPayout" ADD CONSTRAINT "consultant_payout_amounts_nonnegative"
+  CHECK ("amountPaise" >= 0 AND "tdsAmountPaise" >= 0 AND "clawbackAmountPaise" >= 0 AND ("netAmountPaise" IS NULL OR "netAmountPaise" >= 0));
 -- SPLIT
 ALTER TABLE "OrganizationPayout" DROP CONSTRAINT IF EXISTS "org_payout_amounts_nonnegative";
 -- SPLIT
@@ -184,14 +171,14 @@ ALTER TABLE "OrganizationPayout" ADD CONSTRAINT "org_payout_amounts_nonnegative"
     AND ("tdsAmountPaise" IS NULL OR "tdsAmountPaise" >= 0)
   );
 -- SPLIT
-ALTER TABLE "ConsultantEarnings" DROP CONSTRAINT IF EXISTS "consultant_earnings_amounts_nonnegative";
+ALTER TABLE "ExpertEarnings" DROP CONSTRAINT IF EXISTS "consultant_earnings_amounts_nonnegative";
 -- SPLIT
-ALTER TABLE "ConsultantEarnings" ADD CONSTRAINT "consultant_earnings_amounts_nonnegative"
+ALTER TABLE "ExpertEarnings" ADD CONSTRAINT "consultant_earnings_amounts_nonnegative"
   CHECK (
-    "grossAmount" >= 0
+    "grossAmountPaise" >= 0
     AND "platformFeePaise" >= 0
-    AND "consultantSharePaise" >= 0
-    AND "refundedShareAmount" >= 0
+    AND "expertSharePaise" >= 0
+    AND "refundedSharePaise" >= 0
   );
 -- SPLIT
 ALTER TABLE "OrganizationEarnings" DROP CONSTRAINT IF EXISTS "org_earnings_amounts_nonnegative";
@@ -201,7 +188,7 @@ ALTER TABLE "OrganizationEarnings" ADD CONSTRAINT "org_earnings_amounts_nonnegat
     "grossAmountPaise" >= 0
     AND "platformFeePaise" >= 0
     AND "orgSharePaise" >= 0
-    AND "consultantSharePaise" >= 0
+    AND "expertSharePaise" >= 0
     AND "refundedAmountPaise" >= 0
   );
 
@@ -211,13 +198,13 @@ ALTER TABLE "OrganizationEarnings" ADD CONSTRAINT "org_earnings_amounts_nonnegat
 -- computes orgShare as the residual (gross - platformFee - consultantShare,
 -- clamped to >= 0), so equality is the norm and this catches a future writer
 -- that mis-derives the split. Applied to OrganizationEarnings only: the
--- ConsultantEarnings COLLABORATOR rows deliberately carry grossAmount = 0
+-- ConsultantEarnings COLLABORATOR rows deliberately carry grossAmountPaise = 0
 -- while consultantSharePaise > 0 (the booking gross lives once on the OWNER
 -- row), so the same invariant does not hold there and must not be enforced.
 ALTER TABLE "OrganizationEarnings" DROP CONSTRAINT IF EXISTS "org_earnings_split_within_gross";
 -- SPLIT
 ALTER TABLE "OrganizationEarnings" ADD CONSTRAINT "org_earnings_split_within_gross"
-  CHECK ("platformFeePaise" + "orgSharePaise" + "consultantSharePaise" <= "grossAmountPaise");
+  CHECK ("platformFeePaise" + "orgSharePaise" + "expertSharePaise" <= "grossAmountPaise");
 
 -- SPLIT
 -- #676 PM-22 — financial-year strings are always "YYYY-YY" (e.g. 2026-27).
@@ -229,9 +216,9 @@ ALTER TABLE "TDSRecord" DROP CONSTRAINT IF EXISTS "tds_record_financial_year_for
 ALTER TABLE "TDSRecord" ADD CONSTRAINT "tds_record_financial_year_format"
   CHECK ("financialYear" ~ '^[0-9]{4}-[0-9]{2}$');
 -- SPLIT
-ALTER TABLE "ConsultantPayout" DROP CONSTRAINT IF EXISTS "consultant_payout_tds_fy_format";
+ALTER TABLE "ExpertPayout" DROP CONSTRAINT IF EXISTS "consultant_payout_tds_fy_format";
 -- SPLIT
-ALTER TABLE "ConsultantPayout" ADD CONSTRAINT "consultant_payout_tds_fy_format"
+ALTER TABLE "ExpertPayout" ADD CONSTRAINT "consultant_payout_tds_fy_format"
   CHECK ("tdsFinancialYear" IS NULL OR "tdsFinancialYear" ~ '^[0-9]{4}-[0-9]{2}$');
 
 -- SPLIT
@@ -269,7 +256,7 @@ ALTER TABLE "Collaborator" ADD CONSTRAINT "collaborator_plan_xor"
 ALTER TABLE "BillingAccount" DROP CONSTRAINT IF EXISTS "billing_account_wallet_nonnegative";
 -- SPLIT
 ALTER TABLE "BillingAccount" ADD CONSTRAINT "billing_account_wallet_nonnegative"
-  CHECK ("walletBalance" IS NULL OR "walletBalance" >= 0);
+  CHECK ("walletBalancePaise" IS NULL OR "walletBalancePaise" >= 0);
 
 -- SPLIT
 -- A purchase order can never have more left on it than it was worth.
@@ -291,17 +278,17 @@ ALTER TABLE "ReferralCredit" DROP CONSTRAINT IF EXISTS "referral_credit_balance_
 -- SPLIT
 ALTER TABLE "ReferralCredit" ADD CONSTRAINT "referral_credit_balance_consistent"
   CHECK (
-    "amount" >= 0
-    AND "usedAmount" >= 0
-    AND "remainingAmount" >= 0
-    AND "remainingAmount" = "amount" - "usedAmount"
+    "amountPaise" >= 0
+    AND "usedAmountPaise" >= 0
+    AND "remainingAmountPaise" >= 0
+    AND "remainingAmountPaise" = "amountPaise" - "usedAmountPaise"
   );
 
 -- SPLIT
 ALTER TABLE "ReferralCreditUsage" DROP CONSTRAINT IF EXISTS "referral_credit_usage_nonnegative";
 -- SPLIT
 ALTER TABLE "ReferralCreditUsage" ADD CONSTRAINT "referral_credit_usage_nonnegative"
-  CHECK ("amount" >= 0 AND "originalAmount" >= 0 AND "restoredAmount" >= 0);
+  CHECK ("amountPaise" >= 0 AND "originalAmountPaise" >= 0 AND "restoredAmountPaise" >= 0);
 
 -- SPLIT
 -- marginalPaise is what the payer is charged: base + surcharge + the surcharge's
@@ -324,8 +311,8 @@ ALTER TABLE "RateCard" DROP CONSTRAINT IF EXISTS "rate_card_bps_sum_is_whole";
 -- SPLIT
 ALTER TABLE "RateCard" ADD CONSTRAINT "rate_card_bps_sum_is_whole"
   CHECK (
-    "platformBps" >= 0 AND "orgBps" >= 0 AND "consultantBps" >= 0
-    AND "platformBps" + "orgBps" + "consultantBps" = 10000
+    "platformBps" >= 0 AND "orgBps" >= 0 AND "expertBps" >= 0
+    AND "platformBps" + "orgBps" + "expertBps" = 10000
   );
 
 -- SPLIT
@@ -436,28 +423,77 @@ ALTER TABLE "CreditNote" ADD CONSTRAINT "credit_note_amounts_nonnegative"
   CHECK (
     "subtotalPaise" >= 0
     AND "igstPaise" >= 0 AND "cgstPaise" >= 0 AND "sgstPaise" >= 0
-    AND "totalPaise" >= 0
+    AND "totalPaise" >= 0 AND "unreversedTaxPaise" >= 0
     AND "igstPaise" + "cgstPaise" + "sgstPaise" <= "totalPaise"
   );
 -- SPLIT
--- #1582 C-P0-01 — exactly one trigger keys an org credit note: a Refund, a
--- Dispute, an OverageEvent reversal, or the platform's void of its invoice.
+-- Exactly one trigger keys an org credit note: a Refund, a gateway refund of an
+-- invoice paid directly, a Dispute, an OverageEvent reversal, or the platform's void of its invoice.
 ALTER TABLE "CreditNote" DROP CONSTRAINT IF EXISTS "credit_note_trigger_xor";
 -- SPLIT
 ALTER TABLE "CreditNote" ADD CONSTRAINT "credit_note_trigger_xor"
-  CHECK (num_nonnulls("refundId", "disputeId", "overageEventId", "voidedInvoiceId") = 1);
+  CHECK (num_nonnulls("refundId", "gatewayRefundId", "disputeId", "overageEventId", "voidedInvoiceId") = 1);
 -- SPLIT
 ALTER TABLE "WalletTopUp" DROP CONSTRAINT IF EXISTS "wallet_topup_amount_positive";
 -- SPLIT
 ALTER TABLE "WalletTopUp" ADD CONSTRAINT "wallet_topup_amount_positive"
   CHECK ("amountPaise" > 0);
 -- SPLIT
+-- A registered address is line 1, city and country or nothing, and no part of it is blank, so a half-filled one never
+-- reaches an invoice. The country is an assigned ISO 3166-1 alpha-2 code (lib/compliance/iso-countries.ts).
+-- In India the postal code is a 6-digit PIN and the state is gstStateCode; elsewhere both are optional free text.
+ALTER TABLE "OrganizationTaxInfo" DROP CONSTRAINT IF EXISTS "organization_tax_info_address_complete";
+-- SPLIT
+ALTER TABLE "OrganizationTaxInfo" ADD CONSTRAINT "organization_tax_info_address_complete"
+  CHECK (
+    ("registeredAddressLine1" IS NULL) = ("registeredCity" IS NULL)
+    AND ("registeredCity" IS NULL) = ("registeredCountryCode" IS NULL)
+    AND ("registeredPostalCode" IS NULL OR "registeredAddressLine1" IS NOT NULL)
+    AND ("registeredAddressLine2" IS NULL OR "registeredAddressLine1" IS NOT NULL)
+    AND ("registeredRegion" IS NULL OR "registeredAddressLine1" IS NOT NULL)
+    AND COALESCE("registeredAddressLine1", 'x') ~ '\S'
+    AND COALESCE("registeredAddressLine2", 'x') ~ '\S'
+    AND COALESCE("registeredCity", 'x') ~ '\S'
+    AND COALESCE("registeredRegion", 'x') ~ '\S'
+    AND COALESCE("registeredPostalCode", 'x') ~ '\S'
+    AND ("registeredCountryCode" IS NULL OR "registeredCountryCode" = ANY (string_to_array('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW', ' ')))
+    AND ("registeredCountryCode" IS DISTINCT FROM 'IN'
+         OR (COALESCE("registeredPostalCode", '') ~ '^[1-9][0-9]{5}$' AND "registeredRegion" IS NULL))
+  );
+-- SPLIT
+-- An issued tax invoice carries both parties as they stood on the day of issue (CGST Rule 46). A buyer
+-- in India has a 6-digit PIN and a GST state; a buyer elsewhere has an assigned country, no GST state,
+-- place of supply 96 (the GST code for a recipient outside India), and a postal code if its country
+-- has them. Every test is true or false, never NULL: a CHECK that evaluates to NULL passes.
+ALTER TABLE "OrganizationInvoice" DROP CONSTRAINT IF EXISTS "organization_invoice_parties_complete";
+-- SPLIT
+ALTER TABLE "OrganizationInvoice" ADD CONSTRAINT "organization_invoice_parties_complete"
+  CHECK (
+    "issuedAt" IS NULL
+    OR (COALESCE("buyerLegalName", '') ~ '\S' AND COALESCE("buyerAddressLine1", '') ~ '\S'
+        AND COALESCE("buyerCity", '') ~ '\S' AND COALESCE("buyerPostalCode", 'x') ~ '\S'
+        AND COALESCE("buyerCountryCode", '') = ANY (string_to_array('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW', ' '))
+        AND COALESCE("supplierName", '') ~ '\S' AND COALESCE("supplierGstin", '') ~ '\S'
+        AND COALESCE("supplierAddress", '') ~ '\S' AND COALESCE("supplierStateCode", '') ~ '\S'
+        AND CASE WHEN "buyerCountryCode" = 'IN'
+              THEN COALESCE("buyerStateCode", '') ~ '\S' AND COALESCE("buyerPostalCode", '') ~ '^[1-9][0-9]{5}$'
+              ELSE "buyerStateCode" IS NULL AND COALESCE("placeOfSupply", '') = '96'
+            END)
+  );
+-- SPLIT
+-- A usage row's price never moves against its engagement count: a booking is positive on both, a
+-- reversal negative on both, and a credit-pool refund after the engagements are spent returns paise alone.
+ALTER TABLE "UsageLedgerEntry" DROP CONSTRAINT IF EXISTS "usage_ledger_price_sign_matches_engagements";
+-- SPLIT
+ALTER TABLE "UsageLedgerEntry" ADD CONSTRAINT "usage_ledger_price_sign_matches_engagements"
+  CHECK (SIGN("priceAtBookingPaise") * SIGN("engagementsConsumed") >= 0);
+-- SPLIT
 -- The RateCard bps sum got rate_card_bps_sum_is_whole; the per-earning
 -- snapshot of that split had nothing — a direct write could record a 150%
 -- share against an earning.
-ALTER TABLE "ConsultantEarnings" DROP CONSTRAINT IF EXISTS "consultant_earnings_share_bps_range";
+ALTER TABLE "ExpertEarnings" DROP CONSTRAINT IF EXISTS "consultant_earnings_share_bps_range";
 -- SPLIT
-ALTER TABLE "ConsultantEarnings" ADD CONSTRAINT "consultant_earnings_share_bps_range"
+ALTER TABLE "ExpertEarnings" ADD CONSTRAINT "consultant_earnings_share_bps_range"
   CHECK ("shareBps" >= 0 AND "shareBps" <= 10000);
 -- SPLIT
 ALTER TABLE "LicensedSeatConfig" DROP CONSTRAINT IF EXISTS "licensed_seat_config_pricing_sane";
@@ -493,9 +529,9 @@ WHERE "deletedAt" IS NULL;
 -- width, so a pasted resume that compresses well still gets in — the
 -- constraint is a backstop against an unbounded row, not a second copy of the
 -- product rule.
-ALTER TABLE "onboarding_drafts" DROP CONSTRAINT IF EXISTS "onboarding_draft_payload_size";
+ALTER TABLE "OnboardingDraft" DROP CONSTRAINT IF EXISTS "onboarding_draft_payload_size";
 -- SPLIT
-ALTER TABLE "onboarding_drafts" ADD CONSTRAINT "onboarding_draft_payload_size"
+ALTER TABLE "OnboardingDraft" ADD CONSTRAINT "onboarding_draft_payload_size"
   CHECK (pg_column_size("payload") <= 65536);
 
 -- SPLIT
@@ -566,7 +602,7 @@ ALTER TABLE "ConsumerCreditNote" ADD CONSTRAINT "consumer_credit_note_tax_head_x
 ALTER TABLE "TDSRecord" DROP CONSTRAINT IF EXISTS "tds_record_deductee_xor";
 -- SPLIT
 ALTER TABLE "TDSRecord" ADD CONSTRAINT "tds_record_deductee_xor"
-  CHECK (("consultantProfileId" IS NULL) <> ("organizationId" IS NULL));
+  CHECK (("expertProfileId" IS NULL) <> ("organizationId" IS NULL));
 
 -- SPLIT
 -- The payout column must match the rail. Both FKs are real, so nothing else
@@ -578,7 +614,7 @@ ALTER TABLE "TDSRecord" DROP CONSTRAINT IF EXISTS "tds_record_payout_rail_matche
 ALTER TABLE "TDSRecord" ADD CONSTRAINT "tds_record_payout_rail_matches"
   CHECK (
     ("organizationId" IS NULL AND "orgPayoutId" IS NULL)
-    OR ("consultantProfileId" IS NULL AND "payoutId" IS NULL)
+    OR ("expertProfileId" IS NULL AND "payoutId" IS NULL)
   );
 
 -- SPLIT
@@ -587,7 +623,7 @@ ALTER TABLE "TDSRecord" ADD CONSTRAINT "tds_record_payout_rail_matches"
 ALTER TABLE "TdsAdjustment" DROP CONSTRAINT IF EXISTS "tds_adjustment_deductee_xor";
 -- SPLIT
 ALTER TABLE "TdsAdjustment" ADD CONSTRAINT "tds_adjustment_deductee_xor"
-  CHECK (("consultantProfileId" IS NULL) <> ("organizationId" IS NULL));
+  CHECK (("expertProfileId" IS NULL) <> ("organizationId" IS NULL));
 
 -- SPLIT
 -- #676 PM-22 shape, now on the org rail too: OrganizationPayout.tdsFinancialYear
@@ -634,7 +670,7 @@ END $$;
 DROP INDEX IF EXISTS "consultant_review_pair_track_event_key";
 -- SPLIT
 CREATE UNIQUE INDEX IF NOT EXISTS "consultant_review_pair_track_event_key"
-  ON "ConsultantReview" ("consultantProfileId", "consulteeProfileId", "track", "ratingUnitId")
+  ON "ExpertReview" ("expertProfileId", "learnerProfileId", "track", "ratingUnitId")
   NULLS NOT DISTINCT
   WHERE "track" IS NOT NULL;
 
@@ -642,14 +678,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS "consultant_review_pair_track_event_key"
 -- #1562 — the actor enum is set exactly when the removal timestamp is, on both the
 -- review and its reply; the read paths branch on the enum and must never meet a
 -- removed row with no actor.
-ALTER TABLE "ConsultantReview" DROP CONSTRAINT IF EXISTS "consultant_review_removed_pair";
+ALTER TABLE "ExpertReview" DROP CONSTRAINT IF EXISTS "consultant_review_removed_pair";
 -- SPLIT
-ALTER TABLE "ConsultantReview" ADD CONSTRAINT "consultant_review_removed_pair"
+ALTER TABLE "ExpertReview" ADD CONSTRAINT "consultant_review_removed_pair"
   CHECK (("deletedAt" IS NULL) = ("removedBy" IS NULL));
 -- SPLIT
-ALTER TABLE "ConsultantReview" DROP CONSTRAINT IF EXISTS "consultant_review_reply_removed_pair";
+ALTER TABLE "ExpertReview" DROP CONSTRAINT IF EXISTS "consultant_review_reply_removed_pair";
 -- SPLIT
-ALTER TABLE "ConsultantReview" ADD CONSTRAINT "consultant_review_reply_removed_pair"
+ALTER TABLE "ExpertReview" ADD CONSTRAINT "consultant_review_reply_removed_pair"
   CHECK (("replyDeletedAt" IS NULL) = ("replyRemovedBy" IS NULL));
 
 -- SPLIT
@@ -673,9 +709,9 @@ ALTER TABLE "ModerationAction" ADD CONSTRAINT "moderation_action_target_matches_
 -- SPLIT
 -- #1549 — a GROUP review is one data point about one EVENT; a GROUP row with no
 -- event key can be attributed to nothing, and no fallback is safe.
-ALTER TABLE "ConsultantReview" DROP CONSTRAINT IF EXISTS "consultant_review_group_has_event";
+ALTER TABLE "ExpertReview" DROP CONSTRAINT IF EXISTS "consultant_review_group_has_event";
 -- SPLIT
-ALTER TABLE "ConsultantReview" ADD CONSTRAINT "consultant_review_group_has_event"
+ALTER TABLE "ExpertReview" ADD CONSTRAINT "consultant_review_group_has_event"
   CHECK ("track" IS DISTINCT FROM 'GROUP' OR "ratingUnitId" IS NOT NULL);
 
 -- SPLIT
@@ -687,15 +723,12 @@ ALTER TABLE "ModerationReport" ADD CONSTRAINT "moderation_report_review_has_revi
   CHECK ("type" IS DISTINCT FROM 'REVIEW' OR "reviewId" IS NOT NULL);
 
 -- SPLIT
--- #1569 — one earning per (payment, consultant, role, occurrence). A whole-
--- purchase fee carries a NULL occurrence, and NULLS NOT DISTINCT (PG 15) keeps
--- that single row unique too. Replaces the Prisma @@unique on the first three.
--- #1766 — a subscription mints one row per cycle, told apart by cycleOrdinal;
--- every other row carries NULL there and stays a single row.
+-- One earning per (payment, consultant, role, cycle). Only a subscription's
+-- tranches set cycleOrdinal; NULLS NOT DISTINCT (PG 15) keeps every other row single.
 DROP INDEX IF EXISTS "consultant_earnings_occurrence_key";
 -- SPLIT
 CREATE UNIQUE INDEX IF NOT EXISTS "consultant_earnings_occurrence_key"
-  ON "ConsultantEarnings" ("paymentId", "consultantProfileId", "role", "appointmentOccurrenceId", "cycleOrdinal") NULLS NOT DISTINCT;
+  ON "ExpertEarnings" ("paymentId", "expertProfileId", "role", "cycleOrdinal") NULLS NOT DISTINCT;
 -- SPLIT
 -- #1580 — one live PRESENTER per plan. The invite transaction checks this too;
 -- the partial uniques make a racing second presenter impossible to commit.
@@ -716,13 +749,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS "collaborator_one_presenter_class"
 DROP INDEX IF EXISTS "collaborator_one_active_webinar";
 -- SPLIT
 CREATE UNIQUE INDEX IF NOT EXISTS "collaborator_one_active_webinar"
-  ON "Collaborator" ("consultantProfileId", "webinarPlanId")
+  ON "Collaborator" ("expertProfileId", "webinarPlanId")
   WHERE "status" IN ('PENDING', 'ACCEPTED');
 -- SPLIT
 DROP INDEX IF EXISTS "collaborator_one_active_class";
 -- SPLIT
 CREATE UNIQUE INDEX IF NOT EXISTS "collaborator_one_active_class"
-  ON "Collaborator" ("consultantProfileId", "classPlanId")
+  ON "Collaborator" ("expertProfileId", "classPlanId")
   WHERE "status" IN ('PENDING', 'ACCEPTED');
 -- SPLIT
 -- Dropped before the backfill below and created after it, so the guard never
@@ -734,13 +767,13 @@ DROP TRIGGER IF EXISTS collaborator_transition_guard ON "Collaborator";
 DO $$
 BEGIN
   UPDATE "Collaborator"
-  SET "acceptedAt" = COALESCE("respondedAt", "createdAt") AT TIME ZONE 'UTC'
+  SET "acceptedAt" = COALESCE("respondedAt", "createdAt")
   WHERE "acceptedAt" IS NULL
     AND ("status" = 'ACCEPTED'
       OR ("status" IN ('REMOVED', 'WITHDRAWN') AND "respondedAt" IS NOT NULL));
 
   UPDATE "Collaborator"
-  SET "endedAt" = "updatedAt" AT TIME ZONE 'UTC'
+  SET "endedAt" = "updatedAt"
   WHERE "endedAt" IS NULL
     AND "status" IN ('DECLINED', 'REMOVED', 'WITHDRAWN', 'EXPIRED');
 
@@ -775,7 +808,7 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  IF NEW."consultantProfileId" <> OLD."consultantProfileId"
+  IF NEW."expertProfileId" <> OLD."expertProfileId"
      OR NEW."collaboratorType" <> OLD."collaboratorType"
      OR NEW."webinarPlanId" IS DISTINCT FROM OLD."webinarPlanId"
      OR NEW."classPlanId" IS DISTINCT FROM OLD."classPlanId" THEN
@@ -799,11 +832,11 @@ BEGIN
 
   IF OLD."status" = 'PENDING' AND NEW."status" = 'ACCEPTED' THEN
     NEW."acceptedAt" := stamp;
-    NEW."respondedAt" := stamp AT TIME ZONE 'UTC';
+    NEW."respondedAt" := stamp;
   ELSIF OLD."status" = 'PENDING' AND NEW."status" IN ('DECLINED', 'EXPIRED', 'REMOVED') THEN
     NEW."endedAt" := stamp;
     IF NEW."status" = 'DECLINED' THEN
-      NEW."respondedAt" := stamp AT TIME ZONE 'UTC';
+      NEW."respondedAt" := stamp;
     END IF;
   ELSIF OLD."status" = 'ACCEPTED' AND NEW."status" IN ('REMOVED', 'WITHDRAWN') THEN
     NEW."endedAt" := stamp;
@@ -872,14 +905,14 @@ CREATE TRIGGER collaborator_plan_caps
 -- #1551 — a review revision is an append-only record of what the review said.
 -- UPDATE never; DELETE only once the parent review row itself is gone (the
 -- cascade), so history cannot be edited under a live review.
-DROP TRIGGER IF EXISTS review_revision_immutable ON "ConsultantReviewRevision";
+DROP TRIGGER IF EXISTS review_revision_immutable ON "ExpertReviewRevision";
 -- SPLIT
 CREATE OR REPLACE FUNCTION assert_review_revision_immutable() RETURNS trigger AS $$
 BEGIN
   IF TG_OP = 'UPDATE' THEN
     RAISE EXCEPTION 'ConsultantReviewRevision % is immutable', OLD."id";
   END IF;
-  IF EXISTS (SELECT 1 FROM "ConsultantReview" WHERE "id" = OLD."reviewId") THEN
+  IF EXISTS (SELECT 1 FROM "ExpertReview" WHERE "id" = OLD."reviewId") THEN
     RAISE EXCEPTION
       'ConsultantReviewRevision % cannot be deleted while review % exists',
       OLD."id", OLD."reviewId";
@@ -889,7 +922,7 @@ END;
 $$ LANGUAGE plpgsql SET search_path = public, pg_temp;
 -- SPLIT
 CREATE TRIGGER review_revision_immutable
-  BEFORE UPDATE OR DELETE ON "ConsultantReviewRevision"
+  BEFORE UPDATE OR DELETE ON "ExpertReviewRevision"
   FOR EACH ROW
   EXECUTE FUNCTION assert_review_revision_immutable();
 
@@ -948,6 +981,145 @@ CREATE TRIGGER booking_status_history_immutable
   EXECUTE FUNCTION assert_booking_status_history_immutable();
 
 -- SPLIT
+-- Audit-table guards. Each refuses a change to the audit facts (actor, action, target, timestamps,
+-- amounts) and allows only what current code writes. A trigger fires on future writes and never
+-- scans existing rows, so these ship live. The FK columns that are ON DELETE SET NULL are
+-- allowed to become NULL: Postgres runs that as an UPDATE of the column.
+--
+-- ops_action_logs: `after` is rewritten when a gateway door settles its REQUESTED row
+-- (lib/backoffice/ops-action-log.ts) and when an admin run request settles
+-- (lib/cron/admin-run-requests.ts). Rows go only by age: scripts/cleanup/prune-audit-logs.ts
+-- deletes past the 8-year money and 2-year other windows, so the 2-year floor is the rule.
+DROP TRIGGER IF EXISTS ops_action_log_append_only ON "OpsActionLog";
+-- SPLIT
+CREATE OR REPLACE FUNCTION assert_ops_action_log_append_only() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD."createdAt" < now() - interval '2 years' THEN
+      RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'ops_action_logs % is append-only (DELETE refused)', OLD."id";
+  END IF;
+  IF NEW."id" IS DISTINCT FROM OLD."id"
+    OR NEW."actorRole" IS DISTINCT FROM OLD."actorRole"
+    OR NEW."surface" IS DISTINCT FROM OLD."surface"
+    OR NEW."action" IS DISTINCT FROM OLD."action"
+    OR NEW."targetKind" IS DISTINCT FROM OLD."targetKind"
+    OR NEW."targetId" IS DISTINCT FROM OLD."targetId"
+    OR NEW."reason" IS DISTINCT FROM OLD."reason"
+    OR NEW."before" IS DISTINCT FROM OLD."before"
+    OR NEW."correlationId" IS DISTINCT FROM OLD."correlationId"
+    OR NEW."createdAt" IS DISTINCT FROM OLD."createdAt"
+    OR (NEW."actorUserId" IS DISTINCT FROM OLD."actorUserId" AND NEW."actorUserId" IS NOT NULL)
+  THEN
+    RAISE EXCEPTION 'ops_action_logs % is append-only (UPDATE refused)', OLD."id";
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
+-- SPLIT
+CREATE TRIGGER ops_action_log_append_only
+  BEFORE UPDATE OR DELETE ON "OpsActionLog"
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_ops_action_log_append_only();
+
+-- SPLIT
+-- OrgAuditLog: nothing updates a row. Rows go by age (prune-audit-logs: 8 years for money
+-- categories, 2 years for the rest, so 2 years is the floor), and a money-untouched shell
+-- organization's rows go with its hard delete (app/api/organizations/[orgId]/route.ts), which
+-- sets the transaction-local flag `familiarise.org_audit_purge` first.
+DROP TRIGGER IF EXISTS org_audit_log_append_only ON "OrgAuditLog";
+-- SPLIT
+CREATE OR REPLACE FUNCTION assert_org_audit_log_append_only() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD."createdAt" < now() - interval '2 years'
+      OR coalesce(current_setting('familiarise.org_audit_purge', true), '') = 'on' THEN
+      RETURN OLD;
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'OrgAuditLog % is append-only (% refused)', OLD."id", TG_OP;
+END;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
+-- SPLIT
+CREATE TRIGGER org_audit_log_append_only
+  BEFORE UPDATE OR DELETE ON "OrgAuditLog"
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_org_audit_log_append_only();
+
+-- SPLIT
+-- SupportCaseEvent: evidence purge nulls `note` (lib/support/evidence-retention.ts). No code
+-- deletes an event, and the case's foreign key restricts its delete.
+DROP TRIGGER IF EXISTS support_case_event_append_only ON "SupportCaseEvent";
+-- SPLIT
+CREATE OR REPLACE FUNCTION assert_support_case_event_append_only() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'UPDATE'
+    AND NEW."id" IS NOT DISTINCT FROM OLD."id"
+    AND NEW."caseId" IS NOT DISTINCT FROM OLD."caseId"
+    AND NEW."kind" IS NOT DISTINCT FROM OLD."kind"
+    AND NEW."fromValue" IS NOT DISTINCT FROM OLD."fromValue"
+    AND NEW."toValue" IS NOT DISTINCT FROM OLD."toValue"
+    AND NEW."createdAt" IS NOT DISTINCT FROM OLD."createdAt"
+    AND (NEW."note" IS NOT DISTINCT FROM OLD."note" OR NEW."note" IS NULL)
+    AND (NEW."actorId" IS NOT DISTINCT FROM OLD."actorId" OR NEW."actorId" IS NULL)
+  THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'SupportCaseEvent % is append-only (% refused)', OLD."id", TG_OP;
+END;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
+-- SPLIT
+CREATE TRIGGER support_case_event_append_only
+  BEFORE UPDATE OR DELETE ON "SupportCaseEvent"
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_support_case_event_append_only();
+
+-- SPLIT
+-- ModerationAction: the enforcement writers rewrite `sideEffects` (lib/moderation/side-effects.ts,
+-- scripts/cleanup/retry-moderation-enforcement.ts) and the erasure scrub nulls `notes`
+-- (lib/support/erasure.ts). No code deletes an action, and its report's foreign key restricts that.
+DROP TRIGGER IF EXISTS moderation_action_append_only ON "ModerationAction";
+-- SPLIT
+CREATE OR REPLACE FUNCTION assert_moderation_action_append_only() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'UPDATE'
+    AND NEW."id" IS NOT DISTINCT FROM OLD."id"
+    AND NEW."actionType" IS NOT DISTINCT FROM OLD."actionType"
+    AND NEW."reportId" IS NOT DISTINCT FROM OLD."reportId"
+    AND NEW."createdAt" IS NOT DISTINCT FROM OLD."createdAt"
+    AND (NEW."notes" IS NOT DISTINCT FROM OLD."notes" OR NEW."notes" IS NULL)
+    AND (NEW."reviewId" IS NOT DISTINCT FROM OLD."reviewId" OR NEW."reviewId" IS NULL)
+    AND (NEW."feedbackId" IS NOT DISTINCT FROM OLD."feedbackId" OR NEW."feedbackId" IS NULL)
+    AND (NEW."takenById" IS NOT DISTINCT FROM OLD."takenById" OR NEW."takenById" IS NULL)
+  THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'ModerationAction % is append-only (% refused)', OLD."id", TG_OP;
+END;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
+-- SPLIT
+CREATE TRIGGER moderation_action_append_only
+  BEFORE UPDATE OR DELETE ON "ModerationAction"
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_moderation_action_append_only();
+
+-- SPLIT
+-- TdsRate rows are inserted and never rewritten; only the seed writes them, insert-if-absent.
+DROP TRIGGER IF EXISTS tds_rate_append_only ON "TdsRate";
+-- SPLIT
+CREATE OR REPLACE FUNCTION assert_tds_rate_append_only() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'TdsRate % is append-only (% refused)', OLD."id", TG_OP;
+END;
+$$ LANGUAGE plpgsql SET search_path = public, pg_temp;
+-- SPLIT
+CREATE TRIGGER tds_rate_append_only
+  BEFORE UPDATE OR DELETE ON "TdsRate"
+  FOR EACH ROW
+  EXECUTE FUNCTION assert_tds_rate_append_only();
+
+-- SPLIT
 -- ============================================================================
 -- APPLIED AT THE PRE-MVP RESET (#1169 decision 8; #1554 uncommented them).
 -- Each of these could fail against pre-reset data, so they shipped commented
@@ -977,9 +1149,9 @@ ALTER TABLE "ProgramAssignment" ADD CONSTRAINT "program_assignment_no_active_ove
 -- 3. #1169 PR 1 residue — the denormalized session totals feed
 --    calculateRequiredSlots as authoritative; incoherent values make plans
 --    impossible to allocate ("Could only find N of M"):
-ALTER TABLE "SubscriptionPlan" DROP CONSTRAINT IF EXISTS "subscription_plan_total_sessions_min";
+ALTER TABLE "MentorshipPlan" DROP CONSTRAINT IF EXISTS "subscription_plan_total_sessions_min";
 -- SPLIT
-ALTER TABLE "SubscriptionPlan" ADD CONSTRAINT "subscription_plan_total_sessions_min"
+ALTER TABLE "MentorshipPlan" ADD CONSTRAINT "subscription_plan_total_sessions_min"
   CHECK ("totalSessions" >= 1);
 -- SPLIT
 ALTER TABLE "ClassPlan" DROP CONSTRAINT IF EXISTS "class_plan_total_sessions_min";
@@ -1004,8 +1176,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS "cancellation_policy_scope_version"
 -- 5. #1766 — STAGED for the next reset window (comment only; the column is
 --    nullable so pre-#1766 rows keep resolving through plan.totalSessions).
 --    Once every Subscription row carries its purchase-time entitlement:
---    ALTER TABLE "Subscription" ALTER COLUMN "sessionsTotal" SET NOT NULL;
---    ALTER TABLE "Subscription" ADD CONSTRAINT "subscription_sessions_total_min"
+--    ALTER TABLE "Mentorship" ALTER COLUMN "sessionsTotal" SET NOT NULL;
+--    ALTER TABLE "Mentorship" ADD CONSTRAINT "subscription_sessions_total_min"
 --      CHECK ("sessionsTotal" >= 1);
 -- ============================================================================
 
@@ -1025,11 +1197,11 @@ ALTER TABLE "Appointment" DROP CONSTRAINT IF EXISTS "appointment_parent_matches_
 -- SPLIT
 ALTER TABLE "Appointment" ADD CONSTRAINT "appointment_parent_matches_type"
   CHECK (CASE "appointmentType"
-    WHEN 'CONSULTATION' THEN "consultationId" IS NOT NULL AND num_nonnulls("subscriptionId","webinarId","classId") = 0
-    WHEN 'SUBSCRIPTION' THEN "subscriptionId" IS NOT NULL AND num_nonnulls("consultationId","webinarId","classId") = 0
-    WHEN 'WEBINAR'      THEN "webinarId" IS NOT NULL      AND num_nonnulls("consultationId","subscriptionId","classId") = 0
-    WHEN 'CLASS'        THEN "classId" IS NOT NULL        AND num_nonnulls("consultationId","subscriptionId","webinarId") = 0
-    WHEN 'TRIAL'        THEN num_nonnulls("consultationId","subscriptionId","webinarId","classId") = 0
+    WHEN 'CONSULTATION' THEN "consultationId" IS NOT NULL AND num_nonnulls("mentorshipId","webinarId","classId") = 0
+    WHEN 'MENTORSHIP' THEN "mentorshipId" IS NOT NULL AND num_nonnulls("consultationId","webinarId","classId") = 0
+    WHEN 'WEBINAR'      THEN "webinarId" IS NOT NULL      AND num_nonnulls("consultationId","mentorshipId","classId") = 0
+    WHEN 'CLASS'        THEN "classId" IS NOT NULL        AND num_nonnulls("consultationId","mentorshipId","webinarId") = 0
+    WHEN 'TRIAL'        THEN num_nonnulls("consultationId","mentorshipId","webinarId","classId") = 0
     ELSE FALSE END);
 -- SPLIT
 -- An SSO providerId is the slug in /api/auth/sso/callback/{providerId} and
@@ -1040,9 +1212,9 @@ ALTER TABLE "Appointment" ADD CONSTRAINT "appointment_parent_matches_type"
 -- refuses these, so this is the backstop for any other writer. Keep the list
 -- equal to RESERVED_PROVIDER_IDS in lib/sso/provider-schemas.ts;
 -- __tests__/sso/provider-schemas.test.ts pins the two together.
-ALTER TABLE "ssoProvider" DROP CONSTRAINT IF EXISTS "sso_provider_id_not_reserved";
+ALTER TABLE "SsoProvider" DROP CONSTRAINT IF EXISTS "sso_provider_id_not_reserved";
 -- SPLIT
-ALTER TABLE "ssoProvider" ADD CONSTRAINT "sso_provider_id_not_reserved"
+ALTER TABLE "SsoProvider" ADD CONSTRAINT "sso_provider_id_not_reserved"
   CHECK (lower(btrim("providerId")) NOT IN ('credential', 'facebook', 'github', 'google', 'sso'));
 -- SPLIT
 -- D18 — the app reaches Postgres only as the owner role, through Prisma.
@@ -1092,21 +1264,21 @@ CREATE UNIQUE INDEX IF NOT EXISTS "SystemJobExecution_running_jobName_key"
 
 -- SPLIT
 -- A fee waiver is consumed by CAS on sessionsRemaining > 0; it never goes negative.
-ALTER TABLE "ConsultantFeeWaiver" DROP CONSTRAINT IF EXISTS "consultant_fee_waiver_sessions_nonnegative";
+ALTER TABLE "ExpertFeeWaiver" DROP CONSTRAINT IF EXISTS "consultant_fee_waiver_sessions_nonnegative";
 -- SPLIT
-ALTER TABLE "ConsultantFeeWaiver" ADD CONSTRAINT "consultant_fee_waiver_sessions_nonnegative"
+ALTER TABLE "ExpertFeeWaiver" ADD CONSTRAINT "consultant_fee_waiver_sessions_nonnegative"
   CHECK ("sessionsRemaining" >= 0);
 
 -- SPLIT
 -- A referral waiver names its referral; a founding waiver has none.
-ALTER TABLE "ConsultantFeeWaiver" DROP CONSTRAINT IF EXISTS "consultant_fee_waiver_referral_matches_reason";
+ALTER TABLE "ExpertFeeWaiver" DROP CONSTRAINT IF EXISTS "consultant_fee_waiver_referral_matches_reason";
 -- SPLIT
-ALTER TABLE "ConsultantFeeWaiver" ADD CONSTRAINT "consultant_fee_waiver_referral_matches_reason"
+ALTER TABLE "ExpertFeeWaiver" ADD CONSTRAINT "consultant_fee_waiver_referral_matches_reason"
   CHECK (("reason" = 'FOUNDING_EXPERT') = ("referralId" IS NULL));
 -- SPLIT
 -- One founding waiver per consultant; the admin grant maps the violation to a 409.
 CREATE UNIQUE INDEX IF NOT EXISTS "consultant_fee_waiver_one_founding_key"
-  ON "ConsultantFeeWaiver" ("consultantProfileId")
+  ON "ExpertFeeWaiver" ("expertProfileId")
   WHERE "reason" = 'FOUNDING_EXPERT';
 
 -- SPLIT
@@ -1156,17 +1328,6 @@ ALTER TABLE "ReferralProgramConfig" ADD CONSTRAINT "referral_program_config_rang
   );
 
 -- SPLIT
--- Allowed keys mirror lib/stream/video-quality.ts.
-ALTER TABLE "PlatformVideoConfig" DROP CONSTRAINT IF EXISTS "platform_video_config_values";
--- SPLIT
-ALTER TABLE "PlatformVideoConfig" ADD CONSTRAINT "platform_video_config_values"
-  CHECK (
-    "callTargetResolution" IN ('480p', '720p', '1080p')
-    AND "recordingQuality" IN ('720p', '1080p')
-    AND "screenshareTargetResolution" IN ('720p', '1080p')
-  );
-
--- SPLIT
 ALTER TABLE "Payment" DROP CONSTRAINT IF EXISTS "payment_platform_fee_bps_range";
 -- SPLIT
 ALTER TABLE "Payment" ADD CONSTRAINT "payment_platform_fee_bps_range"
@@ -1193,7 +1354,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "Payment_live_welcome_discount_user_key"
 DROP INDEX IF EXISTS "org_domain_claims_verified_domain_key";
 -- SPLIT
 CREATE UNIQUE INDEX IF NOT EXISTS "org_domain_claims_verified_domain_key"
-  ON "org_domain_claims" ("domain")
+  ON "OrgDomainClaim" ("domain")
   WHERE "verifiedAt" IS NOT NULL;
 
 -- SPLIT
@@ -1212,16 +1373,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS "contract_one_active_per_billing_account_idx"
 DROP INDEX IF EXISTS "organization_earnings_split_key";
 -- SPLIT
 CREATE UNIQUE INDEX IF NOT EXISTS "organization_earnings_split_key"
-  ON "OrganizationEarnings" ("paymentId", "organizationId", "consultantProfileId", "role", "cycleOrdinal")
+  ON "OrganizationEarnings" ("paymentId", "organizationId", "expertProfileId", "role", "cycleOrdinal")
   NULLS NOT DISTINCT;
 
 -- SPLIT
--- CreditPoolConfig pricing and budget bounds (parity with licensed_seat_config_pricing_sane).
+-- CreditPoolConfig pricing and budget bounds (parity with licensed_seat_config_pricing_sane). The budget is whole credits, at least one.
 ALTER TABLE "CreditPoolConfig" DROP CONSTRAINT IF EXISTS "credit_pool_config_pricing_sane";
 -- SPLIT
 ALTER TABLE "CreditPoolConfig" ADD CONSTRAINT "credit_pool_config_pricing_sane"
   CHECK (
-    "creditBudgetPerCycle" > 0
+    "creditBudgetPaise" >= 100 AND "creditBudgetPaise" % 100 = 0
     AND ("overageSurchargeBps" IS NULL OR ("overageSurchargeBps" >= 0 AND "overageSurchargeBps" <= 10000))
     AND ("maxOveragePerCyclePaise" IS NULL OR "maxOveragePerCyclePaise" > 0)
     AND ("priceCapPerEngagementPaise" IS NULL OR "priceCapPerEngagementPaise" > 0)
@@ -1230,65 +1391,42 @@ ALTER TABLE "CreditPoolConfig" ADD CONSTRAINT "credit_pool_config_pricing_sane"
 
 -- SPLIT
 -- Org recording-retention cap: NULL follows the platform schedule; a set cap stays inside the PATCH route's 7..3650 range.
-ALTER TABLE "organizations" DROP CONSTRAINT IF EXISTS "org_stream_recording_retention_days_range";
+ALTER TABLE "Organization" DROP CONSTRAINT IF EXISTS "org_stream_recording_retention_days_range";
 -- SPLIT
-ALTER TABLE "organizations" ADD CONSTRAINT "org_stream_recording_retention_days_range"
+ALTER TABLE "Organization" ADD CONSTRAINT "org_stream_recording_retention_days_range"
   CHECK ("streamRecordingRetentionDays" IS NULL OR "streamRecordingRetentionDays" BETWEEN 7 AND 3650);
 
 -- SPLIT
--- Enforce mutual exclusivity between `processed` and `error` and require `processedAt` iff `processed`.
+-- Enforce mutual exclusivity between `isProcessed` and `error` and require `processedAt` iff `isProcessed`.
 DO $$
 BEGIN
   UPDATE "WebhookEvent"
-  SET "processed" = false, "processedAt" = NULL
-  WHERE "processed" AND "error" IS NOT NULL;
+  SET "isProcessed" = false, "processedAt" = NULL
+  WHERE "isProcessed" AND "error" IS NOT NULL;
 
   UPDATE "WebhookEvent"
-  SET "processedAt" = CASE WHEN "processed" THEN COALESCE("processedAt", "receivedAt") ELSE NULL END
-  WHERE ("processed" IS TRUE) IS DISTINCT FROM ("processedAt" IS NOT NULL);
+  SET "processedAt" = CASE WHEN "isProcessed" THEN COALESCE("processedAt", "receivedAt") ELSE NULL END
+  WHERE ("isProcessed" IS TRUE) IS DISTINCT FROM ("processedAt" IS NOT NULL);
 
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint WHERE conname = 'webhook_event_processed_error_exclusive'
   ) THEN
     ALTER TABLE "WebhookEvent" ADD CONSTRAINT "webhook_event_processed_error_exclusive"
-      CHECK (NOT ("processed" AND "error" IS NOT NULL));
+      CHECK (NOT ("isProcessed" AND "error" IS NOT NULL));
   END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint WHERE conname = 'webhook_event_processed_timestamp_consistent'
   ) THEN
     ALTER TABLE "WebhookEvent" ADD CONSTRAINT "webhook_event_processed_timestamp_consistent"
-      CHECK (("processed" IS TRUE) IS NOT DISTINCT FROM ("processedAt" IS NOT NULL));
+      CHECK (("isProcessed" IS TRUE) IS NOT DISTINCT FROM ("processedAt" IS NOT NULL));
   END IF;
-
-  WITH ranked_recordings AS (
-    SELECT
-      "id",
-      ROW_NUMBER() OVER (
-        PARTITION BY "streamRecordingId"
-        ORDER BY
-          ("status" = 'READY') DESC,
-          "updatedAt" DESC NULLS LAST,
-          "createdAt" DESC NULLS LAST,
-          "id" DESC
-      ) AS rn
-    FROM "Recording"
-    WHERE "streamRecordingId" IS NOT NULL
-  )
-  UPDATE "Recording"
-  SET "streamRecordingId" = NULL
-  WHERE "id" IN (SELECT "id" FROM ranked_recordings WHERE rn > 1);
 END $$;
 
 -- SPLIT
 CREATE INDEX IF NOT EXISTS "WebhookEvent_unprocessed_provider_receivedAt_idx"
   ON "WebhookEvent" ("provider", "receivedAt")
-  WHERE NOT "processed";
-
--- SPLIT
-CREATE UNIQUE INDEX IF NOT EXISTS "Recording_streamRecordingId_unique_idx"
-  ON "Recording" ("streamRecordingId")
-  WHERE "streamRecordingId" IS NOT NULL;
+  WHERE NOT "isProcessed";
 
 -- SPLIT
 -- Open cases deduplicate within their ownership, organization, subject and submitting party.
@@ -1342,7 +1480,7 @@ ALTER TABLE "PlanMaterial"
   DROP CONSTRAINT IF EXISTS "PlanMaterial_single_plan_fk_check",
   ADD CONSTRAINT "PlanMaterial_single_plan_fk_check"
     CHECK (
-      num_nonnulls("consultationPlanId", "subscriptionPlanId", "webinarPlanId", "classPlanId") = 1
+      num_nonnulls("consultationPlanId", "mentorshipPlanId", "webinarPlanId", "classPlanId") = 1
       AND "fileSize" > 0
       AND ("sessionOrdinal" IS NULL OR ("sessionOrdinal" >= 1 AND num_nonnulls("webinarPlanId", "classPlanId") = 1))
       AND ("classId" IS NULL OR ("classPlanId" IS NOT NULL AND "sessionOrdinal" IS NOT NULL))
@@ -1352,54 +1490,76 @@ ALTER TABLE "PlanMaterial"
 ALTER TABLE "PlanMaterial" VALIDATE CONSTRAINT "PlanMaterial_single_plan_fk_check";
 
 -- SPLIT
--- Recording storage and marketplace listing invariants:
--- Active PLATFORM rows require a storagePath; AVAILABLE rows require PLATFORM
--- storage + storagePath; PUBLISHED listings require PLATFORM storage, storagePath,
--- positive listPricePaise, and explicit consent attestation.
-ALTER TABLE "Recording" DROP CONSTRAINT IF EXISTS "Recording_storage_and_publish_check";
+-- A FAQ belongs to exactly one plan.
+ALTER TABLE "PlanFaq" DROP CONSTRAINT IF EXISTS "PlanFaq_single_plan_fk_check";
 -- SPLIT
-ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_and_publish_check"
+ALTER TABLE "PlanFaq" ADD CONSTRAINT "PlanFaq_single_plan_fk_check"
+  CHECK (num_nonnulls("consultationPlanId", "mentorshipPlanId", "webinarPlanId", "classPlanId") = 1) NOT VALID;
+-- SPLIT
+ALTER TABLE "PlanFaq" VALIDATE CONSTRAINT "PlanFaq_single_plan_fk_check";
+
+-- SPLIT
+-- Recording storage invariant: an active PLATFORM row requires a storagePath;
+-- an AVAILABLE row requires PLATFORM storage.
+ALTER TABLE "Recording" DROP CONSTRAINT IF EXISTS "Recording_storage_check";
+-- SPLIT
+ALTER TABLE "Recording" ADD CONSTRAINT "Recording_storage_check"
   CHECK (
-    (
-      "storageType" = 'PLATFORM'
-      AND ("status" = 'EXPIRED' OR "storagePath" IS NOT NULL)
-      AND (
-        "listingStatus" <> 'PUBLISHED'
-        OR (
-          "storagePath" IS NOT NULL
-          AND "listPricePaise" IS NOT NULL
-          AND "listPricePaise" > 0
-          AND "consentAttestedAt" IS NOT NULL
-          AND "consentAttestedById" IS NOT NULL
-        )
-      )
-    )
-    OR (
-      "storageType" <> 'PLATFORM'
-      AND "status" <> 'AVAILABLE'
-      AND "listingStatus" <> 'PUBLISHED'
-    )
+    ("storageType" = 'PLATFORM' AND ("status" = 'EXPIRED' OR "storagePath" IS NOT NULL))
+    OR ("storageType" <> 'PLATFORM' AND "status" <> 'AVAILABLE')
   ) NOT VALID;
 -- SPLIT
-ALTER TABLE "Recording" VALIDATE CONSTRAINT "Recording_storage_and_publish_check";
+ALTER TABLE "Recording" VALIDATE CONSTRAINT "Recording_storage_check";
 
 -- SPLIT
 -- Partial indexes backing active outbox relay scans and the 7-day SENT body scrub sweep.
 CREATE INDEX IF NOT EXISTS "FailedEmail_active_outbox_idx"
-  ON "FailedEmail" ("nextRetryAt" ASC NULLS FIRST)
+  ON "EmailOutbox" ("nextRetryAt" ASC NULLS FIRST)
   WHERE "status" IN ('PENDING', 'RETRY');
 -- SPLIT
 CREATE INDEX IF NOT EXISTS "FailedEmail_sent_unscrubbed_updatedAt_idx"
-  ON "FailedEmail" ("updatedAt")
+  ON "EmailOutbox" ("updatedAt")
   WHERE "status" = 'SENT' AND ("htmlBody" <> '' OR "textBody" IS NOT NULL);
 -- SPLIT
 CREATE INDEX IF NOT EXISTS "FailedEmailBatch_active_outbox_idx"
-  ON "FailedEmailBatch" ("nextRetryAt" ASC NULLS FIRST)
+  ON "EmailBatchOutbox" ("nextRetryAt" ASC NULLS FIRST)
   WHERE "status" IN ('PENDING', 'RETRY');
 -- SPLIT
 CREATE INDEX IF NOT EXISTS "NotificationOutbox_active_outbox_idx"
-  ON "NotificationOutbox" ("nextRetryAt" ASC NULLS FIRST, "notBefore")
+  ON "NotificationOutbox" ("nextRetryAt" ASC NULLS FIRST, "notBeforeAt")
   WHERE "status" IN ('PENDING', 'RETRY');
+
+-- SPLIT
+-- An outbox row waiting for a retry always says when; a drainer that gave up writes DEAD_LETTER instead.
+ALTER TABLE "EmailOutbox" DROP CONSTRAINT IF EXISTS "failed_email_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "EmailOutbox" ADD CONSTRAINT "failed_email_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "EmailBatchOutbox" DROP CONSTRAINT IF EXISTS "failed_email_batch_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "EmailBatchOutbox" ADD CONSTRAINT "failed_email_batch_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "NotificationOutbox" DROP CONSTRAINT IF EXISTS "notification_outbox_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "NotificationOutbox" ADD CONSTRAINT "notification_outbox_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "WebhookOutbox" DROP CONSTRAINT IF EXISTS "outbound_webhook_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "WebhookOutbox" ADD CONSTRAINT "outbound_webhook_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "StreamRevocationOutbox" DROP CONSTRAINT IF EXISTS "stream_revocation_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "StreamRevocationOutbox" ADD CONSTRAINT "stream_revocation_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
+-- SPLIT
+ALTER TABLE "VendorErasureOutbox" DROP CONSTRAINT IF EXISTS "vendor_erasure_retry_has_due_time";
+-- SPLIT
+ALTER TABLE "VendorErasureOutbox" ADD CONSTRAINT "vendor_erasure_retry_has_due_time"
+  CHECK ("status" <> 'RETRY' OR "nextRetryAt" IS NOT NULL);
 
 -- SPLIT
 -- A stamped refund-owed amount is positive; NULL means the full remaining balance.
@@ -1411,36 +1571,36 @@ ALTER TABLE "Payment" ADD CONSTRAINT "payment_refund_owed_paise_positive"
 -- SPLIT
 -- 194-O: one threshold catch-up per expert per financial year among live payouts; a
 -- catch-up belongs to the payout's own TDS year, and a credit back is never negative.
-ALTER TABLE "ConsultantPayout" DROP CONSTRAINT IF EXISTS "consultant_payout_tds_threshold_sane";
+ALTER TABLE "ExpertPayout" DROP CONSTRAINT IF EXISTS "consultant_payout_tds_threshold_sane";
 -- SPLIT
-ALTER TABLE "ConsultantPayout" ADD CONSTRAINT "consultant_payout_tds_threshold_sane"
+ALTER TABLE "ExpertPayout" ADD CONSTRAINT "consultant_payout_tds_threshold_sane"
   CHECK (
     "tdsCreditPaise" >= 0
     AND ("tdsCatchUpFy" IS NULL OR "tdsCatchUpFy" = "tdsFinancialYear")
   );
 -- SPLIT
 CREATE UNIQUE INDEX IF NOT EXISTS "consultant_payout_one_tds_catch_up_per_fy"
-  ON "ConsultantPayout" ("consultantProfileId", "tdsCatchUpFy")
+  ON "ExpertPayout" ("expertProfileId", "tdsCatchUpFy")
   WHERE "tdsCatchUpFy" IS NOT NULL
     AND "status" IN ('PROCESSING', 'COMPLETED');
 
 -- SPLIT
 -- A subscription returns at most two sessions to its plan.
-ALTER TABLE "Subscription" DROP CONSTRAINT IF EXISTS "subscription_sessions_returned_range";
+ALTER TABLE "Mentorship" DROP CONSTRAINT IF EXISTS "subscription_sessions_returned_range";
 -- SPLIT
-ALTER TABLE "Subscription" ADD CONSTRAINT "subscription_sessions_returned_range"
+ALTER TABLE "Mentorship" ADD CONSTRAINT "subscription_sessions_returned_range"
   CHECK ("sessionsReturned" BETWEEN 0 AND 2);
 -- SPLIT
 -- A weeks plan runs 1..52 weeks; null keeps the months length.
-ALTER TABLE "SubscriptionPlan" DROP CONSTRAINT IF EXISTS "subscription_plan_weeks_range";
+ALTER TABLE "MentorshipPlan" DROP CONSTRAINT IF EXISTS "subscription_plan_weeks_range";
 -- SPLIT
-ALTER TABLE "SubscriptionPlan" ADD CONSTRAINT "subscription_plan_weeks_range"
+ALTER TABLE "MentorshipPlan" ADD CONSTRAINT "subscription_plan_weeks_range"
   CHECK ("durationInWeeks" IS NULL OR "durationInWeeks" BETWEEN 1 AND 52);
 -- SPLIT
 -- A support partial refund removes at most the sessions the plan sold.
-ALTER TABLE "Subscription" DROP CONSTRAINT IF EXISTS "subscription_sessions_refunded_range";
+ALTER TABLE "Mentorship" DROP CONSTRAINT IF EXISTS "subscription_sessions_refunded_range";
 -- SPLIT
-ALTER TABLE "Subscription" ADD CONSTRAINT "subscription_sessions_refunded_range"
+ALTER TABLE "Mentorship" ADD CONSTRAINT "subscription_sessions_refunded_range"
   CHECK ("sessionsRefunded" >= 0
     AND ("sessionsTotal" IS NULL OR "sessionsRefunded" <= "sessionsTotal"));
 -- SPLIT
@@ -1451,40 +1611,11 @@ ALTER TABLE "SupportFinancialRecommendation" ADD CONSTRAINT "support_recommendat
   CHECK ("sessionsRemoved" IS NULL OR "sessionsRemoved" >= 1);
 -- SPLIT
 -- Frozen purchase terms are positive when stamped.
-ALTER TABLE "Subscription" DROP CONSTRAINT IF EXISTS "subscription_frozen_terms_positive";
+ALTER TABLE "Mentorship" DROP CONSTRAINT IF EXISTS "subscription_frozen_terms_positive";
 -- SPLIT
-ALTER TABLE "Subscription" ADD CONSTRAINT "subscription_frozen_terms_positive"
+ALTER TABLE "Mentorship" ADD CONSTRAINT "subscription_frozen_terms_positive"
   CHECK (("sessionsPerWeek" IS NULL OR "sessionsPerWeek" >= 1)
     AND ("sessionMinutes" IS NULL OR "sessionMinutes" >= 1));
--- SPLIT
--- A Regular-time slot is an ISO weekday and a minute of the local day.
-ALTER TABLE "RegularTime" DROP CONSTRAINT IF EXISTS "regular_time_ranges";
--- SPLIT
-ALTER TABLE "RegularTime" ADD CONSTRAINT "regular_time_ranges"
-  CHECK ("weekday" BETWEEN 1 AND 7 AND "localStartMinutes" BETWEEN 0 AND 1439);
--- SPLIT
--- One live row per plan slot; superseded rows keep their validUntil as history.
-DROP INDEX IF EXISTS "regular_time_one_live_slot";
--- SPLIT
-CREATE UNIQUE INDEX IF NOT EXISTS "regular_time_one_live_slot"
-  ON "RegularTime" ("subscriptionId", "weekday", "localStartMinutes")
-  WHERE "validUntil" IS NULL;
--- SPLIT
--- An open plan-end choice has no decision; every other status has one.
-ALTER TABLE "PlanEndChoice" DROP CONSTRAINT IF EXISTS "plan_end_choice_shape";
--- SPLIT
-ALTER TABLE "PlanEndChoice" ADD CONSTRAINT "plan_end_choice_shape"
-  CHECK (("status" = 'OFFERED' AND "decidedAt" IS NULL)
-    OR ("status" <> 'OFFERED' AND "decidedAt" IS NOT NULL));
--- SPLIT
--- An extension adds 1..4 weeks and remembers the plan end it replaced.
-ALTER TABLE "PlanEndChoice" DROP CONSTRAINT IF EXISTS "plan_end_choice_extended";
--- SPLIT
-ALTER TABLE "PlanEndChoice" ADD CONSTRAINT "plan_end_choice_extended"
-  CHECK ("status" NOT IN ('EXTENDED', 'EXPERT_DECLINED')
-    OR ("extraWeeksOffered" IS NOT NULL
-      AND "extraWeeksOffered" BETWEEN 1 AND 4
-      AND "previousPlanEndsAt" IS NOT NULL));
 -- SPLIT
 -- A declared platform incident is a real window.
 ALTER TABLE "PlatformIncident" DROP CONSTRAINT IF EXISTS "platform_incident_time_order";
@@ -1503,21 +1634,21 @@ CREATE UNIQUE INDEX IF NOT EXISTS "OverageEvent_bookingUtilizationId_batchKey_ke
 ALTER TABLE "EarningsHold" DROP CONSTRAINT IF EXISTS "earnings_hold_one_earning";
 -- SPLIT
 ALTER TABLE "EarningsHold" ADD CONSTRAINT "earnings_hold_one_earning"
-  CHECK (num_nonnulls("consultantEarningsId", "organizationEarningsId") = 1);
+  CHECK (num_nonnulls("expertEarningsId", "organizationEarningsId") = 1);
 -- SPLIT
 -- One active hold per (earning, reason, source); a released hold keeps its row.
 CREATE UNIQUE INDEX IF NOT EXISTS "earnings_hold_active_consultant_key"
-  ON "EarningsHold" ("consultantEarningsId", "reason", "sourceRef")
-  WHERE "releasedAt" IS NULL AND "consultantEarningsId" IS NOT NULL;
+  ON "EarningsHold" ("expertEarningsId", "reason", "sourceRef")
+  WHERE "releasedAt" IS NULL AND "expertEarningsId" IS NOT NULL;
 -- SPLIT
 CREATE UNIQUE INDEX IF NOT EXISTS "earnings_hold_active_org_key"
   ON "EarningsHold" ("organizationEarningsId", "reason", "sourceRef")
   WHERE "releasedAt" IS NULL AND "organizationEarningsId" IS NOT NULL;
 -- SPLIT
 -- I-4: a BATCHED earning always names the payout that batched it.
-ALTER TABLE "ConsultantEarnings" DROP CONSTRAINT IF EXISTS "consultant_earnings_batched_has_payout";
+ALTER TABLE "ExpertEarnings" DROP CONSTRAINT IF EXISTS "consultant_earnings_batched_has_payout";
 -- SPLIT
-ALTER TABLE "ConsultantEarnings" ADD CONSTRAINT "consultant_earnings_batched_has_payout"
+ALTER TABLE "ExpertEarnings" ADD CONSTRAINT "consultant_earnings_batched_has_payout"
   CHECK ("status" <> 'BATCHED' OR "payoutId" IS NOT NULL);
 -- SPLIT
 ALTER TABLE "OrganizationEarnings" DROP CONSTRAINT IF EXISTS "org_earnings_batched_has_payout";
@@ -1525,34 +1656,9 @@ ALTER TABLE "OrganizationEarnings" DROP CONSTRAINT IF EXISTS "org_earnings_batch
 ALTER TABLE "OrganizationEarnings" ADD CONSTRAINT "org_earnings_batched_has_payout"
   CHECK ("status" <> 'BATCHED' OR "orgPayoutId" IS NOT NULL);
 -- SPLIT
--- Settlement is INR-only: every ledger account and money row carries INR.
-ALTER TABLE "LedgerAccount" DROP CONSTRAINT IF EXISTS "ledger_account_currency_inr";
--- SPLIT
-ALTER TABLE "LedgerAccount" ADD CONSTRAINT "ledger_account_currency_inr" CHECK ("currency" = 'INR');
--- SPLIT
-ALTER TABLE "Payment" DROP CONSTRAINT IF EXISTS "payment_currency_inr";
--- SPLIT
-ALTER TABLE "Payment" ADD CONSTRAINT "payment_currency_inr" CHECK ("currency" = 'INR');
--- SPLIT
-ALTER TABLE "Refund" DROP CONSTRAINT IF EXISTS "refund_currency_inr";
--- SPLIT
-ALTER TABLE "Refund" ADD CONSTRAINT "refund_currency_inr" CHECK ("currency" = 'INR');
--- SPLIT
-ALTER TABLE "Dispute" DROP CONSTRAINT IF EXISTS "dispute_currency_inr";
--- SPLIT
-ALTER TABLE "Dispute" ADD CONSTRAINT "dispute_currency_inr" CHECK ("currency" = 'INR');
--- SPLIT
-ALTER TABLE "ConsultantEarnings" DROP CONSTRAINT IF EXISTS "consultant_earnings_currency_inr";
--- SPLIT
-ALTER TABLE "ConsultantEarnings" ADD CONSTRAINT "consultant_earnings_currency_inr" CHECK ("currency" = 'INR');
--- SPLIT
-ALTER TABLE "ConsultantPayout" DROP CONSTRAINT IF EXISTS "consultant_payout_currency_inr";
--- SPLIT
-ALTER TABLE "ConsultantPayout" ADD CONSTRAINT "consultant_payout_currency_inr" CHECK ("currency" = 'INR');
--- SPLIT
 -- One open second-approval proposal per (action, target); decided rows keep theirs.
 CREATE UNIQUE INDEX IF NOT EXISTS "ops_action_proposal_one_open_key"
-  ON "ops_action_proposals" ("action", "targetKind", "targetId")
+  ON "OpsActionProposal" ("action", "targetKind", "targetId")
   WHERE "status" = 'PROPOSED';
 -- SPLIT
 CREATE UNIQUE INDEX IF NOT EXISTS "moderation_report_reporter_open_content_key"
@@ -1577,10 +1683,10 @@ ALTER TABLE "SupportCaseAttachment" ADD CONSTRAINT "support_case_attachment_shap
 ALTER TABLE "SupportFinancialRecommendation" DROP CONSTRAINT IF EXISTS "support_recommendation_shape";
 -- SPLIT
 ALTER TABLE "SupportFinancialRecommendation" ADD CONSTRAINT "support_recommendation_shape"
-  CHECK ("amountPaise" >= 0 AND (("decidedAt" IS NULL AND "approved" IS NULL AND "decidedById" IS NULL)
-    OR ("decidedAt" IS NOT NULL AND "approved" IS NOT NULL AND "decidedById" IS NOT NULL))
+  CHECK ("amountPaise" >= 0 AND (("decidedAt" IS NULL AND "isApproved" IS NULL AND "decidedById" IS NULL)
+    OR ("decidedAt" IS NOT NULL AND "isApproved" IS NOT NULL AND "decidedById" IS NOT NULL))
     AND (("voidedAt" IS NULL AND "voidedById" IS NULL)
-      OR ("voidedAt" IS NOT NULL AND "voidedById" IS NOT NULL AND "decidedAt" IS NOT NULL AND NOT "approved")));
+      OR ("voidedAt" IS NOT NULL AND "voidedById" IS NOT NULL AND "decidedAt" IS NOT NULL AND NOT "isApproved")));
 
 -- SPLIT
 -- One undecided support refund recommendation per payment.
@@ -1674,33 +1780,17 @@ CREATE TRIGGER support_chat_access_append_only
 
 -- SPLIT
 -- An erasure retry reads its user from the request; every other revocation kind names the user itself.
-ALTER TABLE "StreamRevocationRetry" DROP CONSTRAINT IF EXISTS "stream_revocation_retry_owner";
+ALTER TABLE "StreamRevocationOutbox" DROP CONSTRAINT IF EXISTS "stream_revocation_retry_owner";
 -- SPLIT
-ALTER TABLE "StreamRevocationRetry" ADD CONSTRAINT "stream_revocation_retry_owner"
+ALTER TABLE "StreamRevocationOutbox" ADD CONSTRAINT "stream_revocation_retry_owner"
   CHECK (("kind" = 'ERASURE_REVOKE') = ("erasureRequestId" IS NOT NULL)
     AND ("erasureRequestId" IS NOT NULL OR "userId" IS NOT NULL)
     AND ("kind" = 'DM_REMOVE') = ("counterpartUserId" IS NOT NULL));
 -- SPLIT
 -- One open retry per revocation target; a settled row frees the key for the next revocation.
 CREATE UNIQUE INDEX IF NOT EXISTS "stream_revocation_retry_open_key"
-  ON "StreamRevocationRetry" ("kind", "planId", "userId")
-  WHERE "erasureRequestId" IS NULL AND "status" <> 'SUCCEEDED';
--- SPLIT
--- Meeting.endedReason holds only MEETING_END_REASONS (lib/meetings/end-reasons.ts); NOT VALID skips the scan, so VALIDATE separately.
--- Before VALIDATE, confirm SELECT DISTINCT "endedReason" FROM "Meeting" returns only these values or NULL.
-ALTER TABLE "Meeting"
-  DROP CONSTRAINT IF EXISTS "meeting_ended_reason_known",
-  ADD CONSTRAINT "meeting_ended_reason_known"
-    CHECK (
-      "endedReason" IS NULL
-      OR "endedReason" IN (
-        'call_ended', 'maintenance', 'org_deactivated', 'org_deleted',
-        'session_timeout', 'ended_early', 'stream_ended',
-        'reconciled', 'reconciled_no_end', 'stream_not_found', 'stream_not_configured'
-      )
-    ) NOT VALID;
--- SPLIT
-ALTER TABLE "Meeting" VALIDATE CONSTRAINT "meeting_ended_reason_known";
+  ON "StreamRevocationOutbox" ("kind", "planId", "userId")
+  WHERE "erasureRequestId" IS NULL AND "status" <> 'SENT';
 -- SPLIT
 -- One open admin run request per job; a settled request frees the job for the next one.
 CREATE UNIQUE INDEX IF NOT EXISTS "admin_run_request_one_open_key"
@@ -1730,7 +1820,7 @@ ALTER TABLE "DigitalProduct" ADD CONSTRAINT "digital_product_price_free_or_min_p
 ALTER TABLE "DigitalProduct"
   DROP CONSTRAINT IF EXISTS "digital_product_single_owner",
   ADD CONSTRAINT "digital_product_single_owner"
-    CHECK (num_nonnulls("consultantProfileId", "organizationId") = 1) NOT VALID;
+    CHECK (num_nonnulls("expertProfileId", "organizationId") = 1) NOT VALID;
 -- SPLIT
 ALTER TABLE "DigitalProduct" VALIDATE CONSTRAINT "digital_product_single_owner";
 -- SPLIT
@@ -1858,13 +1948,13 @@ ALTER TABLE "Trial" ADD CONSTRAINT "trial_agreed_price_valid"
 DROP INDEX IF EXISTS "trial_one_blocking_per_pair_key";
 -- SPLIT
 CREATE UNIQUE INDEX IF NOT EXISTS "trial_one_blocking_per_pair_key"
-  ON "Trial" ("consulteeProfileId", "consultantProfileId")
+  ON "Trial" ("learnerProfileId", "expertProfileId")
   WHERE "status" IN ('AWAITING_PAYMENT', 'SCHEDULED', 'COMPLETED', 'CONVERTED');
 -- SPLIT
 -- NULL means no limit on live 1:1 plan clients; a set limit is at least one.
-ALTER TABLE "ConsultantProfile" DROP CONSTRAINT IF EXISTS "consultant_profile_max_active_plan_clients_min";
+ALTER TABLE "ExpertProfile" DROP CONSTRAINT IF EXISTS "consultant_profile_max_active_plan_clients_min";
 -- SPLIT
-ALTER TABLE "ConsultantProfile" ADD CONSTRAINT "consultant_profile_max_active_plan_clients_min"
+ALTER TABLE "ExpertProfile" ADD CONSTRAINT "consultant_profile_max_active_plan_clients_min"
   CHECK ("maxActivePlanClients" IS NULL OR "maxActivePlanClients" >= 1);
 -- SPLIT
 -- An upload is 1 byte to 2 GiB in parts of at least R2's 5 MiB, and targets either one session's
@@ -1989,7 +2079,7 @@ DROP TRIGGER IF EXISTS parked_capture_refund_refunded_sum ON "ParkedCaptureRefun
 -- At COMMIT, a parked capture's refundedMinor equals the sum of its SUCCEEDED refunds.
 CREATE OR REPLACE FUNCTION assert_parked_capture_refunded_sum() RETURNS trigger AS $$
 DECLARE
-  capture_id text;
+  capture_id uuid;
   recorded bigint;
   succeeded bigint;
 BEGIN
@@ -2021,3 +2111,214 @@ CREATE CONSTRAINT TRIGGER parked_capture_refund_refunded_sum
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW
   EXECUTE FUNCTION assert_parked_capture_refunded_sum();
+-- SPLIT
+-- A membership's persona names its one profile link: EXPERT holds only the
+-- expert link, LEARNER only the learner link, no persona neither. Every branch
+-- is two-valued, because a CHECK that evaluates to NULL passes.
+ALTER TABLE "Membership" DROP CONSTRAINT IF EXISTS "membership_persona_matches_profile";
+-- SPLIT
+ALTER TABLE "Membership" ADD CONSTRAINT "membership_persona_matches_profile" CHECK (
+  ("persona" IS NULL AND "expertProfileId" IS NULL AND "learnerProfileId" IS NULL)
+  OR ("persona" IS NOT NULL AND "persona" = 'EXPERT' AND "expertProfileId" IS NOT NULL AND "learnerProfileId" IS NULL)
+  OR ("persona" IS NOT NULL AND "persona" = 'LEARNER' AND "learnerProfileId" IS NOT NULL AND "expertProfileId" IS NULL)
+);
+-- SPLIT
+-- MEMBER grants no management, so a MEMBER row without a persona grants nothing.
+ALTER TABLE "Membership" DROP CONSTRAINT IF EXISTS "membership_member_has_persona";
+-- SPLIT
+ALTER TABLE "Membership" ADD CONSTRAINT "membership_member_has_persona"
+  CHECK ("role" <> 'MEMBER' OR "persona" IS NOT NULL);
+-- SPLIT
+-- A MEMBER invitation names the persona the invitee joins with.
+ALTER TABLE "Invitation" DROP CONSTRAINT IF EXISTS "invitation_member_has_persona";
+-- SPLIT
+ALTER TABLE "Invitation" ADD CONSTRAINT "invitation_member_has_persona"
+  CHECK ("role" <> 'MEMBER' OR "persona" IS NOT NULL);
+
+-- SPLIT
+-- Range, sign and order guards on columns that Zod alone bounded. Every one
+-- is satisfied by every row the writers can produce today; the Zod refinements
+-- stay as the friendly 400.
+ALTER TABLE "AppointmentFeedback" DROP CONSTRAINT IF EXISTS "appointment_feedback_rating_range";
+-- SPLIT
+ALTER TABLE "AppointmentFeedback" ADD CONSTRAINT "appointment_feedback_rating_range"
+  CHECK ("rating" BETWEEN 1 AND 5);
+-- SPLIT
+ALTER TABLE "ExpertReview" DROP CONSTRAINT IF EXISTS "expert_review_rating_range";
+-- SPLIT
+ALTER TABLE "ExpertReview" ADD CONSTRAINT "expert_review_rating_range"
+  CHECK ("rating" BETWEEN 1 AND 5);
+-- SPLIT
+ALTER TABLE "PlatformFeedback" DROP CONSTRAINT IF EXISTS "platform_feedback_rating_range";
+-- SPLIT
+ALTER TABLE "PlatformFeedback" ADD CONSTRAINT "platform_feedback_rating_range"
+  CHECK ("rating" IS NULL OR "rating" BETWEEN 1 AND 5);
+-- SPLIT
+ALTER TABLE "SupportCase" DROP CONSTRAINT IF EXISTS "support_case_csat_range";
+-- SPLIT
+ALTER TABLE "SupportCase" ADD CONSTRAINT "support_case_csat_range"
+  CHECK ("csatRating" IS NULL OR "csatRating" BETWEEN 1 AND 5);
+-- SPLIT
+ALTER TABLE "CancellationPolicyTier" DROP CONSTRAINT IF EXISTS "cancellation_policy_tier_refund_bps_range";
+-- SPLIT
+ALTER TABLE "CancellationPolicyTier" ADD CONSTRAINT "cancellation_policy_tier_refund_bps_range"
+  CHECK ("refundBps" BETWEEN 0 AND 10000);
+-- SPLIT
+ALTER TABLE "CancellationPolicy" DROP CONSTRAINT IF EXISTS "cancellation_policy_expert_bps_range";
+-- SPLIT
+ALTER TABLE "CancellationPolicy" ADD CONSTRAINT "cancellation_policy_expert_bps_range"
+  CHECK ("expertInitiatedBps" BETWEEN 0 AND 10000);
+-- SPLIT
+ALTER TABLE "TDSRecord" DROP CONSTRAINT IF EXISTS "tds_record_rate_bps_range";
+-- SPLIT
+ALTER TABLE "TDSRecord" ADD CONSTRAINT "tds_record_rate_bps_range"
+  CHECK ("tdsRateBps" BETWEEN 0 AND 10000);
+-- SPLIT
+ALTER TABLE "ExpertPayout" DROP CONSTRAINT IF EXISTS "expert_payout_tds_rate_bps_range";
+-- SPLIT
+ALTER TABLE "ExpertPayout" ADD CONSTRAINT "expert_payout_tds_rate_bps_range"
+  CHECK ("tdsRateAppliedBps" IS NULL OR "tdsRateAppliedBps" BETWEEN 0 AND 10000);
+-- SPLIT
+ALTER TABLE "OrganizationPayout" DROP CONSTRAINT IF EXISTS "org_payout_tds_rate_bps_range";
+-- SPLIT
+ALTER TABLE "OrganizationPayout" ADD CONSTRAINT "org_payout_tds_rate_bps_range"
+  CHECK ("tdsRateAppliedBps" IS NULL OR "tdsRateAppliedBps" BETWEEN 0 AND 10000);
+-- SPLIT
+ALTER TABLE "ConsumerInvoice" DROP CONSTRAINT IF EXISTS "consumer_invoice_tax_rate_bps_range";
+-- SPLIT
+ALTER TABLE "ConsumerInvoice" ADD CONSTRAINT "consumer_invoice_tax_rate_bps_range"
+  CHECK ("taxRateBps" BETWEEN 0 AND 10000);
+-- SPLIT
+ALTER TABLE "BookingUtilization" DROP CONSTRAINT IF EXISTS "booking_utilization_price_nonnegative";
+-- SPLIT
+ALTER TABLE "BookingUtilization" ADD CONSTRAINT "booking_utilization_price_nonnegative"
+  CHECK ("priceAtBookingPaise" >= 0);
+-- SPLIT
+ALTER TABLE "BillingSubscription" DROP CONSTRAINT IF EXISTS "billing_subscription_fees_nonnegative";
+-- SPLIT
+ALTER TABLE "BillingSubscription" ADD CONSTRAINT "billing_subscription_fees_nonnegative"
+  CHECK (("ratePerSeatPaise" IS NULL OR "ratePerSeatPaise" >= 0)
+    AND ("flatFeePaise" IS NULL OR "flatFeePaise" >= 0));
+-- SPLIT
+ALTER TABLE "BillingAccount" DROP CONSTRAINT IF EXISTS "billing_account_credit_nonnegative";
+-- SPLIT
+ALTER TABLE "BillingAccount" ADD CONSTRAINT "billing_account_credit_nonnegative"
+  CHECK (("creditLimitPaise" IS NULL OR "creditLimitPaise" >= 0)
+    AND ("minBalancePaise" IS NULL OR "minBalancePaise" >= 0));
+-- SPLIT
+ALTER TABLE "RateCard" DROP CONSTRAINT IF EXISTS "rate_card_gross_range";
+-- SPLIT
+ALTER TABLE "RateCard" ADD CONSTRAINT "rate_card_gross_range"
+  CHECK (("minGrossPaise" IS NULL OR "minGrossPaise" >= 0)
+    AND ("maxGrossPaise" IS NULL OR "maxGrossPaise" >= 0)
+    AND ("minGrossPaise" IS NULL OR "maxGrossPaise" IS NULL OR "minGrossPaise" <= "maxGrossPaise"));
+-- SPLIT
+ALTER TABLE "ReferralCode" DROP CONSTRAINT IF EXISTS "referral_code_earnings_nonnegative";
+-- SPLIT
+ALTER TABLE "ReferralCode" ADD CONSTRAINT "referral_code_earnings_nonnegative"
+  CHECK ("totalEarnedPaise" >= 0 AND "yearRewardPaise" >= 0);
+-- SPLIT
+ALTER TABLE "Referral" DROP CONSTRAINT IF EXISTS "referral_reward_amounts_nonnegative";
+-- SPLIT
+ALTER TABLE "Referral" ADD CONSTRAINT "referral_reward_amounts_nonnegative"
+  CHECK (("referrerRewardAmountPaise" IS NULL OR "referrerRewardAmountPaise" >= 0)
+    AND ("refereeRewardAmountPaise" IS NULL OR "refereeRewardAmountPaise" >= 0));
+-- SPLIT
+ALTER TABLE "DiscountCode" DROP CONSTRAINT IF EXISTS "discount_code_max_discount_nonnegative";
+-- SPLIT
+ALTER TABLE "DiscountCode" ADD CONSTRAINT "discount_code_max_discount_nonnegative"
+  CHECK ("maxDiscountPaise" IS NULL OR "maxDiscountPaise" >= 0);
+-- SPLIT
+-- A code carries exactly the value its type reads: basis points for a percentage, paise for a fixed amount.
+-- IS NOT NULL keeps a missing value from making the CHECK unknown, which Postgres accepts.
+ALTER TABLE "DiscountCode" DROP CONSTRAINT IF EXISTS "discount_code_value_matches_type";
+-- SPLIT
+ALTER TABLE "DiscountCode" ADD CONSTRAINT "discount_code_value_matches_type"
+  CHECK (
+    ("discountType" = 'PERCENTAGE' AND "percentBps" IS NOT NULL
+      AND "percentBps" BETWEEN 1 AND 10000 AND "amountPaise" IS NULL)
+    OR ("discountType" = 'FIXED_AMOUNT' AND "amountPaise" IS NOT NULL
+      AND "amountPaise" > 0 AND "percentBps" IS NULL)
+  );
+-- SPLIT
+ALTER TABLE "Dispute" DROP CONSTRAINT IF EXISTS "dispute_deducted_nonnegative";
+-- SPLIT
+ALTER TABLE "Dispute" ADD CONSTRAINT "dispute_deducted_nonnegative"
+  CHECK ("deductedAmountPaise" IS NULL OR "deductedAmountPaise" >= 0);
+-- SPLIT
+ALTER TABLE "OrganizationInvoiceReceipt" DROP CONSTRAINT IF EXISTS "organization_invoice_receipt_amount_positive";
+-- SPLIT
+ALTER TABLE "OrganizationInvoiceReceipt" ADD CONSTRAINT "organization_invoice_receipt_amount_positive"
+  CHECK ("amountPaise" > 0);
+-- SPLIT
+ALTER TABLE "Contract" DROP CONSTRAINT IF EXISTS "contract_effective_order";
+-- SPLIT
+ALTER TABLE "Contract" ADD CONSTRAINT "contract_effective_order"
+  CHECK ("effectiveTo" IS NULL OR "effectiveTo" > "effectiveFrom");
+-- SPLIT
+ALTER TABLE "RateCard" DROP CONSTRAINT IF EXISTS "rate_card_effective_order";
+-- SPLIT
+ALTER TABLE "RateCard" ADD CONSTRAINT "rate_card_effective_order"
+  CHECK ("effectiveTo" IS NULL OR "effectiveTo" > "effectiveFrom");
+-- SPLIT
+ALTER TABLE "BillingSubscription" DROP CONSTRAINT IF EXISTS "billing_subscription_cycle_order";
+-- SPLIT
+ALTER TABLE "BillingSubscription" ADD CONSTRAINT "billing_subscription_cycle_order"
+  CHECK ("currentCycleEnd" > "currentCycleStart");
+-- SPLIT
+ALTER TABLE "BillingSubscription" DROP CONSTRAINT IF EXISTS "billing_subscription_term_order";
+-- SPLIT
+ALTER TABLE "BillingSubscription" ADD CONSTRAINT "billing_subscription_term_order"
+  CHECK ("endsAt" IS NULL OR "endsAt" > "startsAt");
+-- SPLIT
+ALTER TABLE "OrganizationInvoice" DROP CONSTRAINT IF EXISTS "organization_invoice_cycle_order";
+-- SPLIT
+ALTER TABLE "OrganizationInvoice" ADD CONSTRAINT "organization_invoice_cycle_order"
+  CHECK ("billingCycleStart" IS NULL OR "billingCycleEnd" IS NULL OR "billingCycleEnd" > "billingCycleStart");
+-- SPLIT
+ALTER TABLE "OrganizationPayout" DROP CONSTRAINT IF EXISTS "organization_payout_period_order";
+-- SPLIT
+ALTER TABLE "OrganizationPayout" ADD CONSTRAINT "organization_payout_period_order"
+  CHECK ("periodEnd" > "periodStart");
+-- SPLIT
+ALTER TABLE "AvailabilityWindowCustom" DROP CONSTRAINT IF EXISTS "availability_window_custom_time_order";
+-- SPLIT
+ALTER TABLE "AvailabilityWindowCustom" ADD CONSTRAINT "availability_window_custom_time_order"
+  CHECK ("endsAt" > "startsAt");
+-- SPLIT
+ALTER TABLE "RescheduleProposedTime" DROP CONSTRAINT IF EXISTS "reschedule_proposed_time_order";
+-- SPLIT
+ALTER TABLE "RescheduleProposedTime" ADD CONSTRAINT "reschedule_proposed_time_order"
+  CHECK ("endsAt" > "startsAt");
+-- SPLIT
+ALTER TABLE "MaintenanceRemediation" DROP CONSTRAINT IF EXISTS "maintenance_remediation_time_order";
+-- SPLIT
+ALTER TABLE "MaintenanceRemediation" ADD CONSTRAINT "maintenance_remediation_time_order"
+  CHECK ("endsAt" > "startsAt");
+-- SPLIT
+ALTER TABLE "WindowBackupInterest" DROP CONSTRAINT IF EXISTS "window_backup_interest_window_order";
+-- SPLIT
+ALTER TABLE "WindowBackupInterest" ADD CONSTRAINT "window_backup_interest_window_order"
+  CHECK ("windowEnd" > "windowStart");
+-- SPLIT
+ALTER TABLE "Announcement" DROP CONSTRAINT IF EXISTS "announcement_date_order";
+-- SPLIT
+ALTER TABLE "Announcement" ADD CONSTRAINT "announcement_date_order"
+  CHECK ("startDate" IS NULL OR "endDate" IS NULL OR "endDate" > "startDate");
+-- SPLIT
+ALTER TABLE "AvailabilityWindowWeekly" DROP CONSTRAINT IF EXISTS "availability_window_weekly_ranges";
+-- SPLIT
+ALTER TABLE "AvailabilityWindowWeekly" ADD CONSTRAINT "availability_window_weekly_ranges"
+  CHECK ("startTimeUtc" BETWEEN 0 AND 1439
+    AND "endTimeUtc" BETWEEN 0 AND 1439
+    AND "localStartMinutes" BETWEEN 0 AND 1439
+    AND "localEndMinutes" BETWEEN 0 AND 1439
+    AND "utcOffsetMinutes" BETWEEN -720 AND 840);
+-- SPLIT
+-- One default payout account per expert; two concurrent adds can no longer both become default.
+-- (The column is still named "expertProfileId" until the @map removal.)
+DROP INDEX IF EXISTS "payout_account_one_default";
+-- SPLIT
+CREATE UNIQUE INDEX IF NOT EXISTS "payout_account_one_default"
+  ON "PayoutAccount" ("expertProfileId")
+  WHERE "isDefault";

@@ -126,7 +126,7 @@ describe("a quarter's deductees", () => {
     tdsSection: "194O",
     challanNumber: null,
     certificateNumber: null,
-    reportedInForm26Q: false,
+    isReportedInForm26Q: false,
   };
 
   it("credit each deductee the rise in their year-to-date figure, never less than nothing", () => {
@@ -178,7 +178,7 @@ describe("a quarter's deductees", () => {
           tdsSection: "194O",
           challanNumber: "B/2",
           certificateNumber: "CERT-1",
-          reportedInForm26Q: true,
+          isReportedInForm26Q: true,
           tdsPaise: 100,
           creditedToDatePaise: 1_000,
           recordCount: 1,
@@ -189,7 +189,7 @@ describe("a quarter's deductees", () => {
           tdsSection: "194J",
           challanNumber: "A/1",
           certificateNumber: "CERT-1",
-          reportedInForm26Q: false,
+          isReportedInForm26Q: false,
           tdsPaise: 200,
           creditedToDatePaise: 2_000,
           recordCount: 2,
@@ -222,7 +222,7 @@ describe("the year summary file", () => {
     consultantName: "Asha Rao",
     consultantEmail: "asha@example.test",
     panLast4: "234F",
-    panVerified: true,
+    isPanVerified: true,
     totalCredited: 9_000_000,
     totalTDS: 35_000,
     recordCount: 3,

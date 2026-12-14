@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
+import type { UserProfileIds } from "@/types/user";
 
 const profileIncludes = {
   expertProfile: {
@@ -21,7 +22,7 @@ const profileIncludes = {
       offeringFormats: true,
       profileCompletionPercentage: true,
       isVerified: true,
-      totalMenteesHelped: true,
+      learnersHelpedCount: true,
     },
   },
   learnerProfile: {
@@ -48,7 +49,24 @@ const profileIncludes = {
       notes: true,
     },
   },
+  orgWorkspaceProfile: { select: { id: true } },
 } satisfies Prisma.UserInclude;
+
+type ProfileRows = {
+  [K in keyof typeof profileIncludes]: { id: string } | null;
+};
+
+/** The five profile ids as flat keys, read from the profile rows. */
+function withProfileIds<T extends ProfileRows>(row: T): T & UserProfileIds {
+  return {
+    ...row,
+    expertProfileId: row.expertProfile?.id ?? null,
+    learnerProfileId: row.learnerProfile?.id ?? null,
+    staffProfileId: row.staffProfile?.id ?? null,
+    adminProfileId: row.adminProfile?.id ?? null,
+    orgWorkspaceProfileId: row.orgWorkspaceProfile?.id ?? null,
+  };
+}
 
 /**
  * The logged-in user's own record, as GET /api/user/[id] serves it.
@@ -68,15 +86,15 @@ const profileIncludes = {
  * Callers MUST authorize first: the route checks `session.user.id === id ||
  * ADMIN`, and the layout only ever asks for the session user's own id.
  */
-export function getUserDetails(id: string) {
-  return prisma.user.findUnique({
+export async function getUserDetails(id: string) {
+  const row = await prisma.user.findUnique({
     where: { id: id },
     include: {
       // Professional background at User level
       workExperiences: {
         orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
       },
-      education: {
+      educations: {
         orderBy: { endYear: "desc" },
       },
       certifications: {
@@ -86,6 +104,7 @@ export function getUserDetails(id: string) {
     },
     relationLoadStrategy: "join",
   });
+  return row && withProfileIds(row);
 }
 
 /**
@@ -93,10 +112,11 @@ export function getUserDetails(id: string) {
  * shell and sidebar read only user scalars and profile ids, and the settings
  * pages load work history, education and certifications under their own keys.
  */
-export function getShellUserDetails(id: string) {
-  return prisma.user.findUnique({
+export async function getShellUserDetails(id: string) {
+  const row = await prisma.user.findUnique({
     where: { id },
     include: profileIncludes,
     relationLoadStrategy: "join",
   });
+  return row && withProfileIds(row);
 }

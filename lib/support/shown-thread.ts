@@ -47,7 +47,7 @@ export const SHOWN_THREAD_SELECT = {
  * viewer still holds that organisation's support permission, whoever filed it.
  */
 const readableByCustomer = (userId: string) =>
-  visibleCaseWhere({ userId, role: "LEARNER" });
+  visibleCaseWhere({ userId, role: "USER" });
 
 /** What the page names: the case it shows now, or the session it was opened for. */
 export interface ShownThreadView {

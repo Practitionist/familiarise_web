@@ -4,12 +4,11 @@ import {
   BookingSource,
   ClassPlan,
   ConsultationPlan,
-  Currency,
   DayOfWeek,
   ParticipantStatus,
   PaymentGateway,
   PaymentStatus,
-  Platform,
+  MeetingProvider,
   Prisma,
   AppointmentStatus,
   AvailabilityWindowCustom,
@@ -215,9 +214,7 @@ const createMeetingData = (
   return {
     create: {
       streamCallId: faker.string.uuid(),
-      platform: faker.helpers.arrayElement(Object.values(Platform)),
-      passcode: faker.string.alphanumeric(6),
-      hostKeys: [faker.string.alphanumeric(8), faker.string.alphanumeric(8)],
+      platform: faker.helpers.arrayElement(Object.values(MeetingProvider)),
       recordings: isPastAppointment
         ? {
             create: Array.from(
@@ -345,7 +342,6 @@ const checkoutHold = (
         user: { connect: { id: consultee.id } },
         amountPaise: plan.pricePaise,
         originalAmountPaise: plan.pricePaise,
-        currency: Currency.INR,
         description: `Checkout hold for ${plan.title}`,
         paymentMethod: "CARD",
         paymentIntent,
@@ -416,9 +412,9 @@ const createConsultationAppointment = (
         now: args.now,
       }),
     },
-    ...(holdsCheckout(args)
-      ? { payment: checkoutHold(args.consultee, plan, args.now) }
-      : {}),
+    payments: holdsCheckout(args)
+      ? checkoutHold(args.consultee, plan, args.now)
+      : undefined,
     consultation: {
       create: {
         consultationPlan: { connect: { id: plan.id } },
@@ -461,9 +457,9 @@ const createSubscriptionAppointment = (
         }),
       ),
     },
-    ...(holdsCheckout(args)
-      ? { payment: checkoutHold(args.consultee, plan, args.now) }
-      : {}),
+    payments: holdsCheckout(args)
+      ? checkoutHold(args.consultee, plan, args.now)
+      : undefined,
     mentorship: {
       create: {
         mentorshipPlan: { connect: { id: plan.id } },
@@ -677,7 +673,6 @@ const capturedPayment = (
         user: { connect: { id: consultee.id } },
         amountPaise: plan.pricePaise,
         originalAmountPaise: plan.pricePaise,
-        currency: Currency.INR,
         description: `Payment for ${plan.title}`,
         paymentMethod: "CARD",
         paymentIntent,
@@ -711,8 +706,8 @@ async function createSessionGapCohort(args: {
     return 0;
   }
   const start = atGridTime(new Date(args.now.getTime() + DAY_MS), 9 * 60);
-  const rows: Prisma.AppointmentCreateInput[] = subscriptionPlans.map(
-    (plan, index) => {
+  const rows = subscriptionPlans.map(
+    (plan, index): Prisma.AppointmentCreateInput => {
       const consultee = buyers[index];
       const consultant = args.consultants[plan.expertProfileId];
       const timezone = resolveSchedulingTimezone(consultant?.timezone);
@@ -724,7 +719,7 @@ async function createSessionGapCohort(args: {
           AppointmentStatus.APPROVED,
           consultant?.userId,
         ),
-        payment: capturedPayment(consultee, plan, args.now),
+        payments: capturedPayment(consultee, plan, args.now),
         mentorship: {
           create: {
             mentorshipPlan: { connect: { id: plan.id } },
@@ -767,7 +762,7 @@ async function createSessionGapCohort(args: {
         now: args.now,
       }),
     },
-    payment: capturedPayment(consultee, consultationPlan, args.now),
+    payments: capturedPayment(consultee, consultationPlan, args.now),
     consultation: {
       create: {
         consultationPlan: { connect: { id: consultationPlan.id } },
@@ -785,11 +780,11 @@ async function createSessionGapCohort(args: {
     await prisma.$transaction(async (tx) => {
       const created = await tx.appointment.create({
         data: { ...data, chatChannelEnsuredAt: args.now },
-        select: { id: true, payment: { select: { id: true } } },
+        select: { id: true, payments: { select: { id: true } } },
       });
       await tx.appointmentParticipant.updateMany({
         where: { appointmentId: created.id, userId: buyer.id, paymentId: null },
-        data: { paymentId: created.payment[0].id },
+        data: { paymentId: created.payments[0].id },
       });
     });
   }
@@ -998,10 +993,10 @@ async function createAppointmentBatch(
             // #1708 — seeded parties share no real booking link, so the chat
             // sweep can never ensure a channel; stamp it as decided.
             data: { ...data, chatChannelEnsuredAt: now },
-            select: { id: true, payment: { select: { id: true } } },
+            select: { id: true, payments: { select: { id: true } } },
           });
           // #1319 A9 — a checkout hold's payment is stamped on the buyer's seat.
-          const hold = created.payment[0];
+          const hold = created.payments[0];
           if (hold) {
             await tx.appointmentParticipant.updateMany({
               where: {

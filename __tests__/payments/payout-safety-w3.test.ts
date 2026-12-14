@@ -20,7 +20,7 @@ const db = {
     findFirst: jest.fn(),
     updateMany: jest.fn(),
     findUniqueOrThrow: jest.fn(),
-    aggregate: jest.fn(async () => ({ _sum: { amount: 0 } })),
+    aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
     update: jest.fn(async () => ({})),
   },
   payoutAccount: { findFirst: jest.fn() },
@@ -134,11 +134,11 @@ describe("FIN-17: payout.processed after the payout was failed locally", () => {
   const failed = {
     id: "po_1",
     expertProfileId: "cp_1",
-    amount: 100_000,
+    amountPaise: 100_000,
     currency: "INR",
     method: "BANK_TRANSFER",
     status: "FAILED",
-    tdsDeducted: 0,
+    tdsAmountPaise: 0,
     tdsCreditPaise: 0,
     tdsRateAppliedBps: null,
     earnings: [],
@@ -146,7 +146,7 @@ describe("FIN-17: payout.processed after the payout was failed locally", () => {
   const earning = (id: string, share: number) => ({
     id,
     expertSharePaise: share,
-    refundedShareAmount: 0,
+    refundedSharePaise: 0,
   });
 
   function arrange(stillAttached: Row[]) {
@@ -304,7 +304,7 @@ it("F4: a frozen or cooling-off default account is not payable", () => {
       ...gate,
       defaultAccount: {
         isVerified: true,
-        payoutsAllowedAfter: new Date("2026-10-21T00:00:00Z"),
+        payoutsAllowedFromAt: new Date("2026-10-21T00:00:00Z"),
       },
     }),
   ).toBe("PAYOUT_ACCOUNT_COOLING_OFF");

@@ -56,7 +56,6 @@ const UUID = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 const paymentRow = {
   id: "p-1",
   amountPaise: 120_000,
-  currency: "INR",
   paymentStatus: "SUCCEEDED",
   user: { name: "Asha K", email: "asha@example.test" },
 };
@@ -88,7 +87,11 @@ describe("detectLookupKind", () => {
     ["asha@example.test", "email"],
     ["pay_asha@example.test", "email"],
     [UUID, "id"],
+    [UUID.toUpperCase(), "id"],
+    // A cuid names no row now: it is read as text, never as an id.
+    ["cm3k2j1x80000abcd1234efgh", "text"],
     ["98765 43210", "phone"],
+    ["09876543210", "phone"],
     ["+919876543210", "phone"],
     ["asha", "text"],
   ])("reads %s as %s", (text, kind) => {
@@ -122,7 +125,6 @@ describe("lookupRecords", () => {
       id: "r-1",
       refundId: "rfnd_1",
       amountPaise: 50_000,
-      currency: "INR",
       status: "FAILED",
       paymentId: "p-1",
     });
@@ -213,7 +215,7 @@ describe("lookupRecords", () => {
         id: `u-${i}`,
         name: `Asha ${i}`,
         email: `asha${i}@example.test`,
-        role: "LEARNER",
+        role: "USER",
       })),
     );
     mockDb.organization.findMany.mockResolvedValue(

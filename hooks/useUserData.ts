@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { reportSentryError } from "@/lib/observability/report";
 import { User } from "@prisma/client";
+import type { UserProfileIds } from "@/types/user";
 import { fetchUserDetails } from "@/lib/user";
 import { withJitter } from "@/lib/stream/backoff";
 import {
@@ -36,7 +37,9 @@ function isUnauthorized(err: unknown): boolean {
  * out `failure` is set (and reported once) and `retry` starts a fresh budget.
  */
 export const useUserData = (userId: string) => {
-  const [userDetails, setUserDetails] = useState<User | null>(null);
+  const [userDetails, setUserDetails] = useState<
+    (User & UserProfileIds) | null
+  >(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   const [failure, setFailure] = useState<ConnectFailure | null>(null);

@@ -147,9 +147,10 @@ export function orgMember(
       fundingSource,
       creditLimitPaise: null,
     }),
-    "membership.findUnique": () => ({
+    "orgMembership.findUnique": () => ({
       id: "m-1",
-      role: "LEARNER",
+      role: "MEMBER",
+      persona: "LEARNER",
       status: membershipStatus,
     }),
     "programAssignment.findFirst": () => ({ id: "pa-1", programId: "prog-1" }),

@@ -3,7 +3,7 @@
  *
  * `topUpId` is the top-up idempotency key (`we_<uuid>`) returned by
  * `POST /top-ups` as `topUpId` and persisted as
- * `WalletTopUp.providerOrderId @unique` — NOT the Razorpay order id
+ * `WalletTopUp.clientIdempotencyKey @unique` — NOT the Razorpay order id
  * (`order_<…>`). The two ids are minted in the same POST and share
  * `notes.walletEntryOrderId` on the gateway side, but only the top-up
  * id is safe to expose in URLs (the Razorpay id is gateway state).
@@ -33,12 +33,12 @@ export async function GET(
   });
   if (access.error) return access.error;
 
-  // `topUpId` is stored as WalletTopUp.providerOrderId (see the file
+  // `topUpId` is stored as WalletTopUp.clientIdempotencyKey (see the file
   // header). Scope the lookup by billing-account ownership so a stolen
   // id from another tenant can't leak state.
   const topUp = await prisma.walletTopUp.findFirst({
     where: {
-      providerOrderId: topUpId,
+      clientIdempotencyKey: topUpId,
       billingAccount: { ownerOrgId: orgId },
     },
   });
@@ -48,8 +48,8 @@ export async function GET(
 
   return NextResponse.json({
     topUp: {
-      topUpId: topUp.providerOrderId,
-      providerPaymentId: topUp.providerPaymentId,
+      topUpId: topUp.clientIdempotencyKey,
+      gatewayPaymentId: topUp.gatewayPaymentId,
       status: toTopUpStatus(topUp.status),
       amountPaise: topUp.amountPaise,
       createdAt: topUp.createdAt,

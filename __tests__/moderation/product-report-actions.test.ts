@@ -84,16 +84,43 @@ const post = (url: string, body: unknown) =>
   });
 
 const dismiss = (
-  body: unknown = productReportDismissRequest("dp-1", "r-1", reason).body,
+  body: unknown = productReportDismissRequest(
+    "0193a8b2-0000-7000-8000-0000000000f4",
+    "0193a8b2-0000-7000-8000-0000000000f1",
+    reason,
+  ).body,
 ) =>
   dismissPost(
-    post(productReportDismissRequest("dp-1", "r-1", reason).url, body),
-    { params: Promise.resolve({ id: "dp-1", reportId: "r-1" }) },
+    post(
+      productReportDismissRequest(
+        "0193a8b2-0000-7000-8000-0000000000f4",
+        "0193a8b2-0000-7000-8000-0000000000f1",
+        reason,
+      ).url,
+      body,
+    ),
+    {
+      params: Promise.resolve({
+        id: "0193a8b2-0000-7000-8000-0000000000f4",
+        reportId: "0193a8b2-0000-7000-8000-0000000000f1",
+      }),
+    },
   );
-const restore = (body: unknown = productRestoreRequest("dp-1", reason).body) =>
-  restorePost(post(productRestoreRequest("dp-1", reason).url, body), {
-    params: Promise.resolve({ id: "dp-1" }),
-  });
+const restore = (
+  body: unknown = productRestoreRequest(
+    "0193a8b2-0000-7000-8000-0000000000f4",
+    reason,
+  ).body,
+) =>
+  restorePost(
+    post(
+      productRestoreRequest("0193a8b2-0000-7000-8000-0000000000f4", reason).url,
+      body,
+    ),
+    {
+      params: Promise.resolve({ id: "0193a8b2-0000-7000-8000-0000000000f4" }),
+    },
+  );
 
 const TAKEN_DOWN_AT = new Date("2026-12-01T08:00:00.000Z");
 
@@ -130,7 +157,11 @@ describe("POST /api/admin/digital-products/[id]/reports/[reportId]/dismiss", () 
     expect(res.status).toBe(200);
     expect(mockReport.updateMany).toHaveBeenCalledTimes(1);
     expect(mockReport.updateMany).toHaveBeenCalledWith({
-      where: { id: "r-1", productId: "dp-1", resolvedAt: null },
+      where: {
+        id: "0193a8b2-0000-7000-8000-0000000000f1",
+        productId: "0193a8b2-0000-7000-8000-0000000000f4",
+        resolvedAt: null,
+      },
       data: { resolvedAt: new Date("2026-12-03T00:00:00.000Z") },
     });
     // The write's WHERE is the queue's own predicate, so the row leaves the count.
@@ -146,14 +177,14 @@ describe("POST /api/admin/digital-products/[id]/reports/[reportId]/dismiss", () 
           surface: "moderation.manage",
           action: "digitalProduct.report.dismiss",
           targetKind: "DigitalProductReport",
-          targetId: "r-1",
+          targetId: "0193a8b2-0000-7000-8000-0000000000f1",
           actorUserId: "op-1",
           reason,
           before: { resolvedAt: null },
           after: {
             resolvedAt: "2026-12-03T00:00:00.000Z",
             resolution: "DISMISSED",
-            productId: "dp-1",
+            productId: "0193a8b2-0000-7000-8000-0000000000f4",
           },
         }),
       }),
@@ -174,7 +205,10 @@ describe("POST /api/admin/digital-products/[id]/reports/[reportId]/dismiss", () 
     const res = await dismiss();
     expect(res.status).toBe(404);
     expect(mockReport.count).toHaveBeenCalledWith({
-      where: { id: "r-1", productId: "dp-1" },
+      where: {
+        id: "0193a8b2-0000-7000-8000-0000000000f1",
+        productId: "0193a8b2-0000-7000-8000-0000000000f4",
+      },
     });
     expect(mockOpsLog.create).not.toHaveBeenCalled();
   });
@@ -193,7 +227,10 @@ describe("POST /api/admin/digital-products/[id]/restore", () => {
     expect(mockProduct.updateMany).toHaveBeenCalledTimes(1);
     // Exactly the two takedown columns: the product stays archived and off sale.
     expect(mockProduct.updateMany).toHaveBeenCalledWith({
-      where: { id: "dp-1", takenDownAt: { not: null } },
+      where: {
+        id: "0193a8b2-0000-7000-8000-0000000000f4",
+        takenDownAt: { not: null },
+      },
       data: { takenDownAt: null, takedownReason: null },
     });
     expect(mockReport.updateMany).not.toHaveBeenCalled();
@@ -206,7 +243,7 @@ describe("POST /api/admin/digital-products/[id]/restore", () => {
           surface: "users.moderate",
           action: "digitalProduct.restore",
           targetKind: "DigitalProduct",
-          targetId: "dp-1",
+          targetId: "0193a8b2-0000-7000-8000-0000000000f4",
           reason,
           before: {
             takenDownAt: TAKEN_DOWN_AT.toISOString(),

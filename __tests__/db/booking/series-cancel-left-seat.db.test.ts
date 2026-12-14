@@ -83,7 +83,7 @@ describe("series cancel after a seat already left", () => {
     });
     await prisma.class.update({
       where: { id: cls.classId },
-      data: { retimeBy: new Date(Date.now() + 2 * DAY_MS) },
+      data: { retimeDeadlineAt: new Date(Date.now() + 2 * DAY_MS) },
     });
 
     await leave(cls.classId, leaver.userId);

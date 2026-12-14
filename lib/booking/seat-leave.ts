@@ -66,6 +66,7 @@ import { inRetimeFreeLeave } from "./retime-leave";
 import { assertSeatQuoteConfirmed, sizeSeatLeaveTx } from "./seat-leave-quote";
 import { startCutoffRefusal } from "./seat-leave-cutoff";
 import type { SeatLeaveClick } from "@/schemas/seat-leave";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type EventKind = "class" | "webinar";
 
@@ -110,7 +111,7 @@ function windowClosed(windowHours: number): BookingRuleError {
 
 /**
  * Refuse inside the window unless the next session was moved on the buyer; a
- * re-timed event's free leave is bounded by its retimeBy instead.
+ * re-timed event's free leave is bounded by its retimeDeadlineAt instead.
  */
 function assertOutsideWindow(
   next: { startsAt: Date; movedAt: Date | null } | null | undefined,
@@ -165,7 +166,6 @@ function seatPayment(tx: Tx, kind: EventKind, eventId: string, userId: string) {
       amountPaise: true,
       originalAmountPaise: true,
       paymentIntent: true,
-      currency: true,
       createdAt: true,
       ...REFUNDABLE_BALANCE_SELECT,
       appointment: { select: { cancellationPolicy: POLICY_TERMS_INCLUDE } },
@@ -190,7 +190,7 @@ async function lockSeatThenPaymentTx(
 /**
  * The class quote for a seat under way (D-4), from its ledger. A next session
  * moved on the buyer is priced as outside the window unless the class was
- * re-timed, whose free leave is bounded by its retimeBy instead.
+ * re-timed, whose free leave is bounded by its retimeDeadlineAt instead.
  */
 export function classSeatQuote(
   ledger: SeatLedger,
@@ -267,10 +267,16 @@ export async function planSelfLeave(
       ),
       tx.webinar.findUnique({
         where: { id: eventId },
-        select: { retimeBy: true },
+        select: { retimeDeadlineAt: true },
       }),
     ]);
-    assertOutsideWindow(next, joinedAt, windowHours, now, !event?.retimeBy);
+    assertOutsideWindow(
+      next,
+      joinedAt,
+      windowHours,
+      now,
+      !event?.retimeDeadlineAt,
+    );
     return { mode: "full" };
   }
   await refuseWhileVoidPending(tx, seat, payment, userId, now);
@@ -287,7 +293,7 @@ export async function planSelfLeave(
     now,
   );
   const sessions = ledger.remaining.length + ledger.neverScheduled;
-  // The host moved the class after this purchase: until retimeBy, leaving
+  // The host moved the class after this purchase: until retimeDeadlineAt, leaving
   // refunds every undelivered session in full.
   if (await inRetimeFreeLeave(tx, "class", eventId, joinedAt, now)) {
     return {
@@ -298,9 +304,9 @@ export async function planSelfLeave(
   }
   const cls = await tx.class.findUnique({
     where: { id: eventId },
-    select: { retimeBy: true },
+    select: { retimeDeadlineAt: true },
   });
-  const movesForgive = !cls?.retimeBy;
+  const movesForgive = !cls?.retimeDeadlineAt;
   // A session under way when the attendee leaves is theirs to forfeit, so it
   // counts as delivered and the ladder prices only what has not started.
   if (ledger.deliveredHeld + ledger.inProgressHeld === 0) {
@@ -427,7 +433,7 @@ export async function quoteSeatLeave(
     const payment = await seatPayment(tx, kind, eventId, userId);
     const base = {
       seated: true as const,
-      currency: payment?.currency ?? "INR",
+      currency: SETTLEMENT_CURRENCY,
       remainingSessions: null as number | null,
       freeBooking:
         payment !== null &&

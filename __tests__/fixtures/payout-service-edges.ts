@@ -36,6 +36,8 @@ export function stubRazorpayXGateway(): jest.Mock {
   process.env.RAZORPAY_KEY_ID = "k";
   process.env.RAZORPAY_SECRET = "s";
   process.env.RAZORPAYX_KEY_SECRET = "x";
+  process.env.RAZORPAYX_KEY_ID = "kx";
+  process.env.RAZORPAYX_WEBHOOK_SECRET = "wh";
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc";
   const gatewayFetch = jest
     .fn()
@@ -48,8 +50,7 @@ export function stubRazorpayXGateway(): jest.Mock {
 export const APPROVED = {
   id: "po_1",
   expertProfileId: "cprof_1",
-  amount: 500000,
-  currency: "INR",
+  amountPaise: 500000,
   provider: "RAZORPAY",
   method: "BANK_TRANSFER",
   idempotencyKey: null,

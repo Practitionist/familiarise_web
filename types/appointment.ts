@@ -26,7 +26,7 @@ export type TConsultation = Prisma.ConsultationGetPayload<{
             };
           };
         };
-        payment: true;
+        payments: true;
       };
     };
   };
@@ -58,7 +58,7 @@ export type TSubscription = Prisma.MentorshipGetPayload<{
             };
           };
         };
-        payment: true;
+        payments: true;
       };
     };
   };
@@ -86,7 +86,7 @@ export type TWebinar = Prisma.WebinarGetPayload<{
             };
           };
         };
-        payment: true;
+        payments: true;
       };
     };
   };
@@ -120,7 +120,7 @@ export type TClass = Prisma.ClassGetPayload<{
             };
           };
         };
-        payment: true;
+        payments: true;
       };
     };
   };
@@ -194,7 +194,7 @@ export type TAppointment = Prisma.AppointmentGetPayload<{
         };
       };
     };
-    payment: true;
+    payments: true;
     occurrences: {
       include: {
         meeting: {

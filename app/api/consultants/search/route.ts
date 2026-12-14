@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
 
     let canSearch = Boolean(session.user.expertProfileId);
     if (!canSearch) {
-      const memberships = await prisma.membership.findMany({
+      const memberships = await prisma.orgMembership.findMany({
         where: {
           userId: session.user.id,
           status: "ACTIVE",
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
         select: { role: true },
       });
       canSearch = memberships.some((m) =>
-        hasOrgPermission(m.role, "catalog.manage"),
+        hasOrgPermission(m, "catalog.manage"),
       );
     }
 

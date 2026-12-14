@@ -51,7 +51,7 @@ const owner = {
 const webinar = {
   id: "appt_webinar",
   appointmentType: "WEBINAR",
-  payment: [],
+  payments: [],
   participants: [],
   occurrences: [occurrence("occ_w")],
   webinar: {
@@ -68,7 +68,7 @@ const webinar = {
 const klass = {
   id: "appt_class",
   appointmentType: "CLASS",
-  payment: [],
+  payments: [],
   participants: [],
   classId: "cls_1",
   occurrences: [occurrence("occ_c")],
@@ -86,7 +86,7 @@ const klass = {
 const consultation = {
   id: "appt_1to1",
   appointmentType: "CONSULTATION",
-  payment: [],
+  payments: [],
   participants: [],
   occurrences: [occurrence("occ_1")],
   consultation: {

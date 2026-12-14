@@ -3,7 +3,7 @@ import { namedWeeklyWindow } from "./request-door-hours";
 /** The expert as the request route reads them; read through a getter, so a case's edit is seen. */
 export interface RequestDoorProfile {
   id: string;
-  acceptingRequests: boolean;
+  isAcceptingRequests: boolean;
   verificationStatus: string;
   deletedAt: Date | null;
   bookingMode: "REQUEST" | "INSTANT";
@@ -15,7 +15,7 @@ export interface RequestDoorProfile {
 export function requestDoorProfile(): RequestDoorProfile {
   return {
     id: "cp_1",
-    acceptingRequests: true,
+    isAcceptingRequests: true,
     verificationStatus: "VERIFIED",
     deletedAt: null,
     bookingMode: "REQUEST",
@@ -77,7 +77,7 @@ export function requestDoorDb(
       {
         verificationStatus: profileOf().verificationStatus,
         deletedAt: profileOf().deletedAt,
-        acceptingRequests: profileOf().acceptingRequests,
+        isAcceptingRequests: profileOf().isAcceptingRequests,
         bookingMode: profileOf().bookingMode,
         maxOpenRequests: profileOf().maxOpenRequests,
       },

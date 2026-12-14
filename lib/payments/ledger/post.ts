@@ -15,7 +15,7 @@ import { isWriteConflict } from "@/lib/db/pg-errors";
  * atomic-debit guard, asserted against balance(WALLET) by the reconcile cron.
  *
  * Accounts resolve on demand to a DETERMINISTIC id
- * (`<kind>|<orgId|_>|<membershipId|_>|<currency>`) so concurrent posts to the
+ * (`<kind>|<orgId|_>|<profileId|_>|INR`) so concurrent posts to the
  * same scope dedupe on the primary key — sidestepping the Postgres
  * nullable-unique gotcha (a unique index does not dedupe NULLs).
  *
@@ -26,12 +26,12 @@ import { isWriteConflict } from "@/lib/db/pg-errors";
  * `docs/finance/20-ledger/02-chart-of-accounts.md` + `docs/finance/20-ledger/04-postings.md`.
  */
 import type {
-  Currency,
   LedgerAccountKind,
   LedgerDirection,
   LedgerTransactionKind,
 } from "@prisma/client";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface AccountRef {
   kind: LedgerAccountKind;
@@ -39,11 +39,6 @@ export interface AccountRef {
   organizationId?: string | null;
   /** Consultant-scoped accounts (EXPERT_PAYABLE, EXPERT_RECEIVABLE). */
   expertProfileId?: string | null;
-  /**
-   * Leave unset (INR): the ledger is INR paise, and the sidecar CHECK
-   * `ledger_account_currency_inr` rejects any other account currency.
-   */
-  currency?: Currency;
 }
 
 export interface Posting {
@@ -78,17 +73,9 @@ export class LedgerImbalanceError extends Error {
   }
 }
 
-/** The kinds whose account ids were minted under their pre-rename spelling; rows keep it. */
-const STORED_KIND_IN_ID: Partial<Record<LedgerAccountKind, string>> = {
-  EXPERT_PAYABLE: "CONSULTANT_PAYABLE",
-  EXPERT_RECEIVABLE: "CONSULTANT_RECEIVABLE",
-};
-
 /** Deterministic account id for a scope; stable across calls, so inserts dedupe on the key. */
 export function ledgerAccountId(ref: AccountRef): string {
-  const currency = ref.currency ?? "INR";
-  const kind = STORED_KIND_IN_ID[ref.kind] ?? ref.kind;
-  return `${kind}|${ref.organizationId ?? "_"}|${ref.expertProfileId ?? "_"}|${currency}`;
+  return `${ref.kind}|${ref.organizationId ?? "_"}|${ref.expertProfileId ?? "_"}|${SETTLEMENT_CURRENCY}`;
 }
 
 /**
@@ -109,7 +96,6 @@ async function ensureAccounts(
         kind: ref.kind,
         organizationId: ref.organizationId ?? null,
         expertProfileId: ref.expertProfileId ?? null,
-        currency: ref.currency ?? "INR",
       })),
     skipDuplicates: true,
   });

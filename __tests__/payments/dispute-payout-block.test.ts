@@ -29,7 +29,7 @@ jest.mock("../../lib/prisma", () => ({
       updateMany: jest.fn(),
       findFirst: jest.fn(),
       aggregate: jest.fn().mockResolvedValue({
-        _sum: { expertSharePaise: 500000, refundedShareAmount: 0 },
+        _sum: { expertSharePaise: 500000, refundedSharePaise: 0 },
       }),
     },
     expertTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -44,6 +44,7 @@ import {
   stubRazorpayXGateway,
 } from "../fixtures/payout-service-edges";
 import prisma from "../../lib/prisma";
+import { historyObjects } from "../../scripts/ci/check-db-sidecars";
 import { processApprovedPayouts } from "../../lib/payments/payouts/payout-service";
 
 /** The Prisma surface processApprovedPayouts touches in these tests. */
@@ -117,7 +118,11 @@ describe("consultant rail: the sends of a run stay within what the balance prefl
   ) as { assertPayoutBalance: jest.Mock };
   /** Approved payouts, oldest first; the ones named in `held` sit on a disputed payment. */
   const queue = (rows: [id: string, amount: number][], held: string[]) => {
-    const payouts = rows.map(([id, amount]) => ({ ...APPROVED, id, amount }));
+    const payouts = rows.map(([id, amount]) => ({
+      ...APPROVED,
+      id,
+      amountPaise: amount,
+    }));
     mocks.expertPayout.findMany.mockResolvedValue(payouts);
     mocks.expertPayout.findUnique.mockImplementation(
       async ({ where }: { where: { id: string } }) =>
@@ -179,20 +184,21 @@ describe("consultant rail — TDS_ENGINE defaults to 194O", () => {
     // fixture has no ConsultantTaxInfo on file.
     // #1846 — the TDS outcome is staged by CAS before the gateway call.
     const processingWrite = mocks.expertPayout.updateMany.mock.calls.find(
-      ([arg]: [{ data: { tdsDeducted?: number } }]) =>
-        arg.data.tdsDeducted !== undefined && arg.data.tdsDeducted > 0,
+      ([arg]: [{ data: { tdsAmountPaise?: number } }]) =>
+        arg.data.tdsAmountPaise !== undefined && arg.data.tdsAmountPaise > 0,
     );
     expect(processingWrite).toBeDefined();
-    expect(processingWrite![0].data.tdsDeducted).toBe(25_000);
+    expect(processingWrite![0].data.tdsAmountPaise).toBe(25_000);
   });
 });
 
-describe("payment-legs sum trigger — sidecar wiring (source contract)", () => {
+describe("payment-legs sum trigger — migration history (source contract)", () => {
   const sqlPath = path.join(
     process.cwd(),
     "prisma",
-    "sql",
-    "payment-legs-triggers.sql",
+    "migrations",
+    "0_baseline_05_payment_guards",
+    "migration.sql",
   );
 
   it("the trigger exists, is deferred, and guards all three write shapes", () => {
@@ -206,30 +212,13 @@ describe("payment-legs sum trigger — sidecar wiring (source contract)", () => 
     expect(sql).toMatch(/amountPaise" >= 0/);
   });
 
-  it("the apply script targets this file and is chained into db:sidecars", () => {
-    const script = readFileSync(
-      path.join(process.cwd(), "scripts", "db", "apply-sidecars.ts"),
-      "utf8",
+  it("the post-deploy object check expects it on PaymentLeg", () => {
+    expect(historyObjects()).toContainEqual(
+      expect.objectContaining({
+        kind: "trigger",
+        name: "payment_legs_sum_to_amount",
+        table: "PaymentLeg",
+      }),
     );
-    expect(script).toContain("payment-legs-triggers.sql");
-
-    const pkg = JSON.parse(
-      readFileSync(path.join(process.cwd(), "package.json"), "utf8"),
-    );
-    expect(pkg.scripts["db:sidecars"]).toBeDefined();
-
-    // The CI sidecar checker parses trigger declarations from every
-    // SIDECAR_FILES entry into expected live-catalog objects; verify ours
-    // matches the exact shape that regex is built for.
-    const checker = readFileSync(
-      // #1319 — the parser moved to the shared module both entry points use.
-      path.join(process.cwd(), "scripts", "db", "sidecar-objects.ts"),
-      "utf8",
-    );
-    expect(checker).toContain("TRIGGER\\s+(\\w+)"); // parser exists
-    const sidecarSql = readFileSync(sqlPath, "utf8");
-    const declared = sidecarSql.match(/CREATE CONSTRAINT TRIGGER (\w+)/);
-    expect(declared).not.toBeNull();
-    expect(declared![1]).toBe("payment_legs_sum_to_amount");
   });
 });

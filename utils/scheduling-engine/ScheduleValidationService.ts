@@ -78,7 +78,7 @@ type RequestOccupancy = {
 export interface LiveAppointmentOccupancy {
   consultation?: RequestOccupancy | null;
   mentorship?: RequestOccupancy | null;
-  payment?: Array<{
+  payments?: Array<{
     expiresAt?: Date | null;
     paymentStatus?: PaymentStatus | null;
   }> | null;
@@ -105,7 +105,7 @@ export function isOccupiedByLiveAppointment(
   // SUCCEEDED row keeps its expiresAt, and its request can sit in PENDING
   // until the confirmation write lands. Every row must be dead: a later retry
   // row can still be live.
-  const payments = appointment.payment ?? [];
+  const payments = appointment.payments ?? [];
   const allPaymentsDead =
     payments.length > 0 &&
     payments.every(

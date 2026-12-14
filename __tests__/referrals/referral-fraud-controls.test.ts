@@ -78,7 +78,7 @@ beforeAll(async () => {
 const config = (over: Record<string, unknown> = {}) => ({
   id: "singleton",
   isActive: true,
-  paused: false,
+  isPaused: false,
   monthlyBudgetPaise: 100_000,
   currentPeriod: "2026-11",
   currentMonthSpentPaise: 0,

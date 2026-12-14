@@ -92,7 +92,7 @@ const USER_BATCH_SELECT = {
       emailEnabled: true,
       appointmentReminders: true,
       paymentNotifications: true,
-      subscriptionAlerts: true,
+      mentorshipAlerts: true,
       trialNotifications: true,
       supportUpdates: true,
       feedbackAlerts: true,
@@ -521,7 +521,7 @@ async function preloadWindowContext(
 
   const bellTx: TriggerOptions["tx"] = {
     user: cachedUserDelegate,
-    membership: prisma.membership,
+    orgMembership: prisma.orgMembership,
     notificationOutbox: prisma.notificationOutbox,
   };
 

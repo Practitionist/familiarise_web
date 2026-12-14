@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
+import type { Session } from "@/lib/auth";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import {
   CSV_EXPORT_ROW_CAP,
@@ -16,12 +17,14 @@ import {
   invoiceScopeSchema,
   orgInvoiceQuerySchema,
   orgInvoiceWhere,
+  type InvoiceScope,
 } from "@/lib/backoffice/invoice-list-filters";
 import type {
   ConsumerInvoiceListItem,
   OrgInvoiceListItem,
 } from "@/lib/backoffice/invoice-list-schemas";
 import { readPageParams, type PageParams } from "@/lib/backoffice/list-paging";
+import { opsActorOf, recordCsvExport } from "@/lib/backoffice/ops-action-log";
 import { OVERDUE_ORG_INVOICE_WHERE } from "@/lib/backoffice/queue-predicates";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import {
@@ -29,6 +32,8 @@ import {
   orgInvoiceStatus,
 } from "@/lib/labels/backoffice-labels";
 import { reportSentryError } from "@/lib/observability/report";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { httpsHref } from "@/schemas/url";
 
 /** Allowlist: the supplier and buyer address snapshots stay on the server. */
@@ -44,7 +49,6 @@ const CONSUMER_INVOICE_SELECT = {
   sgstPaise: true,
   igstPaise: true,
   totalPaise: true,
-  currency: true,
   issuedAt: true,
   creditNotes: {
     select: { creditNoteNumber: true, isCommercial: true },
@@ -80,13 +84,12 @@ const ORG_INVOICE_SELECT = {
   createdAt: true,
   dueDate: true,
   paidAt: true,
-  gstin: true,
+  buyerGstin: true,
   subtotalPaise: true,
   cgstPaise: true,
   sgstPaise: true,
   igstPaise: true,
   totalPaise: true,
-  displayCurrency: true,
   pdfUrl: true,
   organization: { select: { id: true, name: true } },
 } satisfies Prisma.OrganizationInvoiceSelect;
@@ -124,7 +127,7 @@ function toConsumerInvoiceItem(
     sgstPaise: Number(inv.sgstPaise),
     igstPaise: Number(inv.igstPaise),
     totalPaise: Number(inv.totalPaise),
-    currency: inv.currency,
+    currency: SETTLEMENT_CURRENCY,
     status: inv.creditNotes.length > 0 ? "CREDIT_NOTED" : "ISSUED",
     creditNotes: inv.creditNotes.map((note) => ({
       number: note.creditNoteNumber,
@@ -143,7 +146,10 @@ function orgInvoicePdfUrl(inv: OrgInvoiceRow): string | null {
   return `/api/organizations/${inv.organization.id}/billing-account/invoices/${inv.id}/pdf`;
 }
 
-function toOrgInvoiceItem(inv: OrgInvoiceRow): OrgInvoiceListItem {
+function toOrgInvoiceItem(
+  inv: OrgInvoiceRow,
+  outstandingPaise: number,
+): OrgInvoiceListItem {
   return {
     id: inv.id,
     invoiceNumber: inv.invoiceNumber,
@@ -153,36 +159,46 @@ function toOrgInvoiceItem(inv: OrgInvoiceRow): OrgInvoiceListItem {
     dueDate: inv.dueDate.toISOString(),
     paidAt: inv.paidAt?.toISOString() ?? null,
     organization: inv.organization,
-    gstin: inv.gstin,
+    gstin: inv.buyerGstin,
     taxableValuePaise: Number(inv.subtotalPaise),
     cgstPaise: Number(inv.cgstPaise),
     sgstPaise: Number(inv.sgstPaise),
     igstPaise: Number(inv.igstPaise),
     totalPaise: Number(inv.totalPaise),
-    currency: inv.displayCurrency,
+    outstandingPaise,
+    currency: SETTLEMENT_CURRENCY,
     pdfUrl: orgInvoicePdfUrl(inv),
   };
 }
 
+/** The rows as list items with what each still owes, from one outstanding read for all of them. */
+async function toOrgInvoiceItems(
+  rows: OrgInvoiceRow[],
+): Promise<OrgInvoiceListItem[]> {
+  const outstanding = await outstandingPaiseByInvoice(prisma, rows);
+  return rows.map((inv) => toOrgInvoiceItem(inv, outstanding.get(inv.id) ?? 0));
+}
+
+type StatedAmounts = Pick<
+  ConsumerInvoiceListItem,
+  "taxableValuePaise" | "cgstPaise" | "sgstPaise" | "igstPaise" | "totalPaise"
+>;
+
 /** The amounts every invoice states, as the table shows them. */
-const amountColumns = <
-  Row extends Pick<
-    ConsumerInvoiceListItem,
-    | "taxableValuePaise"
-    | "cgstPaise"
-    | "sgstPaise"
-    | "igstPaise"
-    | "totalPaise"
-    | "currency"
-  >,
->(): CsvColumn<Row>[] => [
+const amountColumns = <Row extends StatedAmounts>(): CsvColumn<Row>[] => [
   { header: "Taxable value", cell: (inv) => csvRupees(inv.taxableValuePaise) },
   { header: "CGST", cell: (inv) => csvRupees(inv.cgstPaise) },
   { header: "SGST", cell: (inv) => csvRupees(inv.sgstPaise) },
   { header: "IGST", cell: (inv) => csvRupees(inv.igstPaise) },
   { header: "Total", cell: (inv) => csvRupees(inv.totalPaise) },
-  { header: "Currency", cell: (inv) => inv.currency },
 ];
+
+const currencyColumn = <
+  Row extends { currency: string },
+>(): CsvColumn<Row> => ({
+  header: "Currency",
+  cell: (inv) => inv.currency,
+});
 
 /** Every column reads the list item, so a file holds nothing the list does not send. */
 const CONSUMER_INVOICE_CSV_COLUMNS: CsvColumn<ConsumerInvoiceListItem>[] = [
@@ -191,6 +207,7 @@ const CONSUMER_INVOICE_CSV_COLUMNS: CsvColumn<ConsumerInvoiceListItem>[] = [
   { header: "Buyer name", cell: (inv) => inv.buyer.name },
   { header: "Buyer email", cell: (inv) => inv.buyer.email },
   ...amountColumns<ConsumerInvoiceListItem>(),
+  currencyColumn<ConsumerInvoiceListItem>(),
   { header: "Status", cell: (inv) => consumerInvoiceStatus(inv.status).label },
   {
     header: "Credit notes",
@@ -204,6 +221,9 @@ const ORG_INVOICE_CSV_COLUMNS: CsvColumn<OrgInvoiceListItem>[] = [
   { header: "Organisation", cell: (inv) => inv.organization.name },
   { header: "GSTIN", cell: (inv) => inv.gstin },
   ...amountColumns<OrgInvoiceListItem>(),
+  // What the invoice still owes, beside the total it was raised for.
+  { header: "Outstanding", cell: (inv) => csvRupees(inv.outstandingPaise) },
+  currencyColumn<OrgInvoiceListItem>(),
   { header: "Status", cell: (inv) => orgInvoiceStatus(inv.status).label },
   { header: "Due (IST)", cell: (inv) => csvOperatorTime(inv.dueDate) },
   { header: "Paid (IST)", cell: (inv) => csvOperatorTime(inv.paidAt) },
@@ -230,7 +250,31 @@ const pageBody = <Item>(invoices: Item[], total: number, page: PageParams) => ({
   totalPages: Math.ceil(total / page.limit),
 });
 
-async function consumerInvoices(sp: URLSearchParams, showEmail: boolean) {
+/** The audit row of an invoice export: which list, and its filters without the search text. */
+const recordInvoiceExport = (
+  session: Session,
+  scope: InvoiceScope,
+  query: { status?: string; month?: string; q?: string },
+  rowsRead: number,
+) =>
+  recordCsvExport({
+    actor: opsActorOf(session),
+    surface: "invoices.read",
+    list: "invoices",
+    filters: {
+      scope,
+      status: query.status ?? null,
+      month: query.month ?? null,
+      searchApplied: Boolean(query.q),
+    },
+    rowsRead,
+  });
+
+async function consumerInvoices(
+  sp: URLSearchParams,
+  showEmail: boolean,
+  session: Session,
+) {
   const query = consumerInvoiceQuerySchema.safeParse(rawQuery(sp));
   if (!query.success) return invalidQuery();
   const where = consumerInvoiceWhere(query.data);
@@ -240,6 +284,7 @@ async function consumerInvoices(sp: URLSearchParams, showEmail: boolean) {
     const rows = await readConsumerInvoices(where, {
       take: CSV_EXPORT_ROW_CAP + 1,
     });
+    await recordInvoiceExport(session, "b2c", query.data, rows.length);
     return csvExportResponse(
       "invoices-b2c",
       rows.map((inv) => toConsumerInvoiceItem(inv, showEmail)),
@@ -261,18 +306,17 @@ async function consumerInvoices(sp: URLSearchParams, showEmail: boolean) {
   );
 }
 
-async function orgInvoices(sp: URLSearchParams) {
+async function orgInvoices(sp: URLSearchParams, session: Session) {
   const query = orgInvoiceQuerySchema.safeParse(rawQuery(sp));
   if (!query.success) return invalidQuery();
   const where = orgInvoiceWhere(query.data);
 
   if (query.data.format === "csv") {
     const rows = await readOrgInvoices(where, { take: CSV_EXPORT_ROW_CAP + 1 });
-    return csvExportResponse(
-      "invoices-b2b",
-      rows.map(toOrgInvoiceItem),
-      ORG_INVOICE_CSV_COLUMNS,
-    );
+    // Every read is done before the audit row, so a recorded export always sends its file.
+    const items = await toOrgInvoiceItems(rows);
+    await recordInvoiceExport(session, "b2b", query.data, rows.length);
+    return csvExportResponse("invoices-b2b", items, ORG_INVOICE_CSV_COLUMNS);
   }
 
   const page = readPageParams(sp);
@@ -283,7 +327,7 @@ async function orgInvoices(sp: URLSearchParams) {
     prisma.organizationInvoice.count({ where: OVERDUE_ORG_INVOICE_WHERE }),
   ]);
   return NextResponse.json({
-    ...pageBody(rows.map(toOrgInvoiceItem), total, page),
+    ...pageBody(await toOrgInvoiceItems(rows), total, page),
     overdueCount,
   });
 }
@@ -298,9 +342,13 @@ export async function GET(request: NextRequest) {
     if (!scope.success) return invalidQuery();
 
     if (scope.data === "b2c") {
-      return await consumerInvoices(sp, auth.session.user.role === "ADMIN");
+      return await consumerInvoices(
+        sp,
+        auth.session.user.role === "ADMIN",
+        auth.session,
+      );
     }
-    return await orgInvoices(sp);
+    return await orgInvoices(sp, auth.session);
   } catch (error) {
     reportSentryError(error, {
       subsystem: "payments",

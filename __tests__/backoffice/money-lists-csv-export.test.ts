@@ -36,6 +36,8 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...a: unknown[]) => mockRefundFindMany(...a),
       count: (...a: unknown[]) => mockRefundCount(...a),
     },
+    // A CSV export writes its audit row here before it answers the file.
+    opsActionLog: { create: async () => ({ id: "export-audit" }) },
   },
 }));
 
@@ -95,7 +97,7 @@ const refundRow = {
   metadata: { gateway: "raw-metadata" },
   failureReason: "BAD_REQUEST_ERROR",
   supportRecommendation: {
-    supportCase: { id: "case-1", referenceNumber: "FAM-2026-000042" },
+    case: { id: "case-1", referenceNumber: "FAM-2026-000042" },
   },
   payment: {
     id: paymentRow.id,
@@ -126,10 +128,11 @@ beforeEach(() => {
   mockRefundCount.mockReset().mockResolvedValue(1);
 });
 
+const ORG_ID = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+
 describe("payments export", () => {
   it("reads with the list's where, order and select, and ignores page and limit", async () => {
-    const filters =
-      "status=SUCCEEDED&search=pay_1&orgId=org-9&from=2026-11-01&to=2026-11-02";
+    const filters = `status=SUCCEEDED&search=pay_1&orgId=${ORG_ID}&from=2026-11-01&to=2026-11-02`;
     await call(paymentsGet, `/api/admin/payments?${filters}&page=3&limit=10`);
     const list = mockPaymentFindMany.mock.calls[0][0];
     expect(list).toMatchObject({ skip: 20, take: 10 });
@@ -147,7 +150,7 @@ describe("payments export", () => {
     };
     expect(exported.where).toEqual({
       paymentStatus: "SUCCEEDED",
-      organizationId: "org-9",
+      organizationId: ORG_ID,
       OR: [{ capturedAt: days }, { capturedAt: null, createdAt: days }],
       AND: [{ gatewayPaymentId: "pay_1" }],
     });

@@ -85,7 +85,7 @@ function makeTx(extra: Record<string, unknown> = {}) {
     expertProfile: {
       findUnique: jest.fn(async () => ({ userId: "expert" })),
     },
-    membership: {
+    orgMembership: {
       findMany: jest.fn(async () => [{ userId: "owner" }, { userId: "muted" }]),
     },
     notificationOutbox: {

@@ -15,6 +15,7 @@ import {
   trialPricePaise,
   type HeadlineUser,
 } from "@/lib/data/appointment-headline";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import prisma from "@/lib/prisma";
 import type {
   STAFF_ISSUE_TYPES,
@@ -80,11 +81,10 @@ export function staffRowSelect({ where, pick }: ShownSession) {
         deletedAt: true,
       },
     },
-    payment: {
+    payments: {
       select: {
         id: true,
         amountPaise: true,
-        currency: true,
         paymentStatus: true,
         paymentGateway: true,
         // The pay window, so a pending order past it reads as lapsed.
@@ -113,7 +113,7 @@ export type StaffAppointmentRow = Awaited<
 
 /** Free: a ₹0 payment, or no payment on a booking priced at zero. */
 function isFree(apt: StaffAppointmentRow): boolean {
-  const payment = apt.payment[0];
+  const payment = apt.payments[0];
   if (payment) return Number(payment.amountPaise) === 0;
   if (apt.trial) return trialPricePaise(apt.trial) === 0;
   return (
@@ -159,7 +159,7 @@ export function formatStaffAppointment(
     ? { id: "", name: headline.attendeeLabel, email: "", image: null }
     : headline.learner;
   const slot = apt.occurrences[0];
-  const payment = apt.payment[0];
+  const payment = apt.payments[0];
   // A wrapper whose lifecycle row is gone (a trial re-requested by the pair)
   // has nothing live, so it reads cancelled rather than claiming a state.
   const status = headline.lifecycleStatus
@@ -197,7 +197,7 @@ export function formatStaffAppointment(
       ? {
           id: payment.id,
           amountPaise: payment.amountPaise,
-          currency: payment.currency,
+          currency: SETTLEMENT_CURRENCY,
           status: payment.paymentStatus,
           gateway: payment.paymentGateway,
           expiresAt: payment.expiresAt?.toISOString() ?? null,

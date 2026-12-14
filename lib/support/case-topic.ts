@@ -1,8 +1,5 @@
-import type {
-  Prisma,
-  SupportIssueType,
-  SupportThreadCategory,
-} from "@prisma/client";
+import type { Prisma, SupportIssueType } from "@prisma/client";
+import type { SupportThreadCategory } from "@/schemas/enums";
 
 /**
  * One topic vocabulary across tickets and conversations. A ticket

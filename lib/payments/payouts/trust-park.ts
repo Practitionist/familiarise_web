@@ -29,7 +29,7 @@ export async function releaseSponsorTrustPark(
   const incidents = await undecidedIncidents(tx);
   const matured = {
     status: EarningStatus.PENDING_TRUST,
-    holdUntil: { lte: now },
+    holdUntilAt: { lte: now },
     payment: { ...RELEASABLE_PAYMENT, ...sponsored },
     ...clearOfIncidents(incidents),
   } satisfies Prisma.ExpertEarningsWhereInput &

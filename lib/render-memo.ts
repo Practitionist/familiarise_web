@@ -1,4 +1,5 @@
-import { cache } from "react";
+// A namespace import: a named `cache` import fails to link in a native ESM job bundle.
+import * as React from "react";
 
 /**
  * Memoizes `fn` per server render with React's `cache`. React 18 exports
@@ -10,7 +11,7 @@ export function renderMemo<Args extends unknown[], Result>(
 ): (...args: Args) => Result {
   let bound: ((...args: Args) => Result) | undefined;
   return (...args) => {
-    bound ??= typeof cache === "function" ? cache(fn) : fn;
+    bound ??= typeof React.cache === "function" ? React.cache(fn) : fn;
     return bound(...args);
   };
 }

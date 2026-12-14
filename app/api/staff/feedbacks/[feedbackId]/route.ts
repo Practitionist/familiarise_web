@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "lib/prisma";
 
+import { malformedIdResponse } from "@/lib/api/parse";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { setFeedbackStatus } from "@/lib/backoffice/feedback-status";
 import { PatchFeedbackSchema } from "@/schemas/moderation";
@@ -17,6 +18,8 @@ export async function GET(
     if (auth.error) return auth.error;
 
     const { feedbackId } = await params;
+    const malformed = malformedIdResponse(feedbackId);
+    if (malformed) return malformed;
 
     const feedback = await prisma.platformFeedback.findUnique({
       where: { id: feedbackId },
@@ -64,6 +67,8 @@ export async function PATCH(
     if (auth.error) return auth.error;
 
     const { feedbackId } = await params;
+    const malformed = malformedIdResponse(feedbackId);
+    if (malformed) return malformed;
     const parsed = patchFeedbackSchema.safeParse(
       await req.json().catch(() => null),
     );

@@ -89,7 +89,7 @@ function fakeDb(args: {
       findFirst: jest.fn(async () => ({
         id: "appt-1",
         cancellationPolicy: null,
-        payment: [
+        payments: [
           {
             id: "pay-1",
             amountPaise: 100_000,

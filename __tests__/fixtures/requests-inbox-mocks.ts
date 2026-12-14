@@ -11,7 +11,7 @@ export function inboxPrismaModule(): object {
       consultation: { findMany: jest.fn(), count: jest.fn() },
       mentorship: { findMany: jest.fn(), count: jest.fn() },
       trial: { findMany: jest.fn(), count: jest.fn() },
-      membership: { findMany: jest.fn() },
+      orgMembership: { findMany: jest.fn() },
     },
   };
 }

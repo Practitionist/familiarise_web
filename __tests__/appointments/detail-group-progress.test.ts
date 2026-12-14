@@ -48,7 +48,7 @@ const detail = {
       },
       requestedBy: { user: { name: "Buyer", image: null } },
     },
-    payment: [],
+    payments: [],
     participants: [],
     occurrences: [
       row("done-1", -48, "COMPLETED"),

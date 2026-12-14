@@ -172,7 +172,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
     // consultant, and NOT to the org-scoped id `getOrgReceivables` reads — so
     // the receivable never leaks into an org's receivables page.
     expect(ledgerAccountId(debit.account)).toBe(
-      "CONSULTANT_RECEIVABLE|_|cp_xyz|INR",
+      "EXPERT_RECEIVABLE|_|cp_xyz|INR",
     );
     expect(
       ledgerAccountId({ kind: "ORG_RECEIVABLE", organizationId: "org-1" }),

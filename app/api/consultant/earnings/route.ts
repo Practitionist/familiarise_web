@@ -61,14 +61,14 @@ export async function GET(req: NextRequest) {
     const includeMonthly = searchParams.get("includeMonthly") === "1";
 
     // #org-appts (#1024) — personal Earnings view splits by org-ness.
-    // Membership lookup is only needed to authorize a specific `orgId`
+    // OrgMembership lookup is only needed to authorize a specific `orgId`
     // scope value; "mine"/"personal"/"all" never touch the membership
     // table.
     const rawOrgScope = searchParams.get("orgScope")?.trim();
     const needsMemberships =
       !!rawOrgScope && !["mine", "personal", "all"].includes(rawOrgScope);
     const callerMemberships = needsMemberships
-      ? await prisma.membership.findMany({
+      ? await prisma.orgMembership.findMany({
           where: { userId: session.user.id, status: "ACTIVE" },
           select: {
             organizationId: true,

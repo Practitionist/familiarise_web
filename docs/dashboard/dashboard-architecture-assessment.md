@@ -686,7 +686,7 @@ This is the pattern used by Slack (workspace switcher), Notion (workspace switch
 ### 9.1 User Roles in the Org Dashboard
 
 ```
-Org Dashboard Users (from the typed Membership model, ADR 06):
+Org Dashboard Users (from the typed OrgMembership model, ADR 06):
 
 OWNER       → Full access: billing, settings, team, analytics, SSO config
 ADMIN       → Team management, analytics, content curation. No billing.

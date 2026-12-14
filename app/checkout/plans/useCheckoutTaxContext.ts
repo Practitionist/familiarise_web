@@ -3,10 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type CheckoutTaxContext = {
-  buyerCountry: string;
-  isInternational: boolean;
-  /** Server-decided (#1230): international AND a valid platform LUT exists. */
-  exportZeroRated: boolean;
   /** Server-decided from PLATFORM_GSTIN; false while the platform charges no GST. */
   gstRegistered: boolean;
   /** #1365 — remembered GST billing state, used to pre-fill the picker. */
@@ -24,9 +20,6 @@ type CheckoutTaxContext = {
 };
 
 const DEFAULT_CONTEXT: CheckoutTaxContext = {
-  buyerCountry: "IN",
-  isInternational: false,
-  exportZeroRated: false,
   gstRegistered: true,
   billingStateCode: null,
   referralCreditsPaise: null,

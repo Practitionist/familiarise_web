@@ -23,7 +23,7 @@ it("returns distinct version-7, variant-10 uuids stamped with the current millis
 });
 
 it("stamps a session's end under a uuidv7() row id", async () => {
-  const sessionId = `uuidv7-${randomUUID()}`;
+  const sessionId = randomUUID();
   const now = new Date();
   await expect(
     recordSessionEnds(

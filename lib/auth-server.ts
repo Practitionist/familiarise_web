@@ -1,4 +1,4 @@
-import { cookies, headers } from "next/headers";
+import { cookies, headers } from "next/headers.js";
 import type { auth } from "@/lib/auth";
 import { renderMemo } from "@/lib/render-memo";
 import { needsOperatorTwoFactor } from "@/lib/auth/qa-accounts";

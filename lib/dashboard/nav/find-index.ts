@@ -81,8 +81,12 @@ const SYNONYMS: Record<string, string[]> = {
 
 // A tree's own words replace the shared ones for that page: an organization
 // sponsors programs rather than selling webinars, its Library holds only
-// session documents and recordings, and a learner's credits live in Billing.
+// session documents and recordings, a learner's credits live in Billing, and
+// the staff console's System health holds the Incidents tab alone.
 const TREE_SYNONYMS: Record<string, Record<string, string[]>> = {
+  staff: {
+    "system-jobs": ["incidents", "outage"],
+  },
   organization: {
     programs: ["sponsorship", "sponsor", "seats"],
     library: ["purchases", "recordings", "documents", "downloads"],

@@ -34,6 +34,7 @@ import {
 import type { NavGroup, NavItem } from "@/lib/dashboard/nav/types";
 import { moneyTab, type MoneyTabKey } from "@/lib/backoffice/money-tabs";
 import { opensPricingReferrals } from "@/lib/backoffice/pricing-referral-tabs";
+import { opensSystemHealth } from "@/lib/backoffice/system-health-tabs";
 
 /**
  * The one nav definition behind both back-office trees.
@@ -234,11 +235,12 @@ function groupSpecs(): NavGroupSpec[] {
       label: "Platform",
       items: [
         {
-          // Job problems, the stuck-work backlog, declared incidents and every job.
+          // Job problems, the stuck-work backlog, declared incidents and every job;
+          // a viewer who may only read incidents is shown that tab alone.
           name: "System health",
           icon: Activity,
           path: "system-jobs",
-          surface: "systemJobs.manage",
+          shownTo: opensSystemHealth,
         },
         {
           name: "Maintenance",

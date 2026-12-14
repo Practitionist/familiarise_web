@@ -1,4 +1,4 @@
-import { searchUserId } from "@/schemas/common/id";
+import { searchId } from "@/schemas/common/id";
 
 export interface PastedUserIds {
   /** Each user id once, in its stored form, in the order pasted. */
@@ -13,7 +13,7 @@ export function readPastedUserIds(text: string): PastedUserIds {
   const invalid = new Set<string>();
   for (const entry of text.split(/[\s,]+/)) {
     if (!entry) continue;
-    const id = searchUserId(entry);
+    const id = searchId(entry);
     if (id) valid.add(id);
     else invalid.add(entry);
   }

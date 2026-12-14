@@ -9,7 +9,8 @@ import {
   MAX_TEXT_LENGTH,
   MAX_TITLE_LENGTH,
 } from "@/lib/validation/input-limits";
-import { callbackPhoneSchema, stripCallbackTags } from "@/lib/validation/phone";
+import { stripCallbackTags } from "@/lib/validation/phone";
+import { e164PhoneSchema } from "@/schemas/phone";
 
 // #831 — every user-typed string carries a .max()
 export const CreateSupportTicketSchema = z.object({
@@ -18,7 +19,7 @@ export const CreateSupportTicketSchema = z.object({
     .string()
     .min(1, "Description is required")
     .max(MAX_TEXT_LENGTH),
-  callbackPhone: callbackPhoneSchema.optional(),
+  callbackPhone: e164PhoneSchema.optional(),
   priority: SupportPriorityEnum.optional(),
   category: z.string().max(MAX_SHORT_FIELD_LENGTH).optional(),
   issueType: SupportIssueTypeEnum.optional(),

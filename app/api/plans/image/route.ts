@@ -45,6 +45,7 @@ export async function DELETE(request: NextRequest) {
       target: "PLAN_COVER",
       planType,
       planId,
+      userId: session.user.id,
     });
     if (!removed.ok) return imageUploadError(removed.code, "PLAN_COVER");
 

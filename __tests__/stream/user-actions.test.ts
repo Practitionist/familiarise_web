@@ -332,6 +332,8 @@ describe("User Actions", () => {
           role: "CONSULTANT",
           expertProfileId: "cp-1",
           learnerProfileId: null,
+          expertProfile: { id: "cp-1" },
+          learnerProfile: null,
         },
         {
           id: "user-2",
@@ -341,12 +343,16 @@ describe("User Actions", () => {
           role: "LEARNER",
           expertProfileId: null,
           learnerProfileId: "ce-1",
+          expertProfile: null,
+          learnerProfile: { id: "ce-1" },
         },
       ];
 
       mockPrisma.user.findUnique.mockResolvedValue({
         expertProfileId: "cp-current",
         learnerProfileId: null,
+        expertProfile: { id: "cp-current" },
+        learnerProfile: null,
       });
       mockPrisma.user.findMany.mockResolvedValueOnce(mockUsers);
       // Mock batched relationship queries (findMany + .then())
@@ -393,6 +399,8 @@ describe("User Actions", () => {
           role: "LEARNER",
           expertProfileId: null,
           learnerProfileId: "ce-1",
+          expertProfile: null,
+          learnerProfile: { id: "ce-1" },
         },
         {
           id: "user-with-rel",
@@ -402,12 +410,16 @@ describe("User Actions", () => {
           role: "CONSULTANT",
           expertProfileId: "cp-1",
           learnerProfileId: null,
+          expertProfile: { id: "cp-1" },
+          learnerProfile: null,
         },
       ];
 
       mockPrisma.user.findUnique.mockResolvedValue({
         expertProfileId: "cp-current",
         learnerProfileId: "ce-current",
+        expertProfile: { id: "cp-current" },
+        learnerProfile: { id: "ce-current" },
       });
       mockPrisma.user.findMany.mockResolvedValueOnce(mockUsers);
       // Batched consultation query returns a match for user-with-rel (consultant cp-1)

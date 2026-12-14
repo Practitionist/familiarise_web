@@ -23,16 +23,16 @@ Walk the support journey as a frustrated customer would, from "I have a problem 
 4. Record the baseline ticket count and the reference counter row:
 
 ```sql
-select count(*) from "SupportTicket";
-select * from support_ticket_counters;
+select count(*) from "SupportCase";
+select * from "SupportCaseCounter";
 ```
 
 5. Fixture shapes that this lane may insert directly (tag every text field with `{RUN_TAG}`):
 
 ```sql
 -- a CLOSED ticket owned by Customer A for the closed-reply cases
-insert into "SupportTicket" (id, "userId", title, description, status, priority, "createdAt", "updatedAt", "closedAt")
-values (gen_random_uuid()::text, '<customer A id>', '{RUN_TAG} closed', '{RUN_TAG} closed', 'CLOSED', 'LOW', now(), now(), now());
+insert into "SupportCase" (id, "referenceNumber", "requesterUserId", "submitterUserId", title, description, status, priority, "createdAt", "updatedAt", "closedAt")
+values (uuidv7(), '{RUN_TAG}-closed', '<customer A id>', '<customer A id>', '{RUN_TAG} closed', '{RUN_TAG} closed', 'CLOSED', 'LOW', now(), now(), now());
 ```
 
    Check the live column list first with `information_schema.columns`; add any required column. Timestamps written by SQL must be truncated to milliseconds, because microsecond values make every optimistic write conflict.
@@ -79,11 +79,11 @@ values (gen_random_uuid()::text, '<customer A id>', '{RUN_TAG} closed', '{RUN_TA
 
 ## Database assertions
 
-- After SFR-02-05: `select id, status, priority, "ackDueAt", "resolutionDueAt", description from "SupportTicket" where id = '<id>'` returns the stored promise and the customer's words; the thread row has `status = 'ESCALATED'` and `"supportTicketId"` set.
-- After SFR-02-10 and SFR-02-11: `select count(*) from "SupportTicket" where description like '%Callback Requested%'` increases only for tickets where a valid phone was supplied.
+- After SFR-02-05: `select id, status, priority, "ackDueAt", "resolutionDueAt", description from "SupportCase" where id = '<id>'` returns the stored promise and the customer's words; the thread row has `status = 'ESCALATED'` and `"supportTicketId"` set.
+- After SFR-02-10 and SFR-02-11: `select count(*) from "SupportCase" where description like '%Callback Requested%'` increases only for tickets where a valid phone was supplied.
 - After SFR-02-12: one `SupportResponse` per customer reply, one `SupportMessage` USER per reply on the thread.
 - After SFR-02-17: exactly one new `SupportResponse` for the parallel burst.
-- After SFR-02-21: `select recipient, template, status from "NotificationOutbox" where "entityRef" = 'ticket:<id>'` contains a row for the requester. Support tickets may bypass the outbox; if the query is empty, also read `"FailedEmail"` and the create path in code, and report an absent confirmation as a FAIL.
+- After SFR-02-21: `select recipients, "workflowId", status from "NotificationOutbox" where "entityRef" = 'ticket:<id>'` contains a row for the requester. Support tickets may bypass the outbox; if the query is empty, also read `"FailedEmail"` and the create path in code, and report an absent confirmation as a FAIL.
 
 ## Cleanup
 

@@ -41,7 +41,6 @@ export const MINIMUM_BOOKING_LEAD_TIME_MINUTES = 15;
 /** `PaymentGateway` enum labels with no implementation; every money path refuses them. */
 export const UNIMPLEMENTED_GATEWAYS = [
   PaymentGateway.STRIPE,
-  PaymentGateway.DODO_PAYMENTS,
 ] as const satisfies readonly PaymentGateway[];
 
 const UNIMPLEMENTED_GATEWAY_SET: ReadonlySet<PaymentGateway> = new Set(

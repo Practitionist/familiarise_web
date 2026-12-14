@@ -6,6 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { PlatformFeedbackCategory } from "@prisma/client";
 import { useState } from "react";
 import { z } from "zod";
 
@@ -17,7 +18,6 @@ import {
 import {
   FEEDBACK_ACTIONS,
   FeedbackRowAction,
-  feedbackCategoryLabel,
   feedbackColumns,
   type FeedbackAction,
 } from "@/components/dashboard/backoffice/feedback/feedback-columns";
@@ -48,6 +48,7 @@ import {
   feedbackPageSchema,
   type PlatformFeedback,
 } from "@/lib/backoffice/people-list-schemas";
+import { PLATFORM_FEEDBACK_CATEGORY_LABEL } from "@/lib/labels/session-labels";
 import { MAX_TITLE_LENGTH } from "@/lib/validation/input-limits";
 import {
   feedbackBatchResponseSchema,
@@ -62,6 +63,10 @@ const NEWEST_FIRST: ListSort = { key: "createdAt", dir: "desc" };
 const ALL = "all";
 
 const stateParam = z.enum(FEEDBACK_STATES).catch("new");
+const categoryParam = z
+  .nativeEnum(PlatformFeedbackCategory)
+  .nullable()
+  .catch(null);
 const ratingParam = z.enum(["1", "2", "3", "4", "5"]).nullable().catch(null);
 const refusalSchema = z.object({ error: z.string() });
 
@@ -107,7 +112,7 @@ function useFeedbackList() {
     defaultSort: NEWEST_FIRST,
   });
   const state = stateParam.parse(list.filters.state ?? undefined);
-  const category = list.filters.category;
+  const category = categoryParam.parse(list.filters.category);
   const rating = ratingParam.parse(list.filters.rating);
 
   const request = new URLSearchParams({
@@ -257,7 +262,7 @@ export function FeedbackPage() {
     { value: ALL, label: "All categories" },
     ...(data?.categories ?? []).map((value) => ({
       value,
-      label: feedbackCategoryLabel(value),
+      label: PLATFORM_FEEDBACK_CATEGORY_LABEL[value],
     })),
   ];
   const setSelect = (key: "category" | "rating") => (value: string) =>

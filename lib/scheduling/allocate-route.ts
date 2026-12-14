@@ -83,7 +83,7 @@ async function operatorAuditFor(
     await tx.orgAuditLog.create({
       data: {
         organizationId: member.organizationId,
-        actorMembershipId: member.membershipId,
+        actorOrgMembershipId: member.orgMembershipId,
         category: "MEMBER",
         action: AUDIT_ACTIONS.MEMBER.APPOINTMENT_ALLOCATED_FOR_ORG,
         description: "Set a booking's times for the organization",
@@ -342,7 +342,7 @@ export async function handleAllocate(
       if (validationError instanceof ZodError) {
         console.error(
           `${label} Validation failed after ${duration}ms:`,
-          JSON.stringify(validationError.errors, null, 2),
+          JSON.stringify(validationError.issues, null, 2),
         );
         return NextResponse.json(
           {

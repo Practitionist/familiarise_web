@@ -60,7 +60,7 @@ export function toAudience(
   };
 }
 
-/** The audience in words, e.g. "Experts, signed up through Blog, tagged beta or india". */
+/** The audience in words, e.g. "Experts, signed up through Footer, tagged beta or india". */
 export function describeAudience(audience: BroadcastAudience): string {
   const parts: string[] = [];
   if (audience.role) parts.push(ROLE_LABELS[audience.role]);

@@ -2,16 +2,19 @@
  * The System health page reads the schedule switch once on the server, with
  * the run figures, so the Problems count on the tab and the table under it
  * agree from the first paint: while scheduled jobs are paused or held an
- * overdue job is not a problem, and only a failing one is.
+ * overdue job is not a problem, and only a failing one is. A viewer who may
+ * only read incidents is shown that tab alone, and nothing about jobs is read
+ * for them.
  */
 import * as React from "react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+let mockSearch = "";
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: jest.fn() }),
   usePathname: () => "/dashboard/admin/system-jobs",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(mockSearch),
 }));
 jest.mock("@/lib/navigation/history", () => ({ replaceUrl: jest.fn() }));
 jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
@@ -43,18 +46,66 @@ jest.mock("@/lib/redis", () => ({
 
 import BackofficeSystemHealthPage from "@/app/dashboard/(backoffice)/[tree]/system-jobs/page";
 import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import type { BackofficeCapability } from "@/lib/backoffice/capability";
 import type {
   JobRunMetric,
   JobRunMetrics,
 } from "@/lib/backoffice/job-run-metrics";
+import { opensSystemHealth } from "@/lib/backoffice/system-health-tabs";
 import type { SystemJobRow } from "@/lib/cron/job-categories";
 
-const CAP = {
+const CAP: BackofficeCapability = {
   tree: "admin",
   basePath: "/dashboard/admin",
   role: "ADMIN",
   audience: "ADMIN",
-} as const;
+};
+const STAFF_CAP: BackofficeCapability = {
+  tree: "staff",
+  basePath: "/dashboard/staff",
+  role: "STAFF",
+  audience: "STAFF",
+};
+/** An admin who opened the staff tree: the audience is staff's. */
+const ADMIN_AS_STAFF_CAP: BackofficeCapability = {
+  ...STAFF_CAP,
+  role: "ADMIN",
+};
+
+/** An open incident, with the remedies that gave up as the route sends them to an admin. */
+const INCIDENT = {
+  id: "inc-1",
+  startsAt: "2026-12-01T10:00:00.000Z",
+  endsAt: "2026-12-01T11:00:00.000Z",
+  reason: "Video provider outage",
+  declaredBy: "Asha",
+  createdAt: "2026-12-01T12:00:00.000Z",
+  enumeratedAt: "2026-12-01T12:05:00.000Z",
+  reportedAt: null,
+  settledAt: null,
+  remedies: { due: 1, done: 4, rebooked: 0, failed: 12 },
+  failedRemedies: [
+    {
+      id: "rem-1",
+      kind: "REFUND_NOW",
+      paymentId: "pay-1",
+      error: "gateway refused the refund",
+    },
+  ],
+};
+const INCIDENTS_BODY = {
+  incidents: [INCIDENT],
+  total: 1,
+  page: 1,
+  pageSize: 20,
+  suggestions: [
+    {
+      startsAt: "2026-12-02T10:00:00.000Z",
+      endsAt: "2026-12-02T11:00:00.000Z",
+      signals: 9,
+    },
+  ],
+};
 
 const JOBS: SystemJobRow[] = ["a", "b", "c"].map((id) => ({
   id,
@@ -112,7 +163,7 @@ const ONE_FAILING = metricsOf(
 const PAUSED_BANNER =
   "Scheduled jobs are paused before launch. Nothing runs on its own; use Run now.";
 
-async function renderPage(page = loadPage()) {
+async function renderPage(page = loadPage(), cap = CAP) {
   const element = await page;
   return render(
     <QueryClientProvider
@@ -120,18 +171,30 @@ async function renderPage(page = loadPage()) {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <BackofficeCapabilityProvider value={CAP} viewerId="admin-1">
+      <BackofficeCapabilityProvider value={cap} viewerId="op-1">
         {element}
       </BackofficeCapabilityProvider>
     </QueryClientProvider>,
   );
 }
 
-function loadPage() {
+function loadPage(tree = "admin") {
   return BackofficeSystemHealthPage({
-    params: Promise.resolve({ tree: "admin" }),
+    params: Promise.resolve({ tree }),
     searchParams: Promise.resolve({}),
   });
+}
+
+/** The page as the guard admits this viewer, in the staff tree. */
+async function renderAs(cap: BackofficeCapability) {
+  mockGuard.mockResolvedValue({ cap });
+  return renderPage(loadPage(cap.tree), cap);
+}
+
+function bodyFor(url: string) {
+  if (url === "/api/admin/reconcile") return { ledgerReport: null };
+  if (url.startsWith("/api/admin/incidents")) return INCIDENTS_BODY;
+  return { requests: [] };
 }
 
 const problemRows = () =>
@@ -145,6 +208,7 @@ const fetched = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSearch = "";
   jest.spyOn(console, "warn").mockImplementation(() => {});
   mockGuard.mockResolvedValue({ cap: CAP });
   mockJobRows.mockReturnValue(JOBS);
@@ -152,10 +216,7 @@ beforeEach(() => {
   mockRedisGet.mockResolvedValue("paused-prelaunch");
   global.fetch = jest.fn(async (input: RequestInfo | URL) => ({
     ok: true,
-    json: async () =>
-      String(input) === "/api/admin/reconcile"
-        ? { ledgerReport: null }
-        : { requests: [] },
+    json: async () => bodyFor(String(input)),
   })) as unknown as typeof fetch;
 });
 afterEach(() => {
@@ -165,7 +226,7 @@ afterEach(() => {
 
 it("is admin's page, titled System health, with the four tabs in order", async () => {
   await renderPage();
-  expect(mockGuard).toHaveBeenCalledWith("systemJobs.manage", "admin");
+  expect(mockGuard).toHaveBeenCalledWith(opensSystemHealth, "admin");
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
     "System health",
   );
@@ -243,4 +304,68 @@ it("does not wait on a switch that never answers", async () => {
   }
   expect(screen.queryByText(PAUSED_BANNER)).toBeNull();
   expect(screen.getByRole("tab", { name: "Problems (3)" })).toBeTruthy();
+});
+
+describe.each([
+  ["staff", STAFF_CAP],
+  ["an admin in the staff tree", ADMIN_AS_STAFF_CAP],
+])("for %s, who may read incidents and not manage jobs", (_who, cap) => {
+  it("opens on Incidents, the only tab, with the page's own title", async () => {
+    await renderAs(cap);
+    expect(mockGuard).toHaveBeenCalledWith(opensSystemHealth, "staff");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      "System health",
+    );
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Incidents",
+    ]);
+    const table = within(await screen.findByRole("table"));
+    expect(table.getByText("Video provider outage")).toBeTruthy();
+  });
+
+  it("reads no run figures, no schedule switch and no job list, and says nothing of a pause", async () => {
+    // The schedule is paused, which an admin is told first.
+    await renderAs(cap);
+    await screen.findByRole("table");
+    expect(mockReadMetrics).not.toHaveBeenCalled();
+    expect(mockRedisGet).not.toHaveBeenCalled();
+    expect(mockJobRows).not.toHaveBeenCalled();
+    expect(screen.queryByText(PAUSED_BANNER)).toBeNull();
+    // The one request is the incidents read; the ledger check and the job routes are not asked.
+    expect(fetched()).toEqual(["/api/admin/incidents?page=1"]);
+  });
+
+  it("lists each incident with its remedy counts and the hours that look like an outage, and offers no action", async () => {
+    await renderAs(cap);
+    const table = within(await screen.findByRole("table"));
+    expect(table.getByText("Video provider outage")).toBeTruthy();
+    expect(
+      table.getByText("1 due, 4 done, 0 rebooked free, 12 need a person"),
+    ).toBeTruthy();
+    expect(table.getByText("Asha")).toBeTruthy();
+    expect(screen.getByText(/9 signals/)).toBeTruthy();
+    const buttons = screen
+      .getAllByRole("button")
+      .map((button) => button.textContent ?? "");
+    expect(
+      buttons.filter((name) => /run|settle|declare|replay|requeue/i.test(name)),
+    ).toEqual([]);
+    expect(screen.queryByText("Declare an incident")).toBeNull();
+    // Which remedy gave up, and why, is for a viewer who may act on it.
+    expect(document.body.textContent).not.toContain("Refund failed");
+    expect(document.body.textContent).not.toContain("gateway refused");
+    expect(screen.queryByRole("link", { name: "Trace" })).toBeNull();
+  });
+});
+
+it("shows an admin every action on the Incidents tab", async () => {
+  mockSearch = "tab=incidents";
+  await renderPage();
+  const table = within(await screen.findByRole("table"));
+  expect(table.getByRole("button", { name: "Settle now" })).toBeTruthy();
+  expect(table.getByText("Refund failed")).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Declare this window" }),
+  ).toBeTruthy();
+  expect(screen.getByText("Declare an incident")).toBeTruthy();
 });

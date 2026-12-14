@@ -101,11 +101,12 @@ it("moves a file only into its own product's sections, and a deleted section lea
     mine.sectionId,
   ]);
   // The buyer's read carries the file's section and the product's sections in one product read.
+  const purchaseId = randomUUID();
   const view = (
     await readBuyerFiles([
-      { id: "purchase_1", productId: mine.productId, createdAt: new Date(0) },
+      { id: purchaseId, productId: mine.productId, createdAt: new Date(0) },
     ])
-  ).get("purchase_1");
+  ).get(purchaseId);
   expect(view?.sections).toEqual([{ id: mine.sectionId, title: "Week 1" }]);
   expect(view?.files.map((f) => [f.id, f.sectionId])).toEqual([
     [current.id, mine.sectionId],

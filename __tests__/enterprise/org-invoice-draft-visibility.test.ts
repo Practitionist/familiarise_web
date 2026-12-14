@@ -37,7 +37,6 @@ const select = (args: { where: Record<string, unknown> }) =>
   ROWS.filter((r) => matches(r, args.where)).map((r) => ({
     ...r,
     invoiceNumber: r.id,
-    displayCurrency: "INR",
     subtotalPaise: 0,
     igstPaise: 0,
     cgstPaise: 0,
@@ -51,6 +50,9 @@ const select = (args: { where: Record<string, unknown> }) =>
     createdAt: new Date("2026-11-01T00:00:00Z"),
     organization: { name: "Wipro", billingEmail: null, taxInfo: null },
     lineItems: [],
+    creditNotes: [],
+    billedPayments: [],
+    payment: null,
   }));
 
 jest.mock("../../lib/prisma", () => ({

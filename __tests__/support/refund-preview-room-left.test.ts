@@ -16,10 +16,12 @@ const mockOpsRows = jest.fn();
 let mockRole: "STAFF" | "ADMIN" = "STAFF";
 
 const mockTx = {
-  supportCase: { findFirst: async () => ({ id: "case-1" }) },
+  supportCase: {
+    findFirst: async () => ({ id: "0193a8b2-0000-7000-8000-000000000011" }),
+  },
   supportFinancialRecommendation: {
     findFirst: async () => ({
-      id: "rec-1",
+      id: "0193a8b2-0000-7000-8000-000000000012",
       paymentId: "pay-1",
       amountPaise: 120_000,
     }),
@@ -61,7 +63,10 @@ import { assertBoundedRefund } from "../../lib/support/money-policy";
 
 const preview = async () => {
   const res = await GET(new NextRequest("http://test/preview"), {
-    params: Promise.resolve({ caseId: "case-1", recommendationId: "rec-1" }),
+    params: Promise.resolve({
+      caseId: "0193a8b2-0000-7000-8000-000000000011",
+      recommendationId: "0193a8b2-0000-7000-8000-000000000012",
+    }),
   });
   return (await res.json()).data;
 };

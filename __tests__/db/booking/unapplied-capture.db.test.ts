@@ -72,7 +72,7 @@ it("parks a ₹500 capture that matches no order once, lists it once, and never 
   const rows = await storedCaptureRows(payment.id);
   expect(rows).toHaveLength(2);
   for (const row of rows) {
-    expect(row).toMatchObject({ processed: true, error: null });
+    expect(row).toMatchObject({ isProcessed: true, error: null });
   }
   await redriveStored(payment.id);
 

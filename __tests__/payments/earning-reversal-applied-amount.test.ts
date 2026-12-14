@@ -6,7 +6,7 @@
  * #Bugfix — callers must post the APPLIED reversal, not the REQUESTED one.
  *
  * `applyCappedEarningReversal` returns `reversedPaise`, which is `<= request`:
- * it clamps to `share - refundedShareAmount`, and on a lost race it re-reads and
+ * it clamps to `share - refundedSharePaise`, and on a lost race it re-reads and
  * takes only the residual. Every caller used to post its ledger journal and its
  * `recordTdsReversal(...)` from its own requested figure, so after a partial
  * application the books claimed paise the earning never absorbed — which is
@@ -39,7 +39,7 @@ type Earn = {
   id: string;
   expertProfileId: string;
   expertSharePaise: number;
-  refundedShareAmount: number;
+  refundedSharePaise: number;
   status: string;
   payoutId: string | null;
 };
@@ -174,7 +174,7 @@ function partlyReversedEarning(): Earn {
     id: "ce-1",
     expertProfileId: "cp-1",
     expertSharePaise: 80_000,
-    refundedShareAmount: 30_000,
+    refundedSharePaise: 30_000,
     status: "READY",
     payoutId: "po-1",
   };
@@ -194,7 +194,7 @@ function earningsDelegate(rows: Earn[], refuseAlways = false) {
       where: {
         id: string;
         status?: { in: string[] };
-        refundedShareAmount?: number;
+        refundedSharePaise?: number;
       };
       data: Partial<Earn>;
     }) => {
@@ -204,8 +204,8 @@ function earningsDelegate(rows: Earn[], refuseAlways = false) {
       if (where.status?.in && !where.status.in.includes(r.status))
         return { count: 0 };
       if (
-        where.refundedShareAmount !== undefined &&
-        where.refundedShareAmount !== r.refundedShareAmount
+        where.refundedSharePaise !== undefined &&
+        where.refundedSharePaise !== r.refundedSharePaise
       ) {
         return { count: 0 };
       }
@@ -216,7 +216,7 @@ function earningsDelegate(rows: Earn[], refuseAlways = false) {
   const findUnique = jest.fn(async ({ where }: { where: { id: string } }) => {
     const r = rows.find((e) => e.id === where.id);
     return r
-      ? { status: r.status, refundedShareAmount: r.refundedShareAmount }
+      ? { status: r.status, refundedSharePaise: r.refundedSharePaise }
       : null;
   });
   return { updateMany, findUnique };
@@ -292,7 +292,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     // The request is the whole ₹800 share, but only ₹500 was still reversible:
     // 30,000 already clawed back. The column advanced by the APPLIED figure...
     expect(delegate.updateMany).toHaveBeenCalledTimes(1);
-    expect(rows[0].refundedShareAmount).toBe(80_000);
+    expect(rows[0].refundedSharePaise).toBe(80_000);
     expect(rows[0].status).toBe("REFUNDED");
 
     // ...and the TDS reversal is filed for that same APPLIED figure. 80,000 here
@@ -342,7 +342,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     // netting and no payable debit (a pre-fix cascade filed both anyway).
     expect(mockRecordTdsReversal).not.toHaveBeenCalled();
     expect(postingFor("EXPERT_PAYABLE")).toBeUndefined();
-    expect(rows[0].refundedShareAmount).toBe(30_000);
+    expect(rows[0].refundedSharePaise).toBe(30_000);
     expect(rows[0].status).toBe("READY");
     // The funding return is still journalled — the credits really came back —
     // so the txn balances with the whole amount as the fee residual.
@@ -356,7 +356,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     const rows: Earn[] = [
       {
         ...partlyReversedEarning(),
-        refundedShareAmount: 80_000,
+        refundedSharePaise: 80_000,
         status: "REFUNDED",
       },
     ];
@@ -382,7 +382,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
 
   it("still posts the full request when nothing caps it — the normal path is unchanged", async () => {
     const rows: Earn[] = [
-      { ...partlyReversedEarning(), refundedShareAmount: 0 },
+      { ...partlyReversedEarning(), refundedSharePaise: 0 },
     ];
     const delegate = earningsDelegate(rows);
     tx.expertEarnings.updateMany = delegate.updateMany;
@@ -396,7 +396,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
 
     // Applied == request, so the figures the pre-fix code used were correct
     // here. This guards against the fix silently shrinking a normal reversal.
-    expect(rows[0].refundedShareAmount).toBe(80_000);
+    expect(rows[0].refundedSharePaise).toBe(80_000);
     expect(postingFor("EXPERT_PAYABLE")).toMatchObject({
       amountPaise: 80_000,
     });

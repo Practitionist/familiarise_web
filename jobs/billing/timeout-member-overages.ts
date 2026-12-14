@@ -26,6 +26,7 @@ import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { getAppUrl } from "@/lib/url";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // #779 — 14-day window before a never-settled member overage times out.
 const TIMEOUT_DAYS = 14;
@@ -75,10 +76,9 @@ async function timeoutMemberOverages(opts: {
     select: {
       id: true,
       marginalPaise: true,
-      currency: true,
       programAssignment: {
         select: {
-          membership: { select: { userId: true } },
+          orgMembership: { select: { userId: true } },
           program: {
             select: {
               name: true,
@@ -157,23 +157,23 @@ async function timeoutMemberOverages(opts: {
     const payUrl = `${getAppUrl()}/dashboard/overage?charge=${ev.id}`;
     // Fire-and-forget — committed state, no DB writes in the notify path.
     await Promise.all([
-      notifyMemberOverageTimedOut(ev.programAssignment.membership.userId, {
+      notifyMemberOverageTimedOut(ev.programAssignment.orgMembership.userId, {
         organizationId: ev.programAssignment.program.contract.organization.id,
         orgName: ev.programAssignment.program.contract.organization.name,
         programName: ev.programAssignment.program.name,
         amountPaise: ev.marginalPaise,
-        currency: ev.currency,
+        currency: SETTLEMENT_CURRENCY,
         payUrl,
       }),
       sendOrgOperationalEmail({
-        recipientUserIds: [ev.programAssignment.membership.userId],
+        recipientUserIds: [ev.programAssignment.orgMembership.userId],
         organizationId:
           ev.programAssignment.program.contract.organization.id ?? "",
         orgName: ev.programAssignment.program.contract.organization.name,
         kind: "MEMBER_OVERAGE_TIMED_OUT",
         programName: ev.programAssignment.program.name,
         amountPaise: ev.marginalPaise,
-        currency: ev.currency,
+        currency: SETTLEMENT_CURRENCY,
         actionUrl: payUrl,
       }),
     ]).catch((err) =>

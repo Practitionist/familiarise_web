@@ -64,7 +64,7 @@ const dispute = (id: string, overrides: Record<string, unknown> = {}) => ({
   status: "NEEDS_RESPONSE",
   reason: "fraudulent",
   paymentGateway: "RAZORPAY",
-  dueBy: null,
+  dueAt: null,
   createdAt: "2026-11-01T04:00:00.000Z",
   payment: {
     id: "pay-row-1",
@@ -190,13 +190,13 @@ describe("what it asks for", () => {
 describe("what it shows", () => {
   it("counts down to the response date, reads overdue once it passes, and shows a dash when nothing is due", async () => {
     serve([
-      dispute("late", { dueBy: inDays(-2.5) }),
-      dispute("soon", { dueBy: inDays(1.5) }),
+      dispute("late", { dueAt: inDays(-2.5) }),
+      dispute("soon", { dueAt: inDays(1.5) }),
       dispute("later", {
         status: "WARNING_NEEDS_RESPONSE",
-        dueBy: inDays(9.5),
+        dueAt: inDays(9.5),
       }),
-      dispute("review", { status: "UNDER_REVIEW", dueBy: inDays(-1) }),
+      dispute("review", { status: "UNDER_REVIEW", dueAt: inDays(-1) }),
     ]);
     renderPage();
     await screen.findAllByText("disp_late");

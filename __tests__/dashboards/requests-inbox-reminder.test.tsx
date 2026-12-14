@@ -78,7 +78,7 @@ beforeEach(() => {
 describe.each(["consultation"] as const)("%s reminder eligibility", (kind) => {
   const base = awaitingConsultation;
   const appointment = base.appointment;
-  const payment = appointment.payment[0];
+  const payment = appointment.payments[0];
 
   async function readOne(request: Parameters<typeof serve>[0][number]) {
     const served = serve([request]);
@@ -129,7 +129,7 @@ describe.each(["consultation"] as const)("%s reminder eligibility", (kind) => {
     ["missing appointment (QA seed shape)", { ...base, appointment: null }],
     [
       "missing payment",
-      { ...base, appointment: { ...appointment, payment: [] } },
+      { ...base, appointment: { ...appointment, payments: [] } },
     ],
     ["missing link", { ...base, pendingPaymentUrl: null }],
     [
@@ -148,7 +148,7 @@ describe.each(["consultation"] as const)("%s reminder eligibility", (kind) => {
         ...base,
         appointment: {
           ...appointment,
-          payment: [{ ...payment, expiresAt: null }],
+          payments: [{ ...payment, expiresAt: null }],
         },
       },
     ],
@@ -158,7 +158,7 @@ describe.each(["consultation"] as const)("%s reminder eligibility", (kind) => {
         ...base,
         appointment: {
           ...appointment,
-          payment: [{ ...payment, expiresAt: hoursAgo(1) }],
+          payments: [{ ...payment, expiresAt: hoursAgo(1) }],
         },
       },
     ],
@@ -168,7 +168,7 @@ describe.each(["consultation"] as const)("%s reminder eligibility", (kind) => {
         ...base,
         appointment: {
           ...appointment,
-          payment: [{ ...payment, paymentStatus: "FAILED" }],
+          payments: [{ ...payment, paymentStatus: "FAILED" }],
         },
       },
     ],
@@ -178,7 +178,7 @@ describe.each(["consultation"] as const)("%s reminder eligibility", (kind) => {
         ...base,
         appointment: {
           ...appointment,
-          payment: [{ ...payment, deletedAt: hoursAgo(1) }],
+          payments: [{ ...payment, deletedAt: hoursAgo(1) }],
         },
       },
     ],
@@ -198,7 +198,7 @@ describe.each(["consultation"] as const)("%s reminder eligibility", (kind) => {
       ...base,
       appointment: {
         ...appointment,
-        payment: [
+        payments: [
           payment,
           {
             ...payment,

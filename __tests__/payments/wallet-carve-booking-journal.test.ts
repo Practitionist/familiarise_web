@@ -127,7 +127,7 @@ function makeWorld(legPaise: number) {
     expertCustomerRelationship: {
       findUnique: jest.fn().mockResolvedValue(null),
     },
-    membership: { findFirst: jest.fn().mockResolvedValue(null) },
+    orgMembership: { findFirst: jest.fn().mockResolvedValue(null) },
     organization: {
       findUnique: jest
         .fn()
@@ -193,7 +193,6 @@ function makeWorld(legPaise: number) {
         usageLedgerEntryId: "ule-1",
       },
       bookingPricePaise: GROSS,
-      currency: "INR",
       paymentId: PAYMENT_ID,
       userId: "member-1",
       organizationId: ORG,

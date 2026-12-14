@@ -18,6 +18,8 @@ import {
   DEAD_LETTER_BELL_WHERE,
   DEAD_LETTER_EMAIL_WHERE,
   PARKED_CAPTURE_WHERE,
+  RESPONSE_DUE_DISPUTE_STATUSES,
+  uncreditedTopUpWhere,
   STUCK_AUTO_REFUND_WHERE,
   parkedCaptureOrder,
   parkedCaptureSince,
@@ -43,6 +45,7 @@ const UNGAUGED_LIMITS_MS = {
   refundedLiveBookings: 0,
   stuckAutoRefunds: 0,
   unappliedCaptures: 0,
+  uncreditedTopUps: 0,
 } as const;
 
 export type AttentionQueueKey =
@@ -184,7 +187,7 @@ const sentence = (text: string): string =>
 
 interface ParkedCaptureListed {
   gatewayPaymentId: string;
-  gatewayOrderId: string;
+  gatewayOrderId: string | null;
   reason: keyof typeof UNAPPLIED_CAPTURE_STATE;
   currency: string;
   amountMinor: number;
@@ -248,10 +251,6 @@ const tracePayment = (id: string): AttentionLink => ({
 });
 
 const STUCK_PAYOUT_STATUSES = ["APPROVED", "PROCESSING"] as const;
-const RESPONSE_DUE_DISPUTE_STATUSES = [
-  "WARNING_NEEDS_RESPONSE",
-  "NEEDS_RESPONSE",
-] as const;
 const RETRYING = ["PENDING", "RETRY"] as const;
 
 /**
@@ -264,7 +263,7 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
   FROM "Payment" p
   JOIN "Refund" r ON r."paymentId" = p.id
     AND r.status = 'SUCCEEDED' AND r."deletedAt" IS NULL
-  WHERE p."paymentStatus" = 'SUCCEEDED' AND p."deletedAt" IS NULL AND p.amount > 0
+  WHERE p."paymentStatus" = 'SUCCEEDED' AND p."deletedAt" IS NULL AND p."amountPaise" > 0
     AND p.id IN (
       SELECT i."paymentId" FROM "Refund" i
       WHERE i.status = 'SUCCEEDED' AND i."deletedAt" IS NULL
@@ -279,7 +278,7 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
       WHERE s."appointmentId" = p."appointmentId" AND s."userId" = p."userId"
         AND s.status IN ('CANCELLED', 'REFUNDED'))
   GROUP BY p.id
-  HAVING sum(r."amountPaise") >= p.amount`;
+  HAVING sum(r."amountPaise") >= p."amountPaise"`;
 
 const refundedLiveRowsSchema = z.array(
   z.object({
@@ -453,6 +452,57 @@ const SOURCES: readonly AttentionSource[] = [
           tracePayment(p.id),
         ],
       }),
+    }),
+  },
+  {
+    key: "uncreditedTopUps",
+    label: "Top-ups captured but never credited",
+    todo: "Refund at Razorpay each one that does not match its order; the rest retry for 30 days.",
+    runbook: "2-a-wallet-top-up-was-paid-but-not-credited",
+    ...tableQueue({
+      where: (now) => uncreditedTopUpWhere(now),
+      count: (where) => prisma.walletTopUp.count({ where }),
+      find: (where, skip, take) =>
+        prisma.walletTopUp.findMany({
+          where,
+          orderBy: [{ capturedAt: "asc" }, { id: "asc" }],
+          skip,
+          take,
+          select: {
+            id: true,
+            clientIdempotencyKey: true,
+            gatewayOrderId: true,
+            gatewayPaymentId: true,
+            amountPaise: true,
+            status: true,
+            capturedAt: true,
+            createdAt: true,
+            billingAccount: {
+              select: {
+                ownerOrgId: true,
+                organization: { select: { name: true } },
+              },
+            },
+          },
+        }),
+      item: (t, now) => {
+        const since = t.capturedAt ?? t.createdAt;
+        const org =
+          t.billingAccount.organization?.name ?? t.billingAccount.ownerOrgId;
+        return {
+          id: t.gatewayPaymentId ?? t.id,
+          state: `${org}: ${formatCurrencyAmount(t.amountPaise, "INR")} authorised, ${words(t.status)}`,
+          ageMs: now.getTime() - since.getTime(),
+          attempts: null,
+          lastError: `Top-up ${t.clientIdempotencyKey}, order ${t.gatewayOrderId ?? "none"}`,
+          links: [
+            {
+              label: "Organisation",
+              path: `organizations/${encodeURIComponent(t.billingAccount.ownerOrgId)}`,
+            },
+          ],
+        };
+      },
     }),
   },
   {
@@ -738,23 +788,23 @@ const SOURCES: readonly AttentionSource[] = [
     deadline: true,
     ...tableQueue({
       where: (now): Prisma.DisputeWhereInput => ({
-        status: { in: [...RESPONSE_DUE_DISPUTE_STATUSES] },
-        dueBy: { lte: new Date(now.getTime() + DISPUTE_RESPONSE_LEAD_MS) },
+        status: { in: RESPONSE_DUE_DISPUTE_STATUSES },
+        dueAt: { lte: new Date(now.getTime() + DISPUTE_RESPONSE_LEAD_MS) },
       }),
       count: (where) => prisma.dispute.count({ where }),
       find: (where, skip, take) =>
         prisma.dispute.findMany({
           where,
-          orderBy: [{ dueBy: "asc" }, { id: "asc" }],
+          orderBy: [{ dueAt: "asc" }, { id: "asc" }],
           skip,
           take,
-          select: { id: true, paymentId: true, status: true, dueBy: true },
+          select: { id: true, paymentId: true, status: true, dueAt: true },
         }),
       // Measured from the deadline itself; only the listing opens 48 h early.
       item: (d, now) => ({
         id: d.id,
         state: `Dispute, ${words(d.status)}`,
-        ageMs: now.getTime() - (d.dueBy ?? now).getTime(),
+        ageMs: now.getTime() - (d.dueAt ?? now).getTime(),
         attempts: null,
         lastError: null,
         links: [
@@ -770,7 +820,7 @@ const SOURCES: readonly AttentionSource[] = [
     todo: "Requeue the events that gave up; the rest are still being retried.",
     ...tableQueue({
       where: (now, limitMs): Prisma.WebhookEventWhereInput => ({
-        processed: false,
+        isProcessed: false,
         receivedAt: { lte: before(now, limitMs) },
       }),
       count: (where) => prisma.webhookEvent.count({ where }),

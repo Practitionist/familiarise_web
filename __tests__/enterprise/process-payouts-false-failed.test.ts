@@ -29,7 +29,7 @@ jest.mock("../../lib/prisma", () => {
       updateMany: jest.fn(),
       findFirst: jest.fn().mockResolvedValue(null),
       aggregate: jest.fn().mockResolvedValue({
-        _sum: { expertSharePaise: 500000, refundedShareAmount: 0 },
+        _sum: { expertSharePaise: 500000, refundedSharePaise: 0 },
       }),
     },
     expertTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -75,12 +75,10 @@ const markedFailed = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  // #850 trap: the payout service reads RAZORPAYX_KEY_SECRET || RAZORPAY_SECRET
-  // (razorpay-payouts.ts) — NOT RAZORPAY_KEY_SECRET. Both are set here exactly
-  // like the workflow env so the config check passes for the same reason.
-  process.env.RAZORPAY_KEY_ID = "k";
-  process.env.RAZORPAY_KEY_SECRET = "s";
-  process.env.RAZORPAY_SECRET = "s";
+  // Live payouts run on the RazorpayX settings alone.
+  process.env.RAZORPAYX_KEY_SECRET = "s";
+  process.env.RAZORPAYX_KEY_ID = "kx";
+  process.env.RAZORPAYX_WEBHOOK_SECRET = "wh";
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc";
   (global as unknown as { fetch: unknown }).fetch = jest
     .fn()
@@ -172,7 +170,7 @@ describe("processApprovedPayouts — #785 false-FAILED guard (service path)", ()
 
     const staged = cp.updateMany.mock.calls
       .map(([arg]: [{ data: Record<string, unknown> }]) => arg.data)
-      .find((data) => "netAmount" in data);
+      .find((data) => "netAmountPaise" in data);
     expect(staged).toMatchObject({ tdsDeductedAt: expect.any(Date) });
   });
 

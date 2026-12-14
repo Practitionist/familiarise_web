@@ -24,14 +24,14 @@ export async function lockRequestParentsInTx(
   parents: RequestParents,
 ): Promise<void> {
   const userIds = [...new Set(parents.userIds)].sort(byCodeUnit);
-  await tx.$executeRaw`SELECT 1 FROM users WHERE "id" IN (${Prisma.join(userIds)}) ORDER BY "id" FOR KEY SHARE`;
-  await tx.$executeRaw`SELECT 1 FROM "ConsulteeProfile" WHERE "id" = ${parents.learnerProfileId} FOR KEY SHARE`;
+  await tx.$executeRaw`SELECT 1 FROM "User" WHERE "id" IN (${Prisma.join(userIds)}) ORDER BY "id" FOR KEY SHARE`;
+  await tx.$executeRaw`SELECT 1 FROM "LearnerProfile" WHERE "id" = ${parents.learnerProfileId} FOR KEY SHARE`;
   if (parents.organizationId) {
-    await tx.$executeRaw`SELECT 1 FROM "organizations" WHERE "id" = ${parents.organizationId} FOR KEY SHARE`;
+    await tx.$executeRaw`SELECT 1 FROM "Organization" WHERE "id" = ${parents.organizationId} FOR KEY SHARE`;
   }
   if (parents.plan.kind === "CONSULTATION") {
     await tx.$executeRaw`SELECT 1 FROM "ConsultationPlan" WHERE "id" = ${parents.plan.id} FOR KEY SHARE`;
   } else {
-    await tx.$executeRaw`SELECT 1 FROM "SubscriptionPlan" WHERE "id" = ${parents.plan.id} FOR KEY SHARE`;
+    await tx.$executeRaw`SELECT 1 FROM "MentorshipPlan" WHERE "id" = ${parents.plan.id} FOR KEY SHARE`;
   }
 }

@@ -262,7 +262,7 @@ export function ExpertProfileClient({
 
               <ExperienceSection
                 workExperiences={userDetails.workExperiences || []}
-                education={userDetails.education || []}
+                education={userDetails.educations || []}
                 certifications={userDetails.certifications}
               />
             </div>

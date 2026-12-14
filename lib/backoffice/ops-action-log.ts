@@ -11,7 +11,7 @@
  */
 
 import { Prisma } from "@prisma/client";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server.js";
 import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
@@ -28,6 +28,7 @@ import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { withEventSeatLock } from "@/lib/booking/event-seat-lock";
 import { UserRoleEnum } from "@/schemas/user";
+import { CSV_EXPORT_ROW_CAP } from "./csv-export";
 import { OpsRefusal, refusalCode, refusalResponse } from "./ops-refusal";
 import { opsReasonSchema } from "./ops-reason";
 import {
@@ -87,13 +88,57 @@ export function opsActorOf(session: Session): OpsActor {
   };
 }
 
+/** The back-office lists that export as CSV, and the record kind each export's audit row names. */
+const CSV_EXPORT_TARGET_KIND = {
+  payments: "PaymentsExport",
+  refunds: "RefundsExport",
+  disputes: "DisputesExport",
+  payouts: "PayoutsExport",
+  invoices: "InvoicesExport",
+  tds: "TdsExport",
+  auditLog: "AuditLogExport",
+} as const;
+
+export interface CsvExportAudit {
+  actor: OpsActor;
+  /** The surface the list's route is gated on. */
+  surface: BackofficeSurface;
+  list: keyof typeof CSV_EXPORT_TARGET_KIND;
+  /** Statuses, tabs, dates and ids as given. A search term may be an email or a phone number: pass only whether one was applied. */
+  filters: Prisma.InputJsonObject;
+  /** Rows read for the file; it holds at most `CSV_EXPORT_ROW_CAP` of them. */
+  rowsRead: number;
+}
+
+/**
+ * The one audit row a CSV export leaves. A route awaits it before it answers
+ * the file, so an export that cannot be recorded sends none.
+ */
+export async function recordCsvExport(input: CsvExportAudit): Promise<void> {
+  const truncated = input.rowsRead > CSV_EXPORT_ROW_CAP;
+  await recordOpsAction(prisma, {
+    actorUserId: input.actor.userId,
+    actorRole: input.actor.role,
+    surface: input.surface,
+    action: `${input.list}.export`,
+    targetKind: CSV_EXPORT_TARGET_KIND[input.list],
+    targetId: "csv",
+    reason: "CSV export",
+    after: {
+      filters: input.filters,
+      rows: truncated ? CSV_EXPORT_ROW_CAP : input.rowsRead,
+      truncated,
+    },
+  });
+}
+
 export interface OpsDoorContext<B> {
   body: B & { reason: string };
   actor: OpsActor;
   params: Record<string, string>;
   /** The audit row's id, known up front so a refund can key on `ops:<id>`. */
   opsActionId: string;
-  /** How the second-approver check priced a request that runs unheld; absent on an approved proposal. */
+  /** What the second-approver check cleared: the price of a request run unheld, or the amount a second admin approved; absent when unbounded. */
   priced?: PricedRequest;
 }
 
@@ -156,6 +201,8 @@ interface OpsActionOptions<B> {
   /** IAM and money doors also need a session re-authenticated within 15 minutes. */
   stepUp?: boolean;
   secondApprover?: SecondApprover<B>;
+  /** Refuses a body naming a key the door does not take; otherwise the key is dropped. */
+  strictBody?: boolean;
   /** A tx door whose reads decide its write runs Serializable, retried on a conflict. */
   serializable?: boolean;
   /** A tx door on an event's seats runs under that appointment's seat lock, as removals do. */
@@ -187,6 +234,8 @@ export interface ApprovedProposal {
   requestBody: Prisma.JsonValue;
   routeParams: Prisma.JsonValue;
   proposedById: string | null;
+  /** The amount the approver cleared, in paise; null when unbounded. */
+  amountPaise: number | null;
 }
 
 export interface ProposableOpsDoor {
@@ -200,7 +249,7 @@ export interface ProposableOpsDoor {
 type Body<S extends z.ZodRawShape> = z.infer<z.ZodObject<S>>;
 type Door<B> = TxDoor<B> | GatewayDoor<B>;
 
-const routeParamsSchema = z.record(z.string());
+const routeParamsSchema = z.record(z.string(), z.string());
 
 /**
  * The route shell every console door shares: the surface gate, a Zod body
@@ -231,7 +280,8 @@ export function withOpsAction<S extends z.ZodRawShape>(
   door: Door<Body<S>>,
   options: OpsActionOptions<Body<S>> = {},
 ): OpsRouteHandler | (OpsRouteHandler & ProposableOpsDoor) {
-  const schema = z.object(shape).extend({ reason: opsReasonSchema });
+  const base = z.object(shape).extend({ reason: opsReasonSchema });
+  const schema = options.strictBody ? base.strict() : base;
   type Ctx = OpsDoorContext<Body<S>>;
   const actionFor = (body: Body<S>) =>
     typeof actionOf === "string" ? actionOf : actionOf(body);
@@ -416,6 +466,10 @@ export function withOpsAction<S extends z.ZodRawShape>(
       actor,
       params: params.data,
       opsActionId: newId(),
+      // A replay prices at 0 and is never held, so an approved amount is never a replay.
+      ...(proposal.amountPaise === null
+        ? {}
+        : { priced: { amountPaise: proposal.amountPaise, replay: false } }),
     };
     const action = actionFor(ctx.body);
     await options.precheck?.(ctx);

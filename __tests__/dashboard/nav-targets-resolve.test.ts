@@ -15,7 +15,18 @@ jest.mock("@/lib/auth-client", () => ({ useSession: jest.fn() }));
 
 import { existsSync } from "fs";
 import { join } from "path";
-import type { OrgRole } from "@prisma/client";
+import type { OrgRole, Persona } from "@prisma/client";
+
+/** Each org grant, labelled with the role name it had before the persona split. */
+const GRANTS: Record<string, { role: OrgRole; persona: Persona | null }> = {
+  OWNER: { role: "OWNER", persona: null },
+  MAINTAINER: { role: "MAINTAINER", persona: null },
+  BILLING_ADMIN: { role: "BILLING_ADMIN", persona: null },
+  MANAGER: { role: "MANAGER", persona: null },
+  EXPERT: { role: "MEMBER", persona: "EXPERT" },
+  LEARNER: { role: "MEMBER", persona: "LEARNER" },
+  SUPPORT: { role: "SUPPORT", persona: null },
+};
 
 import { buildBackofficeNav } from "@/lib/dashboard/backoffice-nav";
 import { findMoneyTab } from "@/lib/backoffice/money-tabs";
@@ -187,15 +198,6 @@ describe("personal + workspace nav targets resolve", () => {
 });
 
 describe("org nav targets resolve for every role × capability", () => {
-  const ROLES: OrgRole[] = [
-    "OWNER",
-    "MAINTAINER",
-    "BILLING_ADMIN",
-    "MANAGER",
-    "EXPERT",
-    "LEARNER",
-    "SUPPORT",
-  ];
   const CAPABILITIES = {
     SPONSOR: { canSponsor: true, canHost: false },
     HOST: { canSponsor: false, canHost: true },
@@ -212,7 +214,7 @@ describe("org nav targets resolve for every role × capability", () => {
     "recordings",
   ];
 
-  const cases = ROLES.flatMap((role) =>
+  const cases = Object.keys(GRANTS).flatMap((role) =>
     Object.entries(CAPABILITIES).flatMap(([kind, caps]) =>
       [false, true].map((delivers) => [role, kind, delivers, caps] as const),
     ),
@@ -221,7 +223,7 @@ describe("org nav targets resolve for every role × capability", () => {
   it.each(cases)("%s · %s · delivers=%s", (role, _kind, delivers, caps) => {
     const nav = buildOrganizationNav({
       orgId: "org-1",
-      role,
+      ...GRANTS[role],
       ...caps,
       expertProfileId: delivers ? "cp-1" : null,
     });
@@ -237,6 +239,7 @@ describe("org nav targets resolve for every role × capability", () => {
     const nav = buildOrganizationNav({
       orgId: "org-1",
       role: "OWNER",
+      persona: null,
       canSponsor: true,
       canHost: true,
       expertProfileId: "cp-1",
@@ -277,7 +280,7 @@ describe("org nav role walk (#1527 matrix)", () => {
     "library",
     "support",
   ];
-  const EXPECTED: Record<OrgRole, string[]> = {
+  const EXPECTED: Record<keyof typeof GRANTS, string[]> = {
     OWNER: [
       ...BASE,
       "programs",
@@ -328,10 +331,10 @@ describe("org nav role walk (#1527 matrix)", () => {
     LEARNER: [...BASE, "my-program"],
   };
 
-  it.each(Object.keys(EXPECTED) as OrgRole[])("%s", (role) => {
+  it.each(Object.keys(EXPECTED))("%s", (role) => {
     const nav = buildOrganizationNav({
       orgId: "org-1",
-      role,
+      ...GRANTS[role],
       canSponsor: true,
       canHost: true,
       expertProfileId: null,
@@ -348,7 +351,8 @@ describe("org nav role walk (#1527 matrix)", () => {
       flattenNav(
         buildOrganizationNav({
           orgId: "org-1",
-          role: "EXPERT",
+          role: "MEMBER",
+          persona: "EXPERT",
           canSponsor: false,
           canHost: true,
           expertProfileId: consultantProfileId,
@@ -375,6 +379,7 @@ describe("no redundant group nesting", () => {
       buildOrganizationNav({
         orgId: "org-1",
         role: "OWNER",
+        persona: null,
         canSponsor: true,
         canHost: true,
         expertProfileId: "cp-1",
@@ -420,20 +425,13 @@ describe("where Settings lives", () => {
     },
   );
 
-  it.each([
-    "OWNER",
-    "MAINTAINER",
-    "BILLING_ADMIN",
-    "MANAGER",
-    "SUPPORT",
-    "EXPERT",
-    "LEARNER",
-  ] as const)(
+  it.each(Object.keys(GRANTS))(
     "%s has no org settings rail item; the account links carry it",
-    (role) => {
+    (label) => {
+      const { role } = GRANTS[label];
       const nav = buildOrganizationNav({
         orgId: "org-1",
-        role,
+        ...GRANTS[label],
         canSponsor: true,
         canHost: true,
         expertProfileId: null,
@@ -466,8 +464,7 @@ describe("where Settings lives", () => {
       "BILLING_ADMIN",
       "MANAGER",
       "SUPPORT",
-      "EXPERT",
-      "LEARNER",
+      "MEMBER",
     ];
     expect(roles.filter(canOpenOrgSettings)).toEqual([
       "OWNER",

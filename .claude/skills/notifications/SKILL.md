@@ -39,7 +39,7 @@ Newsletter broadcasts, announcements versus newsletter, the appointment waitlist
 
 ## Decided, not yet built
 
-Free bookings will notify like paid ones minus the receipt, and a free approval and every decline will notify the buyer (`docs/decisions/2026-11-12-booking-follow-up-train.md`). Do not special-case free bookings out of a new booking notice.
+A free approval and every decline will notify the buyer (`docs/decisions/2026-11-12-booking-follow-up-train.md`). A booking that checkout confirms itself (₹0, organisation-funded or mock) already gets the booked notice minus the receipt (`lib/payments/checkout/booked-notice.ts`); do not special-case free bookings out of a new booking notice.
 
 ## Add an event
 
@@ -71,7 +71,7 @@ All three are registered once in `lib/cron/cleanup-registry.ts` and run under `w
 
 ## Dead-letter reasons (`lastError`)
 
-- **Expected, never page, excluded from the ops digest and Needs attention:** `policy:` (a recipient opted out after staging, e.g. `policy:audience_revoked`), `suppressed:` (email address on `EmailSuppression`), `held:pre-launch` (the `EMAIL_DELIVERY_MODE` guard, `lib/email/held.ts`).
+- **Expected, never page, excluded from the ops digest and the Backlog tab of System health:** `policy:` (a recipient opted out after staging, e.g. `policy:audience_revoked`), `suppressed:` (email address on `EmailSuppression`), `held:pre-launch` (the `EMAIL_DELIVERY_MODE` guard, `lib/email/held.ts`).
 - **Actionable:** every `review:` reason — `review:erased_recipient` (a queued newsletter batch the provider may have seen held an erased address), `review:provider_acceptance_unknown`, `review:render_failed` (a required email whose template threw; fix the template, never replay), `review:batch_recipient_suppressed`. A terminal Novu refusal (`trigger_not_active`, workflow not found, `invalid_recipients`) splits into its own `DEAD_LETTER` row.
 - An auth failure (401/403, a missing or revoked key) is not terminal: the row retries until the attempt cap, then dead-letters once as exhausted. The relay passes `suppressSentry`, so the per-row `novu-trigger-exhausted` fingerprint never fires from `drain-notification-outbox`; search Sentry for the one per-run aggregate tagged `subsystem:novu op:drain-outbox` (level `warning` while rows retry, level `error` plus `outbox_dead_letter:true` on the tick a row dead-letters; the same tick posts to ops chat). The per-row fingerprint fires only from a direct `attemptTrigger` with `relay: true` and no `suppressSentry`, which no registered job does.
 - Expected prefixes: `EXPECTED_REFUSAL_PREFIXES` (`lib/email/replay-policy.ts`), `EXPECTED_BELL_DEAD_LETTER_PREFIXES` (`lib/backoffice/queue-predicates.ts`).
@@ -90,7 +90,7 @@ Novu Free is 10,000 workflow runs a month, counted across Development **and** Pr
 ## Settings and unsubscribe
 
 - `PUT /api/novu/preferences` parses the strict `NotificationPreferenceUpdateSchema` (`schemas/user.ts`): an unknown key, a non-`HH:MM` time, an unknown zone or an empty quiet window is a 400. GET and PUT answer through `NotificationPreferenceSchema`.
-- There is no marketing switch: marketing email and the newsletter follow the `MARKETING_COMMS` consent, and the panel links to Settings › Account › Data consent. The strict PUT rejects `marketingEmails` (unread column).
+- There is no marketing switch: marketing email and the newsletter follow the `MARKETING_COMMS` consent, and the panel links to Settings › Account › Data consent. The strict PUT rejects `marketingEmails` (the column is gone).
 - The panel shows only the switches `receivableSwitches` (`lib/notifications/receivable.ts`) returns for the viewer's role. A new category, or an event sent to a new audience, updates that map, its test and the role table in `docs/notifications/02-workflows-and-api.md`.
 - Panel saves are optimistic and share one mutation scope (serialized); never write a preference from a time input's `onChange`.
 - The bell-header gear is overlaid at offsets measured on `@novu/react` 3.19.2: the ⋯ row starts 10 px below the popover top and the gear sits 8 px left of ⋯ (`components/notifications/NotificationInbox.tsx`). Recheck both on any Novu SDK upgrade.
@@ -151,8 +151,8 @@ Code audits and tests cannot see what is set in the Resend, Novu or Netlify dash
 
 `__tests__/db/notification-outbox.db.test.ts` runs against real Postgres (see the booking verification reference, §11) and pins policy SQL/JS parity, page dedupe, the terminal split and compare-and-set settles.
 
-Relay fault drills run locally, never on a preview: previews refuse every relay and job run (`JOB_RUN_PRODUCTION_ONLY`), because they share the production database. Run `runNotificationDrainTick` (`jobs/notifications/drain-notification-outbox.ts`) against the disposable `localhost:5432/ci` Postgres with `NOVU_DEVELOPMENT_KEY` only, never the shared database URL, and set dummy `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`, because `lib/redis.ts` throws at import without them.
+Relay fault drills run locally, never on a preview: previews refuse every relay and job run (`JOB_RUN_PRODUCTION_ONLY`), because only production runs jobs. Run `runNotificationDrainTick` (`jobs/notifications/drain-notification-outbox.ts`) against the disposable `localhost:5432/ci` Postgres with `NOVU_DEVELOPMENT_KEY` only, never the shared database URL, and set dummy `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`, because `lib/redis.ts` throws at import without them.
 
 ## Deprecated & Superseded Approaches
 
-- The `clear-native-mutes` script and the `scrub-subscriber-pii` script were one-time cleanups that ran on Production on 2026-11-08 and are deleted. The relay's legacy guards (`review:legacy_delivery_format`, `review:legacy_broadcast`) are deleted too; a row with a `lastError` but no `firstAttemptAt` is now simply sent. Nothing writes the `BROADCAST` outbox kind, though the enum value remains in the schema.
+- The `clear-native-mutes` script and the `scrub-subscriber-pii` script were one-time cleanups that ran on Production on 2026-11-08 and are deleted. The relay's legacy guards (`review:legacy_delivery_format`, `review:legacy_broadcast`) are deleted too; a row with a `lastError` but no `firstAttemptAt` is now simply sent. The `NotificationOutboxKind` enum has no `BROADCAST` value.

@@ -89,7 +89,7 @@ const booking: StaffAppointment = {
     amountPaise: 50_000,
     currency: "INR",
     status: "SUCCEEDED",
-    gateway: "DODO_PAYMENTS",
+    gateway: "RAZORPAY",
     expiresAt: null,
   },
   reschedule: null,
@@ -255,7 +255,7 @@ it("shows one payment block, the panel's, and keeps documents, cancel and histor
   expect(screen.getAllByText("Payment")).toHaveLength(1);
   expect(screen.getAllByText(/₹500\.00/)).toHaveLength(1);
   expect(screen.queryByText(/Payment Details/i)).toBeNull();
-  expect(document.body.textContent).not.toMatch(/DODO_PAYMENTS|Dodo Payments/);
+  expect(document.body.textContent).not.toMatch(/RAZORPAY|Razorpay/);
   expect(screen.getByText("booking documents")).toBeInTheDocument();
   expect(screen.getByText("booking history")).toBeInTheDocument();
   expect(

@@ -28,8 +28,14 @@ const seatFindFirst = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    payment: { findUnique: (...a: unknown[]) => paymentFindUnique(...a) },
-    refund: { findMany: (...a: unknown[]) => refundFindMany(...a) },
+    payment: {
+      findUnique: (...a: unknown[]) => paymentFindUnique(...a),
+      // The verify route reads a paid row's refunds and legs in one statement.
+      findUniqueOrThrow: async (...a: unknown[]) => ({
+        refunds: await refundFindMany(...a),
+        legs: [{ source: "CARD", amountPaise: 118_000 }],
+      }),
+    },
     appointmentParticipant: {
       findFirst: (...a: unknown[]) => seatFindFirst(...a),
     },
@@ -58,7 +64,7 @@ beforeEach(() => {
     userId: "buyer",
     paymentIntent: "order_1",
     paymentStatus: "SUCCEEDED",
-    paymentMethod: "card",
+    paymentMethod: "CARD",
     paymentGateway: "RAZORPAY",
     receiptUrl: null,
     amountPaise: 118_000,
@@ -139,7 +145,7 @@ function payPageOrder(kind: Kind, paymentStatus: string, captured: boolean) {
     userId: "buyer",
     paymentIntent: "order_1",
     paymentStatus,
-    paymentMethod: "netbanking",
+    paymentMethod: "NETBANKING",
     paymentGateway: "RAZORPAY",
     receiptUrl: null,
     amountPaise: 11_300,

@@ -61,16 +61,11 @@ export interface ConsultantFeeWaiverItem {
 
 /** A friend counts as qualified once their first paid booking is captured. */
 const QUALIFIED_STATUSES: ReadonlySet<ReferralStatus> = new Set([
-  "QUALIFIED",
-  "REWARDED",
   "QUALIFYING",
   "VESTED",
 ]);
 /** Statuses whose referrer reward has been released. */
-const REWARDED_STATUSES: ReadonlySet<ReferralStatus> = new Set([
-  "REWARDED",
-  "VESTED",
-]);
+const REWARDED_STATUSES: ReadonlySet<ReferralStatus> = new Set(["VESTED"]);
 
 interface Referral {
   id: string;

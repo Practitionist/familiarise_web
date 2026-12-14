@@ -1,4 +1,4 @@
-import type { OrgRole } from "@prisma/client";
+import type { OrgRole, Persona } from "@prisma/client";
 import {
   BarChart3,
   Briefcase,
@@ -33,6 +33,8 @@ import {
 export interface OrganizationNavInput {
   orgId: string;
   role: OrgRole;
+  /** The membership persona; grants My Program and Compensation. */
+  persona: Persona | null;
   canSponsor: boolean;
   canHost: boolean;
   /** Set when this member also delivers sessions (gates Requests). */
@@ -47,15 +49,15 @@ export interface OrganizationNavInput {
 type ItemSpec = NavItem & { show?: boolean };
 
 /**
- * The Compensation / Collaborations (own plans) page gate: the EXPERT role, or
- * any member holding a consultant profile (an OWNER can deliver too). Every
- * member the nav offers those pages to passes it.
+ * The Compensation / Collaborations (own plans) page gate: the EXPERT persona,
+ * or any member holding a consultant profile. Every member the nav offers
+ * those pages to passes it.
  */
 export function deliversForOrg(
-  input: Pick<OrganizationNavInput, "role" | "expertProfileId">,
+  input: Pick<OrganizationNavInput, "role" | "persona" | "expertProfileId">,
 ): boolean {
   return (
-    hasOrgPermission(input.role, "myArrangement.read") ||
+    hasOrgPermission(input, "myArrangement.read") ||
     input.expertProfileId !== null
   );
 }
@@ -74,7 +76,7 @@ const keep = (items: ItemSpec[]): NavItem[] =>
 export function buildOrganizationNav(
   input: OrganizationNavInput,
 ): DashboardNav {
-  const { orgId, role, canSponsor, canHost } = input;
+  const { orgId, role, persona, canSponsor, canHost } = input;
   // Every member's own session files (Mine); operations.read adds the
   // Everyone scope inside, so the item itself is ungated.
   const library: NavGroup = {
@@ -96,7 +98,8 @@ export function buildOrganizationNav(
       mobileTabs: ["home", "appointments"],
     };
   }
-  const can = (surface: OrgSurface) => hasOrgPermission(role, surface);
+  const can = (surface: OrgSurface) =>
+    hasOrgPermission({ role, persona }, surface);
   // Nav ⊆ page: the Compensation / Collaborations pages admit anyone who
   // `deliversForOrg`; the nav offers them to experts only.
   const isExpertHost = can("myArrangement.read") && canHost;
@@ -249,7 +252,7 @@ function organizationMobileTabs(groups: NavGroup[], role: OrgRole): string[] {
   // Members is in every nav now (the directory); the operator layout keys on
   // the full roster grant instead (#1527).
   const operatorMembers =
-    has("members") && hasOrgPermission(role, "members.read");
+    has("members") && hasOrgPermission({ role }, "members.read");
 
   if (operatorMembers || money) {
     return ["home", "appointments", operatorMembers ? "members" : null, money]

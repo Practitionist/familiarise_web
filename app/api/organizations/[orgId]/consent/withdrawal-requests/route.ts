@@ -63,7 +63,7 @@ export async function POST(
     );
   }
 
-  const member = await prisma.membership.findUnique({
+  const member = await prisma.orgMembership.findUnique({
     where: { userId_organizationId: { userId, organizationId: orgId } },
     select: { id: true },
   });
@@ -87,18 +87,18 @@ export async function POST(
   const request = await prisma.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId: access.member.id,
-      targetMembershipId: member.id,
+      actorOrgMembershipId: access.member.id,
+      targetOrgMembershipId: member.id,
       category: "CONSENT",
       action: AUDIT_ACTIONS.CONSENT.CONSENT_WITHDRAWAL_REQUESTED,
       // PII hygiene as CONSENT_GRANTED: the membership FK is the pivot and
       // the free-text reason stays in `details`.
       description: `Consent withdrawal requested (${PURPOSE_CODE_META[purposeCode].label})`,
       details: {
-        membershipId: member.id,
+        orgMembershipId: member.id,
         purposeCode,
         reason,
-        requestedByMembershipId: access.member.id,
+        requestedByOrgMembershipId: access.member.id,
       },
     },
     select: { id: true, createdAt: true },

@@ -1,7 +1,7 @@
 -- Operator-applied additive rollout; apply before deploying auto-close readers.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-ALTER TABLE "SupportCase" ADD COLUMN IF NOT EXISTS "autoCloseLastAttemptAt" TIMESTAMPTZ;
+ALTER TABLE "SupportCase" ADD COLUMN IF NOT EXISTS "autoCloseLastAttemptAt" TIMESTAMPTZ(3);
 COMMIT;
 
 -- Run outside a transaction; check pg_index.indisvalid before deploying.

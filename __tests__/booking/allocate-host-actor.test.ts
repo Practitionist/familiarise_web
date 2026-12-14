@@ -15,7 +15,9 @@ jest.mock("../../lib/prisma", () => ({
     consultation: {
       findUnique: (...a: unknown[]) => consultationFindUnique(...a),
     },
-    membership: { findUnique: (...a: unknown[]) => membershipFindUnique(...a) },
+    orgMembership: {
+      findUnique: (...a: unknown[]) => membershipFindUnique(...a),
+    },
     appointment: { findFirst: (...a: unknown[]) => appointmentFindFirst(...a) },
     orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
   },
@@ -133,7 +135,7 @@ describe("allocate rule-waiving flags", () => {
         }),
       }),
       "consultation",
-      "clzzzzzzz000consultation1",
+      "0193b2c4-fe9e-747c-8bf2-c90a177ef274",
     );
   const flags = () => {
     const [request] = allocate.mock.calls[0];
@@ -174,7 +176,7 @@ describe("allocate rule-waiving flags", () => {
     expect(orgAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         organizationId: "org-host",
-        actorMembershipId: "mem-op",
+        actorOrgMembershipId: "mem-op",
         action: "APPOINTMENT_ALLOCATED_FOR_ORG",
       }),
     });
@@ -301,7 +303,7 @@ describe("a booking re-placed through the allocate route", () => {
         body: JSON.stringify({ isAuto: false, slots: [PLACED.startsAt] }),
       }),
       "consultation",
-      "clzzzzzzz000consultation1",
+      "0193b2c4-fe9e-747c-8bf2-c90a177ef274",
     );
 
     expect(res.status).toBe(200);
@@ -327,7 +329,7 @@ describe("an allocation refusal carries what the client acts on", () => {
         body: JSON.stringify({ isAuto: false, slots: [TAKEN] }),
       }),
       "consultation",
-      "clzzzzzzz000consultation1",
+      "0193b2c4-fe9e-747c-8bf2-c90a177ef274",
     );
   };
   const viaSponsorOrg = () => {

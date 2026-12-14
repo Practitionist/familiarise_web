@@ -60,8 +60,8 @@ withdrawal-of-consent request doesn't propagate.
 
 **Response:**
 
-1. Verify the sweeper ran: check the last `consent-retention-sweeper` run in the
-   System Jobs page (it is a weekly ticker target, Sunday 00:25 UTC).
+1. Verify the sweeper ran: check the last `consent-retention-sweeper` run on the
+   All jobs tab of System health (it is a weekly ticker target, Sunday 00:25 UTC).
 2. The sweeper is count-only by default. Deletion needs `?delete=1` on
    `/api/cleanup/consent-retention-sweeper` and
    waits for the hash-only consent-proof archive. The admin system-jobs Run
@@ -81,7 +81,7 @@ withdrawal-of-consent request doesn't propagate.
 
 ## 🗓️ Onboarding a new enterprise org
 
-1. Verify creator role: `user.role = ORG_WORKSPACE` (or platform `ADMIN`).
+1. Verify creator role: `user.role = ORG_OPERATOR` (or platform `ADMIN`).
 2. Run through the wizard at `/dashboard/organization/create` —
    **org creation only fires on the Review step's "Launch" action**, so
    dropping out mid-flow is safe and leaves no orphan rows.

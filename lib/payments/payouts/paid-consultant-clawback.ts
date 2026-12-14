@@ -100,8 +100,8 @@ export function accumulatePaidConsultantClawback(
     payoutId: string | null;
     payout?: {
       status?: string | null;
-      amount?: number | bigint | null;
-      tdsDeducted?: number | bigint | null;
+      amountPaise?: number | bigint | null;
+      tdsAmountPaise?: number | bigint | null;
       clawbackInitiatedAt?: Date | null;
     } | null;
   },
@@ -115,8 +115,8 @@ export function accumulatePaidConsultantClawback(
   ) {
     return;
   }
-  const payoutGross = Number(earnings.payout.amount ?? 0);
-  const payoutTds = Number(earnings.payout.tdsDeducted ?? 0);
+  const payoutGross = Number(earnings.payout.amountPaise ?? 0);
+  const payoutTds = Number(earnings.payout.tdsAmountPaise ?? 0);
   const netClawbackPaise =
     payoutGross > 0
       ? prorate(

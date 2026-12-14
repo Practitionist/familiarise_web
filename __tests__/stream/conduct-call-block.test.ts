@@ -66,7 +66,7 @@ it("records the attempt and the error on the intent when a block genuinely fails
         nextRetryAt: generation,
       }),
       data: expect.objectContaining({
-        status: "FAILED",
+        status: "RETRY",
         attempts: { increment: 1 },
         lastError: "call block failed",
       }),

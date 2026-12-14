@@ -181,12 +181,16 @@ interface Earning extends Row {
   paymentId: string;
   status: "PENDING" | "READY" | "HELD" | "PAID" | "REFUNDED";
   preHoldStatus: null;
-  holdUntil: null;
+  holdUntilAt: null;
   expertSharePaise: number;
-  refundedShareAmount: number;
+  refundedSharePaise: number;
   expertProfileId: string;
   payoutId: string | null;
-  payout: { status: string; amount: number; tdsDeducted: number } | null;
+  payout: {
+    status: string;
+    amountPaise: number;
+    tdsAmountPaise: number;
+  } | null;
 }
 
 const holds = createEarningsHoldStore<Earning>();
@@ -424,9 +428,9 @@ function earning(
     paymentId,
     status: "PENDING",
     preHoldStatus: null,
-    holdUntil: null,
+    holdUntilAt: null,
     expertSharePaise: 0,
-    refundedShareAmount: 0,
+    refundedSharePaise: 0,
     expertProfileId: "cp_1",
     payoutId: null,
     payout: null,
@@ -452,7 +456,7 @@ function seedPaidTrial(): void {
       status: "PAID",
       expertSharePaise: 9_040,
       payoutId: "cpo_1",
-      payout: { status: "COMPLETED", amount: 9_040, tdsDeducted: 0 },
+      payout: { status: "COMPLETED", amountPaise: 9_040, tdsAmountPaise: 0 },
     }),
   );
 }
@@ -491,7 +495,7 @@ async function dispatch(
 /** A delivery that must end processed with no error. */
 async function deliver(...args: Parameters<typeof dispatch>): Promise<void> {
   const mark = await dispatch(...args);
-  expect(mark?.data).toMatchObject({ processed: true, error: null });
+  expect(mark?.data).toMatchObject({ isProcessed: true, error: null });
 }
 
 const errorEvents = () => world.events.filter((e) => e.severity === "ERROR");
@@ -514,7 +518,7 @@ describe("a dispute first seen already decided", () => {
       (c) => (c[1] as { idempotencyKey: string }).idempotencyKey,
     );
   const shares = () =>
-    holds.consultant.map((e) => [e.status, e.refundedShareAmount]);
+    holds.consultant.map((e) => [e.status, e.refundedSharePaise]);
   const firstSeen = (status: string, amountDeducted: number) =>
     deliver("payment.dispute.created", {
       ...SUB,
@@ -880,7 +884,7 @@ describe("the deduction a terminal dispute records", () => {
         status,
         evidence: {},
         isChargeRefundable: false,
-        dueBy: undefined,
+        dueAt: undefined,
         paymentId: TEN.payment_id,
         amountDeductedPaise: reported,
       });
@@ -925,7 +929,7 @@ describe("the deduction a terminal dispute records", () => {
       status: "won",
       evidence: {},
       isChargeRefundable: false,
-      dueBy: undefined,
+      dueAt: undefined,
       paymentId: TEN.payment_id,
       amountDeductedPaise: 0,
     });
@@ -1135,7 +1139,7 @@ describe("a terminal dispute that the gateway reports differently", () => {
 
     expect(disputeStatus("disp_sub")).toBe("WON");
     expect(
-      holds.consultant.map((e) => [e.status, e.refundedShareAmount]),
+      holds.consultant.map((e) => [e.status, e.refundedSharePaise]),
     ).toEqual(Array(4).fill(["PENDING", 0]));
     expect(holds.holds.every((h) => h.releasedAt !== null)).toBe(true);
     expect(mockPostLedgerTxn).not.toHaveBeenCalled();
@@ -1314,7 +1318,7 @@ describe("the amount a lost dispute settles on, through each caller", () => {
       status,
       evidence: {},
       isChargeRefundable: false,
-      dueBy: undefined,
+      dueAt: undefined,
       paymentId: TRIAL.payment_id,
       amountDeductedPaise: amountDeducted,
     });
@@ -1330,7 +1334,7 @@ describe("the amount a lost dispute settles on, through each caller", () => {
   } {
     const row = ce("ce_trial");
     return {
-      share: row && [row.status, row.refundedShareAmount],
+      share: row && [row.status, row.refundedSharePaise],
       clawbacks: mockApplyReversal.mock.calls.map(
         (c) => (c[1] as { amountPaise: number }).amountPaise,
       ),
@@ -1579,7 +1583,11 @@ describe("the amount a lost dispute settles on, through each caller", () => {
   test("a full loss books the paid share net of TDS on integers", async () => {
     seedPaidTrial();
     Object.assign(ce("ce_trial")!, {
-      payout: { status: "COMPLETED", amount: 9_040, tdsDeducted: 1_000 },
+      payout: {
+        status: "COMPLETED",
+        amountPaise: 9_040,
+        tdsAmountPaise: 1_000,
+      },
     });
     await verdict("webhook", "lost", 11_300);
 

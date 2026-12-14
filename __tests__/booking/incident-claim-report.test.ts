@@ -42,7 +42,10 @@ const claimed = (id: string): Row => ({
   completionStatus: "CANCELLED",
   outcome: "HOST_ABSENT",
   outcomeConfirmedAt: new Date("2026-11-23T10:00:00Z"),
-  appointment: { consultationId: `cons-${id}`, payment: [{ id: `pay-${id}` }] },
+  appointment: {
+    consultationId: `cons-${id}`,
+    payments: [{ id: `pay-${id}` }],
+  },
 });
 
 it("reports the 201st claim when the first 200 are already reported, and nothing on a replay", async () => {

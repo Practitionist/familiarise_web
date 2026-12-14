@@ -65,7 +65,7 @@ jest.mock("../../../lib/prisma", () => ({
     // No dispute on these payments waits for its figure.
     dispute: { findFirst: async () => null },
     appointment: { findUnique: async () => appointmentRow },
-    membership: { findUnique: async () => null },
+    orgMembership: { findUnique: async () => null },
     payment: { updateMany: async () => ({ count: 1 }) },
     refund: { findUnique: async () => null },
     $transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb(makeTx()),
@@ -112,7 +112,6 @@ jest.mock("../../../lib/booking/participants", () => ({
 jest.mock("../../../lib/booking/transitions", () => ({
   __esModule: true,
   CANCELLABLE_FROM: ["SCHEDULED"],
-  CLASS_EVENT_ALLOWED_FROM: { CANCELLED: [] },
   EVENT_ALLOWED_FROM: { CANCELLED: [] },
   SLOT_RESCHEDULABLE_FROM: ["SCHEDULED"],
   transitionClassEvent: jest.fn(),

@@ -57,7 +57,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(),
       update: jest.fn().mockResolvedValue({}),
     },
-    membership: {
+    orgMembership: {
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
       updateMany: jest.fn(),
@@ -164,7 +164,7 @@ describe("PATCH assignments/[assignmentId] — terminal resurrection guard", () 
     m.programAssignment.findFirst.mockResolvedValue({
       id: "a-1",
       programId: "p-1",
-      membershipId: "mem-9",
+      orgMembershipId: "mem-9",
       status: "CANCELLED",
       periodStart: new Date("2026-01-01"),
       periodEnd: new Date("2026-02-01"),
@@ -185,7 +185,7 @@ describe("PATCH assignments/[assignmentId] — terminal resurrection guard", () 
     m.programAssignment.findFirst.mockResolvedValue({
       id: "a-1",
       programId: "p-1",
-      membershipId: "mem-9",
+      orgMembershipId: "mem-9",
       status: "ACTIVE",
       periodStart: new Date("2026-01-01"),
       periodEnd: new Date("2026-02-01"),

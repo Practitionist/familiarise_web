@@ -21,6 +21,7 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { fetchRazorpayOrder } from "@/lib/payments/core/razorpay";
 import { isMockPaymentId } from "@/lib/payments/operations/mock";
 import { unreturnedCaptureWhere } from "@/lib/payments/webhooks/auto-refund-marker";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 // ============================================================================
 // GET - Fetch payment details for recovery
 // ============================================================================
@@ -73,7 +74,7 @@ export async function GET(
       payment: {
         id: payment.id,
         amountPaise: payment.amountPaise,
-        currency: payment.currency,
+        currency: SETTLEMENT_CURRENCY,
         paymentIntent: payment.paymentIntent,
         paymentStatus: payment.paymentStatus,
         description: payment.description,
@@ -215,7 +216,7 @@ export const POST = withOpsAction(
       } catch (validationError) {
         const details =
           validationError instanceof ZodError
-            ? validationError.errors
+            ? validationError.issues
                 .map((e) => `${e.path.join(".")}: ${e.message}`)
                 .join("; ")
             : validationError instanceof Error

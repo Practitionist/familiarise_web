@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { VerificationSubmitSchema } from "@/schemas/verifications";
 import { applyRateLimit, verificationSubmitLimiter } from "@/lib/rate-limit";
 import {
@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
         { status: 404 },
       );
     }
-    if (isOperatorRole(expertProfile.user.role)) {
+    if (isBackofficeRole(expertProfile.user.role)) {
       return NextResponse.json(
         {
           success: false,

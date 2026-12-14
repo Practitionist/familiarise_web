@@ -45,7 +45,7 @@ interface Purchase {
 interface Download {
   purchaseId: string;
   assetId: string;
-  streamed: boolean;
+  isStreamed: boolean;
   createdAt: Date;
 }
 interface Asset {
@@ -111,7 +111,7 @@ jest.mock("../../lib/prisma", () => {
         where: {
           purchaseId: string;
           assetId: string;
-          streamed: boolean;
+          isStreamed: boolean;
           createdAt: { gt: Date };
         };
       }) =>
@@ -119,16 +119,16 @@ jest.mock("../../lib/prisma", () => {
           (d) =>
             d.purchaseId === where.purchaseId &&
             d.assetId === where.assetId &&
-            d.streamed === where.streamed &&
+            d.isStreamed === where.isStreamed &&
             d.createdAt > where.createdAt.gt,
         ) ?? null,
       create: async ({
         data,
       }: {
-        data: { purchaseId: string; assetId: string; streamed?: boolean };
+        data: { purchaseId: string; assetId: string; isStreamed?: boolean };
       }) => {
         mockDownloads.push({
-          streamed: false,
+          isStreamed: false,
           ...data,
           createdAt: mockClock,
         });
@@ -270,7 +270,10 @@ describe("play", () => {
   it("resolves a superseded id to the current version and answers a removed one as download does", async () => {
     mockPurchases.push(buyer());
     expect((await call(play, "as_1")).status).toBe(200);
-    expect(mockDownloads[0]).toMatchObject({ assetId: "as_2", streamed: true });
+    expect(mockDownloads[0]).toMatchObject({
+      assetId: "as_2",
+      isStreamed: true,
+    });
 
     mockAssets[1].status = "SUPERSEDED";
     const removed = await call(play, "as_1");
@@ -294,7 +297,7 @@ describe("play", () => {
     mockClock = new Date("2026-11-30T10:00:01Z");
     jest.setSystemTime(mockClock);
     await call(play);
-    expect(mockDownloads.map((d) => d.streamed)).toEqual([true, true]);
+    expect(mockDownloads.map((d) => d.isStreamed)).toEqual([true, true]);
   });
 
   it("refuses to play a file that is not a video", async () => {
@@ -365,7 +368,7 @@ describe("download of a video", () => {
     const res = await call(download);
     expect(res.status).toBe(302);
     expect(mockDownloads).toEqual([
-      expect.objectContaining({ assetId: "as_2", streamed: false }),
+      expect.objectContaining({ assetId: "as_2", isStreamed: false }),
     ]);
     expect(presign).toHaveBeenCalledWith(
       expect.objectContaining({

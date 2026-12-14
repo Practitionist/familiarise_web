@@ -182,9 +182,9 @@ export async function revalidateInsideLock(
               ? freshExplicitLimit
               : Math.min(freshExplicitLimit, freshGovernanceLimit),
       };
-      const membership = await tx.membership.findUnique({
+      const membership = await tx.orgMembership.findUnique({
         where: { id: orgContext.callerMembershipId },
-        select: { id: true, status: true, role: true },
+        select: { id: true, status: true, persona: true },
       });
       if (membership?.status !== "ACTIVE") {
         throw Object.assign(
@@ -298,15 +298,15 @@ export async function revalidateInsideLock(
       }
     }
 
-    // ADR 18 — exclusiveEngagement blocks the consultant's independent
+    // ADR 18 — isExclusive blocks the consultant's independent
     // plans (no org ownership) while an ACTIVE membership declares
     // exclusivity. Org-owned plans stay bookable. The "hide" half
     // (marketplace visibility filtering) remains future work per the ADR.
     if (plan.expertProfileId && !plan.organizationId) {
-      const exclusive = await tx.membership.findFirst({
+      const exclusive = await tx.orgMembership.findFirst({
         where: {
           expertProfileId: plan.expertProfileId,
-          exclusiveEngagement: true,
+          isExclusive: true,
           status: "ACTIVE",
         },
         select: { id: true },

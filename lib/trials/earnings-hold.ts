@@ -7,7 +7,7 @@ import {
 
 /**
  * #1775 C-9 — a paid trial is charged at request, before it is delivered, so
- * its earning is written with holdUntil null. Completion starts the hold (the
+ * its earning is written with holdUntilAt null. Completion starts the hold (the
  * subscription type's hours, the rate card it settles on). Only rows still
  * waiting are stamped, so a replay or a second completer is a no-op.
  */
@@ -17,15 +17,15 @@ export async function stampTrialEarningsHold(
   completedAt: Date,
 ): Promise<void> {
   if (!paymentId) return;
-  const holdUntil = computeHoldUntil({
+  const holdUntilAt = computeHoldUntil({
     capturedAt: completedAt,
     lastOccurrenceEndsAt: null,
     holdHours: holdHoursFor("MENTORSHIP"),
   });
-  const waiting = { paymentId, holdUntil: null };
-  await stampConsultantHolds(db, waiting, holdUntil);
+  const waiting = { paymentId, holdUntilAt: null };
+  await stampConsultantHolds(db, waiting, holdUntilAt);
   await db.organizationEarnings.updateMany({
     where: waiting,
-    data: { holdUntil },
+    data: { holdUntilAt },
   });
 }

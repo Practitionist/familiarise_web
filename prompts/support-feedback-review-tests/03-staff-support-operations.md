@@ -23,10 +23,10 @@ Run the back office as a support agent would: enrol two-factor, triage the inbox
 
 ```sql
 -- record before
-select id, status, priority, "ackDueAt", "resolutionDueAt", "awaitingUserSince", "pausedSeconds", "acknowledgedAt", "firstAgentReplyAt", "assignedToId"
-from "SupportTicket" where id in ('<handoff ids>');
+select id, status, priority, "ackDueAt", "resolutionDueAt", "awaitingUserSinceAt", "pausedSeconds", "acknowledgedAt", "firstAgentReplyAt", "assignedToId"
+from "SupportCase" where id in ('<handoff ids>');
 -- back-date one tagged ticket for the breach cases (truncate to milliseconds)
-update "SupportTicket"
+update "SupportCase"
 set "ackDueAt" = date_trunc('milliseconds', now() - interval '3 days'),
     "resolutionDueAt" = date_trunc('milliseconds', now() - interval '1 day')
 where id = '<tagged ticket id>';
@@ -69,10 +69,10 @@ where id = '<tagged ticket id>';
 
 ## Database assertions
 
-- After SFR-03-18, for every run: `select status, "resolvedAt", "closedAt" from "SupportTicket" where id = '<id>'` never returns `IN_PROGRESS` with a non-null `resolvedAt`, and exactly one public `SupportResponse` exists per reply sent.
+- After SFR-03-18, for every run: `select status, "resolvedAt", "closedAt" from "SupportCase" where id = '<id>'` never returns `IN_PROGRESS` with a non-null `resolvedAt`, and exactly one public `SupportResponse` exists per reply sent.
 - After SFR-03-13: the timestamp matrix of the status transitions matches the expected column.
 - After SFR-03-19: thread and ticket statuses are consistent.
-- After SFR-03-22: `select template, recipient, status from "NotificationOutbox" where "entityRef" = 'ticket:<id>'` has no row created by an internal note (rows may be absent altogether; see the case).
+- After SFR-03-22: `select "workflowId", recipients, status from "NotificationOutbox" where "entityRef" = 'ticket:<id>'` has no row created by an internal note (rows may be absent altogether; see the case).
 
 ## Cleanup
 

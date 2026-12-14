@@ -48,7 +48,7 @@ const emailOff = {
   emailEnabled: false,
   appointmentReminders: true,
   paymentNotifications: true,
-  subscriptionAlerts: true,
+  mentorshipAlerts: true,
   trialNotifications: true,
   supportUpdates: false,
   feedbackAlerts: true,

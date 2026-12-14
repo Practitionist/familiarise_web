@@ -128,7 +128,7 @@ const lowSessionSubscription = {
     totalSessions: 1,
     expertProfile: { user: { name: "Michael Anderson", image: null } },
   },
-  appointment: { id: "appt_sub", occurrences: [], payment: [] },
+  appointment: { id: "appt_sub", occurrences: [], payments: [] },
 } as unknown as TConsulteeEventsResponse["subscriptions"][number];
 
 describe("learner Home renewal card", () => {

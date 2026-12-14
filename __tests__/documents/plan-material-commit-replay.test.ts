@@ -73,7 +73,7 @@ jest.mock("../../lib/prisma", () => {
         ),
         count: jest.fn(async () => mockRows.length),
       },
-      membership: { count: jest.fn(async () => (mockActiveExpert ? 1 : 0)) },
+      orgMembership: { count: jest.fn(async () => (mockActiveExpert ? 1 : 0)) },
       $transaction: jest.fn(
         async (run: (client: typeof tx) => Promise<unknown>) => {
           mockInTransaction = true;
@@ -169,7 +169,6 @@ function material(overrides: Partial<PlanMaterial> = {}): PlanMaterial {
     originalName: "Handout.pdf",
     fileSize: 100,
     mimeType: "application/pdf",
-    fileUrl: "/files/materials/material-1",
     storagePath: storagePath(),
     description: null,
     order: 0,
@@ -181,7 +180,6 @@ function material(overrides: Partial<PlanMaterial> = {}): PlanMaterial {
     classId: null,
     webinarId: null,
     isStorageMissing: false,
-    missingDetectedAt: null,
     organizationId: null,
     uploadedAt: new Date("2026-10-24T12:00:00Z"),
     updatedAt: new Date("2026-10-24T12:00:00Z"),

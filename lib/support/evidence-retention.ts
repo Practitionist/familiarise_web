@@ -130,7 +130,7 @@ export function purgeEligibleWhere(
       {
         OR: [
           { appealOfDecisionId: null },
-          { appealOfDecision: { supportCase: { closedAt: { lte: cutoff } } } },
+          { appealOfDecision: { case: { closedAt: { lte: cutoff } } } },
         ],
       },
       ...(links.appointmentIds.length

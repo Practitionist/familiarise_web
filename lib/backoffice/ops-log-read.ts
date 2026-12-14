@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma";
 import { istDayStart } from "@/lib/compliance/ist-period";
 import { renderMemo } from "@/lib/render-memo";
 import { BOUNDED_REFUND_ACTIONS } from "@/lib/support/staff-refund-limits";
+import { NO_ROW_ID, searchId } from "@/schemas/common/id";
 import {
   isDateOnly,
   type OpsLogFilters,
@@ -62,7 +63,11 @@ export function opsLogWhere(
   viewer: OpsLogViewer,
   f: OpsLogFilters,
 ): Prisma.OpsActionLogWhereInput {
-  const actorUserId = viewer.role === "ADMIN" ? f.actorUserId : viewer.userId;
+  // The typed operator filter is text: anything that is not an id names no operator.
+  const actorUserId =
+    viewer.role === "ADMIN"
+      ? f.actorUserId && (searchId(f.actorUserId) ?? NO_ROW_ID)
+      : viewer.userId;
   const createdAt = createdAtWhere(f);
   return {
     ...(actorUserId ? { actorUserId } : {}),

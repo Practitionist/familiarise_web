@@ -137,7 +137,7 @@ const PLAN = {
 } as const;
 
 const NO_SUCCEEDED_PAYMENT = {
-  payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+  payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
 } as const;
 /** No captured payment: a request with no appointment yet has none either. */
 const UNPAID_REQUEST = {
@@ -420,7 +420,7 @@ async function releaseTrialHolds(
           paymentId: null,
           NOT: {
             appointment: {
-              is: { payment: { some: { paymentStatus: "SUCCEEDED" } } },
+              is: { payments: { some: { paymentStatus: "SUCCEEDED" } } },
             },
           },
         },

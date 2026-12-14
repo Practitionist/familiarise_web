@@ -88,13 +88,13 @@ const days = (count: number) => (count === 1 ? "1 day" : `${count} days`);
  * in, a verdict is reached, or when the gateway sent no date.
  */
 export function disputeDeadline(
-  dispute: { status: DisputeStatus; dueBy: string | Date | null },
+  dispute: { status: DisputeStatus; dueAt: string | Date | null },
   now: number,
 ): DisputeDeadline | null {
-  if (!dispute.dueBy || disputeStateOf(dispute.status) !== "needs_response") {
+  if (!dispute.dueAt || disputeStateOf(dispute.status) !== "needs_response") {
     return null;
   }
-  const left = new Date(dispute.dueBy).getTime() - now;
+  const left = new Date(dispute.dueAt).getTime() - now;
   if (Number.isNaN(left)) return null;
   if (left < 0) {
     const late = Math.max(1, Math.ceil(-left / DAY_MS));

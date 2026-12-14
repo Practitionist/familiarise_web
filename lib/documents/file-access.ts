@@ -152,13 +152,13 @@ async function managesOrgMaterials(
   userId: string,
 ): Promise<boolean> {
   if (!organizationId) return false;
-  const membership = await prisma.membership.findFirst({
+  const membership = await prisma.orgMembership.findFirst({
     where: { organizationId, userId, status: "ACTIVE" },
     select: { role: true },
   });
   return (
     !!membership &&
-    hasAnyOrgPermission(membership.role, ["materials.manage.orgPlan"])
+    hasAnyOrgPermission(membership, ["materials.manage.orgPlan"])
   );
 }
 

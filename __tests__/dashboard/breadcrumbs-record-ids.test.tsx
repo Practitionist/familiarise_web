@@ -41,8 +41,8 @@ describe("useDashboardBreadcrumbs record ids", () => {
   });
 
   it.each([
-    ["class", "unscheduled-class-cmu15sqkc03izc7yofrqdqr7n"],
-    ["webinar", "unscheduled-webinar-cmu15sqkc03izc7yofrqdqr7n"],
+    ["class", "unscheduled-class-019ae3b1-7c2d-7e4f-8a1b-2c3d4e5f6a7b"],
+    ["webinar", "unscheduled-webinar-019ae3b1-7c2d-7e4f-8a1b-2c3d4e5f6a7b"],
   ])(
     "names an unscheduled %s crumb by the page title",
     (_kind, appointmentId) => {
@@ -64,7 +64,8 @@ describe("useDashboardBreadcrumbs record ids", () => {
   );
 
   it("drops an unscheduled id crumb when the page sets no label", () => {
-    const appointmentId = "unscheduled-class-cmu15sqkc03izc7yofrqdqr7n";
+    const appointmentId =
+      "unscheduled-class-019ae3b1-7c2d-7e4f-8a1b-2c3d4e5f6a7b";
     mockParams.appointmentId = appointmentId;
     const crumbs = crumbsFor(
       `${BASE}/appointments/${appointmentId}/timings`,

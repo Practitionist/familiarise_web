@@ -72,8 +72,8 @@ async function stageAutoRenewedNotifications(
 }> {
   const { organizationId, orgName, successorId, oldTo } = args;
   const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing`;
-  const operatorRows = tx.membership?.findMany
-    ? await tx.membership.findMany({
+  const operatorRows = tx.orgMembership?.findMany
+    ? await tx.orgMembership.findMany({
         where: {
           organizationId,
           status: "ACTIVE",
@@ -255,7 +255,7 @@ async function autoRenewContracts(opts: {
                   contractId: successor.id,
                   currentCycleStart: oldTo,
                   currentCycleEnd: subCycleEnd,
-                  nextInvoiceDate: subCycleEnd,
+                  nextInvoiceAt: subCycleEnd,
                   startsAt: oldTo,
                   endsAt: newTo,
                   renewalReminderSentAt: null,
@@ -278,8 +278,8 @@ async function autoRenewContracts(opts: {
             await tx.orgAuditLog.create({
               data: {
                 organizationId: c.organizationId,
-                actorMembershipId: null,
-                targetMembershipId: null,
+                actorOrgMembershipId: null,
+                targetOrgMembershipId: null,
                 category: "CONTRACT",
                 action: AUDIT_ACTIONS.CONTRACT.CONTRACT_AUTO_RENEWED,
                 description: `Contract auto-renewed (${formatAuditDate(oldTo)} → ${formatAuditDate(newTo)})`,

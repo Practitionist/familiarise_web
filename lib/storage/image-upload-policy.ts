@@ -19,6 +19,11 @@ export const PLAN_IMAGE_TYPES = [
 ] as const;
 export type PlanImageType = (typeof PLAN_IMAGE_TYPES)[number];
 
+/** The `plan-images` folder that holds one plan's or product's covers; erasure lists it by the id. */
+export function coverFolder(planType: PlanImageType, planId: string): string {
+  return `${planType}/${planId}`;
+}
+
 export type ImageBucket =
   "profile-images" | "plan-images" | "organization-images" | "profile-media";
 

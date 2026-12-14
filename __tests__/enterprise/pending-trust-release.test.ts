@@ -36,7 +36,7 @@ const tx = {
   },
   creditNote: { groupBy: jest.fn(async () => []) },
   ledgerTransaction: { findUnique: jest.fn(async () => null) },
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
   overageEvent: {
     updateMany: (...a: unknown[]) => overageEventUpdateMany(...a),
   },

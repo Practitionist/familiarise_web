@@ -63,7 +63,6 @@ jest.mock("@/lib/payments/core/razorpay", () => ({
 }));
 jest.mock("@/lib/api/organizations/wallet", () => ({
   initiateTopUp: (...a: unknown[]) => mockWrite(...a),
-  parseMintedOrderId: jest.fn(),
 }));
 jest.mock("@/lib/payments/billing/invoice-numbering", () => ({
   generateOrgInvoiceNumber: (...a: unknown[]) => mockWrite(...a),
@@ -170,7 +169,11 @@ it("refuses a manual org invoice before numbering or creating it", async () => {
   });
 
   await expect(
-    createOrgInvoice(tx, { orgId: "org_1", actorMembershipId: "m_1", input }),
+    createOrgInvoice(tx, {
+      orgId: "org_1",
+      actorOrgMembershipId: "m_1",
+      input,
+    }),
   ).rejects.toMatchObject(refusal);
   expect(mockWrite).not.toHaveBeenCalled();
 });

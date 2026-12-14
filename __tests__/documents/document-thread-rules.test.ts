@@ -140,7 +140,7 @@ describe("server-built document threads", () => {
         }),
         row({ id: "v3", rootDocumentId: "r", versionNo: 3 }),
       ],
-      { viewerRole: "learner", writable: true },
+      { viewerRole: "learner", writable: true, withdrawable: true },
     );
     expect(thread).toMatchObject({
       status: "WAITING_FOR_EXPERT",
@@ -165,16 +165,19 @@ describe("server-built document threads", () => {
     const [expert] = buildThreadViews(rows, {
       viewerRole: "expert",
       writable: true,
+      withdrawable: true,
     });
     expect(expert!.allowedActions).toEqual(["review"]);
     const [learner] = buildThreadViews(rows, {
       viewerRole: "learner",
       writable: true,
+      withdrawable: true,
     });
     expect(learner!.allowedActions).toEqual(["request_removal"]);
     const [closed] = buildThreadViews(rows, {
       viewerRole: "expert",
       writable: false,
+      withdrawable: false,
     });
     expect(closed!.allowedActions).toEqual([]);
   });
@@ -188,7 +191,7 @@ describe("server-built document threads", () => {
           reviewStatus: "APPROVED",
         }),
       ],
-      { viewerRole: "expert", writable: true },
+      { viewerRole: "expert", writable: true, withdrawable: true },
     );
     expect(shared).toMatchObject({
       kind: "shared",
@@ -206,7 +209,7 @@ describe("server-built document threads", () => {
           removalRequestedAt: daysAgo(1),
         }),
       ],
-      { viewerRole: "learner", writable: true },
+      { viewerRole: "learner", writable: true, withdrawable: true },
     );
     expect(thread!.banner.kind).toBe("REMOVAL_REQUESTED");
     expect(thread!.allowedActions).not.toContain("request_removal");

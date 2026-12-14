@@ -90,7 +90,7 @@ const CLIENT_ONLY = new Set(["payments"]);
 /** The workspace for its own pages, else expert before learner (the personasOf() order). */
 function homeFirst(viewer: GoViewer, path: readonly string[]): string | null {
   if (
-    viewer.role === "ORG_WORKSPACE" &&
+    viewer.role === "ORG_OPERATOR" &&
     viewer.orgWorkspaceProfileId &&
     (!path[0] ||
       ["home", "support", "settings", "activity", "billing"].includes(path[0]))

@@ -93,42 +93,42 @@ it("folds counts, rounds percentiles, fills IST days and sorts missed jobs first
       {
         jobName: "retired-sweep",
         status: "COMPLETED",
-        outcome: "completed",
+        outcome: "COMPLETED",
         count: 2,
         itemsProcessed: 9,
       },
       {
         jobName: "retired-sweep",
         status: "COMPLETED",
-        outcome: "attention",
+        outcome: "ATTENTION",
         count: 1,
         itemsProcessed: 0,
       },
       {
         jobName: "retired-sweep",
         status: "FAILED",
-        outcome: "failed",
+        outcome: "FAILED",
         count: 1,
         itemsProcessed: 0,
       },
       {
         jobName: "retired-sweep",
         status: "FAILED",
-        outcome: "partial",
+        outcome: "PARTIAL",
         count: 2,
         itemsProcessed: 4,
       },
       {
         jobName: "retired-sweep",
         status: "CANCELLED",
-        outcome: "held",
+        outcome: "HELD",
         count: 2,
         itemsProcessed: 0,
       },
       {
         jobName: "retired-sweep",
         status: "CANCELLED",
-        outcome: "refused",
+        outcome: "REFUSED",
         count: 1,
         itemsProcessed: 0,
       },
@@ -172,7 +172,7 @@ it("reports no-runs instead of missed when a non-production deployment has no su
       {
         jobName: "retired-sweep",
         status: "COMPLETED" as const,
-        outcome: "completed",
+        outcome: "COMPLETED" as const,
         count: 1,
         itemsProcessed: 0,
       },
@@ -249,7 +249,7 @@ it("carries each job's newest run, its failures since the last finished run and 
       {
         jobName: "reconcile-payment-status",
         lastStatus: "FAILED",
-        lastOutcome: "failed",
+        lastOutcome: "FAILED",
         lastRunAt: ago(2),
         lastError: "Razorpay 502 for user asha@example.com",
         consecutiveFailures: 3,
@@ -257,7 +257,7 @@ it("carries each job's newest run, its failures since the last finished run and 
       {
         jobName: "cleanup-abandoned-payments",
         lastStatus: "COMPLETED",
-        lastOutcome: "completed",
+        lastOutcome: "COMPLETED",
         lastRunAt: ago(5),
         // A finished run's log is not an error to show.
         lastError: "note from a finished run",
@@ -271,7 +271,7 @@ it("carries each job's newest run, its failures since the last finished run and 
     lastRun: {
       at: ago(2).toISOString(),
       status: "FAILED",
-      outcome: "failed",
+      outcome: "FAILED",
     },
   });
   // The error text is scrubbed of personal data before it reaches the page.

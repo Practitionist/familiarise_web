@@ -47,7 +47,7 @@ const STALE_PAYOUT: Row = {
   expertProfileId: "cprof_1",
   provider: "RAZORPAY",
   providerPayoutId: "pout_live_1",
-  amount: 100000,
+  amountPaise: 100000,
   currency: "INR",
   status: "PROCESSING",
   updatedAt: new Date(0),

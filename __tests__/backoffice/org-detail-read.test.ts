@@ -40,7 +40,7 @@ const mockDb = {
   organization: { findUnique: jest.fn() },
   ssoProvider: { findMany: jest.fn() },
   orgDomainClaim: { findMany: jest.fn() },
-  membership: { findMany: jest.fn() },
+  orgMembership: { findMany: jest.fn() },
   appointment: { findMany: jest.fn() },
   organizationInvoice: { findMany: jest.fn() },
   payment: { findMany: jest.fn() },
@@ -69,7 +69,7 @@ import { ORG_OWNER_WHERE } from "../../lib/backoffice/org-list";
 import { readOrgSection } from "../../lib/backoffice/org-sections";
 import { OVERDUE_ORG_INVOICE_WHERE } from "../../lib/backoffice/queue-predicates";
 
-const ORG_ID = "cm3k2j1x80000abcd1234efgh";
+const ORG_ID = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 const AT = new Date("2026-11-16T09:15:00.000Z");
 const person = { id: "u-1", name: "Rhea Mehta", email: "rhea@acme.test" };
 const newestFirst = [{ createdAt: "desc" }, { id: "asc" }];
@@ -93,12 +93,11 @@ const orgRow = (over: Record<string, unknown> = {}) => ({
   billingAccount: {
     id: "ba-1",
     fundingSource: "WALLET",
-    currency: "INR",
     walletBalancePaise: 1_200_000,
   },
   ssoSettings: null,
-  memberships: [{ user: { ...person, role: "LEARNER" } }],
-  _count: { memberships: 42, contracts: 3, invoices: 1 },
+  orgMemberships: [{ user: { ...person, role: "USER" } }],
+  _count: { orgMemberships: 42, contracts: 3, invoices: 1 },
   ...over,
 });
 
@@ -118,13 +117,13 @@ describe("readOrgDetail", () => {
     const args = mockDb.organization.findUnique.mock.calls[0][0];
     expect(args.relationLoadStrategy).toBe("join");
     expect(args.where).toEqual({ id: ORG_ID });
-    expect(args.select.memberships).toMatchObject({
+    expect(args.select.orgMemberships).toMatchObject({
       where: ORG_OWNER_WHERE,
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: 1,
     });
     expect(args.select._count.select).toEqual({
-      memberships: true,
+      orgMemberships: true,
       contracts: true,
       invoices: { where: OVERDUE_ORG_INVOICE_WHERE },
     });
@@ -134,7 +133,7 @@ describe("readOrgDetail", () => {
     const org = await readOrgDetail(ORG_ID);
     expect(org).toMatchObject({
       id: ORG_ID,
-      owner: { ...person, role: "LEARNER" },
+      owner: { ...person, role: "USER" },
       billingAccount: {
         id: "ba-1",
         fundingSource: "WALLET",
@@ -144,13 +143,13 @@ describe("readOrgDetail", () => {
       counts: { members: 42, contracts: 3, overdueInvoices: 1 },
       walletFrozen: false,
     });
-    expect(org).not.toHaveProperty("memberships");
+    expect(org).not.toHaveProperty("orgMemberships");
     expect(org).not.toHaveProperty("_count");
   });
 
   it("has no owner, and asks for no freeze, for an organisation with neither", async () => {
     mockDb.organization.findUnique.mockResolvedValue(
-      orgRow({ memberships: [], billingAccount: null }),
+      orgRow({ orgMemberships: [], billingAccount: null }),
     );
     const org = await readOrgDetail(ORG_ID);
     expect(org).toMatchObject({
@@ -186,7 +185,7 @@ const SECTION_CASES: {
 }[] = [
   {
     section: "members",
-    model: "membership",
+    model: "orgMembership",
     where: { organizationId: ORG_ID },
     joined: true,
     row: {
@@ -238,7 +237,6 @@ const SECTION_CASES: {
       invoiceNumber: "ACME/26-27/0007",
       status: "OVERDUE",
       totalPaise: 1_800_000,
-      displayCurrency: "INR",
       issuedAt: AT,
       dueDate: AT,
     },
@@ -260,7 +258,6 @@ const SECTION_CASES: {
     row: {
       id: "pay-1",
       amountPaise: 250_000,
-      currency: "INR",
       paymentStatus: "SUCCEEDED",
       createdAt: AT,
       user: person,
@@ -282,7 +279,6 @@ const SECTION_CASES: {
     row: {
       id: "po-1",
       amountPaise: 900_000,
-      currency: "INR",
       status: "COMPLETED",
       periodStart: AT,
       periodEnd: AT,
@@ -399,7 +395,7 @@ describe("GET /api/admin/organizations/[orgId]/sections/[section]", () => {
   it("refuses staff before anything is read", async () => {
     mockViewer.role = "STAFF";
     expect((await call("members")).status).toBe(403);
-    expect(mockDb.membership.findMany).not.toHaveBeenCalled();
+    expect(mockDb.orgMembership.findMany).not.toHaveBeenCalled();
   });
 
   it("answers 404 for a section it does not have, without reading", async () => {
@@ -411,7 +407,7 @@ describe("GET /api/admin/organizations/[orgId]/sections/[section]", () => {
 
   it("answers 404 for text that is not an id, never comparing it to the id column", async () => {
     expect((await call("members", "not an id")).status).toBe(404);
-    expect(mockDb.membership.findMany).not.toHaveBeenCalled();
+    expect(mockDb.orgMembership.findMany).not.toHaveBeenCalled();
   });
 
   it("answers 500 with the section's own words when the read fails, and reports it once", async () => {

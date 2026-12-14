@@ -92,7 +92,7 @@ export async function seedPaidTrialHold(
     data: {
       amountPaise: BigInt(20_000),
       originalAmountPaise: BigInt(20_000),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "PENDING",

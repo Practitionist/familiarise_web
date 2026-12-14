@@ -187,7 +187,7 @@ export async function POST(req: NextRequest) {
       if (consultantUserId !== session.user.id) {
         const isHostOrgAdmin = hostOrgId
           ? Boolean(
-              await prisma.membership.findFirst({
+              await prisma.orgMembership.findFirst({
                 where: {
                   organizationId: hostOrgId,
                   userId: session.user.id,

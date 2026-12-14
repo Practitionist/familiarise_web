@@ -91,7 +91,7 @@ export async function generateMetadata({
 function ExpertMiniCard({
   expert,
 }: {
-  expert: NonNullable<OrgData["memberships"][number]["expertProfile"]>;
+  expert: NonNullable<OrgData["orgMemberships"][number]["expertProfile"]>;
 }) {
   // A person card: the 1:1 score or nothing (#1566).
   const expertScore = displayedScore(expert);
@@ -173,10 +173,10 @@ export default async function OrgProfilePage({
     ? "bg-primary text-primary-foreground border-transparent"
     : "bg-muted text-muted-foreground border-border";
 
-  const exclusiveExperts = org.memberships
+  const exclusiveExperts = org.orgMemberships
     .map((m) => m.expertProfile)
     .filter(Boolean) as NonNullable<
-    OrgData["memberships"][number]["expertProfile"]
+    OrgData["orgMemberships"][number]["expertProfile"]
   >[];
 
   return (

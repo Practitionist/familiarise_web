@@ -26,6 +26,7 @@ function message(to: string) {
 function queuedEmail(data: {
   recipient: string;
   status: "PENDING" | "RETRY" | "SENT" | "DEAD_LETTER";
+  nextRetryAt?: Date;
   deliveryUserId?: string;
   lastError?: string;
   entityRef?: string;
@@ -84,6 +85,7 @@ describe("erasure mailing footprint", () => {
     const byAddress = await queuedEmail({
       recipient: email.toUpperCase(),
       status: "RETRY",
+      nextRetryAt: new Date(),
     });
     const sent = await queuedEmail({
       recipient: email,

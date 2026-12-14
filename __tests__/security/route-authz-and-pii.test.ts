@@ -46,8 +46,8 @@ describe("POST /api/user is gone", () => {
 });
 
 describe("consultant statutory PII is never returned by a bare include", () => {
-  // ConsultantProfile carries panNumber, ibanOrAccount, swiftBic, udyamNumber
-  // and tdsLowerRateCert. A Prisma `include:` returns all of them; only a
+  // ExpertProfile carries udyamNumber, MSME status and residency. A Prisma
+  // `include:` returns all of them; only a
   // `select:` allowlist keeps them out. This is the #946 bug class.
   const ROUTES = [
     "app/api/user/reviews/route.ts",

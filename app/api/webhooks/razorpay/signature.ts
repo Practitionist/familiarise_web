@@ -133,9 +133,9 @@ export function resolveRazorpayXSecrets(
 /**
  * True when the parsed body names a RazorpayX event (`payout.*` or `fund_account.*`).
  *
- * Payment secrets are tried first; the RazorpayX secret set is consulted only
- * for these event families so a RazorpayX webhook secret can never forge a
- * `payment.captured` or `order.paid` event.
+ * The RazorpayX secret set is consulted only for these event families, so it
+ * can never forge a `payment.captured` or `order.paid` event. With live payouts
+ * on, the payment secrets are not consulted for them at all.
  */
 export function isPayoutEventName(rawBody: string): boolean {
   try {

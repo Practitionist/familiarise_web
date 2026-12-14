@@ -151,7 +151,7 @@ describe("timed-out member overage on a short wallet", () => {
     const balances = { ba1: 15_000, ba2: 100_000 };
     const w = world(balances);
     const assignment = {
-      membership: { userId: "u1" },
+      orgMembership: { userId: "u1" },
       program: {
         name: "P",
         contract: { organization: { id: "org1", name: "Org" } },

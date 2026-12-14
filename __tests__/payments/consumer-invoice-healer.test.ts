@@ -34,7 +34,10 @@ jest.mock("@/lib/prisma", () => ({
 }));
 
 import { CONSUMER_INVOICEABLE_PAYMENT_WHERE } from "@/lib/payments/billing/consumer-invoice";
-import { healConsumerInvoices } from "@/lib/payments/billing/consumer-invoice-healer";
+import {
+  CONSUMER_INVOICE_LOOKBACK_DAYS,
+  healConsumerInvoices,
+} from "@/lib/payments/billing/consumer-invoice-healer";
 
 const now = new Date("2026-10-26T01:50:00.000Z");
 const ids = (...xs: string[]) => xs.map((id) => ({ id }));
@@ -86,4 +89,16 @@ it("reports failed mints once per run, not once per payment", async () => {
   const result = await healConsumerInvoices({ limit: 2, now, pivot: "p-0" });
   expect(result.failed).toBe(2);
   expect(mockCapture).toHaveBeenCalledTimes(1);
+});
+
+it("starts from a v7 pivot inside the lookback window, so the read lands among the cohort's ids", async () => {
+  mockFindMany.mockResolvedValue([]);
+  await healConsumerInvoices({ limit: 5, now });
+  const pivot: string = mockFindMany.mock.calls[0][0].where.id.gte;
+  expect(pivot).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7000-8000-000000000000$/);
+  const ms = Number.parseInt(pivot.replaceAll("-", "").slice(0, 12), 16);
+  const windowStart =
+    now.getTime() - CONSUMER_INVOICE_LOOKBACK_DAYS * 86_400_000;
+  expect(ms).toBeGreaterThanOrEqual(windowStart);
+  expect(ms).toBeLessThanOrEqual(now.getTime());
 });

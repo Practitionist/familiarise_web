@@ -1,6 +1,6 @@
 import type { ExpertVerificationStatus } from "@prisma/client";
 import type { getSession } from "@/lib/auth-server";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import type { PlanRef } from "@/lib/collaborators/team";
 import { resolveCollaborationViewer } from "@/lib/collaborators/viewer";
 import { isPublicExpertProfile } from "@/lib/profiles/public-profile";
@@ -36,7 +36,7 @@ export const hidesTeamMembers = (rows: readonly TeamRow[]): boolean =>
 async function seesWholeTeam(ref: PlanRef, session: Session): Promise<boolean> {
   const user = session?.user;
   if (!user?.id) return false;
-  if (isOperatorRole(user.role)) return true;
+  if (isBackofficeRole(user.role)) return true;
   const { viewer } = await resolveCollaborationViewer(prisma, ref, user.id);
   return (
     viewer.kind === "manager" ||

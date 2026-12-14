@@ -138,7 +138,7 @@ function buildSupportTicketResponseEmail(
     userIds: [args.ownerUserId],
     spec: {
       emailType: "SUPPORT_TICKET_RESPONSE",
-      category: "support",
+      category: "SUPPORT",
       from: SENDERS.notifications,
       entityRef: `ticket:${args.ticketId}`,
       subject: () => supportTicketResponseSubject(args),
@@ -199,7 +199,7 @@ function buildSupportTicketUpdateEmail(args: SupportTicketUpdateEmailArgs): {
     userIds: [args.ownerUserId],
     spec: {
       emailType: "SUPPORT_TICKET_UPDATE",
-      category: "support",
+      category: "SUPPORT",
       from: SENDERS.notifications,
       entityRef: `ticket:${args.ticketId}`,
       subject: () => supportTicketUpdateSubject(args),
@@ -245,7 +245,7 @@ function buildFeedbackUpdateEmail(args: FeedbackUpdateEmailArgs): {
     userIds: [args.userId],
     spec: {
       emailType: "PLATFORM_FEEDBACK_UPDATE",
-      category: "feedback",
+      category: "FEEDBACK",
       from: SENDERS.notifications,
       entityRef: `feedback:${args.feedbackId}`,
       subject: () =>
@@ -494,7 +494,7 @@ function buildNewReviewEmail(args: NewReviewEmailArgs): {
     userIds: [args.consultantUserId],
     spec: {
       emailType: "NEW_REVIEW_RECEIVED",
-      category: "feedback",
+      category: "FEEDBACK",
       from: SENDERS.notifications,
       entityRef: `review:${args.reviewId}`,
       subject: () => newReviewSubject(args),

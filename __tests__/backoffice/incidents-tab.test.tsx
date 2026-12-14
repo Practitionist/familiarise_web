@@ -43,6 +43,7 @@ jest.mock("@/hooks/use-toast", () => ({
 
 import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { IncidentsTab } from "@/components/dashboard/backoffice/system-health/IncidentsTab";
+import { can, type BackofficeCapability } from "@/lib/backoffice/capability";
 
 const INCIDENT = {
   id: "inc-1",
@@ -82,22 +83,21 @@ function serve(incidents: unknown[]) {
 const requested = () =>
   (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
 
-function renderTab(canDeclare = true) {
+const ADMIN_CAP: BackofficeCapability = {
+  tree: "admin",
+  basePath: "/dashboard/admin",
+  role: "ADMIN",
+  audience: "ADMIN",
+};
+
+function renderTab(canDeclare = true, cap = ADMIN_CAP) {
   return render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <BackofficeCapabilityProvider
-        value={{
-          tree: "admin",
-          basePath: "/dashboard/admin",
-          role: "ADMIN",
-          audience: "ADMIN",
-        }}
-        viewerId="admin-1"
-      >
+      <BackofficeCapabilityProvider value={cap} viewerId="op-1">
         <IncidentsTab canDeclare={canDeclare} />
       </BackofficeCapabilityProvider>
     </QueryClientProvider>,
@@ -181,4 +181,22 @@ it("offers Settle now on an open incident only to a viewer who may declare", asy
   const readOnly = within(await screen.findByRole("table"));
   expect(readOnly.queryByRole("button", { name: "Settle now" })).toBeNull();
   expect(screen.queryByText("Declare an incident")).toBeNull();
+});
+
+it("shows the staff tree the remedy counts and not which remedy gave up, whatever the body holds", async () => {
+  const cap: BackofficeCapability = {
+    tree: "staff",
+    basePath: "/dashboard/staff",
+    role: "ADMIN",
+    audience: "STAFF",
+  };
+  serve([INCIDENT]);
+  renderTab(can(cap, "incidents.declare"), cap);
+  const table = within(await screen.findByRole("table"));
+  expect(table.getByText(/12 need a person/)).toBeTruthy();
+  expect(table.getByText("Video provider outage")).toBeTruthy();
+  expect(table.queryByText("Refund failed")).toBeNull();
+  expect(table.queryByText(/gateway refused/)).toBeNull();
+  expect(table.queryByRole("link")).toBeNull();
+  expect(table.queryByRole("button", { name: "Settle now" })).toBeNull();
 });

@@ -60,7 +60,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const person = (id: string) => ({
   id: `p-${id}`,
   userId: id,
-  user: { name: id },
+  user: { name: id, erasedAt: null },
 });
 
 /** A consultation between learner `l` and expert `e`. */

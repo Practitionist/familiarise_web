@@ -62,7 +62,7 @@ jest.mock("../../lib/prisma", () => ({
     supportCaseEvidenceRequest: { findMany: jest.fn(async () => []) },
     supportCaseAttachment: { findMany: jest.fn(async () => []) },
     supportCaseChatAccess: { findMany: jest.fn(async () => []) },
-    membership: {
+    orgMembership: {
       findMany: jest.fn(),
     },
     dpdpGrievance: {
@@ -133,7 +133,7 @@ const mockPrisma = prisma as unknown as {
   };
   payment: { findMany: jest.Mock };
   supportCase: { findMany: jest.Mock };
-  membership: { findMany: jest.Mock };
+  orgMembership: { findMany: jest.Mock };
   dpdpGrievance: { findMany: jest.Mock };
   consumerInvoice: { findMany: jest.Mock };
   appointmentParticipant: { findMany: jest.Mock };
@@ -344,10 +344,10 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
           budgetPreference: null,
         },
         workExperiences: [],
-        education: [],
+        educations: [],
         certifications: [],
-        memberships: [],
-        notificationPreferences: { marketingEmails: false },
+        orgMemberships: [],
+        notificationPreferences: { allNotifications: true },
         cookiePreferences: { analytics: false, marketing: false },
       });
       mockPrisma.consentArtifact.findMany.mockResolvedValueOnce([]);
@@ -363,7 +363,7 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
         },
       ]);
       mockPrisma.supportCase.findMany.mockResolvedValueOnce([]);
-      mockPrisma.membership.findMany.mockResolvedValueOnce([]);
+      mockPrisma.orgMembership.findMany.mockResolvedValueOnce([]);
       mockPrisma.appointmentParticipant.findMany.mockResolvedValueOnce([]);
       mockPrisma.collaborator.findMany.mockResolvedValueOnce([
         {

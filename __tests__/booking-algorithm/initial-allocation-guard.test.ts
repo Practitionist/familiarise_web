@@ -277,7 +277,7 @@ function wireRequestedSubscription() {
       totalSessions: 1,
     },
     requestedBy: { user: { id: "user-1" } },
-    appointment: { ...REQUESTED_ROW, organizationId: null, payment: [] },
+    appointment: { ...REQUESTED_ROW, organizationId: null, payments: [] },
     appointments: [],
     schedulingPeriodStartsAt: new Date("2026-08-02T00:00:00.000Z"),
     schedulingPeriodEndsAt: new Date("2026-08-29T23:59:59.000Z"),

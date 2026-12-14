@@ -209,7 +209,7 @@ function releasableEarningsWhere(
 ): Prisma.ExpertEarningsWhereInput {
   return {
     status: EarningStatus.PENDING,
-    holdUntil: { lte: now },
+    holdUntilAt: { lte: now },
     ...RELEASABLE_CONSULTANT_EARNING,
     ...clearOfIncidents(incidents),
   };
@@ -222,7 +222,7 @@ function releasableOrgEarningsWhere(
 ): Prisma.OrganizationEarningsWhereInput {
   return {
     status: EarningStatus.PENDING,
-    holdUntil: { lte: now },
+    holdUntilAt: { lte: now },
     ...RELEASABLE_ORG_EARNING,
     ...clearOfIncidents(incidents),
   };
@@ -355,7 +355,7 @@ async function releaseEarningsFromHoldUnlocked(
                 orgSharePaise: true,
                 organization: { select: { name: true } },
               },
-              orderBy: { holdUntil: "asc" },
+              orderBy: { holdUntilAt: "asc" },
               take: opts.limit,
             });
 

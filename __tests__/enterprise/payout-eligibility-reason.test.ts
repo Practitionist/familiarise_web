@@ -162,7 +162,7 @@ describe("Y2-1 payoutEligibilityReason", () => {
     aggregate.mockResolvedValue({
       _sum: {
         expertSharePaise: BigInt(PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT),
-        refundedShareAmount: BigInt(0),
+        refundedSharePaise: BigInt(0),
       },
     });
     findUnique.mockResolvedValue({ isIndianResident: true });

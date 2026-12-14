@@ -54,4 +54,4 @@ What this decision does not do is give an organization its own inbox. There is s
 
 ## Deprecated & Superseded Approaches
 
-- The workspace routing mode (`OrgWorkspaceProfile.notificationRoutingMode`, the `NotificationRoutingSection` radio group and `routingBlocks`) was removed on 2026-11-07, because it duplicated the operator's own channel switches. The column is unread until the next schema batch drops it.
+- The workspace routing mode (`OrgWorkspaceProfile.notificationRoutingMode`, the `NotificationRoutingSection` radio group and `routingBlocks`) was removed on 2026-11-07, because it duplicated the operator's own channel switches. The column is gone from the baseline schema.

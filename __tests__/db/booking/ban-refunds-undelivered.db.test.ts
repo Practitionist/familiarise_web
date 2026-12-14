@@ -111,12 +111,12 @@ async function seedPlan(shape: {
       data: {
         expertProfileId: host.expertProfileId,
         paymentId: payment.id,
-        grossAmount: BigInt(PRICE / 12),
+        grossAmountPaise: BigInt(PRICE / 12),
         platformFeePaise: BigInt(60_000),
         expertSharePaise: BigInt(240_000),
         cycleOrdinal,
         status: "PENDING",
-        holdUntil:
+        holdUntilAt:
           cycleOrdinal < deliveredTranches ? new Date(now + 7 * DAY_MS) : null,
       },
     });
@@ -176,7 +176,7 @@ async function expectPlanEnded(plan: {
   // Every tranche the refund left has its hold started, so none is stranded.
   expect(
     await prisma.expertEarnings.count({
-      where: { paymentId: plan.paymentId, holdUntil: null },
+      where: { paymentId: plan.paymentId, holdUntilAt: null },
     }),
   ).toBe(0);
 }
@@ -344,7 +344,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
       data: {
         amountPaise: BigInt(100_000),
         originalAmountPaise: BigInt(100_000),
-        paymentMethod: "card",
+        paymentMethod: "CARD",
         paymentIntent: `order_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",
@@ -380,7 +380,7 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
       data: {
         amountPaise: BigInt(0),
         originalAmountPaise: BigInt(100_000),
-        paymentMethod: "credits",
+        paymentMethod: "NONE",
         paymentIntent: `free_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",

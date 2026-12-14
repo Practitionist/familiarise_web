@@ -10,6 +10,7 @@ import {
   paymentDisplayStatus,
   seatPaymentsByUser,
 } from "@/lib/appointments/seat-payments";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type SeatPaymentWire = {
   userId: string;
@@ -40,7 +41,6 @@ export async function readSeatPayments(
       paymentIntent: true,
       amountPaise: true,
       originalAmountPaise: true,
-      currency: true,
       createdAt: true,
       refunds: {
         where: { deletedAt: null, status: "SUCCEEDED" },
@@ -52,7 +52,7 @@ export async function readSeatPayments(
     userId: p.userId,
     paymentStatus: paymentDisplayStatus(p),
     amountPaise: p.amountPaise.toString(),
-    currency: p.currency,
+    currency: SETTLEMENT_CURRENCY,
     priceFree: isPriceFreePayment({
       paymentIntent: p.paymentIntent,
       amountPaise: Number(p.amountPaise),

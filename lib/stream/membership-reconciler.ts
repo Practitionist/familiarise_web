@@ -29,6 +29,7 @@ import {
 import { collabChannelAccess } from "@/lib/stream/channel-access";
 import { eventParticipantsAmong } from "@/lib/stream/event-channel-service";
 import { isSupportStreamUser } from "@/lib/stream/support-user";
+import { isId } from "@/schemas/common/id";
 
 export const MEMBERSHIP_RECONCILE_JOB = "reconcile-stream-memberships";
 
@@ -76,7 +77,7 @@ async function ineligibleMembers(
   const roles = new Map(
     (
       await prisma.user.findMany({
-        where: { id: { in: humans } },
+        where: { id: { in: humans.filter(isId) } },
         select: { id: true, role: true },
       })
     ).map((u) => [u.id, u.role]),
@@ -88,7 +89,13 @@ async function ineligibleMembers(
       ? { type: "class" as const, id: channelId.slice(CLASS_PREFIX.length) }
       : null;
   if (event) {
-    const admitted = await eventParticipantsAmong(event.type, event.id, humans);
+    // A channel of no row of ours is left alone; a member with no uuid holds no seat.
+    if (!isId(event.id)) return null;
+    const admitted = await eventParticipantsAmong(
+      event.type,
+      event.id,
+      humans.filter(isId),
+    );
     // A missing, closed or expired event belongs to the lifecycle jobs, not here.
     if (admitted === null) return null;
     // Staff join derived channels only through the audited add, which this honours.
@@ -106,8 +113,13 @@ async function ineligibleMembers(
       : null;
   if (!planType) return null;
   const planId = rest.slice(planType.length + 1);
+  if (!isId(planId)) return null;
   const ineligible: string[] = [];
   for (const id of humans) {
+    if (!isId(id)) {
+      ineligible.push(id);
+      continue;
+    }
     const access = await collabChannelAccess(
       id,
       roles.get(id),

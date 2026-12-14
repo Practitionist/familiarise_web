@@ -26,7 +26,7 @@ export async function resolveRecordingWriteAccess(
   );
   if (facts.host) return { allowed: true, via: "host" };
   if (facts.groupPlanOrgId) {
-    const membership = await prisma.membership.findFirst({
+    const membership = await prisma.orgMembership.findFirst({
       where: {
         organizationId: facts.groupPlanOrgId,
         userId: user.id,
@@ -34,10 +34,7 @@ export async function resolveRecordingWriteAccess(
       },
       select: { role: true, organization: { select: { name: true } } },
     });
-    if (
-      membership &&
-      hasAnyOrgPermission(membership.role, ["catalog.manage"])
-    ) {
+    if (membership && hasAnyOrgPermission(membership, ["catalog.manage"])) {
       return {
         allowed: true,
         via: "org",

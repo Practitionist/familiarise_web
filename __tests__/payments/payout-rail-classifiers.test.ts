@@ -58,8 +58,8 @@ jest.mock("../../lib/prisma", () => ({
           providerPayoutId: "pout_consultant",
           status: "PROCESSING",
           retryCount: 0,
-          netAmount: 90_000,
-          amount: 100_000,
+          netAmountPaise: 90_000,
+          amountPaise: 100_000,
           // Sent under the debit account configured now.
           debitAccountHash: jest
             .requireActual("../../lib/payments/payouts/razorpay-payouts")
@@ -168,13 +168,20 @@ it.each(ANSWERS)(
   },
 );
 
-it("an unknown id and a failed read are doubt of different kinds, and neither is a status", () => {
+it("an unknown id, a failed read and a payout not in INR are doubt of different kinds, and none is a status", () => {
   expect(
     classifyPayoutStatusRead({ kind: "unknown_id", detail: "not found" }),
   ).toEqual({ kind: "HOLD", why: "UNKNOWN_ID", detail: "not found" });
   expect(
     classifyPayoutStatusRead({ kind: "gateway_error", detail: "503" }),
   ).toEqual({ kind: "HOLD", why: "READ_ERROR", detail: "503" });
+  expect(
+    classifyPayoutStatusRead({
+      kind: "status",
+      status: "processed",
+      currency: "USD",
+    }),
+  ).toMatchObject({ kind: "HOLD", why: "NOT_INR" });
   expect(
     classifyPayoutStatusRead({
       kind: "status",

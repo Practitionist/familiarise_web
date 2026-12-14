@@ -112,7 +112,7 @@ async function importDispute(
     listed.id,
     listed.payment_id,
     listed.amount,
-    listed.currency || "INR",
+    listed.currency,
     listed.reason_description || listed.reason_code || "unknown",
     listed.status,
     listed.respond_by ?? null,
@@ -143,6 +143,7 @@ async function updateDispute(
     listed.amount_deducted ?? null,
     listed.phase ?? null,
     discoveryEventId(listed),
+    listed.currency,
   );
   if (mapped === null || mapped === stored) return false;
   const after = await prisma.dispute.findUnique({
@@ -287,6 +288,7 @@ async function handOverDispute(
       listed.id,
       { triedAt: nowSeconds },
       nowSeconds,
+      error,
     );
     if (kept === "given-up") pass.failing.givenUp.push(listed.id);
     else if (kept === "no-room") pass.failing.unremembered.push(listed.id);
@@ -500,7 +502,7 @@ async function reportDiscoveryFindings(
     await reportFailingHandOvers(
       "failing",
       failing.givenUp,
-      `Dispute discovery: the hand-over of ${failing.givenUp.length} gateway dispute(s) threw ${MAX_HANDOVER_FAILURES} times, and each is handed over again only by the first walk that reaches it ${retriedAfterHours} hours or more after its last throw ${rowsAsLeft}: ${failing.givenUp.join(", ")}`,
+      `Dispute discovery: the hand-over of ${failing.givenUp.length} gateway dispute(s) was refused for its currency or threw ${MAX_HANDOVER_FAILURES} times, and each is handed over again only by the first walk that reaches it ${retriedAfterHours} hours or more after its last throw ${rowsAsLeft}: ${failing.givenUp.join(", ")}`,
     );
   }
   if (failing.unremembered.length > 0) {

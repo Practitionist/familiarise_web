@@ -148,21 +148,24 @@ describe("accountRoleWords", () => {
   it("names each persona the account holds, from its profiles", () => {
     expect(
       accountRoleWords({
-        role: "LEARNER",
+        role: "USER",
         expertProfileId: "ep-1",
         learnerProfileId: "lp-1",
       }),
     ).toEqual(["Expert", "Learner"]);
   });
 
-  it("adds an operator role in words", () => {
+  it("adds an operator or workspace role in words", () => {
     expect(accountRoleWords({ role: "STAFF" })).toEqual(["Staff"]);
+    expect(
+      accountRoleWords({ role: "ORG_OPERATOR", expertProfileId: "ep-1" }),
+    ).toEqual(["Expert", "Organisation operator"]);
     expect(
       accountRoleWords({ role: "ADMIN", learnerProfileId: "lp-1" }),
     ).toEqual(["Learner", "Admin"]);
   });
 
   it("an account with no profile yet reads as its stored role, never the raw value", () => {
-    expect(accountRoleWords({ role: "CONSULTANT" })).toEqual(["Expert"]);
+    expect(accountRoleWords({ role: "USER" })).toEqual(["User"]);
   });
 });

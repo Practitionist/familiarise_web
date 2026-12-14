@@ -40,7 +40,7 @@ interface OpenIncident {
   status: SupportCaseStatus;
   updatedAt: Date;
   messageSeq: number;
-  awaitingUserSince: Date | null;
+  awaitingUserSinceAt: Date | null;
   pausedSeconds: number;
   problemCaseId: string | null;
   problemCase: { referenceNumber: string } | null;
@@ -171,14 +171,14 @@ async function resolveIncidentTx(
   const actorId = resolution?.actorId ?? null;
   const closingMsg = resolution?.note?.trim() || null;
   const bankedPause =
-    inc.awaitingUserSince !== null ? userRepliedPatch(inc, now) : {};
+    inc.awaitingUserSinceAt !== null ? userRepliedPatch(inc, now) : {};
   const moved = await tx.supportCase.updateMany({
     where: {
       id: inc.id,
       status: inc.status,
       updatedAt: inc.updatedAt,
       messageSeq: inc.messageSeq,
-      awaitingUserSince: inc.awaitingUserSince,
+      awaitingUserSinceAt: inc.awaitingUserSinceAt,
       pausedSeconds: inc.pausedSeconds,
       problemCaseId: inc.problemCaseId,
       problemCase: { status: "RESOLVED", deletedAt: null },
@@ -298,7 +298,7 @@ export async function cascadeResolvedProblems({
         status: true,
         updatedAt: true,
         messageSeq: true,
-        awaitingUserSince: true,
+        awaitingUserSinceAt: true,
         pausedSeconds: true,
         problemCaseId: true,
         problemCase: { select: { referenceNumber: true } },

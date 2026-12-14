@@ -51,6 +51,7 @@ const mockDb = {
   webhookEvent: mockEmpty(),
   emailOutbox: mockEmpty(),
   notificationOutbox: mockEmpty(),
+  walletTopUp: mockEmpty(),
   // The single gauge statement's row.
   $queryRaw: jest.fn(async () => [
     {

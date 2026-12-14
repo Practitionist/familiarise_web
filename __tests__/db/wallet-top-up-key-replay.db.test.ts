@@ -100,7 +100,7 @@ it("refuses the key once its top-up is no longer pending", async () => {
   const clientIdempotencyKey = randomUUID();
   await post(orgId, { amountPaise: 150_000, clientIdempotencyKey });
   await prisma.walletTopUp.updateMany({
-    where: { providerOrderId: clientIdempotencyKey },
+    where: { clientIdempotencyKey },
     data: { status: "CONFIRMED" },
   });
 
@@ -117,4 +117,105 @@ it("refuses the key once its top-up is no longer pending", async () => {
   expect(await prisma.walletTopUp.count({ where: { billingAccountId } })).toBe(
     1,
   );
+}, 30_000);
+
+it("two concurrent initiations with one key leave one order on the row", async () => {
+  const { orgId, billingAccountId } = await seedWalletOrg();
+  const clientIdempotencyKey = randomUUID();
+  // Both mints are in flight together, so each request can see the other's claim.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let minted = 0;
+  mockCreateOrder.mockImplementation(async () => {
+    const id = `order_race${++minted}${randomUUID().slice(0, 6)}`;
+    if (minted === 2) release();
+    await gate;
+    return { id };
+  });
+  setTimeout(() => release(), 2_000);
+
+  const answers = await Promise.all([
+    post(orgId, { amountPaise: 150_000, clientIdempotencyKey }),
+    post(orgId, { amountPaise: 150_000, clientIdempotencyKey }),
+  ]);
+
+  const rows = await prisma.walletTopUp.findMany({
+    where: { billingAccountId },
+    select: { gatewayOrderId: true },
+  });
+  expect(rows).toHaveLength(1);
+  expect(rows[0].gatewayOrderId).toMatch(/^order_race/);
+  const served = answers.filter((a) => a.status < 300);
+  expect(served.length).toBeGreaterThan(0);
+  for (const answer of served) {
+    expect(answer.body.razorpayOrderId).toBe(rows[0].gatewayOrderId);
+  }
+}, 30_000);
+
+/** A placeholder whose claimant stamped no order, claimed `ageMs` ago. */
+async function seedClaimedPlaceholder(ageMs: number) {
+  const { orgId, billingAccountId } = await seedWalletOrg();
+  const clientIdempotencyKey = randomUUID();
+  await prisma.walletTopUp.create({
+    data: {
+      billingAccountId,
+      clientIdempotencyKey,
+      amountPaise: 150_000,
+      orderMintClaimId: randomUUID(),
+      orderMintClaimedAt: new Date(Date.now() - ageMs),
+    },
+  });
+  return { orgId, billingAccountId, clientIdempotencyKey };
+}
+
+it("a retry does not take over a claim younger than two minutes", async () => {
+  const { orgId, billingAccountId, clientIdempotencyKey } =
+    await seedClaimedPlaceholder(10_000);
+
+  const replay = await post(orgId, {
+    amountPaise: 150_000,
+    clientIdempotencyKey,
+  });
+
+  expect(replay).toMatchObject({
+    status: 409,
+    body: { code: "TOPUP_IN_PROGRESS" },
+  });
+  expect(mockCreateOrder).not.toHaveBeenCalled();
+  const row = await prisma.walletTopUp.findFirstOrThrow({
+    where: { billingAccountId },
+    select: { gatewayOrderId: true },
+  });
+  expect(row.gatewayOrderId).toBeNull();
+}, 30_000);
+
+it("exactly one of two concurrent retries takes over a stale claim", async () => {
+  const { orgId, billingAccountId, clientIdempotencyKey } =
+    await seedClaimedPlaceholder(3 * 60_000);
+
+  const answers = await Promise.all([
+    post(orgId, { amountPaise: 150_000, clientIdempotencyKey }),
+    post(orgId, { amountPaise: 150_000, clientIdempotencyKey }),
+  ]);
+
+  // The loser either waits out the live claim (409) or replays the order the
+  // winner already stamped (200); either way one order is minted and named.
+  expect(mockCreateOrder).toHaveBeenCalledTimes(1);
+  const rows = await prisma.walletTopUp.findMany({
+    where: { billingAccountId },
+    select: { gatewayOrderId: true },
+  });
+  expect(rows).toHaveLength(1);
+  expect(rows[0].gatewayOrderId).toMatch(/^order_/);
+  const served = answers.filter((a) => a.status < 300);
+  expect(served.length).toBeGreaterThan(0);
+  for (const answer of served) {
+    expect(answer.body.razorpayOrderId).toBe(rows[0].gatewayOrderId);
+  }
+  for (const answer of answers.filter((a) => a.status >= 300)) {
+    expect(answer).toMatchObject({
+      status: 409,
+      body: { code: "TOPUP_IN_PROGRESS" },
+    });
+  }
 }, 30_000);

@@ -4,11 +4,14 @@ import { PlatformRole } from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 
+import { malformedIdResponse } from "@/lib/api/parse";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import { isId } from "@/schemas/common/id";
 
 interface RouteParams {
   params: Promise<{
@@ -43,6 +46,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       hasBackofficePermission(parsedRole.data, "disputes.manage");
 
     const resolvedParams = await params;
+    const malformed = malformedIdResponse(resolvedParams.disputeId);
+    if (malformed) return malformed;
 
     const dispute = await prisma.dispute.findUnique({
       relationLoadStrategy: "join",
@@ -51,12 +56,11 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         id: true,
         disputeId: true,
         amountPaise: true,
-        currency: true,
         status: true,
         reason: true,
         paymentGateway: true,
         paymentId: true,
-        dueBy: true,
+        dueAt: true,
         isChargeRefundable: true,
         ...(canManageDisputes ? { evidence: true } : {}),
         evidenceSubmittedAt: true,
@@ -70,7 +74,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             paymentIntent: true,
             paymentStatus: true,
             amountPaise: true,
-            currency: true,
             paymentMethod: true,
             createdAt: true,
             // Billing contact details follow the evidence gate.
@@ -205,10 +208,10 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       : null;
 
     return NextResponse.json({
-      ...dispute,
+      ...withSettlementCurrency(dispute),
       payment: dispute.payment
         ? {
-            ...dispute.payment,
+            ...withSettlementCurrency(dispute.payment),
             appointment: sanitizedAppointment,
             booking: bookingRefOf(appt),
           }
@@ -239,10 +242,12 @@ export const PATCH = withOpsAction(
   {
     mode: "tx",
     run: async (tx, { body, params }) => {
-      const before = await tx.dispute.findUnique({
-        where: { id: params.disputeId },
-        select: { id: true, assignedToUserId: true, updatedAt: true },
-      });
+      const before = isId(params.disputeId ?? "")
+        ? await tx.dispute.findUnique({
+            where: { id: params.disputeId },
+            select: { id: true, assignedToUserId: true, updatedAt: true },
+          })
+        : null;
       if (!before) throw new OpsRefusal("NOT_FOUND", "Dispute not found", 404);
       if (body.assignedToUserId) {
         const assignee = await tx.user.findFirst({

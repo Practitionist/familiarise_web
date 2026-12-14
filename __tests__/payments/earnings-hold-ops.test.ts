@@ -21,7 +21,7 @@ const row = (status: string, openRefunds = 0) => ({
   id: "e1",
   status,
   preHoldStatus: null,
-  holdUntil: new Date(0),
+  holdUntilAt: new Date(0),
   payment: {
     refunds: Array.from({ length: openRefunds }, (_, i) => ({ id: `r${i}` })),
     disputes: [],
@@ -94,5 +94,5 @@ it("releases the operator hold and returns a matured row with no recorded prior 
   const restore = (
     updateMany.mock.calls as unknown as [{ where: object }][]
   ).at(-1)?.[0];
-  expect(restore?.where).not.toHaveProperty("holdUntil");
+  expect(restore?.where).not.toHaveProperty("holdUntilAt");
 });

@@ -53,7 +53,7 @@ sequenceDiagram
    needs a fresh session (§4), is limited to 20 an hour per admin
    (`platform.staff-create`), and is written to `OpsActionLog`. An address that
    already has an account answers 409.
-2. **Create.** `createOperator()` (`lib/auth/operators.ts`) calls
+2. **Create.** `createBackofficeUser()` (`lib/auth/operators.ts`) calls
    `auth.api.createUser` server-side with no headers. The account gets a random
    password nobody sees, `emailVerified` and `onboardingCompleted`, and a
    linked `StaffProfile` or `AdminProfile`. It is the only way an operator is
@@ -99,7 +99,7 @@ npx tsx -r dotenv/config scripts/bootstrap-admin.ts \
   --email you@example.com --name "Your Name" [--print-link]
 ```
 
-The script uses the same `createOperator()` path and refuses once any ADMIN
+The script uses the same `createBackofficeUser()` path and refuses once any ADMIN
 exists. `--print-link` prints the set-password link instead of emailing it, for
 local development; it is refused when `NODE_ENV=production`. There is no
 public setup page.
@@ -286,7 +286,7 @@ The environment-by-environment picture, including why real operators keep 2FA on
   whoever held it enrolled next. Resets now rotate the password and email a
   setup link.
 - **STAFF/ADMIN branches of the onboarding wizard.** Operators never onboard
-  through `/form/onboarding`; `createOperator()` marks them onboarded.
+  through `/form/onboarding`; `createBackofficeUser()` marks them onboarded.
 - **Dropped from the original 2FA plan:** trusted devices, email or SMS OTP,
   hashed backup codes, and mandatory 2FA for org owners or payout consultants.
 - **Self-service 2FA removal for operators**: refused by design; the only removals are the ADMIN reset and a database-level recovery of the last admin.

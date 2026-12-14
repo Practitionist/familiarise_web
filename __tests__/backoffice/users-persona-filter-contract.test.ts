@@ -74,6 +74,7 @@ describe("role filter", () => {
   it.each<[UserRoleFilter, Record<string, unknown>]>([
     ["EXPERT", { expertProfile: { isNot: null } }],
     ["LEARNER", { learnerProfile: { isNot: null } }],
+    ["ORG_OPERATOR", { role: "ORG_OPERATOR" }],
     ["STAFF", { role: "STAFF" }],
     ["ADMIN", { role: "ADMIN" }],
   ])("%s reaches the query", async (role, filter) => {
@@ -132,32 +133,37 @@ describe("search", () => {
     (await whereFor(userListSearchParams({ ...NO_FILTERS, search }))).AND[0];
 
   it.each(["+91 98765 43210", "9876543210", "09876543210", "919876543210"])(
-    "the phone number %s matches each form it may be stored in",
+    "the phone number %s matches the one form a phone is stored in",
     async (typed) => {
-      const where = await searchWhere(typed);
-      expect(Object.keys(where)).toEqual(["phone"]);
-      expect(where.phone.in).toEqual(
-        expect.arrayContaining([
-          "+919876543210",
-          "9876543210",
-          "09876543210",
-          "919876543210",
-        ]),
-      );
+      expect(await searchWhere(typed)).toEqual({ phone: "+919876543210" });
     },
   );
 
+  it("a uuid is matched as the user id alone, in its stored lower case", async () => {
+    expect(await searchWhere("0193A8F2-7B1C-7C3E-9F00-1A2B3C4D5E6F")).toEqual({
+      id: "0193a8f2-7b1c-7c3e-9f00-1a2b3c4d5e6f",
+    });
+  });
+
   it.each([
     ["a cuid", "cm3k2j1x80000abcd1234efgh"],
-    [
-      "a uuid, in its stored lower case",
-      "0193A8F2-7B1C-7C3E-9F00-1A2B3C4D5E6F",
-    ],
     ["a 32-character auth id", "Ab3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0dF"],
-  ])("%s is matched as the user id alone", async (_name, id) => {
-    const where = await searchWhere(id);
-    expect(Object.keys(where)).toEqual(["id"]);
-    expect(where.id.toLowerCase()).toBe(id.toLowerCase());
+  ])(
+    "%s is no row id, so it never reaches the id column",
+    async (_name, id) => {
+      expect(Object.keys(await searchWhere(id))).toEqual(["OR"]);
+    },
+  );
+
+  it("an organisation filter keeps that organisation's active members", async () => {
+    const orgId = "0193a8f2-7b1c-7c3e-9f00-1a2b3c4d5e6f";
+    expect(await whereFor(new URLSearchParams({ orgId }))).toEqual({
+      orgMemberships: { some: { organizationId: orgId, status: "ACTIVE" } },
+    });
+  });
+
+  it("an organisation filter that is not an id is ignored, never compared with the id column", async () => {
+    expect(await whereFor(new URLSearchParams({ orgId: "acme" }))).toEqual({});
   });
 
   it("anything else is part of a name or an email, never an id", async () => {
@@ -179,7 +185,7 @@ describe("the page", () => {
         name: "Ravi",
         email: "ravi@example.test",
         image: null,
-        role: "CONSULTANT",
+        role: "USER",
         createdAt: new Date("2026-03-03T04:00:00.000Z"),
         banned: true,
         banExpires: new Date("2026-12-20T00:00:00.000Z"),

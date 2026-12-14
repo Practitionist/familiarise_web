@@ -1,18 +1,28 @@
 import {
+  FAMILIARISE_DEV_PROJECT_REF,
   classifySql,
   decide,
   stripSql,
 } from "../../.claude/hooks/supabase-sql-gate";
+import { PRODUCTION_PROJECT_REF } from "../../prisma/seedFiles/seed-target";
 
 const UNPARSEABLE =
   'unparseable SQL (unterminated literal or comment, or U&"…")';
 
-const sqlInput = (query: unknown, permission_mode = "default") => ({
+const sqlInput = (
+  query: unknown,
+  permission_mode = "default",
+  project_id: unknown = "ref",
+) => ({
   hook_event_name: "PreToolUse",
   tool_name: "mcp__supabase__execute_sql",
   permission_mode,
-  tool_input: { project_id: "ref", query },
+  tool_input: { project_id, query },
 });
+
+const onDev = (query: unknown, permission_mode = "default") =>
+  decide(sqlInput(query, permission_mode, FAMILIARISE_DEV_PROJECT_REF))
+    .hookSpecificOutput;
 
 describe("classifySql", () => {
   it.each([
@@ -189,11 +199,11 @@ describe("decide", () => {
     });
   });
 
-  it("asks for a write and names the statement and the shared database", () => {
+  it("asks for a write on an unknown project and names the statement", () => {
     const out = decide(sqlInput("DELETE FROM t")).hookSpecificOutput;
     expect(out.permissionDecision).toBe("ask");
     expect(out.permissionDecisionReason).toContain("DELETE");
-    expect(out.permissionDecisionReason).toContain("shared dev+prod database");
+    expect(out.permissionDecisionReason).toContain("familiarise-dev");
   });
 
   it("denies a write in bypassPermissions mode and says how to get approval", () => {
@@ -218,4 +228,115 @@ describe("decide", () => {
       expect(decide(input).hookSpecificOutput.permissionDecision).toBe("ask");
     },
   );
+});
+
+describe("decide by project", () => {
+  it("keeps the dev ref distinct from the production ref", () => {
+    expect(FAMILIARISE_DEV_PROJECT_REF).not.toBe(PRODUCTION_PROJECT_REF);
+  });
+
+  it.each([
+    ["INSERT INTO t (a) VALUES (1)"],
+    ["UPDATE t SET a = 2 WHERE id = 1"],
+    ["DELETE FROM t WHERE id = 1"],
+    ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE"],
+    ["INSERT INTO public.\"Payment\" (id, status) VALUES (1, 'PAID')"],
+    ["INSERT INTO t SELECT * FROM s ON CONFLICT DO NOTHING RETURNING id"],
+    ["WITH gone AS (DELETE FROM t RETURNING *) SELECT * FROM gone"],
+    ["SELECT 1; UPDATE t SET a = 1; DELETE FROM u"],
+    ["WITH x AS (SELECT 1 AS a) INSERT INTO t SELECT a FROM x"],
+    [
+      "WITH x AS (INSERT INTO t VALUES (1) RETURNING id) INSERT INTO u SELECT id FROM x",
+    ],
+    ["WITH x AS NOT MATERIALIZED (INSERT INTO t VALUES (1)) SELECT 1"],
+    [
+      "WITH x AS (SELECT 1 AS a) MERGE INTO t USING x ON t.a = x.a WHEN MATCHED THEN DELETE",
+    ],
+    ["EXPLAIN INSERT INTO t VALUES (1)"],
+    ["SELECT 1"],
+  ])(
+    "runs the data write or read on familiarise-dev without a prompt: %s",
+    (q) => {
+      expect(onDev(q).permissionDecision).toBe("allow");
+      expect(onDev(q, "bypassPermissions").permissionDecision).toBe("allow");
+    },
+  );
+
+  it.each([
+    ["DROP TABLE t"],
+    ["ALTER TABLE t ADD COLUMN b int"],
+    ["CREATE INDEX i ON t (a)"],
+    ["TRUNCATE t"],
+    ["INSERT INTO t VALUES (1); DROP TABLE t"],
+    ["INSERT INTO t SELECT setval('s', 1)"],
+    ["UPDATE t SET a = nextval('s')"],
+    ["INSERT INTO t SELECT cron.schedule('j', '* * * * *', 'select 1')"],
+    ["SELECT * INTO backup FROM t"],
+    ["WITH x AS (SELECT 1) SELECT * INTO backup FROM x"],
+    ["SELECT 1 AS merge INTO public.review_gate_probe"],
+    ["SELECT 1 AS insert INTO public.review_gate_probe"],
+    ["SELECT 1 merge INTO public.review_gate_probe"],
+    ["SELECT (1) merge INTO public.review_gate_probe"],
+    ["WITH x AS (SELECT 1) SELECT (1) merge INTO public.review_gate_probe"],
+    ["WITH x AS (SELECT 1) SELECT 1 AS insert INTO public.review_gate_probe"],
+    ["WITH x AS (SELECT 1 AS merge INTO t2) SELECT 1"],
+    ["DO $$ BEGIN DELETE FROM t; END $$"],
+    ["COPY t FROM STDIN"],
+    ["BEGIN"],
+    ["INSERT INTO t VALUES ('unterminated"],
+    [""],
+  ])("still asks for %s on familiarise-dev", (q) => {
+    expect(onDev(q).permissionDecision).toBe("ask");
+  });
+
+  it("denies dev DDL in bypassPermissions mode", () => {
+    expect(onDev("DROP TABLE t", "bypassPermissions")).toMatchObject({
+      permissionDecision: "deny",
+    });
+    expect(
+      onDev(
+        "SELECT 1 AS merge INTO public.review_gate_probe",
+        "bypassPermissions",
+      ),
+    ).toMatchObject({ permissionDecision: "deny" });
+  });
+
+  it("asks for a data write on familiarise-prod and denies it in bypass mode", () => {
+    const send = (mode: string) =>
+      decide(sqlInput("UPDATE t SET a = 1", mode, PRODUCTION_PROJECT_REF))
+        .hookSpecificOutput.permissionDecision;
+    expect(send("default")).toBe("ask");
+    expect(send("bypassPermissions")).toBe("deny");
+  });
+
+  it.each([["some-other-ref"], [""], [null], [42], [undefined]])(
+    "asks for a data write when project_id is %p",
+    (project_id) => {
+      const out = decide(
+        sqlInput("DELETE FROM t", "default", project_id),
+      ).hookSpecificOutput;
+      expect(out.permissionDecision).toBe("ask");
+    },
+  );
+
+  it("asks for a data write when project_id is absent", () => {
+    const out = decide({
+      permission_mode: "default",
+      tool_input: { query: "DELETE FROM t" },
+    }).hookSpecificOutput;
+    expect(out.permissionDecision).toBe("ask");
+    expect(
+      decide({
+        permission_mode: "bypassPermissions",
+        tool_input: { query: "DELETE FROM t" },
+      }).hookSpecificOutput.permissionDecision,
+    ).toBe("deny");
+  });
+
+  it("still allows a read on a project it does not know", () => {
+    expect(
+      decide(sqlInput("SELECT 1", "default", "other")).hookSpecificOutput
+        .permissionDecision,
+    ).toBe("allow");
+  });
 });

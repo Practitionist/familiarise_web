@@ -83,10 +83,12 @@ jest.mock("../../lib/prisma", () => {
     appointment: {
       findUnique: async () => ({
         class: { classPlan: { title: "Python", recordingEnabled: true } },
-        participants: ["learner", "absent"].map((userId) => ({
-          userId,
-          user: { learnerProfileId: `cp-${userId}` },
-        })),
+        participants: ["0190a000-0000-7000-8000-000000000002", "absent"].map(
+          (userId) => ({
+            userId,
+            user: { learnerProfileId: `cp-${userId}` },
+          }),
+        ),
       }),
     },
     recording: { findFirst: async () => recording.current },
@@ -94,7 +96,7 @@ jest.mock("../../lib/prisma", () => {
     meeting: {
       findUnique: jest.fn(async () => ({
         endedAt: new Date(Date.UTC(2026, 8, 25, 11, 0)),
-        endedReason: "call_ended",
+        endedReason: "CALL_ENDED",
         streamCallId: "c",
         attendanceSettledAt: null,
       })),
@@ -108,6 +110,7 @@ jest.mock("../../lib/prisma", () => {
   };
   // Every write locks the rows and re-reads the room's end: unchanged and unsettled here.
   client.$executeRaw = jest.fn().mockResolvedValue(1);
+  // A raw read returns the stored label, not the enum value.
   client.$queryRaw = jest.fn().mockResolvedValue([
     {
       endedAt: new Date(Date.UTC(2026, 8, 25, 11, 0)),
@@ -130,8 +133,16 @@ import {
 
 const at = (m: number) => new Date(Date.UTC(2026, 8, 25, 10, 0) + m * 60_000);
 const stays = (hostLeaves: number) => [
-  { userId: "host", joinedAt: at(0), leftAt: at(hostLeaves) },
-  { userId: "learner", joinedAt: at(0), leftAt: at(60) },
+  {
+    userId: "0190a000-0000-7000-8000-000000000001",
+    joinedAt: at(0),
+    leftAt: at(hostLeaves),
+  },
+  {
+    userId: "0190a000-0000-7000-8000-000000000002",
+    joinedAt: at(0),
+    leftAt: at(60),
+  },
 ];
 const slot = (hostLeaves: number): OutcomeSlot => {
   settle.mockResolvedValue({ kind: "settled", intervals: stays(hostLeaves) });
@@ -146,7 +157,7 @@ const slot = (hostLeaves: number): OutcomeSlot => {
       extendedSeconds: 0,
       attendanceSettledAt: null,
       endedAt: at(60),
-      endedReason: "call_ended",
+      endedReason: "CALL_ENDED",
     },
     appointment: {
       organizationId: null,
@@ -155,7 +166,9 @@ const slot = (hostLeaves: number): OutcomeSlot => {
       classId: null,
       webinarId: null,
       mentorship: {
-        mentorshipPlan: { expertProfile: { userId: "host" } },
+        mentorshipPlan: {
+          expertProfile: { userId: "0190a000-0000-7000-8000-000000000001" },
+        },
       },
     },
   } as unknown as OutcomeSlot;
@@ -246,14 +259,16 @@ it("a room rotated while its record was settled leaves the session SCHEDULED: th
   };
   const rotated = {
     endedAt: new Date(Date.UTC(2026, 8, 25, 11, 0)),
-    endedReason: "call_ended",
+    endedReason: "CALL_ENDED",
     streamCallId: "c-r2",
   };
   db.meeting.findUnique.mockResolvedValueOnce({
     ...rotated,
     attendanceSettledAt: null,
   });
-  db.$queryRaw.mockResolvedValueOnce([{ ...rotated, settledAt: null }]);
+  db.$queryRaw.mockResolvedValueOnce([
+    { ...rotated, endedReason: "call_ended", settledAt: null },
+  ]);
 
   const d = await decideSlotOutcome(slot(60), { now: at(120), outages: [] });
 
@@ -302,7 +317,12 @@ it.each([
               {
                 appointmentId: "apt-1",
                 role: "LEARNER",
-                userId: { in: ["host", "learner"] },
+                userId: {
+                  in: [
+                    "0190a000-0000-7000-8000-000000000001",
+                    "0190a000-0000-7000-8000-000000000002",
+                  ],
+                },
               },
               { status: { in: ["CONFIRMED"] } },
             ],

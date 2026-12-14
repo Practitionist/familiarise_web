@@ -195,11 +195,11 @@ describe("the seller line and the buyer state", () => {
 describe("a later page of reviews", () => {
   const at = (i: number) => new Date(Date.UTC(2026, 10, 30, 0, 0, 60 - i));
   const scanned = Array.from({ length: 21 }, (_, i) => ({
-    id: `rv${String(i + 1).padStart(22, "0")}`,
+    id: `01a25518-8500-7000-8000-${String(i + 1).padStart(12, "0")}`,
     createdAt: at(i + 1),
   }));
   const row = (i: number) => ({
-    id: `rv${String(i).padStart(22, "0")}`,
+    id: `01a25518-8500-7000-8000-${String(i).padStart(12, "0")}`,
     rating: 4,
     body: null,
     revisionNo: 1,
@@ -216,11 +216,11 @@ describe("a later page of reviews", () => {
     mockReviewRows.mockResolvedValue([]);
     const page = await readProductReviewsAfter(
       "dp_1",
-      `${Date.now()}~rv0000000000000000000000`,
+      `${Date.now()}~01a25518-8500-7000-8000-000000000000`,
     );
     expect(page.reviews).toEqual([]);
     expect(page.nextCursor).toBe(
-      `${at(20).getTime()}~rv0000000000000000000020`,
+      `${at(20).getTime()}~01a25518-8500-7000-8000-000000000020`,
     );
   });
 
@@ -231,11 +231,11 @@ describe("a later page of reviews", () => {
     );
     const page = await readProductReviewsAfter(
       "dp_1",
-      `${Date.now()}~rv0000000000000000000000`,
+      `${Date.now()}~01a25518-8500-7000-8000-000000000000`,
     );
     expect(page.reviews).toHaveLength(19);
     expect(page.nextCursor).toBe(
-      `${at(20).getTime()}~rv0000000000000000000020`,
+      `${at(20).getTime()}~01a25518-8500-7000-8000-000000000020`,
     );
   });
 
@@ -244,7 +244,7 @@ describe("a later page of reviews", () => {
     mockReviewRows.mockResolvedValue([row(1), row(2), row(3)]);
     const page = await readProductReviewsAfter(
       "dp_1",
-      `${Date.now()}~rv0000000000000000000000`,
+      `${Date.now()}~01a25518-8500-7000-8000-000000000000`,
     );
     expect(page.nextCursor).toBeNull();
   });

@@ -64,7 +64,7 @@ function detail(overrides: Record<string, unknown> = {}) {
     reason: "fraudulent",
     paymentGateway: "RAZORPAY",
     paymentId: "pay-row-1",
-    dueBy: new Date(Date.now() + 1.5 * DAY).toISOString(),
+    dueAt: new Date(Date.now() + 1.5 * DAY).toISOString(),
     isChargeRefundable: false,
     evidence: null,
     evidenceSubmittedAt: null,

@@ -70,14 +70,14 @@ const feedback = (patch: Record<string, unknown> = {}) => ({
   title: "Calendar sync",
   description: "Please add Outlook.\nGoogle alone is not enough for my team.",
   rating: 4,
-  category: "Feature Request",
+  category: "FEATURE_REQUEST",
   status: "PENDING",
   user: {
     id: "u-asha",
     name: "Asha Rao",
     email: "asha@example.test",
     image: "https://lh3.googleusercontent.com/a/asha",
-    role: "LEARNER",
+    role: "USER",
   },
   createdAt: "2026-11-16T09:00:00.000Z",
   updatedAt: "2026-11-16T09:00:00.000Z",
@@ -120,7 +120,7 @@ function renderPage({
       : ok({
           feedbacks: rows,
           counts: { new: 4, seen: 5, done: 6 },
-          categories: ["Bug Report", "Feature Request", "SUPPORT_FLOW"],
+          categories: ["BUG_REPORT", "FEATURE_REQUEST", "SUPPORT_FLOW"],
           pagination: { total: rows.length, page: 1, limit: 20, totalPages: 1 },
         }),
   );
@@ -184,24 +184,24 @@ describe("the Feedback page", () => {
   });
 
   it("keeps the tab, filters and sort in the URL and asks the route for them", async () => {
-    renderPage({ search: "?state=done&category=Bug+Report&rating=2" });
+    renderPage({ search: "?state=done&category=BUG_REPORT&rating=2" });
     expect(
       await screen.findByRole("tab", { name: "Done (6)" }),
     ).toHaveAttribute("aria-selected", "true");
     const asked = listUrls()[0];
     expect(asked.get("state")).toBe("done");
-    expect(asked.get("category")).toBe("Bug Report");
+    expect(asked.get("category")).toBe("BUG_REPORT");
     expect(asked.get("rating")).toBe("2");
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Seen (5)" }));
     await waitFor(() =>
       expect(window.location.search).toBe(
-        "?state=seen&category=Bug+Report&rating=2",
+        "?state=seen&category=BUG_REPORT&rating=2",
       ),
     );
     fireEvent.mouseDown(screen.getByRole("tab", { name: "New (4)" }));
     await waitFor(() =>
-      expect(window.location.search).toBe("?category=Bug+Report&rating=2"),
+      expect(window.location.search).toBe("?category=BUG_REPORT&rating=2"),
     );
 
     fireEvent.click(button("Submitted"));
@@ -225,7 +225,7 @@ describe("the Feedback page", () => {
       "href",
       "/dashboard/staff/users/u-asha",
     );
-    expect(row).toHaveTextContent("Feature Request");
+    expect(row).toHaveTextContent("Feature request");
     expect(within(row).getByLabelText("4 out of 5")).toHaveTextContent("4/5");
     // The author's photo is not loaded from its host.
     expect(document.querySelector("img")).toBeNull();

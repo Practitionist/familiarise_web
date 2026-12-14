@@ -150,7 +150,7 @@ describe("live-hold filtering is shared by grid and allocator", () => {
         {
           consultation: { status: "APPROVED_PENDING_PAYMENT" },
           mentorship: null,
-          payment: [{ paymentStatus: "PENDING", expiresAt: past }],
+          payments: [{ paymentStatus: "PENDING", expiresAt: past }],
         },
         now,
       ),
@@ -163,7 +163,7 @@ describe("live-hold filtering is shared by grid and allocator", () => {
         {
           consultation: { status: "APPROVED_PENDING_PAYMENT" },
           mentorship: null,
-          payment: [{ expiresAt: past }, { expiresAt: future }],
+          payments: [{ expiresAt: past }, { expiresAt: future }],
         },
         now,
       ),
@@ -176,7 +176,7 @@ describe("live-hold filtering is shared by grid and allocator", () => {
         {
           consultation: { status: "APPROVED" },
           mentorship: null,
-          payment: [{ paymentStatus: "PENDING", expiresAt: past }],
+          payments: [{ paymentStatus: "PENDING", expiresAt: past }],
         },
         now,
       ),
@@ -190,7 +190,7 @@ describe("live-hold filtering is shared by grid and allocator", () => {
         {
           consultation: { status: "APPROVED_PENDING_PAYMENT" },
           mentorship: null,
-          payment: [],
+          payments: [],
         },
         now,
       ),

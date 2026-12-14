@@ -42,21 +42,21 @@ The wallet debit lives in `lib/api/organizations/wallet.ts#walletDebit` and is t
 
 ```sql
 UPDATE "BillingAccount"
-SET "walletBalance" = "walletBalance" - :amountPaise
+SET "walletBalancePaise" = "walletBalancePaise" - :amountPaise
 WHERE "id" = :billingAccountId
-  AND "walletBalance" IS NOT NULL
-  AND "walletBalance" >= :amountPaise
+  AND "walletBalancePaise" IS NOT NULL
+  AND "walletBalancePaise" >= :amountPaise
 ```
 
 The `>= :amountPaise` predicate **is** the lock: Postgres takes a row-level write lock for the UPDATE, so two concurrent debits can't both satisfy it. Zero rows updated → `WalletInsufficientFundsError`. This moves only the **cache** ([money model §4](../../finance/20-ledger/01-double-entry-model.md)); the authoritative `Dr WALLET` leg posts later inside the `booking:<paymentId>` transaction, where the full split is known. Both run in the same Prisma transaction as the rest of checkout, so any downstream failure rolls back the decrement.
 
 ## Program-assignment claim (upsert on composite unique)
 
-The claim helper is `lib/api/organizations/program-helpers.ts#claimProgramAssignment`, and the `@@unique([programId, membershipId, periodStart])` constraint is the lock. Two concurrent claims for the same member and period converge on a single row via an upsert with `ON CONFLICT DO NOTHING` semantics.
+The claim helper is `lib/api/organizations/program-helpers.ts#claimProgramAssignment`, and the `@@unique([programId, orgMembershipId, periodStart])` constraint is the lock. Two concurrent claims for the same member and period converge on a single row via an upsert with `ON CONFLICT DO NOTHING` semantics.
 
 ## Booking utilization (counter + usage ledger in lock-step)
 
-`recordBookingUtilization` runs as one transaction. It first claims cap headroom with a guarded conditional UPDATE (`updateMany WHERE engagementsUsed <= cap - :n`, so the cap check and the increment can't race), then create `BookingUtilization` + its `UsageLedgerEntry` twin (`consumedPaise` is the CREDIT_POOL twin, metered against `creditBudgetPerCycle × 100`). When the guarded update matches zero rows the booking is over-cap: either checkout refuses (`BLOCK` → `ProgramAssignmentLimitError`) or the overage path bills it (`wasOverage = true`, persists an `OverageEvent`). The reconciler's `PROGRAM_ASSIGNMENT_ENGAGEMENTS_DRIFT` is the backstop ([ledger integrity](../../finance/20-ledger/06-integrity-and-reconciliation.md)).
+`recordBookingUtilization` runs as one transaction. It first claims cap headroom with a guarded conditional UPDATE (`updateMany WHERE engagementsUsed <= cap - :n`, so the cap check and the increment can't race), then create `BookingUtilization` + its `UsageLedgerEntry` twin (`consumedPaise` is the CREDIT_POOL twin, metered against `creditBudgetPaise`). When the guarded update matches zero rows the booking is over-cap: either checkout refuses (`BLOCK` → `ProgramAssignmentLimitError`) or the overage path bills it (`wasOverage = true`, persists an `OverageEvent`). The reconciler's `PROGRAM_ASSIGNMENT_ENGAGEMENTS_DRIFT` is the backstop ([ledger integrity](../../finance/20-ledger/06-integrity-and-reconciliation.md)).
 
 **The race, drawn.** Picture the last covered seat on a Wipro learner's BLOCK assignment (`coveredEngagementsPerCycle - engagementsUsed == 1`) and two browser tabs hitting _Book_ in the same millisecond. Both transactions read the same stable config and the same `engagementsUsed`; the correctness hinges entirely on the conditional UPDATE, because Postgres takes a row-level write lock the instant the first `updateMany` touches the row. The second transaction blocks on that lock, and when it unblocks it re-evaluates `WHERE engagementsUsed <= cap - 1` against the _already-incremented_ value — which no longer matches — so it gets `count === 0` and throws. There is no read-then-write window to lose:
 
@@ -146,25 +146,25 @@ The server never accepts a client-supplied key — it reuses the `razorpay_order
 
 ## Invoices
 
-The subscription cron computes `invoiceNumber` from `subscriptionId + billingCycleIndex`. Its atomic claim, `updateMany WHERE nextInvoiceDate <= now`, prevents a double invocation, and `OrganizationInvoice.invoiceNumber @unique` rejects any second insert with a `P2002` that is logged as `subs.invoice.skipped`.
+The subscription cron computes `invoiceNumber` from `subscriptionId + billingCycleIndex`. Its atomic claim, `updateMany WHERE nextInvoiceAt <= now`, prevents a double invocation, and `OrganizationInvoice.invoiceNumber @unique` rejects any second insert with a `P2002` that is logged as `subs.invoice.skipped`.
 
 ## Cron claim gates (#777/#779 lifecycle crons)
 
 The nightly lifecycle crons run on GitHub Actions (`.github/workflows/*.yml`, calling into `jobs/**`) and can double-fire, either through an overlapping replica or a same-day re-run. Each one gates on a timestamp-or-status column that it stamps inside a `Serializable` `$transaction` via a conditional `updateMany`, so the claim itself is the distributed lock: when `count === 0` another replica has already won and the run skips cleanly. A second unique constraint backstops the rare case of a run slipping past the claim. The crons and their gates are tabulated below.
 
-| Cron (`jobs/…`)                               | Claim gate (`updateMany WHERE …`)                                                                                                                        | Backstop unique                                                                                               |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `billing/advance-program-cycles` (ROLL/CLOSE) | `status='ACTIVE' AND rolledAt IS NULL` → set `status`, `rolledAt`                                                                                        | successor mint: `rolledToAssignmentId @unique` + `@@unique([programId, membershipId, periodStart])` → `P2002` |
-| `contracts/auto-renew-contracts`              | `status='ACTIVE' AND autoRenewedAt IS NULL` → set `autoRenewedAt`                                                                                        | `Contract.supersededByContractId @unique` → `P2002`                                                           |
-| `contracts/expire-contracts`                  | `status='ACTIVE'` → set `status='EXPIRED'`                                                                                                               | (idempotent on status alone)                                                                                  |
-| `billing/timeout-member-overages`             | `chargeStatus='PENDING' AND chargeTimedOutAt IS NULL` → set `chargeStatus='FAILED'`, `chargeTimedOutAt`                                                  | (PENDING→FAILED is the only legal target; a paid/swept row no longer matches)                                 |
-| `billing/wallet-low-balance` (auto-top-up)    | rate-limited per account by `autoTopUpLastFiredAt`                                                                                                       | none today (notify-only cron); gateway recurring-charge idempotency is **(planned)** with auto-debit          |
-| `billing/dunning` stage 1                     | `status='ISSUED' AND markedOverdueAt IS NULL` → set `status='OVERDUE'`, `markedOverdueAt`                                                                | (idempotent on status + stamp)                                                                                |
-| `billing/dunning` stage 2                     | `status='OVERDUE' AND lastDunningReminderAt = <value-read> AND dunningReminderCount < 3` → set `lastDunningReminderAt`, `increment dunningReminderCount` | the read-then-match on `lastDunningReminderAt` is the optimistic-lock (concurrent reminder loses)             |
+| Cron (`jobs/…`)                               | Claim gate (`updateMany WHERE …`)                                                                                                                        | Backstop unique                                                                                                  |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `billing/advance-program-cycles` (ROLL/CLOSE) | `status='ACTIVE' AND rolledAt IS NULL` → set `status`, `rolledAt`                                                                                        | successor mint: `rolledToAssignmentId @unique` + `@@unique([programId, orgMembershipId, periodStart])` → `P2002` |
+| `contracts/auto-renew-contracts`              | `status='ACTIVE' AND autoRenewedAt IS NULL` → set `autoRenewedAt`                                                                                        | `Contract.supersededByContractId @unique` → `P2002`                                                              |
+| `contracts/expire-contracts`                  | `status='ACTIVE'` → set `status='EXPIRED'`                                                                                                               | (idempotent on status alone)                                                                                     |
+| `billing/timeout-member-overages`             | `chargeStatus='PENDING' AND chargeTimedOutAt IS NULL` → set `chargeStatus='FAILED'`, `chargeTimedOutAt`                                                  | (PENDING→FAILED is the only legal target; a paid/swept row no longer matches)                                    |
+| `billing/wallet-low-balance` (auto-top-up)    | rate-limited per account by `autoTopUpLastFiredAt`                                                                                                       | none today (notify-only cron); gateway recurring-charge idempotency is **(planned)** with auto-debit             |
+| `billing/dunning` stage 1                     | `status='ISSUED' AND markedOverdueAt IS NULL` → set `status='OVERDUE'`, `markedOverdueAt`                                                                | (idempotent on status + stamp)                                                                                   |
+| `billing/dunning` stage 2                     | `status='OVERDUE' AND lastDunningReminderAt = <value-read> AND dunningReminderCount < 3` → set `lastDunningReminderAt`, `increment dunningReminderCount` | the read-then-match on `lastDunningReminderAt` is the optimistic-lock (concurrent reminder loses)                |
 
 The successor-mint chain (`rolledToAssignmentId @unique` + the zeroed-counter `ACTIVE` row) is the rollover idempotency anchor; `autoRenewedAt` is the contract-renewal anchor; `chargeTimedOutAt` is the member-overage-timeout anchor; `markedOverdueAt` / `lastDunningReminderAt` are the dunning anchors. None of these crons writes a `PAUSED` assignment (🟡 designed-not-active). Full state-machine detail: [cycle engine](08-cycle-engine-and-rollover.md), [contract lifecycle](07-contract-lifecycle.md).
 
-**Why "the claim _is_ the lock" survives a double-fire.** GitHub Actions can re-run a workflow, and an overlapping replica can pick the same `ProgramAssignment` whose `periodEnd` just passed. Both `advance-program-cycles` instances see the row in their `findMany` candidate set; the safety lives in the per-row `Serializable` `$transaction` that _claims_ the row with `updateMany WHERE status='ACTIVE' AND rolledAt IS NULL`. Exactly one claim flips `ACTIVE → ROLLED`; the other gets `count === 0` and returns `skipped` without minting anything. The `rolledToAssignmentId @unique` + successor `@@unique([programId, membershipId, periodStart])` are the belt-and-braces below that — if two runs ever slipped past the claim (they can't, but constraints don't trust prose), the second `create` trips `P2002`, which is caught and skipped:
+**Why "the claim _is_ the lock" survives a double-fire.** GitHub Actions can re-run a workflow, and an overlapping replica can pick the same `ProgramAssignment` whose `periodEnd` just passed. Both `advance-program-cycles` instances see the row in their `findMany` candidate set; the safety lives in the per-row `Serializable` `$transaction` that _claims_ the row with `updateMany WHERE status='ACTIVE' AND rolledAt IS NULL`. Exactly one claim flips `ACTIVE → ROLLED`; the other gets `count === 0` and returns `skipped` without minting anything. The `rolledToAssignmentId @unique` + successor `@@unique([programId, orgMembershipId, periodStart])` are the belt-and-braces below that — if two runs ever slipped past the claim (they can't, but constraints don't trust prose), the second `create` trips `P2002`, which is caught and skipped:
 
 ```mermaid
 sequenceDiagram
@@ -191,7 +191,7 @@ This is the same shape every lifecycle cron in the table above uses (`autoRenewe
 
 ## Emails (Resend)
 
-Outbound email sets `X-Entity-Ref-ID` from immutable content — `orgId + mustPayByDate` for the MSME alert, `invoiceId` for a receipt, and `organizationId + ssoProviderId` for SSO activation — so Resend dedupes a re-send automatically.
+Outbound email sets `X-Entity-Ref-ID` from immutable content — `orgId + mustPayByAt` for the MSME alert, `invoiceId` for a receipt, and `organizationId + ssoProviderId` for SSO activation — so Resend dedupes a re-send automatically.
 
 ---
 

@@ -308,7 +308,7 @@ describe("the batched loader and library pages", () => {
           payment: null,
         },
       ],
-      payment: [],
+      payments: [],
       occurrences: [session(1, 5), session(2, 3, [{ id: `${id}-rec` }])],
     }));
     (prisma.appointment.findMany as jest.Mock)
@@ -341,7 +341,7 @@ describe("the batched loader and library pages", () => {
           payment: { createdAt: ago(30) },
         },
       ],
-      payment: [],
+      payments: [],
       occurrences: [session(1, 5), session(2, 3, [{ id: "b4-rec" }])],
     };
     (prisma.appointment.findMany as jest.Mock)
@@ -358,7 +358,7 @@ describe("the batched loader and library pages", () => {
     const row = {
       ...oneToOneBooking("b1"),
       participants: [],
-      payment: [
+      payments: [
         {
           amountPaise: 50_000,
           refunds: [{ amountPaise: 50_000, status: "SUCCEEDED" }],
@@ -385,7 +385,7 @@ describe("the batched loader and library pages", () => {
 
     const { select } = (prisma.appointment.findMany as jest.Mock).mock
       .calls[1][0];
-    expect(select).toHaveProperty("payment");
+    expect(select).toHaveProperty("payments");
     expect(select).not.toHaveProperty("participants");
     expect(loaded.size).toBe(0);
   });
@@ -419,7 +419,7 @@ describe("playback follows the list", () => {
       participants: [
         { status: "CONFIRMED", createdAt: ago(seatDaysAgo), payment: null },
       ],
-      payment: [],
+      payments: [],
       occurrences,
     });
     const source = session(1, 20, [
@@ -499,7 +499,7 @@ describe("co-host playback scope", () => {
         },
       },
       participants: [],
-      payment: [],
+      payments: [],
       occurrences: [],
     };
 
@@ -548,7 +548,7 @@ describe("the recordings list's 1:1 previews", () => {
     const row = {
       ...oneToOneBooking("b1"),
       participants: [],
-      payment: [refunded(amountPaise)],
+      payments: [refunded(amountPaise)],
       occurrences: [session(1, 5, [{ id: "rec" }])],
     };
     // Earlier tests leave answers on these reads: the viewer here is a learner, never a consultant.

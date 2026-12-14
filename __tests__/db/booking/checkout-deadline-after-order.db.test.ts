@@ -126,7 +126,7 @@ describe("a card checkout whose gateway order already exists", () => {
     const orderId = orderAnsweredLeaving(deadline, 1_500);
 
     await expect(
-      handleCheckout(input, buyer.userId, false, "IN", {}, deadline),
+      handleCheckout(input, buyer.userId, false, {}, deadline),
     ).rejects.toBeInstanceOf(CheckoutDeadlineError);
 
     expect(await leftBehind(buyer.userId, buyer.learnerProfileId)).toEqual({
@@ -157,7 +157,6 @@ describe("a card checkout whose gateway order already exists", () => {
       consultationCheckout(plan.id, futureAt(5, 11), `slow-${randomUUID()}`),
       buyer.userId,
       false,
-      "IN",
       {},
       deadline,
     ).catch((error: unknown) => error);
@@ -231,7 +230,6 @@ it("a paid seat whose commit the deadline refuses writes nothing, so the same ke
       seatCheckoutInput(webinar, key),
       buyer.userId,
       false,
-      "IN",
       {},
       deadline,
     ),

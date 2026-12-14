@@ -11,7 +11,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     appointment: { findFirst: jest.fn() },
     user: { findUnique: jest.fn() },
-    membership: { findFirst: jest.fn(async () => null) },
+    orgMembership: { findFirst: jest.fn(async () => null) },
   },
 }));
 
@@ -63,7 +63,7 @@ async function access(
     expertProfile: profileId ? { id: profileId } : null,
     learnerProfile: null,
   });
-  (prisma.membership.findFirst as jest.Mock).mockResolvedValue(
+  (prisma.orgMembership.findFirst as jest.Mock).mockResolvedValue(
     manager ? { role: "MANAGER", organization: { name: "LearnPro" } } : null,
   );
   return resolveRecordingWriteAccess(

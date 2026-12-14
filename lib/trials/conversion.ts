@@ -25,7 +25,7 @@ export async function convertCompletedTrial(
       mentorshipPlan: { select: { expertProfileId: true } },
       appointment: {
         select: {
-          payment: {
+          payments: {
             where: { paymentStatus: "SUCCEEDED", deletedAt: null },
             orderBy: { createdAt: "asc" },
             take: 1,
@@ -37,7 +37,7 @@ export async function convertCompletedTrial(
   });
   if (!subscription?.mentorshipPlan) return null;
   // Judged at the capture, not when a reconcile sweep got round to it.
-  const paidAt = subscription.appointment?.payment[0]?.capturedAt ?? now;
+  const paidAt = subscription.appointment?.payments[0]?.capturedAt ?? now;
   const trial = await tx.trial.findFirst({
     where: {
       learnerProfileId: subscription.requestedById,

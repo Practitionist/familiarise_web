@@ -57,7 +57,7 @@ jest.mock("../../lib/prisma", () => ({
             },
           ],
           participants: [],
-          _count: { occurrences: 1, participants: 0, payment: 0 },
+          _count: { occurrences: 1, participants: 0, payments: 0 },
         },
       ],
     },
@@ -97,7 +97,7 @@ beforeEach(() => {
   transaction.mockImplementation((run) => run(tx));
   findRequests.mockResolvedValue([]);
   capacityRows.mockResolvedValue([
-    { id: "booking", _count: { occurrences: 1, participants: 0, payment: 0 } },
+    { id: "booking", _count: { occurrences: 1, participants: 0, payments: 0 } },
   ]);
 });
 it("requires the maintenance surface before previewing or queueing", async () => {
@@ -193,7 +193,7 @@ it("rechecks capacity after preview and refuses a booking that grew before confi
   capacityRows.mockResolvedValue([
     {
       id: "booking",
-      _count: { occurrences: 1, participants: 9000, payment: 1 },
+      _count: { occurrences: 1, participants: 9000, payments: 1 },
     },
   ]);
   const response = await POST(

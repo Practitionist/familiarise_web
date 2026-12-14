@@ -86,9 +86,9 @@ function profileFacts(profile: User360["profile"]): KeyValueItem[] {
     {
       label: "Organizations",
       value:
-        profile.memberships.length === 0
+        profile.orgMemberships.length === 0
           ? "None"
-          : profile.memberships
+          : profile.orgMemberships
               .map(
                 (m) =>
                   `${m.organization.name} (${humanizeEnum(m.role)}, ${humanizeEnum(m.status)})`,

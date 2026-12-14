@@ -29,7 +29,7 @@ Fixtures for this file `[local]`: as B2 book S-08 at Thu D+3 10:00 IST (**R-1**)
 
 **Expect:**
 
-- DB: one `RescheduleRequest` `AUTO_ACCEPTED`, `initiatorRole = 'CONSULTEE'`, `releasedSessions` lists ordinal 1 at the old start, `resolvedAt` set, `openForAppointmentId` NULL. The booking's live occurrence is at 06:30Z (record whether it's the same row moved in place or a new row with the old one `RESCHEDULED`).
+- DB: one `RescheduleRequest` `AUTO_ACCEPTED`, `initiatorRole = 'LEARNER'`, `releasedSessions` lists ordinal 1 at the old start, `resolvedAt` set, `openForAppointmentId` NULL. The booking's live occurrence is at 06:30Z (record whether it's the same row moved in place or a new row with the old one `RESCHEDULED`).
 - Payment unchanged (same row, same amount). R-05 zero rows.
 - B2's detail shows the new time in London time; RescheduleProposalCard title "New times confirmed" (or similar).
 
@@ -197,7 +197,7 @@ Fixtures `[local]`: as B2 book S-08 at Tue D+8 10:00 IST (**R-4**); as B3 book S
 
 **Expect:**
 
-- `RescheduleRequest` `PENDING_REVIEW`, `initiatorRole = 'CONSULTANT'`, `openForAppointmentId = R-4`, `expiresAt` = min(now + 72 h, Tue D+8 04:30Z − 24 h); the original occurrence `RESCHEDULED`, tentative, not deleted. Not `AUTO_ACCEPTED`.
+- `RescheduleRequest` `PENDING_REVIEW`, `initiatorRole = 'EXPERT'`, `openForAppointmentId = R-4`, `expiresAt` = min(now + 72 h, Tue D+8 04:30Z − 24 h); the original occurrence `RESCHEDULED`, tentative, not deleted. Not `AUTO_ACCEPTED`.
 - B2's detail: "Your consultant proposed new times", the proposed time in London time (11:30 GMT), "Needs an answer by <London time>", buttons to accept or decline.
 - H1's row: "You asked to move this to Tue <d> 5:00 pm IST · waiting for <B2>".
 

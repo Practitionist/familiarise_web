@@ -1,10 +1,12 @@
 import { z } from "zod";
 import {
-  MAX_SHORT_FIELD_LENGTH,
   MAX_TEXT_LENGTH,
   MAX_TITLE_LENGTH,
 } from "@/lib/validation/input-limits";
-import { RatingCauseSchema } from "@/schemas/enums";
+import {
+  PlatformFeedbackCategorySchema,
+  RatingCauseSchema,
+} from "@/schemas/enums";
 
 // #831 — every user-typed string carries a .max()
 export const CreateFeedbackSchema = z.object({
@@ -14,7 +16,7 @@ export const CreateFeedbackSchema = z.object({
     .min(1, "Description is required")
     .max(MAX_TEXT_LENGTH),
   rating: z.number().int().min(1).max(5).optional(),
-  category: z.string().max(MAX_SHORT_FIELD_LENGTH).optional(),
+  category: PlatformFeedbackCategorySchema,
 });
 
 export const CreateReviewSchema = z.object({

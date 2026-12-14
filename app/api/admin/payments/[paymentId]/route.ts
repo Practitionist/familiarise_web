@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
+import { malformedIdResponse } from "@/lib/api/parse";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readPaymentDetail } from "@/lib/backoffice/payment-detail-read";
 
@@ -15,6 +16,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     if (auth.error) return auth.error;
 
     const resolvedParams = await params;
+    const malformed = malformedIdResponse(resolvedParams.paymentId);
+    if (malformed) return malformed;
 
     const payment = await readPaymentDetail(resolvedParams.paymentId);
     if (!payment) {

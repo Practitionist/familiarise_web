@@ -104,6 +104,8 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: async () => ({
         learnerProfileId: null,
         expertProfileId: "cp_buyer",
+        learnerProfile: null,
+        expertProfile: { id: "cp_buyer" },
       }),
     },
     digitalProductAsset: {

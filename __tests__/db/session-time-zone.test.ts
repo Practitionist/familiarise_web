@@ -41,7 +41,8 @@ describe("sessionTimeZoneProblems", () => {
     expect(problems[1]).toContain(
       'database "postgres" has no time zone setting',
     );
-    for (const p of problems) expect(p).toContain("npm run db:sidecars");
+    for (const p of problems)
+      expect(p).toContain("ALTER DATABASE \"postgres\" SET timezone TO 'UTC'");
   });
 
   it("reports a role's own zone with the role reset as its fix, even when the session reads UTC", () => {
@@ -51,7 +52,7 @@ describe("sessionTimeZoneProblems", () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('role "app_user"');
     expect(problems[0]).toContain('ALTER ROLE "app_user" RESET timezone');
-    expect(problems[0]).not.toContain("db:sidecars");
+    expect(problems[0]).not.toContain("ALTER DATABASE");
   });
 
   it("names the database-scoped role reset, and sends a pooled session's problem to it", () => {
@@ -63,7 +64,7 @@ describe("sessionTimeZoneProblems", () => {
     );
     expect(problems).toHaveLength(2);
     expect(problems[0]).toContain("role setting reported below sets it");
-    for (const p of problems) expect(p).not.toContain("db:sidecars");
+    for (const p of problems) expect(p).not.toContain("ALTER DATABASE");
     expect(problems.join("\n")).toContain(
       'ALTER ROLE "app_user" IN DATABASE "postgres" RESET timezone',
     );
@@ -95,14 +96,14 @@ describe("sessionTimeZoneProblems", () => {
     );
     expect(fromClient[0]).toContain("start-up option");
     expect(fromClient[0]).not.toContain("role setting");
-    expect(fromClient[0]).not.toContain("db:sidecars");
+    expect(fromClient[0]).not.toContain("ALTER DATABASE");
     expect(fromClient[1]).toContain('"Europe/Berlin"');
 
     const fromSet = sessionTimeZoneProblems(
       tz("Asia/Kolkata", "UTC", { source: "session" }),
     );
     expect(fromSet[0]).toContain("SET");
-    expect(fromSet[0]).not.toContain("db:sidecars");
+    expect(fromSet[0]).not.toContain("ALTER DATABASE");
   });
 });
 

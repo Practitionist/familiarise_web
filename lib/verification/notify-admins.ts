@@ -13,7 +13,7 @@ import { getAppUrl } from "@/lib/url";
 
 export type AdminBellTx = Pick<
   Tx,
-  "user" | "notificationOutbox" | "membership"
+  "user" | "notificationOutbox" | "orgMembership"
 >;
 
 /**

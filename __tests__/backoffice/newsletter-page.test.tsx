@@ -277,8 +277,8 @@ describe("compose", () => {
     expect(describeAudience({ role: "EXPERT", tags: ["beta", "india"] })).toBe(
       "Experts, tagged beta or india",
     );
-    expect(describeAudience({ sources: ["BLOG"] })).toBe(
-      "Subscribers signed up through Blog",
+    expect(describeAudience({ sources: ["FOOTER"] })).toBe(
+      "Subscribers signed up through Footer",
     );
   });
 

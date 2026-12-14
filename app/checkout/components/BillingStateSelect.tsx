@@ -120,12 +120,12 @@ export interface UseBillingStateResult {
  * answer overwritten by the stored value a moment later.
  */
 export function useBillingState(
-  /** The checkout context: the remembered state and whether the buyer is abroad. */
-  taxContext: { billingStateCode: string | null; isInternational: boolean },
+  /** The checkout context: the remembered state. */
+  taxContext: { billingStateCode: string | null },
   /** The org the buyer chose to bill, or null for a personal payment. */
   organizationId: string | null,
 ): UseBillingStateResult {
-  const { billingStateCode: initial, isInternational } = taxContext;
+  const { billingStateCode: initial } = taxContext;
   const [value, setValue] = useState<string | null>(null);
   const [answered, setAnswered] = useState(false);
   const [submitBlocked, setSubmitBlocked] = useState(false);
@@ -148,7 +148,7 @@ export function useBillingState(
       fundingSource === "LICENSE"
     );
   }, [organizationId, session?.user?.organizationMemberships]);
-  const required = !isInternational && !orgFunded;
+  const required = !orgFunded;
 
   const onChange = useCallback((stateCode: string | null) => {
     setAnswered(true);

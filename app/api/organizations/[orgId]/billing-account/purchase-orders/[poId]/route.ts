@@ -16,6 +16,7 @@ import { z } from "zod";
 import { CalendarDaySchema } from "@/schemas/calendar-day";
 import { HttpsUrlSchema } from "@/schemas/url";
 import prisma from "@/lib/prisma";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
@@ -109,7 +110,7 @@ export async function GET(
       { status: 404 },
     );
   }
-  return NextResponse.json({ purchaseOrder: po });
+  return NextResponse.json({ purchaseOrder: withSettlementCurrency(po) });
 }
 
 async function authorizePurchaseOrderMutation(
@@ -123,7 +124,7 @@ async function authorizePurchaseOrderMutation(
     requireActive: true,
   });
   if (access.error) return { error: access.error };
-  return { error: null, orgId, poId, actorMembershipId: access.member.id };
+  return { error: null, orgId, poId, actorOrgMembershipId: access.member.id };
 }
 
 function handlePurchaseOrderError(poError: unknown): NextResponse {
@@ -152,7 +153,7 @@ export async function PATCH(
     permission: "purchaseOrders.manage",
   });
   if (auth.error) return auth.error;
-  const { orgId, poId, actorMembershipId } = auth;
+  const { orgId, poId, actorOrgMembershipId } = auth;
 
   const raw = await req.json().catch(() => null);
   const parsed = PatchBodySchema.safeParse(raw);
@@ -201,7 +202,7 @@ export async function PATCH(
           data: { ...moneyOrTermData, ...docData },
           audit: {
             organizationId: orgId,
-            actorMembershipId,
+            actorOrgMembershipId,
             category: "INVOICE", // PO lifecycle rides the INVOICE category (see OrgAuditCategory)
             action:
               body.status === "CLOSED"
@@ -240,7 +241,7 @@ export async function PATCH(
         await tx.orgAuditLog.create({
           data: {
             organizationId: orgId,
-            actorMembershipId,
+            actorOrgMembershipId,
             category: "INVOICE",
             action: AUDIT_ACTIONS.INVOICE.PURCHASE_ORDER_UPDATED,
             description: `Purchase order ${current.poNumber} updated: ${changed.map((field) => PO_FIELD_LABEL[field]).join(", ")}`,
@@ -256,7 +257,9 @@ export async function PATCH(
       // updateMany returns no row — re-read in-tx for the response body.
       return tx.purchaseOrder.findUniqueOrThrow({ where: { id: poId } });
     });
-    return NextResponse.json({ purchaseOrder: updated });
+    return NextResponse.json({
+      purchaseOrder: withSettlementCurrency(updated),
+    });
   } catch (err) {
     return handlePurchaseOrderError(err);
   }
@@ -270,7 +273,7 @@ export async function DELETE(
     permission: "purchaseOrders.manage",
   });
   if (auth.error) return auth.error;
-  const { orgId, poId, actorMembershipId } = auth;
+  const { orgId, poId, actorOrgMembershipId } = auth;
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -298,7 +301,7 @@ export async function DELETE(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId,
+          actorOrgMembershipId,
           category: "INVOICE",
           action: AUDIT_ACTIONS.INVOICE.PURCHASE_ORDER_DELETED,
           description: `Purchase order ${current.poNumber} deleted`,

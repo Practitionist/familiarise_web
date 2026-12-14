@@ -1,7 +1,7 @@
 /**
  * POST /api/organizations/invitations/accept
  *
- * Accepts a pending `Invitation` by id and creates the typed `Membership`
+ * Accepts a pending `Invitation` by id and creates the typed `OrgMembership`
  * row in the same transaction.
  *
  * Token race: two concurrent accepts from the same email could both pass
@@ -11,18 +11,19 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
+import { InvitationAcceptBodySchema } from "@/schemas/organizations";
 import { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { checkConsent, ensureConsentPurposes } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES, SIGNUP_PURPOSES } from "@/lib/compliance/purpose-codes";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { MEMBER_ROLE_LABEL } from "@/lib/labels/org-labels";
+import { memberRoleLabel } from "@/lib/labels/org-labels";
 import { isOnboardingBlocked } from "@/lib/enterprise/org-status";
 import { transitionMembership } from "@/lib/enterprise/transitions";
 import {
-  applyMembershipRoleEffects,
+  applyMembershipPersonaEffects,
+  type PersonaEffectResult,
   recomputeConsultantIsIndependent,
 } from "@/lib/api/organizations/membership-transitions";
 import { notifyOrgInviteAccepted } from "@/lib/novu/org-workflows";
@@ -41,37 +42,33 @@ import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 
-const AcceptBodySchema = z.object({
-  invitationId: z.string().min(1),
-  /** #1854 — the invitee agreed to the sign-up purposes on the accept page. */
-  grantConsent: z.literal(true).optional(),
-});
-
 export async function POST(req: NextRequest) {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
 
   const raw = await req.json().catch(() => null);
-  const parsed = AcceptBodySchema.safeParse(raw);
+  const parsed = InvitationAcceptBodySchema.safeParse(raw);
   if (!parsed.success) {
     return NextResponse.json(
       { error: "Invalid body", detail: parsed.error.flatten() },
       { status: 400 },
     );
   }
-  const { invitationId, grantConsent } = parsed.data;
+  const { token, grantConsent } = parsed.data;
 
   // Verify the invitation against the authenticated user's email before
   // doing anything mutative. Preventing accept-by-id-guessing means a
   // stolen URL from a user's inbox still can't be redeemed by someone
   // else's account.
   const invitation = await prisma.invitation.findUnique({
-    where: { id: invitationId },
+    where: { token },
     select: {
       id: true,
+      token: true,
       organizationId: true,
       email: true,
       role: true,
+      persona: true,
       status: true,
       expiresAt: true,
     },
@@ -111,7 +108,7 @@ export async function POST(req: NextRequest) {
         error: "Finish setting up your account to join this organization.",
         code: "ONBOARDING_REQUIRED",
         gateHref: `/onboarding/gate?callbackUrl=${encodeURIComponent(
-          `/organizations/invite/${inv.id}`,
+          `/organizations/invite/${inv.token}`,
         )}`,
       },
       { status: 403 },
@@ -119,6 +116,8 @@ export async function POST(req: NextRequest) {
   }
 
   const normalizedRole = inv.role;
+  const persona = inv.persona;
+  const joinLabel = memberRoleLabel(normalizedRole, persona);
 
   const userId = auth.session.user.id;
   // Same closure-friendly aliasing as `inv` above, for the staging inside runAcceptTx.
@@ -145,7 +144,7 @@ export async function POST(req: NextRequest) {
   }
 
   // ENT-5: A second concurrent accept for the same (user, org) pair can
-  // race past the in-tx existence check and hit P2002 on Membership's
+  // race past the in-tx existence check and hit P2002 on OrgMembership's
   // (userId, organizationId) unique. Retry once: the second attempt will
   // see the row created by the winner and fall into the alreadyMember
   // idempotent branch. Bound the retry to keep this from masking real
@@ -206,6 +205,7 @@ export async function POST(req: NextRequest) {
     {
       organization: result.organization,
       role: result.membership.role,
+      persona: result.membership.persona,
       alreadyMember: result.alreadyMember,
       membership: result.membership,
     },
@@ -217,7 +217,7 @@ export async function POST(req: NextRequest) {
       // Atomic claim — only the first concurrent accept wins. Follow-up
       // retries get count=0 and fall into the 409 branch below.
       const claim = await tx.invitation.updateMany({
-        where: { id: invitationId, status: "PENDING" },
+        where: { id: inv.id, status: "PENDING" },
         data: { status: "ACCEPTED", userId },
       });
       if (claim.count === 0) {
@@ -257,13 +257,13 @@ export async function POST(req: NextRequest) {
           { httpStatus: 403 },
         );
       }
-      if (normalizedRole === "EXPERT" && org.canHost === false) {
+      if (persona === "EXPERT" && org.canHost === false) {
         throw Object.assign(
           new Error("Organization cannot host experts (canHost is false)"),
           { httpStatus: 403 },
         );
       }
-      if (normalizedRole === "LEARNER" && org.canSponsor === false) {
+      if (persona === "LEARNER" && org.canSponsor === false) {
         throw Object.assign(
           new Error(
             "Organization cannot sponsor learners (canSponsor is false)",
@@ -272,13 +272,13 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // The user may already hold a Membership here from SSO JIT.
+      // The user may already hold an OrgMembership here from SSO JIT.
       // A live row makes the accept idempotent, so the button is safe to
       // click twice. A REMOVED row, or a PENDING row from a pre-#1846 bulk
       // import, is what an invitation brings back: accepting is the only
       // door into ACTIVE for it (#1846 bucket C). An ERASED tombstone never
       // comes back.
-      const existing = await tx.membership.findUnique({
+      const existing = await tx.orgMembership.findUnique({
         where: {
           userId_organizationId: {
             userId,
@@ -312,7 +312,7 @@ export async function POST(req: NextRequest) {
       // consultant identity carries domain/rates/verification/payout
       // prerequisites that no invite click can substitute for. SSO JIT keeps
       // its own lazy path; there is no admin direct-add any more (#1846).
-      if (normalizedRole === "EXPERT") {
+      if (persona === "EXPERT") {
         const existingConsultant = await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
@@ -329,25 +329,18 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Profile FK + payoutRecipient defaults are computed by the
-      // shared helper (see lib/api/organizations/membership-transitions.ts).
-      // LEARNER lazy-creates LearnerProfile (first consumer action).
-      // Operator roles (OWNER/MAINTAINER/MANAGER/SUPPORT) leave both FKs
-      // null. The EXPERT pre-check above means the helper never reaches
-      // its EXPERT lazy-create branch from this surface. Multi-org experts
-      // and learners stay first-class; see
+      // The profile link and payoutRecipient default come from the persona
+      // (lib/api/organizations/membership-transitions.ts): LEARNER lazy-creates
+      // the learner profile; no persona leaves both links null. The EXPERT
+      // pre-check above means the helper never lazy-creates an expert profile
+      // from this surface. See
       // docs/enterprise/60-scenarios-and-verdicts/01-scenarios-and-examples.md.
-      const roleEffects = await applyMembershipRoleEffects(tx, {
+      const personaEffects = await applyMembershipPersonaEffects(tx, {
         userId,
-        role: normalizedRole,
+        persona,
       });
 
-      const roleData = {
-        role: normalizedRole,
-        learnerProfileId: roleEffects.learnerProfileId,
-        expertProfileId: roleEffects.expertProfileId,
-        payoutRecipient: roleEffects.payoutRecipient,
-      };
+      const roleData = { role: normalizedRole, ...personaEffects };
       const created = rejoining
         ? await rejoin(tx, existing.id, roleData)
         : await createMembership(tx, roleData);
@@ -355,14 +348,15 @@ export async function POST(req: NextRequest) {
       await tx.orgAuditLog.create({
         data: {
           organizationId: inv.organizationId,
-          actorMembershipId: created.id,
-          targetMembershipId: created.id,
+          actorOrgMembershipId: created.id,
+          targetOrgMembershipId: created.id,
           category: "MEMBER",
           action: AUDIT_ACTIONS.MEMBER.INVITE_ACCEPTED,
-          description: `Accepted the invitation to join as ${MEMBER_ROLE_LABEL[normalizedRole]}`,
+          description: `Accepted the invitation to join as ${joinLabel}`,
           details: {
             invitationId: inv.id,
             role: normalizedRole,
+            persona,
             ...(rejoining && { rejoinedFrom: existing.status }),
           },
         },
@@ -373,9 +367,10 @@ export async function POST(req: NextRequest) {
         organizationId: inv.organizationId,
         eventType: "member.added",
         payload: {
-          membershipId: created.id,
+          orgMembershipId: created.id,
           userId,
           role: normalizedRole,
+          persona,
           source: "INVITATION",
           invitationId: inv.id,
         },
@@ -392,7 +387,7 @@ export async function POST(req: NextRequest) {
             accepteeName,
             accepteeEmail,
             orgName: org.name,
-            role: normalizedRole,
+            role: joinLabel,
             dashboardUrl: `${origin}/dashboard/organization/${inv.organizationId}/members`,
           },
           { tx },
@@ -402,7 +397,7 @@ export async function POST(req: NextRequest) {
           userId,
           {
             kind: "WELCOME",
-            message: `You joined ${org.name} as ${MEMBER_ROLE_LABEL[normalizedRole]}.`,
+            message: `You joined ${org.name} as ${joinLabel}.`,
             dashboardUrl: `${origin}/dashboard/organization/${inv.organizationId}/home`,
           },
           { tx },
@@ -413,15 +408,15 @@ export async function POST(req: NextRequest) {
       const stagedWelcome = await stageOrgWelcomeEmail(
         {
           userId,
-          membershipId: created.id,
+          orgMembershipId: created.id,
           orgName: org.name,
-          role: normalizedRole,
+          role: joinLabel,
           dashboardUrl: `${origin}/dashboard/organization/${inv.organizationId}/home`,
         },
         tx,
       );
-      const operatorRows = tx.membership?.findMany
-        ? await tx.membership.findMany({
+      const operatorRows = tx.orgMembership?.findMany
+        ? await tx.orgMembership.findMany({
             where: {
               organizationId: inv.organizationId,
               status: "ACTIVE",
@@ -435,9 +430,9 @@ export async function POST(req: NextRequest) {
         tx,
         {
           recipientUserIds: operatorRows.map((r) => r.userId),
-          membershipId: created.id,
+          orgMembershipId: created.id,
           orgName: org.name,
-          role: normalizedRole,
+          role: joinLabel,
           memberName: accepteeName,
           dashboardUrl: `${origin}/dashboard/organization/${inv.organizationId}/members`,
         },
@@ -454,16 +449,11 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  type RoleData = {
-    role: typeof normalizedRole;
-    learnerProfileId: string | null;
-    expertProfileId: string | null;
-    payoutRecipient: "SELF" | "ORGANIZATION";
-  };
+  type RoleData = { role: typeof normalizedRole } & PersonaEffectResult;
 
   /** A first-time joiner. */
   async function createMembership(tx: Tx, roleData: RoleData) {
-    return tx.membership.create({
+    return tx.orgMembership.create({
       data: {
         userId,
         organizationId: inv.organizationId,
@@ -475,21 +465,21 @@ export async function POST(req: NextRequest) {
 
   /**
    * A removed member invited back (or a legacy PENDING import row) keeps the
-   * same Membership row, so ProgramAssignment and audit FKs stay intact. The
-   * invitation's role applies: "remove, then re-invite with the new role" is
-   * exactly how a LEARNER becomes an EXPERT. The CAS refuses a row that
+   * same OrgMembership row, so ProgramAssignment and audit FKs stay intact. The
+   * invitation's role and persona apply: "remove, then re-invite with the new
+   * persona" is exactly how a learner becomes an expert. The CAS refuses a row that
    * changed underneath (for example an erasure landing first).
    */
-  async function rejoin(tx: Tx, membershipId: string, roleData: RoleData) {
+  async function rejoin(tx: Tx, orgMembershipId: string, roleData: RoleData) {
     await transitionMembership(tx, {
-      where: { id: membershipId, organizationId: inv.organizationId },
+      where: { id: orgMembershipId, organizationId: inv.organizationId },
       to: "ACTIVE",
       data: roleData,
     });
-    const rejoined = await tx.membership.findUniqueOrThrow({
-      where: { id: membershipId },
+    const rejoined = await tx.orgMembership.findUniqueOrThrow({
+      where: { id: orgMembershipId },
     });
-    if (rejoined.role === "EXPERT" && rejoined.expertProfileId) {
+    if (rejoined.persona === "EXPERT" && rejoined.expertProfileId) {
       await recomputeConsultantIsIndependent(tx, rejoined.expertProfileId);
     }
     return rejoined;

@@ -168,6 +168,15 @@ and `--shadow-database-url` are removed
 path; those, along with `--from-url` and `--to-url`, were removed in Prisma 7,
 so a command copied from an older article or answer will fail outright.
 
+A schema-to-schema diff can miss a native-type precision change. Changing a
+bare `@db.Timestamptz` to `@db.Timestamptz(3)` shows no statement in
+`--from-schema … --to-schema …` (Prisma 7.10 treats a missing precision as
+equal to any), although Postgres stores the bare form as `timestamptz(6)`. The
+same change diffed against a database built from the old schema
+(`--from-config-datasource`) shows every `SET DATA TYPE TIMESTAMPTZ(3)`. When a
+change retypes or re-precisions columns, diff against a database before
+trusting the script.
+
 ## Adopting a database that already exists
 
 Baselining tells Prisma that the current state of a database corresponds to a

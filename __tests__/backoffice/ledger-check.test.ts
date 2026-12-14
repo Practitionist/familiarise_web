@@ -15,7 +15,7 @@ type Report = NonNullable<ReconcileOverview["ledgerReport"]>;
 const report = (status: Report["status"], ok = false): Report => ({
   id: "report-1",
   runAt: "2026-10-23T00:00:00Z",
-  ok,
+  isBalanced: ok,
   scope: "full",
   status,
 });

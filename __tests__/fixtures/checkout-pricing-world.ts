@@ -26,7 +26,7 @@ export const pricingTx = {
   referralProgramConfig: reads("findUnique"),
   expertCustomerRelationship: reads("findUnique"),
   expertFeeWaiver: reads("findFirst"),
-  membership: reads("findFirst"),
+  orgMembership: reads("findFirst"),
 };
 
 /** `lib/prisma` whose `$transaction` runs its callback on `pricingTx`. */
@@ -49,7 +49,7 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
     pricingTx.referral.findFirst,
     pricingTx.expertCustomerRelationship.findUnique,
     pricingTx.expertFeeWaiver.findFirst,
-    pricingTx.membership.findFirst,
+    pricingTx.orgMembership.findFirst,
   ];
   for (const read of unset) read.mockResolvedValue(null);
   for (const list of [
@@ -77,13 +77,12 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
     archivedAt: null,
     organizationId: null,
     pricePaise: listPaise,
-    priceCurrency: "INR",
     expertProfile: {
       id: HOST.profileId,
       userId: HOST.userId,
       user: { id: HOST.userId },
       verificationStatus: "VERIFIED",
-      acceptingRequests: true,
+      isAcceptingRequests: true,
       deletedAt: null,
     },
   });
@@ -96,7 +95,7 @@ export function arrangeMarketplaceSubscription(listPaise: number): void {
 export function arrangeReferredFirstPurchase(): void {
   pricingTx.referralProgramConfig.findUnique.mockResolvedValue({
     isActive: true,
-    paused: false,
+    isPaused: false,
     monthlyBudgetPaise: 1_000_000,
     qualifyWindowDays: 30,
     discountBps: 1000,

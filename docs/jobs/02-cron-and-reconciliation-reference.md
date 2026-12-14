@@ -127,7 +127,7 @@ Moving a job requires a bounded canonical core, restart-safe progress and a cont
 
 ## Sidecars
 
-The sidecar files under `prisma/sql/` are the ones listed in `SIDECAR_FILES` in `scripts/db/sidecar-objects.ts` (the constraints, the ledger and payment-leg triggers, the analytics views and the database settings, which set the time zone to UTC). They are hand-written and idempotent: a replaced object is dropped with `DROP ... IF EXISTS` first, statements are separated by a literal `-- SPLIT` marker, and each file runs in one transaction with `lock_timeout = '3s'` so an unobtainable lock fails fast instead of blocking the table. `reconciliation-cursors.sql` in the same folder is not a sidecar: it is a one-off operator rollout of columns and indexes the schema already declares, so neither `db:sidecars` nor the sidecar checks read it.
+The constraints, triggers, partial uniques and views the Prisma schema cannot hold were once hand-applied "sidecar" files under `prisma/sql/`. Since the cutover they live in the migration history: the guard migrations after `0_baseline` (`0_baseline_04_booking_guards` to `0_baseline_11_platform_guards`, with the ledger triggers in `0_baseline_06_ledger_guards` and the payment-leg triggers in `0_baseline_05_payment_guards`), plus any later migration. Every migration file is one transaction with `lock_timeout = '3s'`, so an unobtainable lock fails fast instead of blocking the table. The table below counts the objects as the frozen `prisma/sql/` files declared them at the cutover.
 
 | File                        | `ADD CONSTRAINT` | Indexes | Triggers |
 | --------------------------- | ---------------- | ------- | -------- |
@@ -135,7 +135,7 @@ The sidecar files under `prisma/sql/` are the ones listed in `SIDECAR_FILES` in 
 | `ledger-triggers.sql`       | 0                | 0       | 3        |
 | `payment-legs-triggers.sql` | 0                | 0       | 2        |
 
-`scripts/db/sidecar-objects.ts` is the deduplicating parser and the authority on the exact count; it strips comments in a quote-aware and dollar-quote-aware way because PL/pgSQL bodies routinely contain comment markers.
+`scripts/db/sidecar-objects.ts` is the SQL parser, and `historyObjects()` in `scripts/ci/check-db-sidecars.ts` applies it to every migration in order, with later drops and renames; it is the authority on the exact count (1,223 named objects on the history of 12 December 2026, Prisma's own foreign keys and indexes included). The parser strips comments in a quote-aware and dollar-quote-aware way because PL/pgSQL bodies routinely contain comment markers.
 
 ### The load-bearing objects
 
@@ -157,20 +157,16 @@ The two carve-outs in `payment_legs_sum_to_amount` are both deliberate and both 
 
 | Layer        | Mechanism                                                                                | What it catches                                           |
 | ------------ | ---------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Static       | `scripts/db/sidecar-objects.ts` parses the SQL                                           | An object accidentally commented out                      |
-| Live catalog | `scripts/ci/check-db-sidecars.ts` queries `pg_constraint`, `pg_indexes` and `pg_trigger` | An object that exists in the file but not in the database |
-| Round trip   | `ci.yaml` spins a throwaway `postgres:17`, runs `db push`, applies sidecars, asserts     | An object that cannot be recreated on a fresh database    |
-| Daily drift  | `scripts/ci/check-db-live-drift.ts` runs `prisma migrate diff` read-only                 | The live database having drifted from the schema          |
+| Static       | `check-migrations.ts` lints every migration's shape                                      | A migration outside one transaction, or an unpinned function |
+| Live catalog | `scripts/ci/check-db-sidecars.ts` queries `pg_constraint`, `pg_indexes` and `pg_trigger` | An object the history declares but the database lacks     |
+| Round trip   | `ci.yaml` builds a throwaway `postgres:17` with `migrate deploy`, then asserts            | An object that cannot be recreated on a fresh database    |
+| Daily drift  | `scripts/ci/check-db-live-drift.ts` runs `prisma migrate diff` read-only                 | The dev project having drifted from the schema            |
 
 `check-db-sidecars.ts` exits 0 when `DATABASE_URL` is absent, which is why the `db-live-drift` workflow asserts the variable is non-empty before invoking it — otherwise the guard would skip itself and report green forever.
 
-### The `db push` trap
+### The `db push` trap, retired
 
-`prisma db push` plans to drop every sidecar-owned index, because they are deliberately absent from the Prisma schema. The correct sequence is `db:preflight` → `prisma db push` → `db:sidecars`, which is what `db:push:schema` does.
-
-The trap is that `db:push:schema` **also exists as a standalone script** and completes without applying sidecars. A plain `prisma db push` therefore silently drops four money-related unique indexes. Run the full `db:push`.
-
-`prisma/sql/known-drift.json` is an allowlist of expected differences between the live database and the schema, with expiry dates. It is currently empty.
+Before the cutover, `prisma db push` planned to drop every sidecar-owned index, because they were deliberately absent from the Prisma schema, so a push had to be followed by a replay of the sidecars. `db push` and the replay were deleted on 12 December 2026; a change to one of these objects is a migration.
 
 ## Reconcilers
 

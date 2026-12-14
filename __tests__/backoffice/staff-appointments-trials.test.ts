@@ -71,7 +71,7 @@ const pricedTrial = {
   appointmentType: "TRIAL",
   deletedAt: null,
   occurrences: [],
-  payment: [],
+  payments: [],
   trial: {
     status: "AWAITING_PAYMENT",
     agreedPricePaise: 17_800,
@@ -100,7 +100,7 @@ const removedWrapper = {
       isTentative: true,
     },
   ],
-  payment: [
+  payments: [
     {
       id: "p1",
       amountPaise: 17_800,

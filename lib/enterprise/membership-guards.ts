@@ -1,8 +1,8 @@
-import type { OrgRole, MemberStatus, Prisma } from "@prisma/client";
+import type { OrgRole, MemberStatus, Persona, Prisma } from "@prisma/client";
 import type { PrismaLike, Tx } from "@/lib/prisma";
 import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
-import { isBlockedRoleTransition } from "./role-transitions";
+import { isBlockedPersonaTransition } from "./role-transitions";
 
 /**
  * #1846 bucket C — the one membership guard. The dashboard PATCH/DELETE and
@@ -20,6 +20,7 @@ export type MembershipGuardCode =
   | "ROLE_TRANSITION_BLOCKED"
   | "REMOVE_AND_REINVITE"
   | "NOT_A_CONSULTANT"
+  | "MEMBER_REQUIRES_PERSONA"
   | "EXPERT_REQUIRES_CANHOST"
   | "LEARNER_REQUIRES_CANSPONSOR"
   | "LAST_OWNER"
@@ -44,7 +45,7 @@ export class MembershipGuardError extends Error {
 /** Who is acting. A dashboard member acts under their own role. */
 export type MembershipActor = {
   kind: "member";
-  membershipId: string;
+  orgMembershipId: string;
   role: OrgRole;
 };
 
@@ -53,6 +54,7 @@ export interface GuardedMembership {
   organizationId: string;
   userId: string;
   role: OrgRole;
+  persona: Persona | null;
   status: MemberStatus;
   expertProfileId: string | null;
 }
@@ -62,17 +64,17 @@ const activeExpertMembership = (consultantProfileId: string) =>
   ({
     expertProfileId: consultantProfileId,
     status: "ACTIVE",
-    role: "EXPERT",
-  }) satisfies Prisma.MembershipWhereInput;
+    persona: "EXPERT",
+  }) satisfies Prisma.OrgMembershipWhereInput;
 
 /**
  * A consultant delivers, or edits, an organisation's plan only while an ACTIVE
- * EXPERT member of that organisation.
+ * member of that organisation with the EXPERT persona.
  */
 export function activeOrgExpertWhere(
   organizationId: string,
   consultantProfileId: string,
-): Prisma.MembershipWhereInput {
+): Prisma.OrgMembershipWhereInput {
   return { organizationId, ...activeExpertMembership(consultantProfileId) };
 }
 
@@ -87,7 +89,7 @@ export function managedAsNamedExpertWhere(consultantProfileId: string) {
       { organizationId: null },
       {
         organization: {
-          memberships: { some: activeExpertMembership(consultantProfileId) },
+          orgMemberships: { some: activeExpertMembership(consultantProfileId) },
         },
       },
     ],
@@ -145,21 +147,18 @@ export async function isActiveOrgExpert(
   organizationId: string,
   consultantProfileId: string,
 ): Promise<boolean> {
-  const count = await db.membership.count({
+  const count = await db.orgMembership.count({
     where: activeOrgExpertWhere(organizationId, consultantProfileId),
   });
   return count > 0;
 }
 
-/** #1851 decision 6 — only an OWNER grants or takes away these roles. */
+/** Only an OWNER grants or takes away these roles. */
 const OWNER_GATED_ROLES: ReadonlySet<OrgRole> = new Set([
   "OWNER",
   "MAINTAINER",
   "BILLING_ADMIN",
 ]);
-
-/** The roles that consume or deliver sessions and so carry booking history. */
-const PARTICIPANT_ROLES: ReadonlySet<OrgRole> = new Set(["LEARNER", "EXPERT"]);
 
 const DEAD_OCCURRENCE = ["CANCELLED", "RESCHEDULED"] as const;
 
@@ -167,16 +166,16 @@ function actorHolds(
   actor: MembershipActor,
   key: "members.role.grant.governance" | "members.remove.force",
 ): boolean {
-  return hasOrgPermission(actor.role, key);
+  // Both keys are role grants; the actor's persona grants neither.
+  return hasOrgPermission({ role: actor.role, persona: null }, key);
 }
 
-function isSelf(actor: MembershipActor, membershipId: string): boolean {
-  return actor.membershipId === membershipId;
+function isSelf(actor: MembershipActor, orgMembershipId: string): boolean {
+  return actor.orgMembershipId === orgMembershipId;
 }
 
 /**
- * #1851 decision 6 — a MAINTAINER manages MANAGER, SUPPORT, EXPERT and LEARNER
- * only. Touching an OWNER, MAINTAINER or BILLING_ADMIN row, or granting one of
+ * A MAINTAINER manages MANAGER, SUPPORT and MEMBER rows only. Touching an OWNER, MAINTAINER or BILLING_ADMIN row, or granting one of
  * those roles, needs an OWNER.
  */
 export function assertActorMayManage(
@@ -198,20 +197,20 @@ export function assertActorMayManage(
 }
 
 /**
- * Refuses when `membershipId` is the org's only ACTIVE OWNER. Call it before
+ * Refuses when `orgMembershipId` is the org's only ACTIVE OWNER. Call it before
  * any move that takes an OWNER out of ACTIVE+OWNER (demote, suspend, remove).
  */
 export async function assertNotLastOwner(
-  tx: Pick<Tx, "membership">,
+  tx: Pick<Tx, "orgMembership">,
   organizationId: string,
-  membershipId: string,
+  orgMembershipId: string,
 ): Promise<void> {
-  const others = await tx.membership.count({
+  const others = await tx.orgMembership.count({
     where: {
       organizationId,
       role: "OWNER",
       status: "ACTIVE",
-      id: { not: membershipId },
+      id: { not: orgMembershipId },
     },
   });
   if (others === 0) {
@@ -224,8 +223,8 @@ export async function assertNotLastOwner(
 }
 
 /**
- * Whether a LEARNER or EXPERT has anything at this org that a role change
- * would orphan: a booking or seat funded here, a program seat, a delivered
+ * Whether a member with a persona has anything at this org that a persona
+ * change would orphan: a booking or seat funded here, a program seat, a delivered
  * session, or an earning from this org's sessions.
  */
 export async function countMemberHistory(
@@ -245,7 +244,7 @@ export async function countMemberHistory(
       where: { userId: m.userId, organizationId: orgId },
     }),
     tx.payment.count({ where: { userId: m.userId, organizationId: orgId } }),
-    tx.programAssignment.count({ where: { membershipId: m.id } }),
+    tx.programAssignment.count({ where: { orgMembershipId: m.id } }),
     m.expertProfileId
       ? tx.appointmentOccurrence.count({
           where: {
@@ -268,7 +267,7 @@ export async function countMemberHistory(
 
 export interface RoleChangeInput {
   membership: GuardedMembership;
-  to: OrgRole;
+  to: { role: OrgRole; persona: Persona | null };
   actor: MembershipActor;
   org: { canHost: boolean; canSponsor: boolean };
 }
@@ -285,21 +284,23 @@ export function assertNotTombstone(m: Pick<GuardedMembership, "status">): void {
 }
 
 /**
- * #1846 bucket C rule 1. Operator roles switch freely (audited by the caller,
- * OWNER rules still apply). LEARNER and EXPERT change role only while they
- * have no history here; otherwise the member is removed and re-invited. A
- * change INTO Expert needs an expert profile that already exists, because a
- * role change must not mint a consultant identity (no lazy ConsultantProfile).
+ * A role or persona edit. Rungs switch freely (audited by the caller; OWNER
+ * rules still apply). MEMBER must hold a persona. A persona is added to a row
+ * without one, or removed or switched only while the member has no history
+ * here; EXPERT and LEARNER never switch in place. Adding EXPERT needs an
+ * expert profile that already exists: an edit must not mint one.
  */
 export async function assertRoleChangeAllowed(
   tx: Parameters<typeof countMemberHistory>[0] &
-    Pick<Tx, "membership" | "expertProfile">,
+    Pick<Tx, "orgMembership" | "expertProfile">,
   input: RoleChangeInput,
 ): Promise<void> {
   const { membership: m, to, actor, org } = input;
-  if (to === m.role) return;
-  // #1854 — a role write on a tombstone would lazy-create a profile for an
-  // erased user; a REMOVED row only comes back through an invitation.
+  const roleChanged = to.role !== m.role;
+  const personaChanged = to.persona !== m.persona;
+  if (!roleChanged && !personaChanged) return;
+  // A write on a tombstone would lazy-create a profile for an erased user;
+  // a REMOVED row only comes back through an invitation.
   assertNotTombstone(m);
 
   if (isSelf(actor, m.id)) {
@@ -309,52 +310,61 @@ export async function assertRoleChangeAllowed(
       403,
     );
   }
-  assertActorMayManage(actor, m.role, to);
+  assertActorMayManage(actor, m.role, roleChanged ? to.role : undefined);
 
-  if (isBlockedRoleTransition(m.role, to)) {
+  if (to.role === "MEMBER" && to.persona === null) {
     throw new MembershipGuardError(
-      "ROLE_TRANSITION_BLOCKED",
-      "Members cannot switch between Learner and Expert. Remove, then re-invite with the new role.",
-      409,
-    );
-  }
-  if (PARTICIPANT_ROLES.has(m.role) && (await countMemberHistory(tx, m)) > 0) {
-    throw new MembershipGuardError(
-      "REMOVE_AND_REINVITE",
-      "Remove, then re-invite with the new role. This member already has bookings, seats or earnings here.",
-      409,
-    );
-  }
-
-  if (to === "EXPERT") {
-    if (!org.canHost) {
-      throw new MembershipGuardError(
-        "EXPERT_REQUIRES_CANHOST",
-        "Expert can only be assigned on host-capable organizations.",
-        400,
-      );
-    }
-    const profile = await tx.expertProfile.findUnique({
-      where: { userId: m.userId },
-      select: { id: true },
-    });
-    if (!profile) {
-      throw new MembershipGuardError(
-        "NOT_A_CONSULTANT",
-        "This account has no expert profile yet, so it cannot become an Expert.",
-        400,
-      );
-    }
-  }
-  if (to === "LEARNER" && !org.canSponsor) {
-    throw new MembershipGuardError(
-      "LEARNER_REQUIRES_CANSPONSOR",
-      "Learner can only be assigned on sponsor-capable organizations.",
+      "MEMBER_REQUIRES_PERSONA",
+      "A Member takes part as an Expert or a Learner. Choose one.",
       400,
     );
   }
 
-  if (m.role === "OWNER" && m.status === "ACTIVE") {
+  if (personaChanged) {
+    if (isBlockedPersonaTransition(m.persona, to.persona)) {
+      throw new MembershipGuardError(
+        "ROLE_TRANSITION_BLOCKED",
+        "Members cannot switch between Learner and Expert. Remove, then re-invite with the new persona.",
+        409,
+      );
+    }
+    if (m.persona !== null && (await countMemberHistory(tx, m)) > 0) {
+      throw new MembershipGuardError(
+        "REMOVE_AND_REINVITE",
+        "Remove, then re-invite with the new persona. This member already has bookings, seats or earnings here.",
+        409,
+      );
+    }
+    if (to.persona === "EXPERT") {
+      if (!org.canHost) {
+        throw new MembershipGuardError(
+          "EXPERT_REQUIRES_CANHOST",
+          "Expert can only be assigned on host-capable organizations.",
+          400,
+        );
+      }
+      const profile = await tx.expertProfile.findUnique({
+        where: { userId: m.userId },
+        select: { id: true },
+      });
+      if (!profile) {
+        throw new MembershipGuardError(
+          "NOT_A_CONSULTANT",
+          "This account has no expert profile yet, so it cannot become an Expert.",
+          400,
+        );
+      }
+    }
+    if (to.persona === "LEARNER" && !org.canSponsor) {
+      throw new MembershipGuardError(
+        "LEARNER_REQUIRES_CANSPONSOR",
+        "Learner can only be assigned on sponsor-capable organizations.",
+        400,
+      );
+    }
+  }
+
+  if (roleChanged && m.role === "OWNER" && m.status === "ACTIVE") {
     await assertNotLastOwner(tx, m.organizationId, m.id);
   }
 }
@@ -372,7 +382,7 @@ export interface StatusChangeInput {
  * invitation, and a REMOVED row only comes back through a new invitation.
  */
 export async function assertStatusChangeAllowed(
-  tx: Pick<Tx, "membership">,
+  tx: Pick<Tx, "orgMembership">,
   input: StatusChangeInput,
 ): Promise<void> {
   const { membership: m, to, actor } = input;
@@ -470,7 +480,7 @@ export async function countRemovalObligations(
       : 0,
     tx.programAssignment.count({
       where: {
-        membershipId: m.id,
+        orgMembershipId: m.id,
         status: { in: ["ACTIVE", "PAUSED"] },
         periodEnd: { gte: now },
       },
@@ -536,7 +546,7 @@ export interface RemovalInput {
  * the obligation counts so the audit row can record a forced removal.
  */
 export async function assertRemovable(
-  tx: Parameters<typeof countRemovalObligations>[0] & Pick<Tx, "membership">,
+  tx: Parameters<typeof countRemovalObligations>[0] & Pick<Tx, "orgMembership">,
   input: RemovalInput,
 ): Promise<{ obligations: RemovalObligations; forced: boolean }> {
   const { membership: m, actor, force, now } = input;

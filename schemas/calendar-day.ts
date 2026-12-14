@@ -2,8 +2,8 @@ import { z } from "zod";
 
 /**
  * A calendar day (`YYYY-MM-DD`, an ISO instant or a `Date`), kept as UTC midnight
- * of its UTC date: the value a calendar-day column holds as a plain timestamp or
- * a DATE. Zod's string formats refuse a day that does not exist, such as 30 February.
+ * of its UTC date: the value Prisma writes to a calendar-day (`DATE`) column.
+ * Zod's string formats refuse a day that does not exist, such as 30 February.
  */
 export const CalendarDaySchema = z
   .union([

@@ -722,12 +722,12 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
       data: {
         expertProfileId: host.expertProfileId,
         paymentId,
-        grossAmount: BigInt(OWNER.price),
+        grossAmountPaise: BigInt(OWNER.price),
         platformFeePaise: BigInt(160_000),
         expertSharePaise: BigInt(640_000),
         cycleOrdinal: 0,
         status: "PENDING",
-        holdUntil: null,
+        holdUntilAt: null,
       },
     });
 
@@ -1278,12 +1278,12 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
       data: {
         expertProfileId: seat.host.expertProfileId,
         paymentId: seat.paymentId,
-        grossAmount: BigInt(OWNER.price),
+        grossAmountPaise: BigInt(OWNER.price),
         platformFeePaise: BigInt(160_000),
         expertSharePaise: BigInt(640_000),
         cycleOrdinal: 0,
         status: "PENDING",
-        holdUntil: null,
+        holdUntilAt: null,
       },
     });
     await handleDisputeUpdated(seat.disputeId, "lost", null, null, TAKEN);

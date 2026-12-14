@@ -226,14 +226,14 @@ jest.mock("../../lib/prisma", () => {
         return paymentRows(ids);
       }
       if (
-        query.text.includes('a."subscriptionId"') &&
+        query.text.includes('a."mentorshipId"') &&
         !query.text.includes('p."refundOwedKey" IS NULL')
       ) {
         const ids = mockDue.get(String(query.values[0])) ?? [];
         return paymentRows(ids);
       }
       if (typeof limit !== "number") throw new Error("missing query bound");
-      const ids = query.text.includes('JOIN "Subscription"')
+      const ids = query.text.includes('JOIN "Mentorship"')
         ? mockLegacy.filter((id) => !mockMarkers.has(id))
         : (mockDue.get(String(query.values[0])) ?? []);
       return ids.slice(0, limit).map((id) => ({ id }));
@@ -407,7 +407,7 @@ it("keeps stale approved subscriptions with no appointment in the expiry cohort"
         JSON.stringify(args.where).includes('"status":"APPROVED"') &&
         JSON.stringify(args.where).includes('"refundOwedPaise":{"not":null}') &&
         JSON.stringify(args.where).includes(
-          '"NOT":{"appointment":{"payment":{"some"',
+          '"NOT":{"appointment":{"payments":{"some"',
         ),
     );
   expect(approvedCohort.where.AND).toEqual(
@@ -415,7 +415,7 @@ it("keeps stale approved subscriptions with no appointment in the expiry cohort"
       expect.objectContaining({
         NOT: {
           appointment: {
-            payment: {
+            payments: {
               some: expect.any(Object),
             },
           },

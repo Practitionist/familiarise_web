@@ -24,7 +24,7 @@ jest.mock("../../lib/auth-helpers", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: { findMany: jest.fn(async () => []) },
+    orgMembership: { findMany: jest.fn(async () => []) },
     webinar: { findMany: jest.fn(async () => []) },
   },
 }));

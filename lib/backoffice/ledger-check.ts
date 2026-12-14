@@ -38,8 +38,8 @@ export function ledgerCheck(report: LedgerReport | null): LedgerCheck | null {
       };
     case "COMPLETED":
       return {
-        verdict: report.ok ? "clean" : "found mismatches",
-        notClean: !report.ok,
+        verdict: report.isBalanced ? "clean" : "found mismatches",
+        notClean: !report.isBalanced,
         action: "Run check now",
       };
   }

@@ -30,7 +30,7 @@ export default async function OrgRoot({
   if (!session?.user?.id) redirect("/auth/signin");
 
   if (session.user.role !== "ADMIN") {
-    const member = await prisma.membership.findUnique({
+    const member = await prisma.orgMembership.findUnique({
       where: {
         userId_organizationId: {
           userId: session.user.id,
@@ -39,6 +39,7 @@ export default async function OrgRoot({
       },
       select: {
         role: true,
+        persona: true,
         status: true,
         organization: { select: { canSponsor: true, canHost: true } },
       },
@@ -57,21 +58,22 @@ export default async function OrgRoot({
       redirect(`${base}/appointments`);
     }
     // Those pages need the capability; without it they'd bounce to home.
-    if (member.role === "LEARNER") {
+    // A MEMBER lands on its persona's page; a manager with a persona on home.
+    if (member.role === "MEMBER" && member.persona === "LEARNER") {
       redirect(
         member.organization.canSponsor
           ? `${base}/my-program`
           : `${base}/appointments`,
       );
     }
-    if (member.role === "EXPERT") {
+    if (member.role === "MEMBER" && member.persona === "EXPERT") {
       redirect(
         member.organization.canHost
           ? `${base}/compensation`
           : `${base}/appointments`,
       );
     }
-    // MANAGER+, SUPPORT, OWNER, MAINTAINER fall through to /home
+    // Every management rung falls through to /home
   }
 
   redirect(`/dashboard/organization/${orgId}/home`);

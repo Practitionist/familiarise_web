@@ -104,11 +104,11 @@ async function buildBundleFor(
  * time so a role change between request and build can't widen the bundle.
  */
 async function requesterMayExport(
-  requestedByMembershipId: string,
+  requestedByOrgMembershipId: string,
   kind: OrgDataExportKind,
 ): Promise<boolean> {
-  const requester = await prisma.membership.findUnique({
-    where: { id: requestedByMembershipId },
+  const requester = await prisma.orgMembership.findUnique({
+    where: { id: requestedByOrgMembershipId },
     select: { status: true, role: true },
   });
   return (
@@ -134,7 +134,7 @@ async function buildFullBundleFor(
     auditLog,
   ] = await prisma.$transaction([
     prisma.organization.findUnique({ where: { id: organizationId } }),
-    prisma.membership.findMany({
+    prisma.orgMembership.findMany({
       where: { organizationId },
       include: { user: { select: { id: true, name: true, email: true } } },
     }),
@@ -343,7 +343,7 @@ async function processDataExportsUnlocked(): Promise<DataExportResult> {
   }
 
   try {
-    if (!(await requesterMayExport(job.requestedByMembershipId, job.kind))) {
+    if (!(await requesterMayExport(job.requestedByOrgMembershipId, job.kind))) {
       throw new ExportFailure(
         "The member who requested this export no longer has access to it.",
         "The requester no longer has the grant for this export.",
@@ -391,11 +391,11 @@ async function processDataExportsUnlocked(): Promise<DataExportResult> {
           where: { id: job.organizationId },
           select: { name: true },
         }),
-        tx.membership.findUnique({
-          where: { id: job.requestedByMembershipId },
+        tx.orgMembership.findUnique({
+          where: { id: job.requestedByOrgMembershipId },
           select: { userId: true },
         }),
-        tx.membership.findMany({
+        tx.orgMembership.findMany({
           where: {
             organizationId: job.organizationId,
             role: "OWNER",

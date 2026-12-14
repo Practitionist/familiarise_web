@@ -48,7 +48,7 @@ describe("GET /api/organizations/[orgId]/consent", () => {
       expect(args.where.dataFiduciary).toEqual({
         in: ["org:org-A", "Familiarise"],
       });
-      expect(args.where.user.memberships.some).toEqual({
+      expect(args.where.user.orgMemberships.some).toEqual({
         organizationId: "org-A",
         status: { in: ["ACTIVE", "SUSPENDED"] },
       });

@@ -9,7 +9,8 @@ describe("appliedDiscountLabel", () => {
         {
           code: "BIG",
           discountType: "FIXED_AMOUNT",
-          discountValue: 275_800,
+          percentBps: null,
+          amountPaise: 275_800,
           discountAmount: 37_192,
         },
         fmt,
@@ -23,7 +24,8 @@ describe("appliedDiscountLabel", () => {
         {
           code: "TEN",
           discountType: "PERCENTAGE",
-          discountValue: 10,
+          percentBps: 1000,
+          amountPaise: null,
           discountAmount: 10_000,
         },
         fmt,
@@ -34,7 +36,12 @@ describe("appliedDiscountLabel", () => {
   it("falls back to the face value before the preview has priced it", () => {
     expect(
       appliedDiscountLabel(
-        { code: "TEN", discountType: "PERCENTAGE", discountValue: 10 },
+        {
+          code: "TEN",
+          discountType: "PERCENTAGE",
+          percentBps: 1000,
+          amountPaise: null,
+        },
         fmt,
       ),
     ).toEqual({ label: "10% off", limited: false });
@@ -46,7 +53,8 @@ describe("appliedDiscountLabel", () => {
         {
           code: "BIG",
           discountType: "PERCENTAGE",
-          discountValue: 37,
+          percentBps: 3700,
+          amountPaise: null,
           discountAmount: 34_577,
         },
         fmt,

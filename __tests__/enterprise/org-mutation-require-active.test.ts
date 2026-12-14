@@ -35,7 +35,7 @@ const mockPrisma = {
   user: {
     findUnique: jest.fn(),
   },
-  membership: {
+  orgMembership: {
     findUnique: jest.fn(),
   },
   $transaction: jest.fn(async (fn: (tx: typeof mockTx) => Promise<unknown>) =>
@@ -115,7 +115,7 @@ describe("Enterprise org mutation routes requireActive enforcement & DPDP compli
       member: { id: "mem-1", role: "LEARNER" },
       org: { id: "org-1", status: "SUSPENDED" },
     });
-    mockPrisma.membership.findUnique.mockResolvedValueOnce({ id: "mem-1" });
+    mockPrisma.orgMembership.findUnique.mockResolvedValueOnce({ id: "mem-1" });
     mockTx.consentArtifact.updateMany.mockResolvedValueOnce({ count: 2 });
 
     const { DELETE } =
@@ -137,8 +137,8 @@ describe("Enterprise org mutation routes requireActive enforcement & DPDP compli
       expect.objectContaining({
         data: expect.objectContaining({
           organizationId: "org-1",
-          actorMembershipId: "mem-1",
-          targetMembershipId: "mem-1",
+          actorOrgMembershipId: "mem-1",
+          targetOrgMembershipId: "mem-1",
           category: "CONSENT",
         }),
       }),

@@ -7,6 +7,9 @@ import {
 import { reportSentryError } from "@/lib/observability/report";
 import { setSentryIdentity } from "@/lib/observability/identity";
 
+import { isInvalidUuidInput } from "@/lib/db/pg-errors";
+
+import { invalidIdRefusal } from "./invalid-id";
 import { isRefusal, type Refusal } from "./refusal";
 
 interface IApiErrorOptions {
@@ -73,6 +76,9 @@ export function apiError({
   // Developer-friendly logging with context
   const ctx = userId ? ` (user: ${userId})` : "";
   if (isRefusal(error)) return refusalResponse(tag, ctx, error);
+  // A malformed id refused by a uuid column is the caller's 400, not a fault.
+  if (isInvalidUuidInput(error))
+    return refusalResponse(tag, ctx, invalidIdRefusal());
 
   const classified = classifyError(error, fallbackMessage);
 

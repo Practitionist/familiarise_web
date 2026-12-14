@@ -188,7 +188,7 @@ describe("consultant Home read shape", () => {
   it("derives Available from one grouped earnings read of READY and BATCHED", async () => {
     const group = (status: string, share: bigint, refunded: bigint) => ({
       status,
-      _sum: { expertSharePaise: share, refundedShareAmount: refunded },
+      _sum: { expertSharePaise: share, refundedSharePaise: refunded },
     });
     m.expertEarnings.groupBy.mockResolvedValue([
       group("READY", BigInt(50_000), BigInt(5_000)),

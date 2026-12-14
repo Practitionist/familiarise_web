@@ -7,6 +7,7 @@ import type {
   SelfServiceFundingSource,
   SelfServiceMemberRole,
 } from "@/lib/labels/org-labels";
+import type { RegisteredAddressForm } from "@/schemas/registered-address";
 
 export interface OrgWizardData {
   // Step 0: Org Info
@@ -25,6 +26,7 @@ export interface OrgWizardData {
   fundingSource?: SelfServiceFundingSource;
   paymentTermsDays: number; // meaningful when fundingSource = INVOICE
   gstStateCode?: string;
+  registeredAddress?: RegisteredAddressForm;
 
   // Step 1 alt: Revenue Rates (only when canHost = true). Stored as basis
   // points to avoid float drift; sum must equal 10000 at submit.

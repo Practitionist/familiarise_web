@@ -3,7 +3,7 @@
  * or transiently failed across the Razorpay and Stream handlers.
  */
 import { z } from "zod";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, WebhookProvider } from "@prisma/client";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { processRazorpayWebhookEvent } from "@/app/api/webhooks/razorpay-dispatch";
 import { processStreamEvent } from "@/lib/stream/webhook-dispatch";
@@ -38,12 +38,12 @@ const streamEventPayloadSchema = z
 interface StuckWebhookRow {
   eventId: string;
   eventType: string;
-  provider: string;
+  provider: WebhookProvider;
   payload: unknown;
   signature?: string | null;
   receivedAt: Date;
   claimedAt: Date | null;
-  processed: boolean;
+  isProcessed: boolean;
   deferCount: number;
   error?: string | null;
 }
@@ -68,8 +68,8 @@ function toErrorMessage(error: unknown): string {
   return JSON.stringify(error) ?? "Unknown error";
 }
 
-function giveUpReason(provider: string): string {
-  if (provider === "stream") {
+function giveUpReason(provider: WebhookProvider): string {
+  if (provider === "STREAM") {
     return "gave up: Stream event never became processable";
   }
   return "gave up: payment never arrived";
@@ -156,7 +156,7 @@ async function emitBatchWarningsIfNeeded(
   if (!alertState.alertedStalling) {
     const stalling = stuck.filter(
       (ev) =>
-        !ev.processed &&
+        !ev.isProcessed &&
         (ev.deferCount >= DEFER_ALERT_THRESHOLD ||
           ev.receivedAt < alertOlderThan),
     );
@@ -179,7 +179,7 @@ async function dispatchClaimedStuckEvent(
   ev: StuckWebhookRow,
   claim: WebhookClaim,
 ): Promise<void> {
-  if (ev.provider === "stream") {
+  if (ev.provider === "STREAM") {
     const parsedStream = streamEventPayloadSchema.safeParse(ev.payload);
     const callCid = parsedStream.success
       ? parsedStream.data.call_cid
@@ -243,15 +243,15 @@ async function markWebhookEventFailed(
     .updateMany({
       where: {
         eventId: ev.eventId,
-        processed: false,
+        isProcessed: false,
         claimedAt: claim.claimedAt,
       },
       data: {
-        processed: false,
+        isProcessed: false,
         processedAt: null,
         claimedAt: rotatedClaimedAt,
         error: `${SWEEP_FAILED_PREFIX}${msg}`,
-        ...(ev.provider !== "razorpay" ? { deferCount: { increment: 1 } } : {}),
+        ...(ev.provider !== "RAZORPAY" ? { deferCount: { increment: 1 } } : {}),
       },
     })
     .catch(() => {});
@@ -266,19 +266,19 @@ async function settleDispatchedEventOutcome(
 ): Promise<void> {
   const after = await prisma.webhookEvent.findUnique({
     where: { eventId: ev.eventId },
-    select: { error: true, processed: true, claimedAt: true },
+    select: { error: true, isProcessed: true, claimedAt: true },
   });
   // An attempt that wrote an outcome moved the claim; an untouched claim keeps only the prior failure.
   const wroteOutcome =
     after?.claimedAt?.getTime() !== claim.claimedAt?.getTime();
 
   if (wroteOutcome && after?.error !== null && after?.error !== undefined) {
-    if (ev.provider !== "razorpay" && !isTerminalWebhookError(after.error)) {
+    if (ev.provider !== "RAZORPAY" && !isTerminalWebhookError(after.error)) {
       await prisma.webhookEvent
         .updateMany({
           where: {
             eventId: ev.eventId,
-            processed: false,
+            isProcessed: false,
           },
           data: { deferCount: { increment: 1 } },
         })
@@ -288,18 +288,18 @@ async function settleDispatchedEventOutcome(
     return;
   }
 
-  if (after && !after.processed) {
+  if (after && !after.isProcessed) {
     if (ev.receivedAt < giveUpOlderThan) {
       const rotatedClaimedAt = new Date();
       await prisma.webhookEvent
         .updateMany({
           where: {
             eventId: ev.eventId,
-            processed: false,
+            isProcessed: false,
             claimedAt: claim.claimedAt,
           },
           data: {
-            processed: false,
+            isProcessed: false,
             processedAt: null,
             claimedAt: rotatedClaimedAt,
             error: giveUpReason(ev.provider),
@@ -314,12 +314,12 @@ async function settleDispatchedEventOutcome(
       return;
     }
 
-    if (ev.provider !== "razorpay") {
+    if (ev.provider !== "RAZORPAY") {
       await prisma.webhookEvent
         .updateMany({
           where: {
             eventId: ev.eventId,
-            processed: false,
+            isProcessed: false,
             claimedAt: claim.claimedAt,
           },
           data: { deferCount: { increment: 1 } },
@@ -400,7 +400,7 @@ async function giveUpErroredEvent(
   const stamped = await prisma.webhookEvent.updateMany({
     where: {
       eventId: ev.eventId,
-      processed: false,
+      isProcessed: false,
       claimedAt: ev.claimedAt,
       error: ev.error,
     },
@@ -464,7 +464,7 @@ function stuckWebhookEventWhere(
   staleBefore: Date,
 ): Prisma.WebhookEventWhereInput {
   return {
-    provider: { in: ["razorpay", "stream"] },
+    provider: { in: ["RAZORPAY", "STREAM"] },
     receivedAt: { lt: staleBefore },
     AND: [
       {
@@ -472,7 +472,7 @@ function stuckWebhookEventWhere(
       },
     ],
     OR: [
-      { processed: false, error: null },
+      { isProcessed: false, error: null },
       // An errored row stays selected at any age until it is terminal: past
       // the cap the sweep stamps it, it never just stops matching.
       {

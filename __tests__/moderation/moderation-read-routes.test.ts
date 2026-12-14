@@ -125,7 +125,11 @@ describe("GET /api/staff/moderation/reports", () => {
 });
 
 describe("GET /api/staff/moderation/reports/[reportId]", () => {
-  const params = { params: Promise.resolve({ reportId: "r-1" }) };
+  const params = {
+    params: Promise.resolve({
+      reportId: "0193a8b2-0000-7000-8000-0000000000f1",
+    }),
+  };
   // The route adds the booking context and the rating gate to the stored row.
   const stored = () => detailBody().report;
 

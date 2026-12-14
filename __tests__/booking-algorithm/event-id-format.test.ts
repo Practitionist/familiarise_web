@@ -1,5 +1,5 @@
 /**
- * Allocate/validate routes reject non-UUID/CUID event ids via eventIdSchema.
+ * Allocate/validate routes reject non-UUID event ids via eventIdSchema.
  * isEventIdFormat is the shared SSR/client gate so mock PKs fail closed
  * before the Zod 400 toast.
  */
@@ -15,13 +15,9 @@ describe("isEventIdFormat", () => {
     expect(isEventIdFormat("329c0b89-0648-4f8e-82e4-25811cdea440")).toBe(true);
   });
 
-  it("accepts a CUIDv1-shaped id", () => {
-    // 'c' + 24 alphanumeric = 25 chars
-    expect(isEventIdFormat("clxxxxxxxxxxxxxxxxxxxxxxx")).toBe(true);
-  });
-
-  it("accepts a CUIDv2-shaped id (24 chars)", () => {
-    expect(isEventIdFormat("a1b2c3d4e5f6g7h8i9j0k1l2")).toBe(true);
+  it("rejects a cuid: every row id is a uuid", () => {
+    expect(isEventIdFormat("clxxxxxxxxxxxxxxxxxxxxxxx")).toBe(false);
+    expect(isEventIdFormat("a1b2c3d4e5f6g7h8i9j0k1l2")).toBe(false);
   });
 
   it("rejects mock0801-appt-pending", () => {

@@ -316,7 +316,7 @@ function formatWebhookErrorResponse(error: unknown): NextResponse {
   if (error instanceof z.ZodError) {
     streamLogger.error("Stream webhook validation error", error);
     return NextResponse.json(
-      { error: "Invalid event format", details: error.errors },
+      { error: "Invalid event format", details: error.issues },
       { status: 400 },
     );
   }

@@ -21,7 +21,7 @@ export function DisputeDaysLeft({
   dispute,
   now,
 }: Readonly<{
-  dispute: { status: DisputeStatus; dueBy: string | null };
+  dispute: { status: DisputeStatus; dueAt: string | null };
   now: number;
 }>) {
   const deadline = disputeDeadline(dispute, now);
@@ -37,7 +37,7 @@ export function DisputeDaysLeft({
         {deadline.text}
       </span>
       <OperatorTime
-        value={dispute.dueBy}
+        value={dispute.dueAt}
         className="block text-xs text-muted-foreground"
       />
     </span>

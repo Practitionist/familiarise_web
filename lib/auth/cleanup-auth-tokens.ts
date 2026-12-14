@@ -291,7 +291,7 @@ async function expireStaleInvitations(
           await tx.orgAuditLog.create({
             data: {
               organizationId: invite.organizationId,
-              actorMembershipId: null,
+              actorOrgMembershipId: null,
               category: "MEMBER",
               action: AUDIT_ACTIONS.MEMBER.INVITE_EXPIRED,
               description: `Invitation for ${invite.email} auto-expired after its window lapsed`,

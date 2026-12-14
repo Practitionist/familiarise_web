@@ -81,9 +81,6 @@ function txStub() {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUnique: jest.fn().mockResolvedValue(null),
     },
-    recordingPurchase: {
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
     digitalProductPurchase: {
       findUnique: jest.fn().mockResolvedValue({ id: "dpp-1" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),

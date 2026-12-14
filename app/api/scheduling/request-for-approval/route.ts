@@ -1,3 +1,4 @@
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -163,7 +164,7 @@ async function replayRequest(
     );
   }
   return NextResponse.json(
-    { message: SUBMITTED_MESSAGE, data: original },
+    { message: SUBMITTED_MESSAGE, data: withPlanCurrency(original) },
     { status: 201 },
   );
 }
@@ -185,7 +186,7 @@ class RequestRefusal extends Error {
  * checkout applies), and the requester an ACTIVE learner in it.
  */
 async function sponsorRefusal(
-  db: Pick<Tx, "organization" | "membership">,
+  db: Pick<Tx, "organization" | "orgMembership">,
   organizationId: string,
   userId: string,
 ): Promise<{ httpStatus: number; body: Record<string, unknown> } | null> {
@@ -194,9 +195,9 @@ async function sponsorRefusal(
       where: { id: organizationId },
       select: { canSponsor: true, status: true },
     }),
-    db.membership.findUnique({
+    db.orgMembership.findUnique({
       where: { userId_organizationId: { userId, organizationId } },
-      select: { status: true, role: true },
+      select: { status: true, persona: true },
     }),
   ]);
   const orgTransactable =
@@ -210,7 +211,7 @@ async function sponsorRefusal(
       },
     };
   }
-  if (membership.role !== "LEARNER") {
+  if (membership.persona !== "LEARNER") {
     return {
       httpStatus: 409,
       body: {
@@ -338,7 +339,7 @@ export async function POST(req: NextRequest) {
         expertProfile: {
           select: {
             id: true,
-            acceptingRequests: true,
+            isAcceptingRequests: true,
             bookingMode: true,
             maxOpenRequests: true,
             verificationStatus: true,
@@ -926,7 +927,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         message: SUBMITTED_MESSAGE,
-        data: createdConsultation,
+        data: createdConsultation && withPlanCurrency(createdConsultation),
       },
       { status: 201 },
     );

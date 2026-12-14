@@ -7,8 +7,9 @@
  * platform-role value: no code compares a user's role with CONSULTANT or
  * LEARNER. The check walks the TypeScript syntax tree, so a destructured
  * `role`, `user["role"]` and a comparison split over lines are all seen.
- * Event roles (participant, initiator, uploader) and membership roles are
- * other axes; they are not read from a user, so they do not match.
+ * A membership's side is its `persona`, never its organisation role: a
+ * membership's `.role` compared with EXPERT or LEARNER matches too. Event
+ * roles (participant, initiator, uploader) are another axis and do not match.
  */
 
 import { readdirSync, readFileSync, statSync } from "fs";
@@ -18,19 +19,10 @@ import ts from "typescript";
 const ROOTS = ["app", "lib", "components", "hooks", "utils", "actions"];
 
 /**
- * What may still read or write a persona role value: a whole file, or one
- * function as `file#function`. Each moves with the cutover schema change.
+ * What may still read a persona from a role: a whole file, or one function as
+ * `file#function`. Empty since the schema split; keep it that way.
  */
-const ALLOWLIST: Record<string, string> = {
-  "utils/onboarding.ts": "the onboarding body discriminates on the role",
-  "utils/onboarding-draft.ts": "the saved draft carries the body's role",
-  "utils/onboarding-server.ts":
-    "the onboarding writers and addConsultantIdentity's LEARNER flip",
-  "app/form/onboarding/components/PersonalInfoAndRoleForm.tsx":
-    "the wizard's role picker",
-  "utils/onboarding-shared.ts#isFullyOnboarded":
-    "pull request B decides it from the membership persona",
-};
+const ALLOWLIST: Record<string, string> = {};
 
 /** Receivers whose `.role` is the platform role of a user. */
 const USER_RECEIVERS = new Set([
@@ -51,6 +43,25 @@ const ROLE_VARIABLES = new Set([
   "viewerRole",
 ]);
 const PERSONA_WORDS = new Set(["CONSULTANT", "LEARNER"]);
+/** Receivers whose `.role` is an organisation role. */
+const MEMBERSHIP_RECEIVERS = new Set(["membership", "member", "m", "current"]);
+const MEMBERSHIP_PERSONA_WORDS = new Set(["EXPERT", "LEARNER"]);
+
+function isMembershipRoleAccess(node: ts.Expression): boolean {
+  const expr = unwrap(node);
+  return (
+    ts.isPropertyAccessExpression(expr) &&
+    expr.name.text === "role" &&
+    MEMBERSHIP_RECEIVERS.has(tailName(expr.expression) ?? "")
+  );
+}
+
+function isMembershipPersonaLiteral(node: ts.Expression): boolean {
+  const expr = unwrap(node);
+  return (
+    ts.isStringLiteralLike(expr) && MEMBERSHIP_PERSONA_WORDS.has(expr.text)
+  );
+}
 const ENUMS = new Set(["PlatformRole", "UserRole"]);
 const EQUALITY = new Set([
   ts.SyntaxKind.EqualsEqualsEqualsToken,
@@ -216,6 +227,15 @@ function personaReads(source: string, fileName = "x.tsx"): Hit[] {
       count(node.right);
       hit(node);
     } else if (
+      ts.isBinaryExpression(node) &&
+      EQUALITY.has(node.operatorToken.kind) &&
+      ((isMembershipRoleAccess(node.left) &&
+        isMembershipPersonaLiteral(node.right)) ||
+        (isMembershipRoleAccess(node.right) &&
+          isMembershipPersonaLiteral(node.left)))
+    ) {
+      hit(node);
+    } else if (
       ts.isSwitchStatement(node) &&
       isRoleAccess(node.expression, roleNames) &&
       node.caseBlock.clauses.some(
@@ -294,6 +314,9 @@ describe("no code reads a persona from the platform role", () => {
     ['if (user["role"] === "LEARNER") {}'],
     // A comparison split over lines.
     ['if (\n  session?.user?.role ===\n    "CONSULTANT"\n) {}'],
+    // A membership's side read from its organisation role.
+    ['if (membership.role !== "LEARNER") {}'],
+    ['const e = m.role === "EXPERT";'],
   ])("catches %j", (source) => {
     expect(personaReads(source)).toHaveLength(1);
   });
@@ -301,7 +324,7 @@ describe("no code reads a persona from the platform role", () => {
   it.each([
     ['if (p.role === "LEARNER") {}'],
     ['const a = open.initiatorRole === "CONSULTANT";'],
-    ['if (membership.role !== "LEARNER") {}'],
+    ['if (membership.persona !== "LEARNER") {}'],
     ['// session.user.role === "CONSULTANT" used to be here'],
     // A bare `role` that no user was destructured into (an org role).
     ['function f(role: string) { return role === "LEARNER"; }'],

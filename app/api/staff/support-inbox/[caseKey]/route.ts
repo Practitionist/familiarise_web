@@ -14,6 +14,7 @@ import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { parseCaseKey } from "@/lib/support/case-key";
 import { readCaseWorkspace } from "@/lib/support/case-workspace";
+import { isId } from "@/schemas/common/id";
 
 const ROUTE = "staff.support-inbox.case";
 
@@ -25,7 +26,7 @@ export async function GET(
   if (auth.error) return auth.error;
   const { caseKey } = await params;
   const ref = parseCaseKey(caseKey);
-  if (!ref || ref.kind === "booking") {
+  if (!ref || ref.kind === "booking" || !isId(ref.id)) {
     return supportError({
       status: 404,
       code: "NOT_FOUND",

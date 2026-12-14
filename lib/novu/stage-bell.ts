@@ -22,7 +22,7 @@ export async function stageBell(
     payload: NovuPayload;
     dedupeKey: string;
     entityRef?: string;
-    notBefore?: Date;
+    notBeforeAt?: Date;
     required?: RequiredNoticeKind;
   },
 ): Promise<StagedTrigger | null> {

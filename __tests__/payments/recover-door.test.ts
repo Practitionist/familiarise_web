@@ -59,12 +59,12 @@ import { POST } from "@/app/api/payments/[paymentId]/recover/route";
 import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
 import { CaptureTimeUnknownError } from "@/lib/payments/webhooks/capture-time";
 
-const PLAN = "cjld2cyuq0000t3rmniod1foy";
-const OTHER_PLAN = "cjld2cyuq0000t3rmniod1zzz";
+const PLAN = "0193b2c4-33c2-755a-8353-9e9c37389503";
+const OTHER_PLAN = "0193b2c4-e35f-7eb1-8293-7b1d0703350f";
 const CHECKOUT_NOTES = {
   appointmentId: "pending",
   appointmentType: "CONSULTATION",
-  userId: "Xk9aQ2mPz7LrT4bN8vWc3HdY6sFj1GeU",
+  userId: "0193b2c4-58c6-7457-869c-c710fcd2eed6",
   planId: PLAN,
   startsAt: "2026-06-12T10:00:00.000Z",
   endsAt: "2026-06-12T10:30:00.000Z",

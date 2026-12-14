@@ -438,7 +438,7 @@ The three on-screen readers go one step further through
 `lib/data/org-activity.ts`) and the workspace Activity page
 (`lib/data/org-workspace.ts`). For each page of rows it resolves the
 members, contracts, programs and invoices that `details` and
-`targetMembershipId` name, with one query per kind scoped to the rows'
+`targetOrgMembershipId` name, with one query per kind scoped to the rows'
 organisations, and builds the sentence from `action` and `details`:
 names instead of ids, `formatCurrencyAmount` from paise, dates in the
 viewer's zone and labels for status codes. A row written before its

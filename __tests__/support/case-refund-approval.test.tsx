@@ -27,9 +27,9 @@ const recommendation: CaseResolution["recommendations"][number] = {
   paymentId: "pay_1",
   amountPaise: 300_000,
   reason: "Session not delivered",
-  approved: null,
+  isApproved: null,
   decidedAt: null,
-  releaseSeat: false,
+  releasesSeat: false,
   sessionsRemoved: null,
   voidedAt: null,
   voidedById: null,
@@ -286,7 +286,7 @@ it("retries a FAILED refund through a fresh preview", async () => {
     recommendations: [
       {
         ...recommendation,
-        approved: true,
+        isApproved: true,
         decidedAt: LONG_AGO,
         refund: { id: "ref_1", status: "FAILED" },
       },
@@ -320,14 +320,14 @@ it("offers Void only on approved refunds that are not live, behind a reasoned co
       {
         ...recommendation,
         id: "rec_cancelled",
-        approved: true,
+        isApproved: true,
         decidedAt: LONG_AGO,
         refund: { id: "ref_2", status: "CANCELLED" },
       },
       {
         ...recommendation,
         id: "rec_sent",
-        approved: true,
+        isApproved: true,
         decidedAt: LONG_AGO,
         refund: { id: "ref_3", status: "SUCCEEDED" },
       },
@@ -364,7 +364,7 @@ it("hides Void from staff without the admin permission", () => {
     recommendations: [
       {
         ...recommendation,
-        approved: true,
+        isApproved: true,
         decidedAt: LONG_AGO,
         refund: { id: "ref_1", status: "FAILED" },
       },
@@ -398,7 +398,7 @@ it("keeps the seat unless staff explicitly release it, and says the booking is n
     action: "RECOMMEND_REFUND",
     paymentId: "pay_1",
     amountPaise: 150_000,
-    releaseSeat: true,
+    releasesSeat: true,
   });
   client.clear();
 });

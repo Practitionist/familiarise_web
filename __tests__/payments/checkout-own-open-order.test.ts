@@ -22,7 +22,7 @@ const tx = {
   referralProgramConfig: { findUnique: jest.fn() },
   expertCustomerRelationship: { findUnique: jest.fn() },
   expertFeeWaiver: { findFirst: jest.fn() },
-  membership: { findFirst: jest.fn() },
+  orgMembership: { findFirst: jest.fn() },
 };
 jest.mock("../../lib/prisma", () =>
   jest
@@ -84,7 +84,7 @@ beforeEach(() => {
       userId: "u-host",
       deletedAt: null,
       verificationStatus: "VERIFIED",
-      acceptingRequests: true,
+      isAcceptingRequests: true,
       user: { id: "u-host" },
     },
   });
@@ -101,7 +101,7 @@ beforeEach(() => {
   tx.referralProgramConfig.findUnique.mockResolvedValue(null);
   tx.expertCustomerRelationship.findUnique.mockResolvedValue(null);
   tx.expertFeeWaiver.findFirst.mockResolvedValue(null);
-  tx.membership.findFirst.mockResolvedValue(null);
+  tx.orgMembership.findFirst.mockResolvedValue(null);
 });
 
 it("prices a start-now reload with credits like the first tab, so the open order is reused", async () => {
@@ -178,7 +178,8 @@ it("does not let the buyer's own open order exhaust a one-use code; another buye
     maxUses: 1,
     currentUses: 1,
     discountType: "PERCENTAGE",
-    discountValue: 10,
+    percentBps: 1000,
+    amountPaise: null,
     maxDiscountPaise: null,
     currency: null,
   });

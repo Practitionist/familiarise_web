@@ -50,7 +50,7 @@ const payments: PaymentRow[] = [
 
 type AppointmentArgs = {
   select: {
-    payment: { where: Partial<PaymentRow>; select: unknown };
+    payments: { where: Partial<PaymentRow>; select: unknown };
     webinar: {
       select: {
         webinarPlan: {
@@ -70,7 +70,7 @@ function fakeDb(
   } = {},
 ) {
   const appointmentFindMany = jest.fn(async (args: AppointmentArgs) => {
-    const { where } = args.select.payment;
+    const { where } = args.select.payments;
     const rows = payments.filter((p) =>
       Object.entries(where).every(
         ([key, value]) => p[key as keyof PaymentRow] === value,
@@ -98,7 +98,7 @@ function fakeDb(
             }
           : null,
         class: null,
-        payment: rows.map((p) => ({
+        payments: rows.map((p) => ({
           hostOrganizationId: p.hostOrganizationId,
         })),
       },
@@ -123,7 +123,7 @@ describe("deliveringPartiesByAppointment", () => {
     expect(db.appointment.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         select: expect.objectContaining({
-          payment: {
+          payments: {
             where: { paymentStatus: "SUCCEEDED", deletedAt: null },
             select: { hostOrganizationId: true },
           },
@@ -140,10 +140,10 @@ describe("deliveringPartiesByAppointment", () => {
 
   it("uses the same payment eligibility as bookingPartyWhere", () => {
     const paymentArm = bookingPartyWhere("u-1").OR?.find(
-      (arm) => "payment" in arm,
+      (arm) => "payments" in arm,
     );
     expect(paymentArm).toEqual({
-      payment: { some: { userId: "u-1", ...CAPTURED_PAYMENT_WHERE } },
+      payments: { some: { userId: "u-1", ...CAPTURED_PAYMENT_WHERE } },
     });
   });
 

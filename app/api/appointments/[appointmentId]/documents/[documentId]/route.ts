@@ -5,7 +5,7 @@ import { requireApiAuth } from "@/lib/auth-helpers";
 import { FileRouteError, answerFileRoute } from "@/lib/documents/api-error";
 import {
   lockAppointment,
-  requireWritableParty,
+  requireRemovingParty,
 } from "@/lib/documents/upload-pipeline";
 
 type RouteContext = {
@@ -14,7 +14,7 @@ type RouteContext = {
 
 /**
  * A learner withdraws the latest version of a thread while it still waits for
- * review; an expert deletes a file they shared. Anything else is refused.
+ * review, even after the expert's erasure; an expert deletes a file they shared.
  */
 export async function DELETE(_request: Request, { params }: RouteContext) {
   return answerFileRoute(async () => {
@@ -25,7 +25,7 @@ export async function DELETE(_request: Request, { params }: RouteContext) {
 
     await prisma.$transaction(async (tx) => {
       await lockAppointment(tx, appointmentId);
-      const party = await requireWritableParty(tx, appointmentId, userId);
+      const party = await requireRemovingParty(tx, appointmentId, userId);
       const tombstone = {
         deletedAt: new Date(),
         deletedById: userId,

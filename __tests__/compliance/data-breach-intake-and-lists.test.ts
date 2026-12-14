@@ -91,7 +91,7 @@ afterEach(() => {
 describe("logging a breach", () => {
   it("starts the clock at the time the team became aware, not the time it is logged", async () => {
     const res = await post({
-      affectedUserIds: ["u-1"],
+      affectedUserIds: ["0193b2c4-5d6e-7f80-9a1b-000000000001"],
       rootCause: "Misdirected export",
       detectedAt: AWARE,
     });
@@ -99,7 +99,7 @@ describe("logging a breach", () => {
     expect(mockBreach.create).toHaveBeenCalledWith({
       data: {
         detectedAt: new Date(AWARE),
-        affectedUserIds: ["u-1"],
+        affectedUserIds: ["0193b2c4-5d6e-7f80-9a1b-000000000001"],
         rootCause: "Misdirected export",
       },
     });
@@ -107,7 +107,7 @@ describe("logging a breach", () => {
 
   it("then accepts a notice that was sent before the breach was logged", async () => {
     await post({
-      affectedUserIds: ["u-1"],
+      affectedUserIds: ["0193b2c4-5d6e-7f80-9a1b-000000000001"],
       rootCause: "Misdirected export",
       detectedAt: AWARE,
     });
@@ -129,10 +129,13 @@ describe("logging a breach", () => {
   });
 
   it("refuses a breach with no awareness time, or one in the future", async () => {
-    const missing = await post({ affectedUserIds: ["u-1"], rootCause: "x" });
+    const missing = await post({
+      affectedUserIds: ["0193b2c4-5d6e-7f80-9a1b-000000000001"],
+      rootCause: "x",
+    });
     expect(missing.status).toBe(400);
     const future = await post({
-      affectedUserIds: ["u-1"],
+      affectedUserIds: ["0193b2c4-5d6e-7f80-9a1b-000000000001"],
       rootCause: "x",
       detectedAt: "2026-12-04T00:00:00.000Z",
     });
@@ -175,7 +178,10 @@ describe("the breach list", () => {
         dpbReference: null,
         principalsNotifiedAt: null,
         principalNotificationChannel: null,
-        affectedUserIds: ["u-1", "u-2"],
+        affectedUserIds: [
+          "0193b2c4-5d6e-7f80-9a1b-000000000001",
+          "0193b2c4-5d6e-7f80-9a1b-000000000002",
+        ],
       },
     ]);
     const body = await (
@@ -223,5 +229,39 @@ describe("the erasure list", () => {
     expect(mockErasure.count).toHaveBeenLastCalledWith({
       where: { NOT: OPEN_ERASURE_WHERE },
     });
+  });
+
+  it("says why an open request is still open, and sends no raw outbox rows", async () => {
+    mockErasure.findMany.mockResolvedValueOnce([
+      {
+        id: "er-1",
+        status: "IN_PROGRESS",
+        vendorErasureRetries: [
+          { vendor: "NOVU", status: "DEAD_LETTER", lastError: "novu down" },
+          {
+            vendor: "STORAGE",
+            status: "PENDING",
+            lastError: "Stored files deleted; checked again later",
+          },
+        ],
+        streamRevocationRetries: [{ kind: "ERASURE_REVOKE", status: "RETRY" }],
+        _count: { vendorErasureRetries: 0 },
+      },
+    ]);
+
+    const res = await listErasures(get("/api/admin/erasure-requests?open=1"));
+
+    expect((await res.json()).data).toEqual([
+      {
+        id: "er-1",
+        status: "IN_PROGRESS",
+        selfService: false,
+        owedSteps: [
+          "NOVU (DEAD_LETTER)",
+          "STORAGE (PENDING): Stored files deleted; checked again later",
+          "Stream revocation ERASURE_REVOKE (RETRY)",
+        ],
+      },
+    ]);
   });
 });

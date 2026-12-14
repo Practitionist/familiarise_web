@@ -1,4 +1,4 @@
-import { AppointmentStatus, ClassStatus, WebinarStatus } from "@prisma/client";
+import { AppointmentStatus, ScheduledEventStatus } from "@prisma/client";
 
 /**
  * DOC-1 (#694) — an appointment is "terminal" for document visibility once the
@@ -22,8 +22,8 @@ const TERMINAL_BOOKING_STATUSES: readonly AppointmentStatus[] = [
 export interface TerminalCheckAppointment {
   consultation?: { status: AppointmentStatus } | null;
   mentorship?: { status: AppointmentStatus } | null;
-  webinar?: { status: WebinarStatus } | null;
-  class?: { status: ClassStatus } | null;
+  webinar?: { status: ScheduledEventStatus } | null;
+  class?: { status: ScheduledEventStatus } | null;
 }
 
 export function isBookingTerminal(
@@ -36,10 +36,10 @@ export function isBookingTerminal(
     return TERMINAL_BOOKING_STATUSES.includes(appointment.mentorship.status);
   }
   if (appointment.webinar) {
-    return appointment.webinar.status === WebinarStatus.CANCELLED;
+    return appointment.webinar.status === ScheduledEventStatus.CANCELLED;
   }
   if (appointment.class) {
-    return appointment.class.status === ClassStatus.CANCELLED;
+    return appointment.class.status === ScheduledEventStatus.CANCELLED;
   }
   return false;
 }

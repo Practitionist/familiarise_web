@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { Db } from "@/lib/prisma";
+import { OUTBOX_OWED } from "@/lib/outbox/status";
 import {
   DEAD_LETTER_BELL_WHERE,
   DEAD_LETTER_EMAIL_WHERE,
@@ -10,7 +11,7 @@ import {
   readStandingConfigSkips,
   type StandingConfigSkip,
 } from "@/lib/cron/completion-evidence";
-import { isExpectedConfigSkip } from "@/lib/cron/config-skip";
+import { isExpectedConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import { readIdleCompletions } from "@/lib/cron/idle-skips";
 import {
   assessOperationalCompletions,
@@ -40,7 +41,10 @@ import {
   unknownReleaseLag,
   type ReleaseLag,
 } from "@/lib/observability/release-lag";
-import { razorpayKeyMode } from "@/lib/payments/core/razorpay-key-mode";
+import {
+  razorpayKeyMode,
+  razorpayXEgressMissing,
+} from "@/lib/payments/core/razorpay-key-mode";
 import {
   PAST_CAP_REVOCATION_WHERE,
   REVOCATION_ATTEMPT_CAP,
@@ -122,7 +126,7 @@ async function jobsSection(
       where: {
         jobName: { in: idle.map((job) => job.jobName) },
         status: { in: ["COMPLETED", "FAILED"] },
-        result: { path: ["environment"], equals: environment },
+        environment,
         startedAt: { gte: since(now, RUN_HISTORY_MS) },
       },
       _max: { endedAt: true },
@@ -161,16 +165,32 @@ async function jobsSection(
   };
 }
 
+/** RazorpayX without its egress proxy: the expected state until live payouts are on, a standing item after. */
+function payoutsSkip(): SectionBody {
+  if (!razorpayXEgressMissing()) return { items: [], notes: [] };
+  const skipped: ConfigSkip = "RAZORPAYX_EGRESS_PROXY_URL not configured";
+  return process.env.ENABLE_LIVE_PAYOUTS === "true"
+    ? {
+        items: [{ text: `Live payouts are on: ${skipped}`, isNew: false }],
+        notes: [],
+      }
+    : { items: [], notes: [`Expected until payouts go live: ${skipped}.`] };
+}
+
 function skipsSection(
   skips: readonly StandingConfigSkip[],
   expected: readonly StandingConfigSkip[],
   now: Date,
 ): SectionBody {
+  const payouts = payoutsSkip();
   return {
-    items: skips.map((skip) => ({
-      text: `${skip.jobName}: ${skip.reason ?? "not configured"}, ${formatAge(now.getTime() - skip.firstSeenAt.getTime())} (${skip.tier})`,
-      isNew: now.getTime() - skip.firstSeenAt.getTime() < DAY_MS,
-    })),
+    items: [
+      ...skips.map((skip) => ({
+        text: `${skip.jobName}: ${skip.reason ?? "not configured"}, ${formatAge(now.getTime() - skip.firstSeenAt.getTime())} (${skip.tier})`,
+        isNew: now.getTime() - skip.firstSeenAt.getTime() < DAY_MS,
+      })),
+      ...payouts.items,
+    ],
     notes: [
       ...(skips.length === 0 && expected.length === 0
         ? ["No job is skipping for a missing setting."]
@@ -180,6 +200,7 @@ function skipsSection(
             `Expected while unregistered for GST: ${expected.map((skip) => skip.jobName).join(", ")}.`,
           ]
         : []),
+      ...payouts.notes,
     ],
   };
 }
@@ -232,11 +253,11 @@ async function deadLetterSection(db: Db, now: Date): Promise<SectionBody> {
     updatedAt: { gte: day },
   };
   const givenUp: Prisma.WebhookEventWhereInput = {
-    processed: false,
+    isProcessed: false,
     receivedAt: { lt: giveUp },
   };
   const freshGivenUp: Prisma.WebhookEventWhereInput = {
-    processed: false,
+    isProcessed: false,
     receivedAt: { lt: giveUp, gte: since(giveUp, DAY_MS) },
   };
   const sample = { select: { id: true }, take: SAMPLE_IDS };
@@ -336,7 +357,7 @@ async function queueSection(db: Db, now: Date): Promise<SectionBody> {
 async function revocationSection(db: Db, now: Date): Promise<SectionBody> {
   const items: DigestItem[] = [];
   const collaborators = await db.streamRevocationOutbox.aggregate({
-    where: { kind: "COLLAB_REVOKE", status: { in: ["PENDING", "FAILED"] } },
+    where: { kind: "COLLAB_REVOKE", status: { in: [...OUTBOX_OWED] } },
     _count: { _all: true },
     _min: { createdAt: true },
   });
@@ -389,7 +410,7 @@ async function webhookSection(db: Db, now: Date): Promise<SectionBody> {
   const resend = await db.emailEvent.aggregate({ _max: { receivedAt: true } });
   const lines = [
     ...providers.map((row) => ({
-      provider: row.provider,
+      provider: row.provider.toLowerCase(),
       at: row._max.receivedAt,
     })),
     { provider: "resend (email events)", at: resend._max.receivedAt },
@@ -427,7 +448,7 @@ async function telemetrySection(
     FROM "SystemJobExecution" s
     CROSS JOIN LATERAL (SELECT s."result"->'telemetry' AS t) x
     WHERE s."startedAt" >= ${since(now, DAY_MS)}
-      AND s."result"->>'environment' = ${environment}
+      AND s."environment" = ${environment}
       AND jsonb_typeof(t) = 'object'`);
   const [totals] = z.tuple([telemetryRowSchema]).parse(rows);
   const rejected =
@@ -466,7 +487,7 @@ async function canarySection(
     where: {
       jobName: CANARY_JOB,
       status: { in: ["COMPLETED", "FAILED", "CANCELLED"] },
-      result: { path: ["environment"], equals: environment },
+      environment,
     },
     orderBy: { startedAt: "desc" },
     select: { startedAt: true, result: true },

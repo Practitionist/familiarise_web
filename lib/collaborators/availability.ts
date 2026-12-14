@@ -7,6 +7,7 @@ import {
   OCCUPYING_OCCURRENCE_WHERE,
   timeHoldingParticipant,
 } from "@/utils/scheduling-engine/occupancyPolicy";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 /**
  * AE-2 (#784) — collaborator double-booking guard.
@@ -286,7 +287,7 @@ export async function assertConsultantAvailableForWindows(
       ...(excluded.length > 0 ? { appointmentId: { notIn: excluded } } : {}),
       appointment: buildConsultantOccupancyWhere(
         params.expertProfileId,
-        params.consultantUserId ?? "",
+        params.consultantUserId ?? NO_ROW_ID,
         now,
       ),
     },

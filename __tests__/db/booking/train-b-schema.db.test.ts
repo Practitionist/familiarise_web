@@ -117,95 +117,6 @@ describe("sidecar constraints", () => {
     });
     expect(ok.sessionsRefunded).toBe(8);
   });
-
-  it("allows one live Regular-time row per slot and checks its ranges", async () => {
-    const host = await seedHost();
-    const consultee = await seedConsultee();
-    const plan = await seedPlan(host);
-    const sub = await seedSubscription(plan.id, consultee.learnerProfileId);
-    const row = (data: Partial<Prisma.RegularTimeUncheckedCreateInput> = {}) =>
-      prisma.regularTime.create({
-        data: {
-          mentorshipId: sub.id,
-          weekday: 1,
-          localStartMinutes: 18 * 60,
-          timezone: "Asia/Kolkata",
-          validFrom: new Date("2026-01-05T00:00:00.000Z"),
-          createdByUserId: host.userId,
-          ...data,
-        },
-      });
-    await expect(row({ weekday: 8 })).rejects.toThrow(/regular_time_ranges/);
-    await expect(row({ localStartMinutes: 1440 })).rejects.toThrow(
-      /regular_time_ranges/,
-    );
-    const first = await row();
-    await expect(row()).rejects.toThrow(/regular_time_one_live_slot/);
-    await prisma.regularTime.update({
-      where: { id: first.id },
-      data: { validUntil: new Date("2026-02-02T00:00:00.000Z") },
-    });
-    await expect(row()).resolves.toEqual(
-      expect.objectContaining({ validUntil: null }),
-    );
-  });
-
-  it("shapes a plan-end choice by its status", async () => {
-    const host = await seedHost();
-    const consultee = await seedConsultee();
-    const plan = await seedPlan(host);
-    const choice = async (
-      data: Partial<Prisma.PlanEndChoiceUncheckedCreateInput>,
-    ) => {
-      const sub = await seedSubscription(plan.id, consultee.learnerProfileId);
-      return prisma.planEndChoice.create({
-        data: {
-          mentorshipId: sub.id,
-          unusedAtOffer: 8,
-          offeredAt: new Date("2026-07-06T12:30:00.000Z"),
-          deadline: new Date("2026-07-13T12:30:00.000Z"),
-          ...data,
-        },
-      });
-    };
-    const decidedAt = new Date("2026-07-07T09:00:00.000Z");
-    const previousPlanEndsAt = new Date("2026-07-06T12:30:00.000Z");
-    await expect(choice({ decidedAt })).rejects.toThrow(
-      /plan_end_choice_shape/,
-    );
-    await expect(choice({ status: "REFUNDED" })).rejects.toThrow(
-      /plan_end_choice_shape/,
-    );
-    await expect(
-      choice({ status: "EXTENDED", decidedAt, extraWeeksOffered: 3 }),
-    ).rejects.toThrow(/plan_end_choice_extended/);
-    await expect(
-      choice({
-        status: "EXTENDED",
-        decidedAt,
-        extraWeeksOffered: 5,
-        previousPlanEndsAt,
-      }),
-    ).rejects.toThrow(/plan_end_choice_extended/);
-    // A NULL extension length must not slip through as an unknown CHECK.
-    await expect(
-      choice({ status: "EXTENDED", decidedAt, previousPlanEndsAt }),
-    ).rejects.toThrow(/plan_end_choice_extended/);
-    await expect(choice({ extraWeeksOffered: 3 })).resolves.toEqual(
-      expect.objectContaining({ status: "OFFERED" }),
-    );
-    await expect(
-      choice({
-        status: "EXTENDED",
-        decidedAt,
-        extraWeeksOffered: 3,
-        previousPlanEndsAt,
-      }),
-    ).resolves.toEqual(expect.objectContaining({ status: "EXTENDED" }));
-    await expect(choice({ status: "REFUNDED", decidedAt })).resolves.toEqual(
-      expect.objectContaining({ status: "REFUNDED" }),
-    );
-  });
 });
 
 describe("frozen purchase terms", () => {
@@ -343,7 +254,7 @@ describe("sessionsRefunded CAS", () => {
     const remove = () =>
       prisma.$transaction((tx) => removePlanSessions(tx, payment.id, 5));
     const results = await raceBehindLock(
-      Prisma.sql`SELECT 1 FROM "Subscription" WHERE id = ${subscriptionId} FOR UPDATE`,
+      Prisma.sql`SELECT 1 FROM "Mentorship" WHERE id = ${subscriptionId} FOR UPDATE`,
       [remove, remove],
     );
     const { fulfilled } = settledValues(results);
@@ -425,7 +336,7 @@ describe("support partial refund priced in sessions", () => {
       paymentId,
       amountPaise: 150_000,
       reason: "The expert missed three sessions",
-      releaseSeat: false,
+      releasesSeat: false,
       sessions: 3,
     });
     const before = await prisma.mentorship.findUniqueOrThrow({
@@ -468,7 +379,7 @@ describe("support partial refund priced in sessions", () => {
       paymentId,
       amountPaise: 150_000,
       reason: "The expert missed three sessions",
-      releaseSeat: false,
+      releasesSeat: false,
       sessions: 3,
     });
     const recommendationId = rowId(recommendation);
@@ -520,7 +431,7 @@ describe("support partial refund priced in sessions", () => {
       await prisma.supportFinancialRecommendation.findUniqueOrThrow({
         where: { id: recommendationId },
       });
-    expect(voided).toMatchObject({ approved: false, sessionsRemoved: 3 });
+    expect(voided).toMatchObject({ isApproved: false, sessionsRemoved: 3 });
     expect(voided.voidedAt).not.toBeNull();
   });
 
@@ -537,7 +448,7 @@ describe("support partial refund priced in sessions", () => {
       paymentId,
       amountPaise,
       reason: "The expert missed sessions",
-      releaseSeat: false,
+      releasesSeat: false,
       sessions,
     });
 
@@ -674,7 +585,7 @@ describe("support partial refund priced in sessions", () => {
         paymentId,
         amountPaise: 160_000,
         reason: "The expert missed three sessions",
-        releaseSeat: false,
+        releasesSeat: false,
         sessions: 3,
       }),
     ).rejects.toEqual(expect.objectContaining({ code: "PREVIEW_CHANGED" }));
@@ -690,7 +601,7 @@ describe("support partial refund priced in sessions", () => {
       paymentId,
       amountPaise: 450_000,
       reason: "The expert missed nine sessions",
-      releaseSeat: false,
+      releasesSeat: false,
       sessions: 9,
     });
     await expect(attempt).rejects.toBeInstanceOf(CaseActionError);

@@ -42,7 +42,7 @@ flowchart TD
 **Confirm.** A captured payment with no appointment is the stranded cohort. The detector `alert-orphaned-payments` files one `SystemEvent` per payment (category `PAYMENT`, severity `ERROR`, correlation id `orphaned-payment:<paymentId>`), so look there first, then in `Payment`:
 
 ```sql
-SELECT id, "paymentIntent", "gatewayPaymentId", amount, "createdAt"
+SELECT id, "paymentIntent", "gatewayPaymentId", "amountPaise", "createdAt"
 FROM "Payment"
 WHERE "paymentStatus" = 'SUCCEEDED' AND "appointmentId" IS NULL
   AND "deletedAt" IS NULL AND "parentPaymentId" IS NULL
@@ -63,16 +63,16 @@ ORDER BY "createdAt" DESC LIMIT 25;
 
 ## 2. A wallet top-up was paid but not credited
 
-**Confirm.** A captured top-up that rolled back its credit keeps `capturedAt` and `providerPaymentId` while `status` stays `PENDING`:
+**Confirm.** A captured top-up that rolled back its credit keeps `capturedAt` and `gatewayPaymentId` while `status` stays `PENDING`:
 
 ```sql
-SELECT "providerOrderId", "providerPaymentId", "amountPaise", "capturedAt", status
+SELECT "gatewayOrderId", "gatewayPaymentId", "amountPaise", "capturedAt", status
 FROM "WalletTopUp"
-WHERE status = 'PENDING' AND "providerPaymentId" IS NOT NULL
+WHERE status = 'PENDING' AND "gatewayPaymentId" IS NOT NULL
 ORDER BY "capturedAt" ASC LIMIT 25;
 ```
 
-**Fix.** `sweep-orphaned-topup-captures` (every 15 minutes) re-runs the idempotent `confirmTopUp` for rows captured at least 5 minutes ago and at most 30 days ago. Run it by hand to skip the wait. The abandoned-top-up job never deletes a row with `capturedAt` set, so the money is not lost. **Verify:** `status = 'CONFIRMED'` and the wallet shows the credit. A `207` from the sweep means a top-up is still not credited; read the `errors` list. See [wallet and top-ups](../50-b2b/02-wallet-and-top-ups.md).
+**Fix.** `sweep-orphaned-topup-captures` (every 15 minutes) re-runs the idempotent `confirmTopUp` for rows captured at least 5 minutes ago and at most 30 days ago, crediting only a payment Razorpay recorded on the row's order at the row's amount. Run it by hand to skip the wait. A top-up named in the sweep's "do not match their order or amount" alert is never credited: open it on the Backlog tab of System health, under "Top-ups captured but never credited", check the payment in the Razorpay dashboard, refund the captured amount to the card there, and record the refund in the support case. The next sweep run reads the payment `refunded`, sets `captureRefundedAt` on the row, and names it as closed in that run's alert; the row then leaves the Backlog tab. **Verify a closed mismatch:** `"captureRefundedAt" IS NOT NULL`, the status still `PENDING` or `FAILED`, and no wallet credit. A refund made after the 30-day window is not seen by the sweep, so that row stays listed. The abandoned-top-up job never deletes a row with `capturedAt` set, so the money is not lost. **Verify a matching capture:** `status = 'CONFIRMED'` and the wallet shows the credit. A `207` from the sweep means a top-up is still not credited; read the `errors` list. See [wallet and top-ups](../50-b2b/02-wallet-and-top-ups.md).
 
 ## 3. A refund is not landing
 
@@ -96,7 +96,7 @@ FROM "Payment" WHERE "refundOwedKey" IS NOT NULL;
 
 ```sql
 SELECT id, status, "retryCount", "providerPayoutId", "failureReason", "processedAt"
-FROM "ConsultantPayout"
+FROM "ExpertPayout"
 WHERE status IN ('APPROVED', 'PROCESSING', 'FAILED')
 ORDER BY "createdAt" DESC LIMIT 25;
 ```
@@ -123,9 +123,9 @@ ORDER BY "createdAt" DESC LIMIT 25;
 **Confirm.** An earning is `HELD` while it has an active `EarningsHold` row; `preHoldStatus` remembers where it was.
 
 ```sql
-SELECT e.id, e.status, e."holdUntil", h.reason, h."sourceRef", h."placedAt"
-FROM "ConsultantEarnings" e
-JOIN "EarningsHold" h ON h."consultantEarningsId" = e.id AND h."releasedAt" IS NULL
+SELECT e.id, e.status, e."holdUntilAt", h.reason, h."sourceRef", h."placedAt"
+FROM "ExpertEarnings" e
+JOIN "EarningsHold" h ON h."expertEarningsId" = e.id AND h."releasedAt" IS NULL
 ORDER BY h."placedAt" DESC LIMIT 25;
 ```
 
@@ -134,24 +134,24 @@ ORDER BY h."placedAt" DESC LIMIT 25;
 - `DISPUTE`: released when the dispute settles; it cannot be released by hand.
 - `OVERAGE`: released when the member overage is paid or settled to the organisation (see runbook 6).
 - `SUPPORT_CASE`: released by the support case that placed it, through the case doors, which need a fresh step-up, the maintenance gate and an ops-log row.
-- `OPERATOR` and `MODERATION`: released from the Earnings section ("Release"). The door refuses while the payment has an open refund or dispute, and a hold on an earning that is not `PENDING`, `PENDING_TRUST` or `READY` is refused.
+- `OPERATOR` and `MODERATION`: released from the Earnings tab of Payouts ("Release"). The door refuses while the payment has an open refund or dispute, and a hold on an earning that is not `PENDING`, `PENDING_TRUST` or `READY` is refused.
 
 A `PENDING` earning past its hold-until time whose payment still owes a refund is held by the owed marker, not by an `EarningsHold` row. Find it with:
 
 ```sql
-SELECT 'consultant' AS arm, e.id, e."consultantSharePaise" AS "sharePaise",
-       e."holdUntil", p.id AS payment, p."refundOwedKey",
+SELECT 'consultant' AS arm, e.id, e."expertSharePaise" AS "sharePaise",
+       e."holdUntilAt", p.id AS payment, p."refundOwedKey",
        p."refundOwedAttempts", p."refundOwedAt"
-FROM "ConsultantEarnings" e
+FROM "ExpertEarnings" e
 JOIN "Payment" p ON p.id = e."paymentId"
-WHERE e.status = 'PENDING' AND e."holdUntil" <= now()
+WHERE e.status = 'PENDING' AND e."holdUntilAt" <= now()
   AND p."refundOwedKey" IS NOT NULL
 UNION ALL
-SELECT 'organisation', o.id, o."orgSharePaise", o."holdUntil", p.id,
+SELECT 'organisation', o.id, o."orgSharePaise", o."holdUntilAt", p.id,
        p."refundOwedKey", p."refundOwedAttempts", p."refundOwedAt"
 FROM "OrganizationEarnings" o
 JOIN "Payment" p ON p.id = o."paymentId"
-WHERE o.status = 'PENDING' AND o."holdUntil" <= now()
+WHERE o.status = 'PENDING' AND o."holdUntilAt" <= now()
   AND p."refundOwedKey" IS NOT NULL
 ORDER BY "refundOwedAt" LIMIT 25;
 ```
@@ -185,7 +185,7 @@ A `PENDING` earning that is simply young is not held: `release-earnings` moves i
 **Confirm.** A `CHARGE_MEMBER` overage that is still `PENDING` counts toward the program's per-cycle ceiling, so enough of them wedge new overage on that assignment.
 
 ```sql
-SELECT id, "chargeStatus", "chargeAttemptCount", "chargeFailureReason",
+SELECT id, "chargeStatus", "chargeFailureReason",
        "chargeTimedOutAt", "createdAt"
 FROM "OverageEvent"
 WHERE "overageBehavior" = 'CHARGE_MEMBER' AND "chargeStatus" = 'PENDING'
@@ -198,17 +198,17 @@ ORDER BY "createdAt" LIMIT 50;
 
 **Dunning** (`dunning`, daily window from 23:30 UTC) moves an `ISSUED` invoice past its due date to `OVERDUE` and notifies the organisation's finance roster (stage 1), then re-notifies every 7 days up to `MAX_REMINDERS` = 3 (stage 2). Only organisations in `ACTIVE`, `PENDING_VERIFICATION` or `SUSPENDED` status are dunned. A third stage exists behind the `ENABLE_DUNNING_SUSPEND` flag: 7 days after the last reminder it stamps `dunningSuspendedAt`, and checkout then blocks the organisation's new sponsored bookings until the invoice is paid; it is off unless the flag is `"true"`. For duplicate reminders, check Novu delivery first, because the claim on `lastDunningReminderAt` makes a double-claim near-impossible. For an invoice stuck `ISSUED` past due with no reminder, confirm `dueDate < now` and the organisation status, then run `dunning`. Stopping at three reminders is by design; further collection is a manual finance action. Reminder count and interval are code constants, not environment settings.
 
-**Not generated.** `generate-subscription-invoices` (daily window from 03:00 UTC) bills each `BillingSubscription` whose `nextInvoiceDate` is due; `settle-invoice-accruals` (the 1st of the month) rolls accrued bookings into one invoice per organisation. Run the job and read its summary; the claim advances `nextInvoiceDate` atomically, so a re-run never double-bills. See [invoices and purchase orders](../50-b2b/04-invoices-purchase-orders-and-dunning.md).
+**Not generated.** `generate-subscription-invoices` (daily window from 03:00 UTC) bills each `BillingSubscription` whose `nextInvoiceAt` is due; `settle-invoice-accruals` (the 1st of the month) rolls accrued bookings into one invoice per organisation. Run the job and read its summary; the claim advances `nextInvoiceAt` atomically, so a re-run never double-bills. See [invoices and purchase orders](../50-b2b/04-invoices-purchase-orders-and-dunning.md).
 
 ## 8. A program assignment or contract did not roll
 
-**Assignment not rolled.** An assignment with `status = 'ACTIVE'`, `rolledAt` empty and `periodEnd` in the past is waiting for `advance-program-cycles` (daily window, 25 per run). It rolls only when its contract is `ACTIVE`, auto-renew is on and the successor period fits the term; otherwise it closes with no successor. It deliberately skips assignments on a program that is not `ACTIVE` or is archived. Never mint a successor assignment by hand: the unique `[programId, membershipId, periodStart]` and `rolledToAssignmentId` are the only double-mint guards.
+**Assignment not rolled.** An assignment with `status = 'ACTIVE'`, `rolledAt` empty and `periodEnd` in the past is waiting for `advance-program-cycles` (daily window, 25 per run). It rolls only when its contract is `ACTIVE`, auto-renew is on and the successor period fits the term; otherwise it closes with no successor. It deliberately skips assignments on a program that is not `ACTIVE` or is archived. Never mint a successor assignment by hand: the unique `[programId, orgMembershipId, periodStart]` and `rolledToAssignmentId` are the only double-mint guards.
 
 **Contract not renewed.** A contract with `autoRenew`, `status = 'ACTIVE'`, `effectiveTo` in the past and `autoRenewedAt` empty is waiting for `auto-renew-contracts`. The job claims it by stamping `autoRenewedAt`, mints the successor, re-points the old contract's programs to it, and expires the old one in the same transaction. A `P2002` on `supersededByContractId` means another run already renewed it; that is success. Never leave two `ACTIVE` contracts on one organisation. When unsticking by hand, run `expire-contracts` last: it leaves an un-renewed auto-renew contract alone for one day, but a hand run after a failed renewal should renew first. Fix the contract before re-running `advance-program-cycles`, because a failed renewal makes the engine close every assignment instead of rolling it.
 
 ## 9. A platform outage voided sessions (incident settlement)
 
-When the call platform or the app fails for everyone, an admin declares the window in the Incidents section (the rules are in [admin money doors](02-admin-money-doors.md)). The `settle-platform-incidents` sweep then voids every eligible overlapping session and writes one remedy per live seat.
+When the call platform or the app fails for everyone, an admin declares the window on the Incidents tab of System health (the rules are in [admin money doors](02-admin-money-doors.md)). The `settle-platform-incidents` sweep then voids every eligible overlapping session and writes one remedy per live seat.
 
 1. **Declare** a window that has ended, covers every affected session and is at most 24 hours. A window that is too wide voids healthy sessions that overlap it, because any overlap counts. For example, an outage from Sun 18 Oct 2026 00:30 to 02:30 IST is declared with exactly that window.
 2. **Know the remedies.** Consultation: 100 % of the remaining balance, refunded 48 hours after the void. Paid trial: the same 48-hour refund, and the trial is cancelled in the same commit, freeing the expert pair. Free trial: cancelled at once. Subscription: the session returns to the plan allowance and the plan end moves seven days later. Webinar: 100 % of the seat, refunded at once. Class: nothing beyond the void; the existing 14-day make-up window or one-unit refund applies. Each learner gets one `PLATFORM_INCIDENT_DIGEST` email once their immediate remedies apply, and operations gets one report when the incident settles.
@@ -233,7 +233,7 @@ An alert names a condition; this table names the runbook. Page for the first gro
 | Wallet drift                       | A `WALLET_BALANCE_DRIFT` finding, which also freezes the wallet's spend                                                                                                     | page     | [Ledger drift runbook](06-ledger-drift-runbook.md)        |
 | Webhook signature failing          | The Razorpay webhook answers 400 `Invalid signature` repeatedly, or a `WEBHOOK` `WARN` `SystemEvent` says the previous secret is still in use                               | page     | [Go-live checklist](07-go-live-checklist.md), section 1.4 |
 | Payout or reconcile crash          | A `PAYOUT` or `RECONCILE` `SystemEvent` with `severity = ERROR`, or a `failed` target for `process-payouts` in the tick's log line                                          | page     | Runbook 4 and [scheduled jobs](01-scheduled-jobs.md)      |
-| Invoice generation stalled         | No invoice created for two days while `BillingSubscription` rows with `nextInvoiceDate` in the past exist                                                                   | page     | Runbook 7                                                 |
+| Invoice generation stalled         | No invoice created for two days while `BillingSubscription` rows with `nextInvoiceAt` in the past exist                                                                     | page     | Runbook 7                                                 |
 | Cycle engine stalled               | `ProgramAssignment` with `status = ACTIVE`, `rolledAt` empty and `periodEnd` more than 24 hours ago                                                                         | page     | Runbook 8                                                 |
 | Contract renewal stalled           | `Contract` with `autoRenew`, `status = ACTIVE`, `autoRenewedAt` empty and `effectiveTo` more than an hour ago                                                               | page     | Runbook 8                                                 |
 | Overage ceiling wedged             | `OverageEvent` `CHARGE_MEMBER` still `PENDING` more than 14 days                                                                                                            | chat     | Runbook 6                                                 |

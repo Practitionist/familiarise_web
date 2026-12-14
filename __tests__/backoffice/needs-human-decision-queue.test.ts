@@ -106,7 +106,7 @@ const rows = [
     outcome: null,
     deliveredMinutes: null,
     lostMinutes: null,
-    meeting: { endedReason: "maintenance" },
+    meeting: { endedReason: "MAINTENANCE" },
     appointment: {
       ...noPlans,
       appointmentType: "WEBINAR",
@@ -185,7 +185,7 @@ it("names each row's booking, expert and learner, or the roster of an event", as
   });
   expect(items[1]).toMatchObject({
     aged: false,
-    endedReason: "maintenance",
+    endedReason: "MAINTENANCE",
     booking: {
       type: "WEBINAR",
       title: "Live Q&A",

@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-// Invariant: a paused expert (acceptingRequests false) takes no new direct 1:1
+// Invariant: a paused expert (isAcceptingRequests false) takes no new direct 1:1
 // booking; webinar and class seats keep selling.
 
 import "../booking-algorithm/setup";
@@ -22,7 +22,7 @@ const pausedProfile = {
   userId: "cons-user",
   deletedAt: null,
   verificationStatus: "VERIFIED",
-  acceptingRequests: false,
+  isAcceptingRequests: false,
   user: { id: "cons-user", timezone: "Asia/Kolkata" },
 };
 const plan = {

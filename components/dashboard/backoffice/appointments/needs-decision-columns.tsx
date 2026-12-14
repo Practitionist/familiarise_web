@@ -37,7 +37,7 @@ export interface QueueActions {
 }
 
 function whyParked(s: NeedsHumanItem): string {
-  if (s.endedReason === "maintenance") return "Cut by maintenance";
+  if (s.endedReason === "MAINTENANCE") return "Cut by maintenance";
   return s.outcome ? SESSION_OUTCOME_LABEL[s.outcome] : "Not decided";
 }
 

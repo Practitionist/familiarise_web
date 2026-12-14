@@ -49,7 +49,7 @@ export function jobHealth(
   if (metric.missed.state === "missed") {
     return schedulePaused ? "paused" : "overdue";
   }
-  if (metric.lastRun?.outcome === "attention") return "attention";
+  if (metric.lastRun?.outcome === "ATTENTION") return "attention";
   if (metric.missed.state === "ok") return "healthy";
   return metric.missed.state;
 }

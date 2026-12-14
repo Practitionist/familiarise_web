@@ -23,7 +23,6 @@ import {
   StyleSheet,
   renderToBuffer,
 } from "@react-pdf/renderer";
-import type { Currency } from "@prisma/client";
 // #1365 — the consumer documents share their page furniture, their Devanagari
 // registration and their formatting with the consumer tax invoice.
 import {
@@ -35,13 +34,15 @@ import {
   type StatutoryBuyer,
 } from "./statutory-document-frame";
 import { formatInvoiceDate, invoiceDateLabel } from "@/lib/time/invoice-date";
+import { GST_STANDARD_RATE_PERCENT } from "@/lib/compliance/gst";
 
 export type CreditNotePdfData = {
   creditNoteNumber: string;
   issuedAt?: Date | null;
   reason?: string | null;
-  displayCurrency: Currency;
   subtotalPaise: number;
+  /** The part of the subtotal reversed at 0% beside taxed value; 0 when one rate covers it all. */
+  untaxedPaise: number;
   igstPaise: number;
   cgstPaise: number;
   sgstPaise: number;
@@ -63,10 +64,10 @@ export type CreditNotePdfData = {
   };
 };
 
-function formatMoney(paise: number, currency: Currency): string {
-  return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
+function formatMoney(paise: number): string {
+  return new Intl.NumberFormat("en-IN", {
     style: "currency",
-    currency,
+    currency: "INR",
     minimumFractionDigits: 2,
   }).format(paise / 100);
 }
@@ -147,15 +148,11 @@ export function OrgCreditNoteDocument({
 }: {
   readonly data: CreditNotePdfData;
 }) {
-  // CR #1234 — a CN spanning multiple rates would render an aggregate ratio
-  // ("11.5%") as if it were a statutory rate. Label it honestly as an
-  // EFFECTIVE rate; per-line statutory breakdowns land with the CN data model.
-  const effectiveTaxRate =
-    data.subtotalPaise > 0
-      ? ((data.igstPaise + data.cgstPaise + data.sgstPaise) /
-          data.subtotalPaise) *
-        100
-      : 0;
+  // Rule 53(1A)(h): each reversed head carries the ORIGINAL supply's rate. Every
+  // organisation invoice is issued at the standard rate, so a ratio of the note's
+  // own rounded amounts (18 paise over 101) is never printed.
+  const fullRate = GST_STANDARD_RATE_PERCENT;
+  const halfRate = GST_STANDARD_RATE_PERCENT / 2;
 
   return (
     <Document>
@@ -210,36 +207,43 @@ export function OrgCreditNoteDocument({
             <Text style={styles.colNum}>Amount</Text>
           </View>
           <View style={styles.row}>
-            <Text style={styles.colDesc}>
-              Taxable value reduced (effective rate{" "}
-              {effectiveTaxRate.toFixed(2)}%)
-            </Text>
-            <Text style={styles.colNum}>
-              {formatMoney(data.subtotalPaise, data.displayCurrency)}
-            </Text>
+            <Text style={styles.colDesc}>Taxable value reduced</Text>
+            <Text style={styles.colNum}>{formatMoney(data.subtotalPaise)}</Text>
           </View>
+          {data.untaxedPaise > 0 && (
+            <>
+              <View style={styles.row}>
+                <Text style={styles.colDesc}>
+                  of which taxed at {fullRate}%
+                </Text>
+                <Text style={styles.colNum}>
+                  {formatMoney(data.subtotalPaise - data.untaxedPaise)}
+                </Text>
+              </View>
+              <View style={styles.row}>
+                <Text style={styles.colDesc}>of which taxed at 0%</Text>
+                <Text style={styles.colNum}>
+                  {formatMoney(data.untaxedPaise)}
+                </Text>
+              </View>
+            </>
+          )}
           {data.igstPaise > 0 && (
             <View style={styles.row}>
-              <Text style={styles.colDesc}>IGST reversed</Text>
-              <Text style={styles.colNum}>
-                {formatMoney(data.igstPaise, data.displayCurrency)}
-              </Text>
+              <Text style={styles.colDesc}>IGST reversed @ {fullRate}%</Text>
+              <Text style={styles.colNum}>{formatMoney(data.igstPaise)}</Text>
             </View>
           )}
           {data.cgstPaise > 0 && (
             <View style={styles.row}>
-              <Text style={styles.colDesc}>CGST reversed</Text>
-              <Text style={styles.colNum}>
-                {formatMoney(data.cgstPaise, data.displayCurrency)}
-              </Text>
+              <Text style={styles.colDesc}>CGST reversed @ {halfRate}%</Text>
+              <Text style={styles.colNum}>{formatMoney(data.cgstPaise)}</Text>
             </View>
           )}
           {data.sgstPaise > 0 && (
             <View style={styles.row}>
-              <Text style={styles.colDesc}>SGST reversed</Text>
-              <Text style={styles.colNum}>
-                {formatMoney(data.sgstPaise, data.displayCurrency)}
-              </Text>
+              <Text style={styles.colDesc}>SGST reversed @ {halfRate}%</Text>
+              <Text style={styles.colNum}>{formatMoney(data.sgstPaise)}</Text>
             </View>
           )}
         </View>
@@ -249,7 +253,7 @@ export function OrgCreditNoteDocument({
             <View style={styles.totalLine}>
               <Text>Total credit to recipient</Text>
               <Text style={styles.grandTotal}>
-                {formatMoney(data.totalPaise, data.displayCurrency)}
+                {formatMoney(data.totalPaise)}
               </Text>
             </View>
           </View>
@@ -280,7 +284,6 @@ export type ConsumerCreditNotePdfData = {
   creditNoteNumber: string;
   issuedAt: Date;
   reason?: string | null;
-  currency: Currency;
   taxableValuePaise: number;
   cgstPaise: number;
   sgstPaise: number;
@@ -313,7 +316,6 @@ export function ConsumerCreditNoteDocument({
             data.reason ? ` — ${data.reason}` : ""
           }`}
           documentNumber={data.creditNoteNumber}
-          currency={data.currency}
           supplier={data.supplier}
           buyer={data.buyer}
           buyerHeading="Recipient"

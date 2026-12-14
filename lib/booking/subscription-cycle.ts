@@ -4,7 +4,7 @@
  * Two things, in the transaction that moved the occurrence (Stream webhook
  * or the auto-complete sweep). First the money: every earnings tranche whose
  * cycle is now delivered in full gets its hold stamped, so the escrow the
- * accrual opened (`holdUntil` NULL) starts running only once the sessions it
+ * accrual opened (`holdUntilAt` NULL) starts running only once the sessions it
  * pays for have happened. Then the consultee's "your cycle is done" bell,
  * staged when the last live occurrence completes with entitlement left; the
  * caller attempts the staged row after commit (ADR 27).
@@ -109,7 +109,7 @@ export async function unstampUndeliveredTranches(
   const wrapper = await tx.appointment.findUnique({
     where: { id: args.appointmentId },
     select: {
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true },
       },
@@ -144,7 +144,7 @@ export async function unstampUndeliveredTranches(
   });
   if (
     wrapper?.mentorship?.status !== "APPROVED" ||
-    wrapper.payment.length === 0
+    wrapper.payments.length === 0
   ) {
     return 0;
   }
@@ -154,19 +154,19 @@ export async function unstampUndeliveredTranches(
     args.now,
   );
   const stamped = {
-    paymentId: { in: wrapper.payment.map((p) => p.id) },
-    holdUntil: { not: null },
+    paymentId: { in: wrapper.payments.map((p) => p.id) },
+    holdUntilAt: { not: null },
     ...UNSTAMPED,
   };
   const { count } = await tx.expertEarnings.updateMany({
     where: { ...stamped, cycleOrdinal: { gt: matured } },
-    data: { holdUntil: null },
+    data: { holdUntilAt: null },
   });
   // The mirror of the settle stamp, which dates these rows only once the last tranche has matured.
   if (matured >= tranches.count - 1) return count;
   const org = await tx.organizationEarnings.updateMany({
     where: stamped,
-    data: { holdUntil: null },
+    data: { holdUntilAt: null },
   });
   return count + org.count;
 }
@@ -188,7 +188,7 @@ export async function stampTranchesOnCancel(
   },
   args: { paymentId: string; now: Date },
 ): Promise<number> {
-  const holdUntil = computeHoldUntil({
+  const holdUntilAt = computeHoldUntil({
     capturedAt: args.now,
     lastOccurrenceEndsAt: null,
     holdHours: holdHoursFor("MENTORSHIP"),
@@ -199,19 +199,19 @@ export async function stampTranchesOnCancel(
         {
           paymentId: args.paymentId,
           cycleOrdinal: { not: null },
-          holdUntil: null,
+          holdUntilAt: null,
           ...UNSTAMPED,
         },
-        holdUntil,
+        holdUntilAt,
       )
     : 0;
   await tx.organizationEarnings?.updateMany?.({
     where: {
       paymentId: args.paymentId,
-      holdUntil: null,
+      holdUntilAt: null,
       ...UNSTAMPED,
     },
-    data: { holdUntil },
+    data: { holdUntilAt },
   });
   return stamped;
 }
@@ -232,7 +232,7 @@ export async function settleSubscriptionCycleWithNotice(
     where: { id: args.appointmentId },
     select: {
       organizationId: true,
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true },
       },
@@ -284,14 +284,14 @@ export async function settleSubscriptionCycleWithNotice(
     wrapper.occurrences,
     args.now,
   );
-  if (matured >= 0 && wrapper.payment.length > 0) {
+  if (matured >= 0 && wrapper.payments.length > 0) {
     const lastCompletedEnd = wrapper.occurrences
       .filter((o) => !o.deletedAt && isCompletedOccurrence(o))
       .reduce<Date | null>(
         (max, o) => (!max || o.endsAt > max ? o.endsAt : max),
         null,
       );
-    const holdUntil = computeHoldUntil({
+    const holdUntilAt = computeHoldUntil({
       capturedAt: args.now,
       lastOccurrenceEndsAt: lastCompletedEnd,
       holdHours: holdHoursFor("MENTORSHIP"),
@@ -299,21 +299,21 @@ export async function settleSubscriptionCycleWithNotice(
     await stampConsultantHolds(
       tx,
       {
-        paymentId: { in: wrapper.payment.map((p) => p.id) },
+        paymentId: { in: wrapper.payments.map((p) => p.id) },
         cycleOrdinal: { lte: matured },
-        holdUntil: null,
+        holdUntilAt: null,
         ...UNSTAMPED,
       },
-      holdUntil,
+      holdUntilAt,
     );
     if (matured >= tranches.count - 1) {
       await tx.organizationEarnings?.updateMany?.({
         where: {
-          paymentId: { in: wrapper.payment.map((p) => p.id) },
-          holdUntil: null,
+          paymentId: { in: wrapper.payments.map((p) => p.id) },
+          holdUntilAt: null,
           ...UNSTAMPED,
         },
-        data: { holdUntil },
+        data: { holdUntilAt },
       });
     }
   }

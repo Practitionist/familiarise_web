@@ -22,7 +22,7 @@ const tx = {
   referralProgramConfig: { findUnique: jest.fn() },
   expertCustomerRelationship: { findUnique: jest.fn() },
   expertFeeWaiver: { findFirst: jest.fn() },
-  membership: { findFirst: jest.fn() },
+  orgMembership: { findFirst: jest.fn() },
 };
 jest.mock("../../lib/prisma", () =>
   jest
@@ -61,7 +61,7 @@ beforeEach(() => {
       userId: "u-host",
       deletedAt: null,
       verificationStatus: "VERIFIED",
-      acceptingRequests: true,
+      isAcceptingRequests: true,
       user: { id: "u-host" },
     },
   });
@@ -72,7 +72,8 @@ beforeEach(() => {
     maxUses: 100,
     currentUses: 3,
     discountType: "PERCENTAGE",
-    discountValue: 10,
+    percentBps: 1000,
+    amountPaise: null,
     maxDiscountPaise: null,
     currency: null,
   });
@@ -84,7 +85,7 @@ beforeEach(() => {
   tx.referralProgramConfig.findUnique.mockResolvedValue(null);
   tx.expertCustomerRelationship.findUnique.mockResolvedValue(null);
   tx.expertFeeWaiver.findFirst.mockResolvedValue(null);
-  tx.membership.findFirst.mockResolvedValue(null);
+  tx.orgMembership.findFirst.mockResolvedValue(null);
 });
 
 it.each([
@@ -94,7 +95,7 @@ it.each([
   ],
   [
     "a host-organisation seller",
-    () => tx.membership.findFirst.mockResolvedValue({ id: "m-1" }),
+    () => tx.orgMembership.findFirst.mockResolvedValue({ id: "m-1" }),
   ],
 ])(
   "refuses a code on %s with DISCOUNT_NOT_APPLICABLE (409) before commit",

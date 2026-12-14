@@ -162,7 +162,7 @@ async function seedParentWithFailedOverage(buyerUserId: string) {
     data: {
       amountPaise: BigInt(PRICE),
       originalAmountPaise: BigInt(PRICE),
-      paymentMethod: "wallet",
+      paymentMethod: "NONE",
       paymentIntent: `wallet_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -271,7 +271,7 @@ async function memberPays(o: Overage) {
  */
 async function loseFirstSendThenRetryInPlace(
   payoutId: string,
-  table: "ConsultantPayout" | "OrganizationPayout",
+  table: "ExpertPayout" | "OrganizationPayout",
   firstSend: () => Promise<unknown>,
   run: () => Promise<void>,
 ) {
@@ -317,11 +317,11 @@ describe("the consultant rail", () => {
       data: {
         expertProfileId: host.expertProfileId,
         paymentId: overage.parentId,
-        grossAmount: BigInt(PRICE),
+        grossAmountPaise: BigInt(PRICE),
         platformFeePaise: BigInt(PRICE - SHARE),
         expertSharePaise: BigInt(SHARE),
         status: "READY",
-        holdUntil: new Date(Date.now() - 60_000),
+        holdUntilAt: new Date(Date.now() - 60_000),
       },
       select: { id: true },
     });
@@ -329,9 +329,9 @@ describe("the consultant rail", () => {
     expect(run).toMatchObject({ minted: 1, failed: 0 });
     const payout = await prisma.expertPayout.findFirstOrThrow({
       where: { expertProfileId: host.expertProfileId },
-      select: { id: true, amount: true },
+      select: { id: true, amountPaise: true },
     });
-    expect(payout.amount).toBe(SHARE);
+    expect(payout.amountPaise).toBe(SHARE);
     await prisma.expertPayout.update({
       where: { id: payout.id },
       data: { status: "APPROVED", approvedBy: "admin_dbtier" },
@@ -343,7 +343,7 @@ describe("the consultant rail", () => {
   const payoutOf = (id: string) =>
     prisma.expertPayout.findUniqueOrThrow({
       where: { id },
-      select: { status: true, netAmount: true, providerPayoutId: true },
+      select: { status: true, netAmountPaise: true, providerPayoutId: true },
     });
   const linked = async (earningId: string, payoutId: string) =>
     expect(
@@ -383,14 +383,14 @@ describe("the consultant rail", () => {
     expect(createPayout).not.toHaveBeenCalled();
     expect(await payoutOf(s.payoutId)).toMatchObject({
       status: "PROCESSING",
-      netAmount: null,
+      netAmountPaise: null,
       providerPayoutId: null,
     });
     await linked(s.earningId, s.payoutId);
 
     // A day on, the gateway holds nothing for it: never staged, it returns to APPROVED with its earnings.
     await memberPays(s.overage);
-    await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
+    await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
     await handleStuckPayouts({ limit: 500 });
     expect((await payoutOf(s.payoutId)).status).toBe("APPROVED");
     await linked(s.earningId, s.payoutId);
@@ -421,7 +421,7 @@ describe("the consultant rail", () => {
         select: {
           status: true,
           tdsDeductedAt: true,
-          netAmount: true,
+          netAmountPaise: true,
           sentFundAccountId: true,
           providerPayoutId: true,
         },
@@ -429,14 +429,14 @@ describe("the consultant rail", () => {
     ).toMatchObject({
       status: "PROCESSING",
       tdsDeductedAt: null,
-      netAmount: null,
+      netAmountPaise: null,
       sentFundAccountId: null,
       providerPayoutId: null,
     });
     await linked(s.earningId, s.payoutId);
 
     await memberPays(s.overage);
-    await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
+    await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
     await handleStuckPayouts({ limit: 500 });
     await processPayoutById(s.payoutId);
     await processPayoutById(s.payoutId);
@@ -451,7 +451,7 @@ describe("the consultant rail", () => {
     const s = await seedBatched();
     await loseFirstSendThenRetryInPlace(
       s.payoutId,
-      "ConsultantPayout",
+      "ExpertPayout",
       () => processPayoutById(s.payoutId),
       () => memberRetries(s.overage, s.buyer.userId),
     );
@@ -470,7 +470,7 @@ describe("the consultant rail", () => {
     await linked(s.earningId, s.payoutId);
 
     await memberPays(s.overage);
-    await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
+    await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${new Date(Date.now() - 2 * DAY_MS)} WHERE id = ${s.payoutId}`;
     await handleStuckPayouts({ limit: 500 });
 
     expect(createPayout).toHaveBeenCalledTimes(2);
@@ -489,7 +489,6 @@ describe("the organisation rail", () => {
       data: {
         organizationId: org.id,
         accountHolderName: "Host org",
-        accountNumberEncrypted: "",
         accountNumberLast4: "4321",
         bankName: "Test Bank",
         ifscCode: "TEST0000001",
@@ -510,7 +509,7 @@ describe("the organisation rail", () => {
         orgSharePaise: BigInt(SHARE),
         expertSharePaise: BigInt(0),
         status: "READY",
-        holdUntil: null,
+        holdUntilAt: null,
       },
       select: { id: true },
     });
@@ -671,7 +670,7 @@ describe("the organisation rail", () => {
       run: async () => {
         await prisma.overageEvent.update({
           where: { id: s.overage.overageId },
-          data: { chargeAttemptCount: { increment: 0 } },
+          data: { basePaise: { increment: 0 } },
           select: { id: true },
         });
       },
@@ -702,7 +701,7 @@ describe("the organisation rail", () => {
       data: {
         amountPaise: BigInt(50_000),
         originalAmountPaise: BigInt(50_000),
-        paymentMethod: "ENTERPRISE_INVOICE_ACCRUAL",
+        paymentMethod: "NONE",
         paymentIntent: `overage_accrual_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",

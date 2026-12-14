@@ -24,6 +24,7 @@ describe("Find index", () => {
       role: "BILLING_ADMIN",
       canSponsor: true,
       canHost: true,
+      persona: null,
       expertProfileId: null,
     });
     const settings = orgSettingsGroups("org-1", "BILLING_ADMIN");
@@ -121,6 +122,26 @@ describe("Find index", () => {
     },
   );
 
+  it("staff who type incidents or outage find System health, and its job words find nothing", () => {
+    const nav = buildBackofficeDashboardNav(
+      resolveBackofficeCapability("STAFF", "staff")!,
+    );
+    const index = buildFindIndex({ nav });
+    for (const word of ["incidents", "outage", "system health"]) {
+      expect(filterFind(index, word)[0]).toMatchObject({
+        label: "System health",
+        href: "/dashboard/staff/system-jobs",
+        group: "Platform",
+      });
+    }
+    // The job tabs are not theirs, so the words for them lead nowhere.
+    for (const word of ["stuck", "jobs", "reconcile", "backlog"]) {
+      expect(filterFind(index, word).map((e) => e.label)).not.toContain(
+        "System health",
+      );
+    }
+  });
+
   it.each(["tds", "gst", "invoices", "tax"])(
     "an operator who types %s finds Invoices & tax",
     (word) => {
@@ -184,6 +205,7 @@ describe("Find index", () => {
       role: "OWNER",
       canSponsor: true,
       canHost: true,
+      persona: null,
       expertProfileId: null,
     });
     const index = buildFindIndex({ nav });
@@ -202,6 +224,7 @@ describe("Find index", () => {
         role: "OWNER",
         canSponsor: true,
         canHost: true,
+        persona: null,
         expertProfileId: null,
       }),
     });

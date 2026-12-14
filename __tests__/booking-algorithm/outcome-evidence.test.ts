@@ -28,7 +28,7 @@ const session = (
   endsAt: at(60),
   hostUserIds: ["hannah"],
   intervals,
-  meeting: { endedAt: at(65), endedReason: "session_timeout" },
+  meeting: { endedAt: at(65), endedReason: "SESSION_TIMEOUT" },
   maintenanceWindows: [],
   ...overrides,
 });
@@ -161,7 +161,7 @@ describe("each strong-evidence condition", () => {
     expect(
       judge(
         session([stay("hannah", 2, 30)], {
-          meeting: { endedAt: at(40), endedReason: "maintenance" },
+          meeting: { endedAt: at(40), endedReason: "MAINTENANCE" },
         }),
       ).evidence,
     ).toEqual({ strong: false, failed: ["no-outage"] });

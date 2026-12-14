@@ -128,20 +128,25 @@ describe("GET /api/announcements/manage", () => {
 });
 
 describe("PATCH /api/announcements/[id]", () => {
-  const params = { params: Promise.resolve({ id: "ann-1" }) };
+  const params = {
+    params: Promise.resolve({ id: "0193a8b2-0000-7000-8000-0000000000a1" }),
+  };
   const patch = (body: unknown) =>
     announcementPatch(
-      new NextRequest("http://localhost/api/announcements/ann-1", {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      }),
+      new NextRequest(
+        "http://localhost/api/announcements/0193a8b2-0000-7000-8000-0000000000a1",
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      ),
       params,
     );
 
   beforeEach(() => {
     mockAnnouncementUnique.mockResolvedValue({
-      id: "ann-1",
+      id: "0193a8b2-0000-7000-8000-0000000000a1",
       isActive: true,
       startDate: new Date("2030-01-10T04:30:00.000Z"),
       endDate: new Date("2030-01-12T13:00:00.000Z"),
@@ -179,7 +184,7 @@ describe("PATCH /api/announcements/[id]", () => {
   it("does not judge the stored dates when the edit leaves them alone", async () => {
     // A row stored the wrong way round can still be deactivated.
     mockAnnouncementUnique.mockResolvedValue({
-      id: "ann-1",
+      id: "0193a8b2-0000-7000-8000-0000000000a1",
       startDate: new Date("2030-01-12T00:00:00.000Z"),
       endDate: new Date("2030-01-10T00:00:00.000Z"),
     });
@@ -188,7 +193,7 @@ describe("PATCH /api/announcements/[id]", () => {
 
     expect(res.status).toBe(200);
     expect(mockAnnouncementUpdate).toHaveBeenCalledWith({
-      where: { id: "ann-1" },
+      where: { id: "0193a8b2-0000-7000-8000-0000000000a1" },
       data: { isActive: false },
     });
   });

@@ -3,7 +3,7 @@
  */
 
 // Invariant: only the booking-settings PATCH writes bookingMode /
-// acceptingRequests / maxOpenRequests, and it writes only while every value
+// isAcceptingRequests / maxOpenRequests, and it writes only while every value
 // the screen showed still holds; the whole-profile PUT refuses those keys.
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
@@ -42,7 +42,7 @@ const request = (method: "PATCH" | "PUT", body: unknown) =>
 
 let stored: {
   bookingMode: string;
-  acceptingRequests: boolean;
+  isAcceptingRequests: boolean;
   maxOpenRequests: number | null;
 };
 
@@ -50,7 +50,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   stored = {
     bookingMode: "INSTANT",
-    acceptingRequests: true,
+    isAcceptingRequests: true,
     maxOpenRequests: 5,
   };
   (getSession as jest.Mock).mockResolvedValue({ user: { id: "u-1" } });
@@ -94,7 +94,7 @@ describe("PATCH booking settings (CAS)", () => {
     });
     expect((await res.json()).data).toEqual({
       bookingMode: "INSTANT",
-      acceptingRequests: true,
+      isAcceptingRequests: true,
       maxOpenRequests: 8,
     });
   });
@@ -103,31 +103,31 @@ describe("PATCH booking settings (CAS)", () => {
     // Tab B pauses.
     await PATCH(
       request("PATCH", {
-        set: { acceptingRequests: false },
-        expect: { acceptingRequests: true },
+        set: { isAcceptingRequests: false },
+        expect: { isAcceptingRequests: true },
       }),
       params,
     );
     // Tab A still shows "taking bookings" and flips it back on.
     const res = await PATCH(
       request("PATCH", {
-        set: { acceptingRequests: true },
-        expect: { acceptingRequests: true },
+        set: { isAcceptingRequests: true },
+        expect: { isAcceptingRequests: true },
       }),
       params,
     );
     expect(res.status).toBe(409);
     const body = await res.json();
     expect(body.code).toBe("SETTINGS_CHANGED");
-    expect(body.data.acceptingRequests).toBe(false);
-    expect(stored.acceptingRequests).toBe(false);
+    expect(body.data.isAcceptingRequests).toBe(false);
+    expect(stored.isAcceptingRequests).toBe(false);
   });
 
   it("a different field saved from a stale tab keeps the other tab's pause", async () => {
     await PATCH(
       request("PATCH", {
-        set: { acceptingRequests: false },
-        expect: { acceptingRequests: true },
+        set: { isAcceptingRequests: false },
+        expect: { isAcceptingRequests: true },
       }),
       params,
     );
@@ -140,14 +140,14 @@ describe("PATCH booking settings (CAS)", () => {
     );
     expect(res.status).toBe(200);
     expect(stored).toMatchObject({
-      acceptingRequests: false,
+      isAcceptingRequests: false,
       maxOpenRequests: 9,
     });
   });
 
   it("refuses a change without the value it replaces", async () => {
     const res = await PATCH(
-      request("PATCH", { set: { acceptingRequests: false }, expect: {} }),
+      request("PATCH", { set: { isAcceptingRequests: false }, expect: {} }),
       params,
     );
     expect(res.status).toBe(400);
@@ -172,13 +172,13 @@ describe("PUT whole profile", () => {
             endsAt: "2026-09-21T06:30:00.000Z",
           },
         ],
-        acceptingRequests: true,
+        isAcceptingRequests: true,
       }),
       params,
     );
     expect(res.status).toBe(400);
     expect(JSON.stringify((await res.json()).details)).toContain(
-      "acceptingRequests",
+      "isAcceptingRequests",
     );
     expect(profile.update).not.toHaveBeenCalled();
     expect(profile.updateMany).not.toHaveBeenCalled();

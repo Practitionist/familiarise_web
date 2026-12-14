@@ -48,7 +48,7 @@ const report = (findings: ReconcileReport["findings"]): ReconcileReport => ({
   id: "rep_1",
   runAt: new Date("2026-10-20T03:55:00Z"),
   scope: "full",
-  ok: false,
+  isBalanced: false,
   durationMs: 1,
   summary: {
     orgsChecked: 0,

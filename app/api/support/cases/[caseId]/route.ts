@@ -10,10 +10,9 @@ import {
 } from "@/lib/support/case-service";
 import { sessionRole } from "@/lib/auth/session-role";
 import { isFreshSession } from "@/lib/auth/step-up";
+import { idSchema } from "@/schemas/common/id";
 
-const CaseIdParamsSchema = z.object({
-  caseId: z.string().min(1).max(64),
-});
+const CaseIdParamsSchema = z.object({ caseId: idSchema });
 
 const PatchCaseBodySchema = PatchSupportCaseSchema.omit({
   caseId: true,

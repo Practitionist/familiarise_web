@@ -78,7 +78,7 @@ export type OperatorRecordingAuditParams = {
  *
  *   - `OrgAuditLog`, when the session belongs to an organization, so the
  *     tenant can see that a platform operator reached into their sessions.
- *     `actorMembershipId` is null because the operator is acting as the
+ *     `actorOrgMembershipId` is null because the operator is acting as the
  *     platform, not as a member — the actor identity lives in `details`.
  *     This write is NOT swallowed: it mirrors the sibling compliance export at
  *     `app/api/organizations/[orgId]/stream/calls/route.ts`, where a read that
@@ -110,7 +110,7 @@ export async function auditOperatorRecordingAccess(
     await prisma.orgAuditLog.create({
       data: {
         organizationId: params.organizationId,
-        actorMembershipId: null,
+        actorOrgMembershipId: null,
         category: "SYSTEM",
         action: AUDIT_ACTIONS.SYSTEM.STREAM_RECORDING_ACCESSED,
         description: summary,
@@ -124,7 +124,7 @@ export async function auditOperatorRecordingAccess(
     await prisma.orgAuditLog.createMany({
       data: listed.map((organizationId) => ({
         organizationId,
-        actorMembershipId: null,
+        actorOrgMembershipId: null,
         category: "SYSTEM" as const,
         action: AUDIT_ACTIONS.SYSTEM.STREAM_RECORDING_ACCESSED,
         description: summary,

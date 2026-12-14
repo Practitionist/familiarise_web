@@ -9,8 +9,8 @@ jest.mock("../../lib/stream/recording-handlers", () => ({
     mockStageReady(...args),
 }));
 jest.mock("../../lib/stream/recording-decline", () => ({
-  wasDeclinedDuringRecording: jest.fn(async () => false),
-  discardDeclinedRecording: jest.fn(),
+  recordingDiscardReason: jest.fn(async () => null),
+  discardRecording: jest.fn(),
 }));
 jest.mock("../../lib/stream-logger", () => ({
   streamLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },

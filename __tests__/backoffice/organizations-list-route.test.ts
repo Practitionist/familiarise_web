@@ -62,17 +62,16 @@ function row(over: Record<string, unknown> = {}) {
     billingAccount: {
       id: "ba-1",
       fundingSource: "WALLET",
-      currency: "INR",
       walletBalancePaise: 1_200_000,
     },
-    memberships: [
+    orgMemberships: [
       {
         user: { id: "u-1", name: "Rhea Mehta", email: "rhea@acme.test" },
       },
     ],
-    appointmentsByOrg: [{ createdAt: AT }],
+    appointments: [{ createdAt: AT }],
     ssoProviders: [],
-    _count: { memberships: 42, invoices: 0 },
+    _count: { orgMemberships: 42, invoices: 0 },
     ...over,
   };
 }
@@ -104,7 +103,7 @@ describe("search", () => {
             { domainClaims: { some: { domain: contains("acme") } } },
             { taxInfo: { is: { gstin: contains("acme") } } },
             {
-              memberships: {
+              orgMemberships: {
                 some: {
                   role: "OWNER",
                   status: "ACTIVE",
@@ -142,12 +141,12 @@ describe("the list read", () => {
       { createdAt: "desc" },
       { id: "asc" },
     ]);
-    expect(args.select.memberships).toMatchObject({
+    expect(args.select.orgMemberships).toMatchObject({
       where: ORG_OWNER_WHERE,
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: 1,
     });
-    expect(args.select.appointmentsByOrg).toMatchObject({
+    expect(args.select.appointments).toMatchObject({
       where: { deletedAt: null },
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       take: 1,
@@ -175,7 +174,7 @@ describe("the list read", () => {
       },
       lastBookingAt: AT.toISOString(),
       awaitingVerification: false,
-      _count: { memberships: 42 },
+      _count: { orgMemberships: 42 },
       needsAction: null,
     });
     expect(body.pagination).toEqual({ total: 1, page: 1, limit: 25, pages: 1 });
@@ -183,7 +182,7 @@ describe("the list read", () => {
 
   it("sends an organisation with no owner, billing account or booking as such", async () => {
     mockOrg.findMany.mockResolvedValue([
-      row({ billingAccount: null, memberships: [], appointmentsByOrg: [] }),
+      row({ billingAccount: null, orgMemberships: [], appointments: [] }),
     ]);
     const body = organizationListPageSchema.parse(await (await call()).json());
     expect(body.data[0]).toMatchObject({
@@ -233,15 +232,20 @@ describe("the verification queue", () => {
 
 describe("the Needs action view", () => {
   const frozenEvents = [
-    { correlationId: "wallet-freeze:ba-9", category: "WALLET_FREEZE" },
+    {
+      correlationId: "wallet-freeze:0193a8b2-0000-7000-8000-000000000ba9",
+      category: "WALLET_FREEZE",
+    },
   ];
 
   it("is an SSO provider to approve, an overdue invoice, or a frozen wallet", () => {
-    expect(orgNeedsActionWhere(["ba-9"])).toEqual({
+    expect(
+      orgNeedsActionWhere(["0193a8b2-0000-7000-8000-000000000ba9"]),
+    ).toEqual({
       OR: [
         { ssoProviders: { some: { domainVerified: false } } },
         { invoices: { some: OVERDUE_ORG_INVOICE_WHERE } },
-        { billingAccountId: { in: ["ba-9"] } },
+        { billingAccountId: { in: ["0193a8b2-0000-7000-8000-000000000ba9"] } },
       ],
     });
   });
@@ -261,7 +265,7 @@ describe("the Needs action view", () => {
     expect(mockEvents.findMany).toHaveBeenCalledTimes(1);
     expect(whereOf().AND[0]).toEqual({
       status: "ACTIVE",
-      ...orgNeedsActionWhere(["ba-9"]),
+      ...orgNeedsActionWhere(["0193a8b2-0000-7000-8000-000000000ba9"]),
     });
     expect(whereOf().AND).toHaveLength(2);
     expect(mockOrg.count.mock.calls[0][0].where).toEqual(whereOf());
@@ -282,9 +286,8 @@ describe("the Needs action view", () => {
       "a frozen wallet",
       {
         billingAccount: {
-          id: "ba-9",
+          id: "0193a8b2-0000-7000-8000-000000000ba9",
           fundingSource: "WALLET",
-          currency: "INR",
           walletBalancePaise: 0,
         },
       },
@@ -292,7 +295,7 @@ describe("the Needs action view", () => {
     ],
     [
       "an overdue invoice",
-      { _count: { memberships: 3, invoices: 2 } },
+      { _count: { orgMemberships: 3, invoices: 2 } },
       ["INVOICE_OVERDUE"],
     ],
     [
@@ -300,12 +303,11 @@ describe("the Needs action view", () => {
       {
         ssoProviders: [pending],
         billingAccount: {
-          id: "ba-9",
+          id: "0193a8b2-0000-7000-8000-000000000ba9",
           fundingSource: "WALLET",
-          currency: "INR",
           walletBalancePaise: 0,
         },
-        _count: { memberships: 3, invoices: 1 },
+        _count: { orgMemberships: 3, invoices: 1 },
       },
       ["SSO_APPROVAL", "WALLET_FROZEN", "INVOICE_OVERDUE"],
     ],
@@ -326,7 +328,7 @@ describe("the Needs action view", () => {
     mockOrg.findMany.mockResolvedValue([
       row({
         ssoProviders: [pending],
-        _count: { memberships: 3, invoices: 2 },
+        _count: { orgMemberships: 3, invoices: 2 },
       }),
     ]);
     const res = await call("?view=needs-action");
@@ -352,10 +354,9 @@ describe("the Needs action view", () => {
           billingAccount: {
             id: "ba-1",
             fundingSource: "WALLET",
-            currency: "INR",
             walletBalancePaise: null,
           },
-          _count: { memberships: 1, invoices: 0 },
+          _count: { orgMemberships: 1, invoices: 0 },
         },
         new Set(["ba-other"]),
       ),

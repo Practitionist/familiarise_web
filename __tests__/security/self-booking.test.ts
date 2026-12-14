@@ -13,7 +13,7 @@
  * leaves the budget and arrives in their own payout account.
  *
  * The same-org EXPERT+LEARNER block in `lib/enterprise/role-transitions.ts`
- * does not reach this. It governs one Membership row; this needs only a
+ * does not reach this. It governs one OrgMembership row; this needs only a
  * LearnerProfile and a plan. `ProgramConsultantAllowlist` would have caught
  * it, but under ADR 18's open network it is empty by default.
  *
@@ -154,7 +154,7 @@ describe("a user cannot book their own plan", () => {
     setup("cons-profile", lookup("cons-profile"), orgMember());
     expect(await checkout("org-1")).toMatchObject({ code: "SELF_BOOKING" });
     expect(called("programExpertAllowlist.findMany")).toBe(false);
-    expect(called("membership.findFirst")).toBe(false);
+    expect(called("orgMembership.findFirst")).toBe(false);
   });
 
   it("still allows a plan owned by someone else, through the panel check", async () => {

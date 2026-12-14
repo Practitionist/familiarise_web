@@ -59,6 +59,7 @@ export type ModerationSideEffects = z.infer<typeof moderationSideEffectsSchema>;
 /** A stored side-effect summary (a JSON column): read as the schema, or null when it is not one. */
 const storedSideEffects = z
   .unknown()
+  .optional()
   .transform((v): ModerationSideEffects | null => {
     const parsed = moderationSideEffectsSchema.safeParse(v);
     return parsed.success ? parsed.data : null;

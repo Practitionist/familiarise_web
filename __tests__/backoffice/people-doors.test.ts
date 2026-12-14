@@ -124,7 +124,10 @@ import {
 const REASON = "Checked against the evidence";
 const req = (method: string, body: unknown) =>
   new NextRequest("http://test/door", { method, body: JSON.stringify(body) });
-const params = <K extends string>(key: K, id = "row-1") => ({
+const params = <K extends string>(
+  key: K,
+  id = "0193a8b2-0000-7000-8000-0000000000c1",
+) => ({
   params: Promise.resolve({ [key]: id } as Record<K, string>),
 });
 
@@ -146,12 +149,16 @@ beforeEach(() => {
       expertProfile: { userId: "u-1" },
       _count: { documents: 1 },
     })
-    .mockResolvedValue({ id: "row-1", status: "APPROVED", documents: [] });
+    .mockResolvedValue({
+      id: "0193a8b2-0000-7000-8000-0000000000c1",
+      status: "APPROVED",
+      documents: [],
+    });
   mockDb.expertProfileVerification.updateMany.mockResolvedValue({
     count: 1,
   });
   mockDb.moderationReport.findUnique.mockResolvedValue({
-    id: "row-1",
+    id: "0193a8b2-0000-7000-8000-0000000000c1",
     type: "USER",
     reason: "SPAM",
     status: "PENDING",
@@ -164,7 +171,7 @@ beforeEach(() => {
   });
   mockDb.moderationReport.updateMany.mockResolvedValue({ count: 1 });
   mockDb.moderationReport.findUniqueOrThrow.mockResolvedValue({
-    id: "row-1",
+    id: "0193a8b2-0000-7000-8000-0000000000c1",
     status: "ACTION_TAKEN",
   });
   mockDb.moderationAction.create.mockResolvedValue({ id: "act-1" });
@@ -198,7 +205,10 @@ const doors: DoorCase[] = [
     body: { status: "APPROVED" },
     surface: "users.verify",
     action: "verification.review",
-    target: { kind: "ConsultantProfileVerification", id: "row-1" },
+    target: {
+      kind: "ConsultantProfileVerification",
+      id: "0193a8b2-0000-7000-8000-0000000000c1",
+    },
     before: { status: "PENDING" },
     after: { status: "APPROVED", profileStatus: "VERIFIED" },
     loseRace: () =>
@@ -217,7 +227,10 @@ const doors: DoorCase[] = [
     },
     surface: "moderation.manage",
     action: "moderation.report.update",
-    target: { kind: "ModerationReport", id: "row-1" },
+    target: {
+      kind: "ModerationReport",
+      id: "0193a8b2-0000-7000-8000-0000000000c1",
+    },
     before: { status: "PENDING", assignedToId: null },
     after: {},
     loseRace: () =>
@@ -230,7 +243,10 @@ const doors: DoorCase[] = [
     body: { actionType: "WARNING_ISSUED" },
     surface: "moderation.manage",
     action: "moderation.action.WARNING_ISSUED",
-    target: { kind: "ModerationReport", id: "row-1" },
+    target: {
+      kind: "ModerationReport",
+      id: "0193a8b2-0000-7000-8000-0000000000c1",
+    },
     before: { reportStatus: "PENDING" },
     after: {
       status: "SUCCEEDED",
@@ -248,7 +264,10 @@ const doors: DoorCase[] = [
     body: {},
     surface: "users.moderate",
     action: "moderation.review.remove",
-    target: { kind: "ConsultantReview", id: "row-1" },
+    target: {
+      kind: "ConsultantReview",
+      id: "0193a8b2-0000-7000-8000-0000000000c1",
+    },
     before: { deletedAt: null, removedBy: null },
     after: { removedBy: "MODERATION" },
     loseRace: () =>
@@ -430,7 +449,7 @@ describe("review round 1", () => {
     mockDb.moderationReport.findUnique
       .mockReset()
       .mockResolvedValueOnce({
-        id: "row-1",
+        id: "0193a8b2-0000-7000-8000-0000000000c1",
         type: "USER",
         reason: "SPAM",
         status: "PENDING",

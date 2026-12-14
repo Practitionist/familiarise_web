@@ -64,7 +64,7 @@ export async function recordRelatedPartyBooking(
 ): Promise<void> {
   const payees = await planPayeeUserIds(tx, input.planKind, input.planId);
   if (payees.length === 0) return;
-  const owner = await tx.membership.findFirst({
+  const owner = await tx.orgMembership.findFirst({
     where: {
       organizationId: input.organizationId,
       userId: { in: payees },
@@ -83,8 +83,8 @@ export async function recordRelatedPartyBooking(
   await tx.orgAuditLog.create({
     data: {
       organizationId: input.organizationId,
-      actorMembershipId: input.buyerMembershipId,
-      targetMembershipId: owner.id,
+      actorOrgMembershipId: input.buyerMembershipId,
+      targetOrgMembershipId: owner.id,
       category: "PROGRAM",
       action: AUDIT_ACTIONS.PROGRAM.RELATED_PARTY_BOOKING,
       description:
@@ -96,10 +96,10 @@ export async function recordRelatedPartyBooking(
 
 /** The org's active OWNERs, for flagging related-party rows on org lists. */
 export async function readOrgOwnerUserIds(
-  db: Pick<Tx, "membership">,
+  db: Pick<Tx, "orgMembership">,
   organizationId: string,
 ): Promise<Set<string>> {
-  const owners = await db.membership.findMany({
+  const owners = await db.orgMembership.findMany({
     where: { organizationId, role: RELATED_PARTY_ROLE, status: "ACTIVE" },
     select: { userId: true },
   });

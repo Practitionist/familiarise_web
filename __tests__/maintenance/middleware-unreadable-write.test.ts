@@ -17,6 +17,16 @@ jest.mock("../../lib/rate-limit", () => ({
   isBypassableIp: () => false,
 }));
 
+const captureThrottled = jest.fn();
+jest.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: (...args: unknown[]) => captureThrottled(...args),
+}));
+const flush = jest.fn(async () => true);
+jest.mock("@sentry/core", () => ({
+  ...jest.requireActual("@sentry/core"),
+  flush: () => flush(),
+}));
+
 import { NextRequest } from "next/server";
 import { middleware } from "../../middleware";
 
@@ -51,6 +61,33 @@ describe("drill (c): the maintenance mirror is unreadable with no last good stat
 
     expect(res.status).toBe(503);
     expect((await res.json()).code).toBe("MAINTENANCE_STATE_UNREADABLE");
+  });
+
+  it("alerts once per 15 minutes when it refuses, naming why, and sends the alert", async () => {
+    captureThrottled.mockReset().mockReturnValueOnce(true);
+    flush.mockClear();
+    fresh.mockResolvedValue({
+      ...OFF,
+      unreadable: true,
+      unreadableCause: "absent",
+    });
+    const checkout = () =>
+      middleware(
+        new NextRequest("http://localhost/api/checkout", { method: "POST" }),
+      );
+    await checkout();
+    await checkout();
+    await middleware(new NextRequest("http://localhost/explore"));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(captureThrottled).toHaveBeenCalledTimes(2);
+    const [key, error, opts, intervalMs] = captureThrottled.mock.calls[0];
+    expect(key).toBe("maintenance-edge:fail-closed");
+    expect(String(error)).toContain("absent");
+    expect(opts).toMatchObject({ subsystem: "maintenance", expected: false });
+    expect(intervalMs).toBe(15 * 60_000);
+    // Only the call that reported has anything to flush.
+    expect(flush).toHaveBeenCalledTimes(1);
   });
 
   it("lets a non-money write through to its route", async () => {

@@ -44,6 +44,7 @@ import {
 } from "@/lib/labels/org-labels";
 import { userRoleLabel } from "@/lib/labels/personal-dashboard";
 import { bpsToPercent } from "@/lib/collaborators/rules";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 /** Statute citations behind each plain sentence in `statutoryRetentionAndRightsInfo`. */
 const RETENTION_LEGAL_BASIS = {
@@ -113,7 +114,7 @@ export async function GET() {
               isCurrent: true,
             },
           },
-          education: {
+          educations: {
             select: {
               institution: true,
               degree: true,
@@ -145,14 +146,12 @@ export async function GET() {
               allNotifications: true,
               inAppEnabled: true,
               emailEnabled: true,
-              pushEnabled: true,
               appointmentReminders: true,
               paymentNotifications: true,
               supportUpdates: true,
               feedbackAlerts: true,
               trialNotifications: true,
-              subscriptionAlerts: true,
-              marketingEmails: true,
+              mentorshipAlerts: true,
             },
           },
           learnerProfile: {
@@ -181,7 +180,7 @@ export async function GET() {
               createdAt: true,
             },
           },
-          memberships: {
+          orgMemberships: {
             select: {
               id: true,
               role: true,
@@ -233,7 +232,6 @@ export async function GET() {
         select: {
           id: true,
           amountPaise: true,
-          currency: true,
           paymentStatus: true,
           paymentGateway: true,
           createdAt: true,
@@ -247,7 +245,6 @@ export async function GET() {
           id: true,
           invoiceNumber: true,
           totalPaise: true,
-          currency: true,
           issuedAt: true,
         },
       }),
@@ -306,7 +303,7 @@ export async function GET() {
       }));
 
     const consumerInvoices = rawConsumerInvoices.map((inv) => ({
-      ...inv,
+      ...withSettlementCurrency(inv),
       totalPaise: Number(inv.totalPaise),
     }));
 
@@ -406,7 +403,7 @@ export async function GET() {
           "DPDP Act 2023, section 8(5); DPDP Rules 2025, Rule 6(1)(a)",
         sharedForThisAccount: true,
       },
-      ...user.memberships.map((m) => ({
+      ...user.orgMemberships.map((m) => ({
         entityName: `Organisation: ${m.organization.name}`,
         role: "Organisation you belong to",
         legalRole: "Data Fiduciary",
@@ -453,11 +450,11 @@ export async function GET() {
         expertProfile: user.expertProfile,
         professionalBackground: {
           workExperiences: user.workExperiences,
-          education: user.education,
+          education: user.educations,
           certifications: user.certifications,
         },
         files: filesExport.files,
-        organizationMemberships: user.memberships,
+        organizationMemberships: user.orgMemberships,
         preferences: {
           cookies: user.cookiePreferences,
           notifications: user.notificationPreferences,
@@ -467,7 +464,7 @@ export async function GET() {
           collaborations,
           collaborationsTruncated:
             collaborationRows.length > COLLABORATIONS_LISTED,
-          payments,
+          payments: payments.map(withSettlementCurrency),
           consumerInvoices,
           digitalProductPurchases: filesExport.digitalProductPurchases,
           digitalProductPurchasesTruncated:

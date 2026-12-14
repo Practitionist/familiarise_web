@@ -148,6 +148,7 @@ const TARGET_LIMITS: Partial<Record<Target, number | null>> = {
   // Pages are capped inside the probe; it reads a time window, not rows.
   "novu-step-failure-probe": null,
   "reconcile-orphaned-confirmations": 10,
+  "sweep-orphaned-topup-captures": 25,
   "vest-referral-credits": 10,
   "settle-cancelled-sessions": 10,
   "settle-platform-incidents": 10,
@@ -655,6 +656,8 @@ const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
   "process-payouts": 24_000,
   "handle-stuck-payouts": 24_000,
   "reconcile-payout-status": 24_000,
+  // A row started by the 16 s start deadline, its gateway read bounded by it, ends inside this.
+  "sweep-orphaned-topup-captures": 24_000,
   "gst-outward-register-export": 24_000,
   "create-payout-batch": 20_000,
   "settle-invoice-accruals": 20_000,

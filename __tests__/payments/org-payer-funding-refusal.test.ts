@@ -12,7 +12,7 @@ jest.mock("@/lib/prisma", () => ({
     billingAccount: { findUnique: jest.fn() },
     programAssignment: { findFirst: jest.fn() },
     organization: { findUnique: jest.fn() },
-    membership: { findUnique: jest.fn() },
+    orgMembership: { findUnique: jest.fn() },
   },
 }));
 jest.mock("@/lib/auth-helpers", () => ({
@@ -82,9 +82,9 @@ describe("checkout preview fundingRefusal", () => {
         walletBalancePaise: 100_000,
       },
     } as never);
-    db.membership.findUnique.mockResolvedValue({
+    db.orgMembership.findUnique.mockResolvedValue({
       id: "m_1",
-      role: "LEARNER",
+      persona: "LEARNER",
       status: "ACTIVE",
     } as never);
 

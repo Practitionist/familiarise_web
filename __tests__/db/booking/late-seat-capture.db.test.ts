@@ -36,7 +36,7 @@ async function heldSeatOn(startsAt?: Date) {
     data: {
       amountPaise: price,
       originalAmountPaise: price,
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "PENDING",
@@ -121,7 +121,7 @@ async function heldSeatOnClassUnderWay() {
     data: {
       amountPaise: price,
       originalAmountPaise: price,
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "PENDING",

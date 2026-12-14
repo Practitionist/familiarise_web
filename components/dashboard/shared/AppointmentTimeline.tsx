@@ -11,12 +11,14 @@
  * reaches either.
  */
 
+import type { BookingHistoryEntity } from "@prisma/client";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import { AlertTriangle, History, Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
+import { isKeyOf } from "@/lib/labels/backoffice-labels";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import { humanizeEnum } from "@/lib/ui/tone";
 import type {
@@ -29,7 +31,7 @@ import type {
  * words for the same lifecycles, and for one attendee's seat. An unknown key reads "Booking" rather
  * than printing the raw enum.
  */
-const ENTITY_LABEL: Record<string, string> = {
+const ENTITY_LABEL: Record<BookingHistoryEntity, string> = {
   CONSULTATION: "Consultation",
   MENTORSHIP: "Subscription",
   WEBINAR: "Webinar",
@@ -41,7 +43,7 @@ const ENTITY_LABEL: Record<string, string> = {
 };
 
 function entityLabel(entity: string): string {
-  return ENTITY_LABEL[entity] ?? "Booking";
+  return isKeyOf(ENTITY_LABEL, entity) ? ENTITY_LABEL[entity] : "Booking";
 }
 
 /** "3 hours ago", with the India-time instant one hover away. */

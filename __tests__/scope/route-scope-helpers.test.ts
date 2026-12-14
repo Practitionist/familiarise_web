@@ -13,7 +13,7 @@ const mockFindProfile = jest.fn();
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: { findMany: (...a: unknown[]) => mockFindMemberships(...a) },
+    orgMembership: { findMany: (...a: unknown[]) => mockFindMemberships(...a) },
     learnerProfile: { findUnique: (...a: unknown[]) => mockFindProfile(...a) },
   },
 }));

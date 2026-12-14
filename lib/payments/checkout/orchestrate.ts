@@ -38,7 +38,7 @@ import {
   hasBilledSupply,
   isZeroAmountOrder,
 } from "@/lib/payments/checkout/zero-amount";
-import { prepareFreeSeatNotice } from "@/lib/payments/checkout/free-seat-notice";
+import { prepareSeatNotice } from "@/lib/payments/checkout/booked-notice";
 import {
   DIRECT_CHECKOUT_HOLD_MS,
   SEAT_CHECKOUT_HOLD_MS,
@@ -107,6 +107,7 @@ import {
   withinChecks,
   type CheckoutDeadline,
 } from "@/lib/payments/checkout/request-deadline";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /** A checkout lock tier's busy answer: its key is held, or its wait ran out. */
 function isLockTierBusy(error: unknown): boolean {
@@ -166,7 +167,6 @@ export async function handleCheckout(
   validatedData: CheckoutInput,
   userId: string,
   isMockPayment: boolean = false,
-  buyerCountry: string = "IN",
   /** The `fam_via` own-link cookie, read by the route. */
   attribution: { viaToken?: string | null } = {},
   /** Started when the request arrived; bounds every stage, the commit included. */
@@ -218,7 +218,6 @@ export async function handleCheckout(
     const priced = await calculateAmountAndValidate(
       validatedData,
       userId,
-      buyerCountry,
       // #1465-triage — resolved and membership-verified above; the slot gate
       // needs it to scope the self-hold exclusion to a resumable hold.
       organizationId,
@@ -237,10 +236,9 @@ export async function handleCheckout(
       subscriptionSchedulingPeriod,
     } = priced;
 
-    // A buyer-paid domestic supply gets a consumer tax invoice, which must carry
-    // the buyer's state; org rails, exports and a free order with no credit get none.
+    // A buyer-paid supply gets a consumer tax invoice, which must carry the
+    // buyer's state; org rails and a free order with no credit get none.
     if (
-      buyerCountry === "IN" &&
       (!fundingSource || fundingSource === "PERSONAL") &&
       hasBilledSupply(amount, creditsApplied)
     ) {
@@ -427,6 +425,8 @@ export async function handleCheckout(
       amount,
       isOrgSponsoredPayment,
     );
+    const confirmsAtCheckout =
+      isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment;
 
     // STEP 4: Create payment intent (INSIDE LOCK)
 
@@ -499,7 +499,7 @@ export async function handleCheckout(
           client_secret: null,
         },
         amount: Number(reusableOrder.amountPaise),
-        currency: reusableOrder.currency,
+        currency: SETTLEMENT_CURRENCY,
         isMockPayment: reusableOrder.isMockPayment,
         // #1437 — PENDING reuse is always a real gateway hold (mock/zero/
         // org-sponsored payments never land in PENDING, see the comment
@@ -708,13 +708,13 @@ export async function handleCheckout(
       // connection deadlocks (#1435, see lib/prisma.ts).
       await ensurePlatformCancellationPolicy(prisma);
 
-      // A free seat's booked email renders here, on the global client, before the Serializable commit opens.
+      // A seat's booked email on a rail with no capture renders here, on the global client, before the Serializable commit opens.
       const seatType = validatedData.appointmentType;
       const preparedSeatNotice =
-        isZeroAmountPayment &&
+        confirmsAtCheckout &&
         validatedData.eventId &&
         (seatType === "WEBINAR" || seatType === "CLASS")
-          ? await prepareFreeSeatNotice({
+          ? await prepareSeatNotice({
               appointmentType: seatType,
               eventId: validatedData.eventId,
               userId,
@@ -833,7 +833,7 @@ export async function handleCheckout(
 
       // Mock/zero-amount/org-sponsored payments never see a capture webhook,
       // so their post-commit follow-ups run here.
-      if (isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment) {
+      if (confirmsAtCheckout) {
         await flushNotificationsAfter(
           result.creditNotices,
           "referral.credits_applied",
@@ -849,12 +849,9 @@ export async function handleCheckout(
           });
         }
 
-        // A free seat's booked notice was staged in the commit; it is sent here.
-        if (result.seatNotice) {
-          await flushNotificationsAfter(
-            result.seatNotice,
-            "checkout.free-seat-booked",
-          );
+        // The booked notice was staged in the commit; it is sent here.
+        if (result.bookedNotice) {
+          await flushNotificationsAfter(result.bookedNotice, "checkout.booked");
         }
 
         const appointmentIdForChannels = result.appointmentId;
@@ -1062,7 +1059,6 @@ export async function handleCheckout(
           originalAmount,
           taxAmount,
           gstRegime: priced.gstRegime,
-          currency,
           reason: dbError instanceof Error ? dbError.message : String(dbError),
         });
       }

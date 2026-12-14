@@ -62,7 +62,7 @@ beforeAll(async () => {
 const config = (over: Record<string, unknown> = {}) => ({
   id: "singleton",
   isActive: true,
-  paused: false,
+  isPaused: false,
   monthlyBudgetPaise: 100_000,
   currentPeriod: "2026-10",
   currentMonthSpentPaise: 0,
@@ -249,7 +249,6 @@ describe("redemption cap", () => {
   it("caps credits at min(programme cap, take rate) of the list price", async () => {
     const derived = await deriveCheckoutAmount({
       basePaise: 150_000,
-      buyerCountry: "IN",
       gstRegime: "REGISTERED",
       useReferralCredits: true,
       creditCapBps: 1000,

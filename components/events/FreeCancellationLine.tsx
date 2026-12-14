@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
-import { formatForViewer } from "@/lib/time/viewer-zone";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 import { eventRefundWindowHours } from "@/lib/payments/operations/cancellation-policy";
 
@@ -47,9 +47,8 @@ export function FreeCancellationLine({
     new Date(startsAt).getTime() -
       eventRefundWindowHours(null, windowHours) * 3_600_000,
   );
-  // Labelled by `formatForViewer` whenever the zone is not the viewer's own
-  // saved one, so a deadline printed in a fallback zone says which.
-  const when = formatForViewer(until, viewer, "EEE d MMM, h:mm a");
+  // Always labelled, so it names its zone beside any other time.
+  const when = formatInViewerZone(until, viewer.zone, "EEE d MMM, h:mm a zzz");
   const ended =
     kind === "class"
       ? `Free cancellation ended ${when}.`

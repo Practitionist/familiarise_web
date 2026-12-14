@@ -1,7 +1,7 @@
 /**
  * The recorded earlier price sits struck through beside the current one in the
  * same basis: the cards label both with `productPriceLabel`, and the purchase
- * panel shows both as quoted by `quoteDigitalProductForBuyer`, so GST is
+ * panel shows both as quoted by `quoteDigitalProduct`, so GST is
  * included or left out of the two alike.
  */
 import { act, render, screen } from "@testing-library/react";
@@ -34,7 +34,7 @@ import { DigitalProductsSection } from "@/app/explore/experts/[consultantId]/com
 import { ProductPurchasePanel } from "@/app/explore/products/[slug]/ProductPurchasePanel";
 import { BuyerPriceProvider } from "@/components/pricing/BuyerPriceProvider";
 import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
-import { quoteDigitalProductForBuyer } from "@/lib/payments/pricing/digital-product-price";
+import { quoteDigitalProduct } from "@/lib/payments/pricing/digital-product-price";
 import { parseProductsQuery } from "@/lib/explore/products-query";
 
 /** An hour from now: the struck price's deadline in the cases that show it. */
@@ -102,14 +102,8 @@ describe.each([
     });
 
     it("quotes the panel's struck price as the buyer's total, and keeps the breakdown on the current price", async () => {
-      const quote = await quoteDigitalProductForBuyer({
-        pricePaise: 50_000,
-        buyerId: "buyer_1",
-      });
-      const earlier = await quoteDigitalProductForBuyer({
-        pricePaise: 80_000,
-        buyerId: "buyer_1",
-      });
+      const quote = await quoteDigitalProduct(50_000);
+      const earlier = await quoteDigitalProduct(80_000);
       const { container } = render(
         <ProductPurchasePanel
           productId="dp_1"

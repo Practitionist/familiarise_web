@@ -19,7 +19,7 @@ export async function settledRoomWithStay(
       streamCallId: `occurrence-${occurrenceId}`,
       appointmentOccurrenceId: occurrenceId,
       endedAt: session.endsAt,
-      endedReason: "session_timeout",
+      endedReason: "SESSION_TIMEOUT",
       attendanceSettledAt: settledAt,
     },
   });

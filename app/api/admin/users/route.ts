@@ -10,17 +10,14 @@ import {
   accountStatusOf,
 } from "@/lib/backoffice/account-status";
 import { pageNumberSchema } from "@/lib/backoffice/list-paging";
-import {
-  detectLookupKind,
-  storedPhoneForms,
-} from "@/lib/backoffice/lookup-query";
+import { searchPhone } from "@/lib/backoffice/lookup-query";
 import {
   userPersonaFilterSchema,
   userVerifiedFilterSchema,
   type UserListPageInput,
 } from "@/lib/backoffice/people-list-schemas";
 import { OPEN_ERASURE_WHERE } from "@/lib/backoffice/queue-predicates";
-import { searchUserId } from "@/schemas/common/id";
+import { idSchema, searchId } from "@/schemas/common/id";
 
 const PAGE_SIZE = 20;
 
@@ -33,7 +30,7 @@ const querySchema = z.object({
   status: z.enum(ACCOUNT_STATES).optional().catch(undefined),
   verified: userVerifiedFilterSchema.optional().catch(undefined),
   search: z.string().trim().max(200).optional().catch(undefined),
-  orgId: z.string().min(1).max(64).optional().catch(undefined),
+  orgId: idSchema.optional().catch(undefined),
 });
 
 const USER_SELECT = {
@@ -63,14 +60,14 @@ const USER_SELECT = {
 } satisfies Prisma.UserSelect;
 
 /**
- * A user id and a phone number are matched whole, the phone in each form it
- * may be stored in; anything else is part of a name or an email.
+ * A user id and a phone number are matched whole, the phone in its stored
+ * E.164 form; anything else is part of a name or an email.
  */
 function userSearchWhere(search: string): Prisma.UserWhereInput {
-  const kind = detectLookupKind(search);
-  const id = kind === "id" ? searchUserId(search) : null;
+  const id = searchId(search);
   if (id) return { id };
-  if (kind === "phone") return { phone: { in: storedPhoneForms(search) } };
+  const phone = searchPhone(search);
+  if (phone) return { phone };
   return {
     OR: [
       { name: { contains: search, mode: "insensitive" } },
@@ -113,7 +110,11 @@ export async function GET(req: NextRequest) {
       ...(persona === "LEARNER" ? { learnerProfile: { isNot: null } } : {}),
       // Users with an ACTIVE membership at one org, for "all members of Acme".
       ...(orgId
-        ? { memberships: { some: { organizationId: orgId, status: "ACTIVE" } } }
+        ? {
+            orgMemberships: {
+              some: { organizationId: orgId, status: "ACTIVE" },
+            },
+          }
         : {}),
       ...(and.length > 0 ? { AND: and } : {}),
     };

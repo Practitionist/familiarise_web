@@ -119,7 +119,7 @@ export async function POST(
   // say-so.
   if (
     carriesMemberData(parsed.data.eventSubscriptions) &&
-    !hasOrgPermission(access.member.role, "webhooks.subscribe.memberEvents")
+    !hasOrgPermission(access.member, "webhooks.subscribe.memberEvents")
   ) {
     return NextResponse.json(
       {
@@ -151,13 +151,12 @@ export async function POST(
         secret,
         status: "ACTIVE",
         eventSubscriptions: parsed.data.eventSubscriptions,
-        createdByMembershipId: access.member.id,
       },
     });
     await tx.orgAuditLog.create({
       data: {
         organizationId: orgId,
-        actorMembershipId: access.member.id,
+        actorOrgMembershipId: access.member.id,
         category: "WEBHOOK",
         action: AUDIT_ACTIONS.WEBHOOK.WEBHOOK_ENDPOINT_CREATED,
         description: `Created webhook endpoint ${endpoint.url}`,

@@ -213,7 +213,7 @@ export default async function AllocateSlotsPage({
             ...(request.eventType === "consultation"
               ? { consultationId: requestId }
               : { mentorshipId: requestId }),
-            payment: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+            payments: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
           },
         },
         select: { appointmentId: true },

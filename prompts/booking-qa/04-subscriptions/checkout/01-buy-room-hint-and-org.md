@@ -213,7 +213,7 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
 **Personas:** B4 (Wipro learner, IST) or DR (Wipro learner, Sydney), OS (Wipro owner, IST), H1 (IST), ST.
 **Docs under test:** `docs/booking/17-org-funded-checkout.md`, `lib/payments/checkout/org-funding.ts`, `app/api/organizations/[orgId]/appointments/[appointmentId]/allocate/route.ts`.
 
-Before the first case, read the org setup with SQL (no writes): `BillingAccount.fundingSource` for Wipro, the learner's `Membership` and `ProgramAssignment`, and the Program's `coveredPlanTypes`. If any piece is missing, mark the cases BLOCKED (fixture) and list what's missing; don't seed money tables.
+Before the first case, read the org setup with SQL (no writes): `BillingAccount.fundingSource` for Wipro, the learner's `OrgMembership` and `ProgramAssignment`, and the Program's `coveredPlanTypes`. If any piece is missing, mark the cases BLOCKED (fixture) and list what's missing; don't seed money tables.
 
 ## SU-31 — A Wipro learner buys H1's plan on the org's rail
 

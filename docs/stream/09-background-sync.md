@@ -106,7 +106,8 @@ that touch the same recording. They do not provide exactly-once delivery.
   completion. Failed known-pointer cleanup stays retryable. Active copies and a
   full purge slice withhold the retention-complete marker. Organization/channel
   scan failures cannot be hidden by a later empty recording scan.
-- Dormancy never unfreezes an already-deactivated organization's DM. If wind-down
+- Dormancy never unfreezes an erased person's DM, or an already-deactivated
+  organization's. If wind-down
   commits during an unfreeze, the post-write organization read re-freezes it and
   retains a frozen ledger. These compensations address overlapping effects;
   status reads do not atomically transact with Stream.

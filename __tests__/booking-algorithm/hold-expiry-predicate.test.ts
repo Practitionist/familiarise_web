@@ -71,7 +71,7 @@ describe("isOccupiedByLiveAppointment — direct-checkout hold expiry", () => {
         isOccupiedByLiveAppointment(
           {
             consultation: pending("DIRECT_CHECKOUT"),
-            payment: payment as never,
+            payments: payment as never,
           },
           NOW,
         ),
@@ -87,7 +87,7 @@ describe("isOccupiedByLiveAppointment — direct-checkout hold expiry", () => {
             ...pending("REQUEST_SUBMITTED"),
             requestedAt: hoursAgo(47),
           },
-          payment: [{ paymentStatus: "EXPIRED" }] as never,
+          payments: [{ paymentStatus: "EXPIRED" }] as never,
           _count: NOT_MOVING,
         },
         NOW,
@@ -131,7 +131,7 @@ describe("an unanswered request stops holding at the caps' clock", () => {
     );
     expect(
       isOccupiedByLiveAppointment(
-        { consultation: request(49), payment: [], _count: NOT_MOVING },
+        { consultation: request(49), payments: [], _count: NOT_MOVING },
         NOW,
       ),
     ).toBe(false);
@@ -144,7 +144,7 @@ describe("an unanswered request stops holding at the caps' clock", () => {
     );
     expect(
       isOccupiedByLiveAppointment(
-        { consultation: request(47), payment: [], _count: NOT_MOVING },
+        { consultation: request(47), payments: [], _count: NOT_MOVING },
         NOW,
       ),
     ).toBe(true);
@@ -157,7 +157,7 @@ describe("an unanswered request stops holding at the caps' clock", () => {
   ])("a 49-hour-old PENDING booking with %s still holds", (_, counts) => {
     expect(
       isOccupiedByLiveAppointment(
-        { consultation: request(49), payment: [], _count: counts },
+        { consultation: request(49), payments: [], _count: counts },
         NOW,
       ),
     ).toBe(true);
@@ -166,7 +166,7 @@ describe("an unanswered request stops holding at the caps' clock", () => {
   it("a plan request holds for its own 30-day window", () => {
     const at = (hours: number) =>
       isOccupiedByLiveAppointment(
-        { mentorship: request(hours), payment: [], _count: NOT_MOVING },
+        { mentorship: request(hours), payments: [], _count: NOT_MOVING },
         NOW,
       );
     expect(at(29 * 24)).toBe(true);
@@ -178,7 +178,7 @@ describe("an unanswered request stops holding at the caps' clock", () => {
       isOccupiedByLiveAppointment(
         {
           consultation: { ...request(49), bookingSource: "DIRECT_CHECKOUT" },
-          payment: [],
+          payments: [],
           _count: NOT_MOVING,
         },
         NOW,
@@ -224,11 +224,11 @@ describe("buildDeadHoldFilter — the SQL twin", () => {
   it("a payment arm requires at least one payment row (every() is vacuous on none) and names both dead shapes", () => {
     const filter = buildDeadHoldFilter(NOW);
     const arms = ((filter.OR ?? []) as Array<Record<string, unknown>>).filter(
-      (arm) => arm.payment,
+      (arm) => arm.payments,
     );
     expect(arms).toHaveLength(4);
     for (const arm of arms) {
-      const payment = arm.payment as {
+      const payment = arm.payments as {
         some: unknown;
         every: { OR: unknown[] };
       };

@@ -35,7 +35,7 @@ jest.mock("../../lib/validation/limits", () => ({
 
 jest.mock("../../lib/prisma", () => {
   const db = {
-    membership: { findMany: jest.fn(async () => []) },
+    orgMembership: { findMany: jest.fn(async () => []) },
     expertProfile: { findFirst: jest.fn(async () => null) },
     // Escalation writes a ticket; the counter behind its reference and the
     // staff fan-out both live on the same client.
@@ -344,7 +344,7 @@ describe("operator billing ownership", () => {
 
   it("files into the org billing queue when the filer holds supportCases.billing.manage", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1" } });
-    (prisma.membership.findMany as jest.Mock).mockResolvedValueOnce([
+    (prisma.orgMembership.findMany as jest.Mock).mockResolvedValueOnce([
       { organizationId: "org-a", role: "OWNER" },
     ]);
     const json = await (await dispute()).json();
@@ -360,7 +360,7 @@ describe("operator billing ownership", () => {
 
   it("lets a BILLING_ADMIN reach the flow and file into the org billing queue", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1" } });
-    (prisma.membership.findMany as jest.Mock).mockResolvedValueOnce([
+    (prisma.orgMembership.findMany as jest.Mock).mockResolvedValueOnce([
       { organizationId: "org-a", role: "BILLING_ADMIN" },
     ]);
     const json = await (await dispute()).json();
@@ -375,7 +375,7 @@ describe("operator billing ownership", () => {
 
   it("keeps the flow from a member with neither operations nor billing access", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1" } });
-    (prisma.membership.findMany as jest.Mock).mockResolvedValueOnce([
+    (prisma.orgMembership.findMany as jest.Mock).mockResolvedValueOnce([
       { organizationId: "org-a", role: "LEARNER" },
     ]);
     const res = await dispute();
@@ -385,7 +385,7 @@ describe("operator billing ownership", () => {
 
   it("keeps a MANAGER's escalation personal so they can still see it", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1" } });
-    (prisma.membership.findMany as jest.Mock).mockResolvedValueOnce([
+    (prisma.orgMembership.findMany as jest.Mock).mockResolvedValueOnce([
       { organizationId: "org-a", role: "MANAGER" },
     ]);
     await dispute();
@@ -399,7 +399,7 @@ describe("operator billing ownership", () => {
 
   it("types a wrong org GST invoice as TAX_GST", async () => {
     mockedGetSession.mockResolvedValue({ user: { id: "u1" } });
-    (prisma.membership.findMany as jest.Mock).mockResolvedValueOnce([
+    (prisma.orgMembership.findMany as jest.Mock).mockResolvedValueOnce([
       { organizationId: "org-a", role: "OWNER" },
     ]);
     await POST(

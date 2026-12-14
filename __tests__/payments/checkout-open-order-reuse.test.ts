@@ -388,7 +388,7 @@ beforeEach(() => {
   mockBuyer.profile = null;
   txClient = {
     user: { findUnique: jest.fn(async () => userRow()) },
-    membership: { findFirst: jest.fn(async () => null) },
+    orgMembership: { findFirst: jest.fn(async () => null) },
     webinarPlan: {
       findUnique: jest.fn(async () => ({
         expertProfileId: "cp-1",
@@ -414,7 +414,11 @@ beforeEach(() => {
       ),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    bookingStatusHistory: { createMany: jest.fn(async () => ({ count: 1 })) },
+    bookingStatusHistory: {
+      createMany: jest.fn(async () => ({ count: 1 })),
+      // A seat confirmed at checkout keys its booked notice on this join; none is read back here.
+      findFirst: jest.fn(async () => null),
+    },
     learnerProfile: {
       findUnique: jest.fn(async () => ({ userId: "user_1" })),
     },

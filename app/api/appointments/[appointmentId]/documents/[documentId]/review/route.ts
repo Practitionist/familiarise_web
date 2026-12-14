@@ -26,6 +26,7 @@ import {
   UploadedFileSchema,
   documentRowData,
   lockAppointment,
+  lockDocumentParties,
   ofGrant,
   publishPartyUpload,
   requirePartyGrant,
@@ -98,6 +99,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       const write = () =>
         withVersionConflictRetry(() =>
           prisma.$transaction(async (tx) => {
+            await lockDocumentParties(tx, preflight);
             await lockAppointment(tx, appointmentId);
 
             // A replay of a request whose response was lost returns the rows the

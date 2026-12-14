@@ -83,9 +83,9 @@ export const CONSULTANT_AT_CAPACITY: ConsultantRequestRefusal = {
 
 /** The pause refusal, decided before any lock is taken. */
 export function pausedRefusal(profile: {
-  acceptingRequests: boolean;
+  isAcceptingRequests: boolean;
 }): ConsultantRequestRefusal | null {
-  return profile.acceptingRequests ? null : CONSULTANT_PAUSED;
+  return profile.isAcceptingRequests ? null : CONSULTANT_PAUSED;
 }
 
 /**

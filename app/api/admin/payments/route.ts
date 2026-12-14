@@ -22,16 +22,17 @@ import {
   type RefundedMarker,
 } from "@/lib/backoffice/money-list-schemas";
 import { PARTIAL_SEARCH_COUNT_CAP } from "@/lib/backoffice/money-search";
+import { opsActorOf, recordCsvExport } from "@/lib/backoffice/ops-action-log";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { gatewayLabel } from "@/lib/labels/money-labels";
 import { SESSION_TYPE_LABEL } from "@/lib/labels/org-labels";
 import { paymentStatusBadge } from "@/lib/labels/session-labels";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /** Allowlist: the payer instrument hashes, metadata and refund-owed notes never leave the server. */
 const PAYMENT_LIST_SELECT = {
   id: true,
   amountPaise: true,
-  currency: true,
   paymentIntent: true,
   gatewayPaymentId: true,
   paymentGateway: true,
@@ -74,7 +75,7 @@ function toPaymentListItem(p: PaymentRow): PaymentListItem {
   return {
     id: p.id,
     amountPaise: Number(p.amountPaise),
-    currency: p.currency,
+    currency: SETTLEMENT_CURRENCY,
     paymentIntent: p.paymentIntent,
     gatewayPaymentId: p.gatewayPaymentId,
     paymentGateway: p.paymentGateway,
@@ -155,6 +156,21 @@ export async function GET(req: NextRequest) {
     // The list's own filter and order with no paging; one row past the cap shows the export is incomplete.
     if (query.data.format === "csv") {
       const rows = await readPayments(where, { take: CSV_EXPORT_ROW_CAP + 1 });
+      const { status, type, orgId, from, to, search } = query.data;
+      await recordCsvExport({
+        actor: opsActorOf(auth.session),
+        surface: "payments.read",
+        list: "payments",
+        filters: {
+          status: status ?? null,
+          type: type ?? null,
+          orgId: orgId ?? null,
+          from: from ?? null,
+          to: to ?? null,
+          searchApplied: Boolean(search),
+        },
+        rowsRead: rows.length,
+      });
       return csvExportResponse(
         "payments",
         rows.map(toPaymentListItem),

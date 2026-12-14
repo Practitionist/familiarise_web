@@ -340,7 +340,7 @@ describe("sweep: the viewer's own facts before the host's or the clock's shortcu
     const { consultation, appointment } = storedConsultation("PENDING", "live");
     const expired = {
       ...appointment,
-      payment: [{ ...payment("live"), expiresAt: later(-60_000) }],
+      payments: [{ ...payment("live"), expiresAt: later(-60_000) }],
     };
     mockRows.appointment = [{ ...expired, consultation }];
     const { appointments } = await getStaffAppointments({

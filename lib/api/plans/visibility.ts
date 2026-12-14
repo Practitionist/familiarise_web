@@ -153,7 +153,7 @@ export function planSaleRefusal(plan: {
  * through the back door, and it predated the two new detail routes.
  *
  * A plan is viewable when it is not archived AND either it is publicly visible
- * or the viewer is an ACTIVE member of the org that owns it. Membership is the
+ * or the viewer is an ACTIVE member of the org that owns it. OrgMembership is the
  * only thing that can widen it — being the authoring consultant is deliberately
  * NOT enough, because the consultant already reads their own plans through the
  * planner, which is org-internal by design.

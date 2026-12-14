@@ -121,7 +121,7 @@ sequenceDiagram
 
     Host->>API: POST /api/meetings/occurrence-id/end
     API->>Stream1: call.end()
-    API->>DB: CAS stamp endedAt, endedReason = "call_ended"
+    API->>DB: CAS stamp endedAt, endedReason = "CALL_ENDED"
 
     Host->>API: POST /api/meetings/occurrence-id/reopen
     API->>Stream2: call.getOrCreate(settings_override)
@@ -154,8 +154,8 @@ Implement **Synchronous CAS Dual-Write + Monotonic Webhook Convergence** in `lib
    - Invokes `getStreamVideoClient().video.call("default", resolvedCallId).end()` inside `withStreamCircuitBreaker` (outside any DB transaction per `PG_POOL_MAX=1`).
    - Immediately executes `recordMeetingEndedSynchronously(resolvedCallId, now)`:
      - Evaluates pre-start vs live termination:
-       - If `endedAt < startsAt` (**Pre-Start Device Check**): stamps `endedReason = "ended_early"` and immediately rotates `streamCallId = occurrence-<id>-r<base36>` while keeping the occurrence upcoming (`SCHEDULED`). `ended_early` is rejoinable, so real session entry makes the provisioner build a clean room and clear the end stamp.
-       - If `endedAt >= startsAt` (**Live Session Termination**): stamps `endedReason = "call_ended"` by compare-and-set on `where: { id, streamCallId, endedAt, endedReason }` as read, re-deciding once against the row on a miss; no attendance is written.
+       - If `endedAt < startsAt` (**Pre-Start Device Check**): stamps `endedReason = "ENDED_EARLY"` and immediately rotates `streamCallId = occurrence-<id>-r<base36>` while keeping the occurrence upcoming (`SCHEDULED`). `ENDED_EARLY` is rejoinable, so real session entry makes the provisioner build a clean room and clear the end stamp.
+       - If `endedAt >= startsAt` (**Live Session Termination**): stamps `endedReason = "CALL_ENDED"` by compare-and-set on `where: { id, streamCallId, endedAt, endedReason }` as read, re-deciding once against the row on a miss; no attendance is written.
      - If the synchronous DB update throws an unexpected exception, the route reports to Sentry and returns **HTTP `500`** (`"Could not end this meeting. Please try again."`) rather than returning a false HTTP `200`.
 2. **Monotonic Webhook Convergence (`supersedesRecordedEnd`)**:
    - Both `recordMeetingEndedSynchronously` and async webhook handlers (`handleCallEnded`, `handleSessionEnded`) enforce:
@@ -167,7 +167,7 @@ Implement **Synchronous CAS Dual-Write + Monotonic Webhook Convergence** in `lib
        return !recorded || incoming.getTime() > recorded.getTime();
      }
      ```
-   - All three end writers (`recordMeetingEndedSynchronously`, `handleCallEnded`, `handleSessionEnded`) also refuse to overwrite a deliberate end. `isDeliberateEnd` (`lib/appointments/occurrences.ts`) reads the `deliberate` column of the end-reason table (`END_REASON_POLICY` in `lib/meetings/end-reasons.ts`, tabulated in `05-video-implementation.md`). A later `call.ended` can therefore no longer turn a `maintenance` or `org_deactivated` close into `call_ended`, and an SFU inactivity timeout can never downgrade a deliberate closure into a rejoinable one. A sealed, non-deliberate end such as `stream_ended` is kept too unless the newcomer is deliberate (`recordedEndHolds` in `lib/meetings/end-reasons.ts`).
+   - All three end writers (`recordMeetingEndedSynchronously`, `handleCallEnded`, `handleSessionEnded`) also refuse to overwrite a deliberate end. `isDeliberateEnd` (`lib/appointments/occurrences.ts`) reads the `deliberate` column of the end-reason table (`END_REASON_POLICY` in `lib/meetings/end-reasons.ts`, tabulated in `05-video-implementation.md`). A later `call.ended` can therefore no longer turn a `MAINTENANCE` or `ORG_DEACTIVATED` close into `CALL_ENDED`, and an SFU inactivity timeout can never downgrade a deliberate closure into a rejoinable one. A sealed, non-deliberate end such as `STREAM_ENDED` is kept too unless the newcomer is deliberate (`recordedEndHolds` in `lib/meetings/end-reasons.ts`).
    - The end route returns `callId`, the id that now represents the room (the rotated id after a pre-start `ended_early`), and `404 MEETING_NOT_FOUND` when no `Meeting` matched; `recordMeetingEndedSynchronously` returns `{ kind: "not_found" | "already_ended" | "recorded" }`.
 
 ### Consequences

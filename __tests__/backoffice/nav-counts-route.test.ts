@@ -106,7 +106,7 @@ function answer(statement: Statement): unknown {
         status: "UNDER_REVIEW",
         _count: { _all: 1 },
         _min: {
-          dueBy: new Date("2026-12-02T00:00:00.000Z"),
+          dueAt: new Date("2026-12-02T00:00:00.000Z"),
           createdAt: OLDEST,
         },
       },
@@ -114,7 +114,7 @@ function answer(statement: Statement): unknown {
         status: "NEEDS_RESPONSE",
         _count: { _all: 2 },
         _min: {
-          dueBy: new Date("2026-12-11T00:00:00.000Z"),
+          dueAt: new Date("2026-12-11T00:00:00.000Z"),
           createdAt: new Date("2026-12-05T00:00:00.000Z"),
         },
       },
@@ -318,6 +318,7 @@ describe("the Home call (detail=1)", () => {
     expect(counts.map((s) => s.model)).toEqual([
       "payment",
       "payment",
+      "walletTopUp",
       "parkedCapture",
       "payment",
       "$queryRaw",
@@ -332,12 +333,12 @@ describe("the Home call (detail=1)", () => {
     expect(mockTransaction).toHaveBeenCalledTimes(1);
     // The same `where` the tab's rows are read with.
     expect(counts[1].args.where).toEqual(PARKED_CAPTURE_WHERE);
-    expect(counts[3].args.where).toEqual(STUCK_AUTO_REFUND_WHERE);
-    expect(counts[2].args.where).toEqual({
+    expect(counts[4].args.where).toEqual(STUCK_AUTO_REFUND_WHERE);
+    expect(counts[3].args.where).toEqual({
       status: { in: ["OPEN", "REFUND_PENDING"] },
     });
-    expect(counts[9].args.where).toEqual({
-      processed: false,
+    expect(counts[10].args.where).toEqual({
+      isProcessed: false,
       receivedAt: { lte: new Date(NOW.getTime() - 60 * 60 * 1000) },
     });
     expect(body.queues?.systemBacklog).toEqual({ count: 10, oldestAt: null });

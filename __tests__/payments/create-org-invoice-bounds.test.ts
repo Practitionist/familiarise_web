@@ -91,7 +91,7 @@ describe("createOrgInvoice total overflow", () => {
 
     const result = createOrgInvoice(tx, {
       orgId: "org_1",
-      actorMembershipId: "m_1",
+      actorOrgMembershipId: "m_1",
       input,
     });
 

@@ -30,11 +30,11 @@ describe("fraud-signal retention windows", () => {
               vestedAt: { lt: new Date("2026-05-13T12:00:00Z") },
             },
             {
-              status: { in: ["VOID", "REWARDED", "EXPIRED", "FRAUDULENT"] },
+              status: { in: ["VOID", "EXPIRED"] },
               updatedAt: { lt: new Date("2026-05-13T12:00:00Z") },
             },
             {
-              status: { in: ["SIGNED_UP", "QUALIFIED", "QUALIFYING", "HELD"] },
+              status: { in: ["SIGNED_UP", "QUALIFYING", "HELD"] },
               createdAt: { lt: new Date("2026-05-13T12:00:00Z") },
             },
           ],

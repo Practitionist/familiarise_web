@@ -52,20 +52,27 @@ import {
   UpdateAnnouncementSchema,
 } from "@/schemas/announcements";
 
-const params = { params: Promise.resolve({ id: "ann-1" }) };
+const params = {
+  params: Promise.resolve({ id: "0193a8b2-0000-7000-8000-0000000000a1" }),
+};
 
 function patchRequest(body: unknown) {
-  return new NextRequest("http://localhost/api/announcements/ann-1", {
-    method: "PATCH",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  return new NextRequest(
+    "http://localhost/api/announcements/0193a8b2-0000-7000-8000-0000000000a1",
+    {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockGetSession.mockResolvedValue({ user: { id: "admin-1", role: "ADMIN" } });
-  mockFindUnique.mockResolvedValue({ id: "ann-1" });
+  mockFindUnique.mockResolvedValue({
+    id: "0193a8b2-0000-7000-8000-0000000000a1",
+  });
   mockUpdate.mockImplementation(async (args: { data: unknown }) => args.data);
 });
 
@@ -96,6 +103,54 @@ describe("announcement link URLs", () => {
   });
 });
 
+describe("announcement dates", () => {
+  const base = { title: "t", content: "c" };
+
+  it("refuses an end date at or before the start date on create", () => {
+    const start = "2027-02-01T00:00:00.000Z";
+    for (const endDate of ["2027-01-01T00:00:00.000Z", start]) {
+      const parsed = CreateAnnouncementSchema.safeParse({
+        ...base,
+        startDate: start,
+        endDate,
+      });
+      expect(parsed.success).toBe(false);
+    }
+  });
+
+  it("compares instants, not strings, when the precision differs", () => {
+    const parse = (startDate: string, endDate: string) =>
+      CreateAnnouncementSchema.safeParse({
+        title: "t",
+        content: "c",
+        startDate,
+        endDate,
+      }).success;
+    expect(parse("2027-01-01T00:00:00Z", "2027-01-01T00:00:00.001Z")).toBe(
+      true,
+    );
+    expect(parse("2027-01-01T00:00:00.001Z", "2027-01-01T00:00:00Z")).toBe(
+      false,
+    );
+  });
+
+  it("accepts a later end date and a single bound", () => {
+    expect(
+      CreateAnnouncementSchema.safeParse({
+        ...base,
+        startDate: "2027-01-01T00:00:00.000Z",
+        endDate: "2027-02-01T00:00:00.000Z",
+      }).success,
+    ).toBe(true);
+    expect(
+      CreateAnnouncementSchema.safeParse({
+        ...base,
+        endDate: "2027-02-01T00:00:00.000Z",
+      }).success,
+    ).toBe(true);
+  });
+});
+
 describe("PATCH /api/announcements/[id]", () => {
   it("refuses a javascript: link without writing", async () => {
     const response = await PATCH(
@@ -122,9 +177,38 @@ describe("PATCH /api/announcements/[id]", () => {
 
     expect(response.status).toBe(200);
     expect(mockUpdate).toHaveBeenCalledWith({
-      where: { id: "ann-1" },
+      where: { id: "0193a8b2-0000-7000-8000-0000000000a1" },
       data: { isActive: false, endDate: null },
     });
+  });
+});
+
+describe("PATCH /api/announcements/[id] dates against the stored row", () => {
+  const stored = {
+    id: "0193a8b2-0000-7000-8000-0000000000a1",
+    startDate: new Date("2027-02-01T00:00:00.000Z"),
+    endDate: new Date("2027-03-01T00:00:00.000Z"),
+  };
+
+  it.each([
+    [{ endDate: "2027-01-15T00:00:00.000Z" }],
+    [{ startDate: "2027-03-01T00:00:00.000Z" }],
+  ])("refuses %j, which ends at or before the merged start", async (body) => {
+    mockFindUnique.mockResolvedValue(stored);
+    const response = await PATCH(patchRequest(body), params);
+
+    expect(response.status).toBe(400);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it("accepts a one-sided edit that keeps the order, and a cleared bound", async () => {
+    mockFindUnique.mockResolvedValue(stored);
+    for (const body of [
+      { endDate: "2027-02-02T00:00:00.000Z" },
+      { endDate: null, startDate: "2027-04-01T00:00:00.000Z" },
+    ]) {
+      expect((await PATCH(patchRequest(body), params)).status).toBe(200);
+    }
   });
 });
 
@@ -139,7 +223,9 @@ describe("GET /api/announcements/manage", () => {
   });
 
   it("lists inactive rows too, one page at a time, uncached", async () => {
-    mockFindMany.mockResolvedValue([{ id: "ann-1", isActive: false }]);
+    mockFindMany.mockResolvedValue([
+      { id: "0193a8b2-0000-7000-8000-0000000000a1", isActive: false },
+    ]);
 
     const response = await list("?page=2");
 
@@ -152,7 +238,7 @@ describe("GET /api/announcements/manage", () => {
     });
     await expect(response.json()).resolves.toEqual({
       success: true,
-      data: [{ id: "ann-1", isActive: false }],
+      data: [{ id: "0193a8b2-0000-7000-8000-0000000000a1", isActive: false }],
       total: 1,
       page: 2,
       limit: 20,

@@ -31,7 +31,7 @@ function readPayment(
       earnings: {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         include: {
-          payout: { select: { id: true, status: true, amount: true } },
+          payout: { select: { id: true, status: true, amountPaise: true } },
         },
       },
       legs: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },

@@ -3,6 +3,7 @@ import { captureThrottled } from "@/lib/observability/throttled-capture";
 import {
   DEFAULT_VIDEO_CONFIG,
   storedVideoConfigSchema,
+  videoResolutionKey,
   type PlatformVideoConfig,
 } from "@/lib/stream/video-quality";
 
@@ -23,7 +24,13 @@ export async function getPlatformVideoConfig(
       },
     });
     return row
-      ? storedVideoConfigSchema.parse(row)
+      ? storedVideoConfigSchema.parse({
+          callTargetResolution: videoResolutionKey(row.callTargetResolution),
+          recordingQuality: videoResolutionKey(row.recordingQuality),
+          screenshareTargetResolution: videoResolutionKey(
+            row.screenshareTargetResolution,
+          ),
+        })
       : { ...DEFAULT_VIDEO_CONFIG };
   } catch (error) {
     captureThrottled("platform-video-config-read", error, {

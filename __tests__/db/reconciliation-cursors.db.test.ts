@@ -23,7 +23,7 @@ it("applies cursor DDL twice using the mapped table and matching timestamp types
       SELECT table_name, column_name, data_type FROM information_schema.columns
       WHERE table_schema = 'public' AND (
         (table_name IN ('Payment', 'Refund', 'WalletTopUp') AND column_name = 'lastReconciledAt')
-        OR (table_name = 'organizations' AND column_name = 'lastAccrualRollupAt')
+        OR (table_name = 'Organization' AND column_name = 'lastAccrualRollupAt')
       )
     `);
     expect(columns.rows).toHaveLength(4);
@@ -31,7 +31,7 @@ it("applies cursor DDL twice using the mapped table and matching timestamp types
       columns.rows.every((row) => row.data_type === "timestamp with time zone"),
     ).toBe(true);
     const index = await client.query<{ name: string | null }>(
-      "SELECT to_regclass('public.\"organizations_lastAccrualRollupAt_id_idx\"')::text AS name",
+      "SELECT to_regclass('public.\"Organization_lastAccrualRollupAt_id_idx\"')::text AS name",
     );
     expect(index.rows[0]?.name).not.toBeNull();
   } finally {

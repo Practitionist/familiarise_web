@@ -179,7 +179,7 @@ export async function POST(
       if (validationError instanceof ZodError) {
         console.error(
           "Validation request refused:",
-          JSON.stringify(validationError.errors),
+          JSON.stringify(validationError.issues),
         );
         return NextResponse.json(
           {

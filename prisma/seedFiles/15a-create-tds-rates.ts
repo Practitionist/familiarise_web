@@ -1,4 +1,4 @@
-import prisma from "../../lib/prisma";
+import prisma, { type Db } from "../../lib/prisma";
 
 /**
  * #778 §D/§E — statutory TDS rate rows for the law-aware TdsRate lookup.
@@ -7,7 +7,7 @@ import prisma from "../../lib/prisma";
  * schema is final (publishers disagree on the 10xx codes — do not guess).
  * Rates web-verified 2026-06-10.
  */
-export async function createTdsRates() {
+export async function createTdsRates(db: Pick<Db, "tdsRate"> = prisma) {
   const rows = [
     {
       lawCode: "IT1961" as const,
@@ -79,18 +79,7 @@ export async function createTdsRates() {
     },
   ];
 
-  for (const row of rows) {
-    await prisma.tdsRate.upsert({
-      where: {
-        lawCode_section_effectiveFrom: {
-          lawCode: row.lawCode,
-          section: row.section,
-          effectiveFrom: row.effectiveFrom,
-        },
-      },
-      create: row,
-      update: {}, // append-only: existing rows are never rewritten
-    });
-  }
+  // The guard trigger refuses any update: existing rows are skipped, never rewritten.
+  await db.tdsRate.createMany({ data: rows, skipDuplicates: true });
   console.log(`✅ Seeded ${rows.length} TdsRate rows`);
 }

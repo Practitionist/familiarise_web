@@ -127,7 +127,6 @@ export class SubscriptionService {
         sessionsPerWeek: plan.sessionsPerWeek,
         // The form edits rupees; the API takes paise.
         pricePaise: priceToPaise(plan.price),
-        priceCurrency: plan.priceCurrency,
         emailSupport: plan.emailSupport,
         language: plan.language,
         level: plan.level,

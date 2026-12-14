@@ -81,7 +81,7 @@ const fixture = (overrides: Record<string, unknown> = {}) => ({
   deletedAt: null,
   updatedAt: now,
   priority: "MEDIUM",
-  awaitingUserSince: null,
+  awaitingUserSinceAt: null,
   pausedSeconds: 0,
   messageSeq: 1,
   ackDueAt: now,

@@ -12,7 +12,6 @@
  */
 
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
-import type { OverageChargeStatus } from "@prisma/client";
 
 function mockTx(count = 1) {
   const updateMany = jest.fn().mockResolvedValue({ count });
@@ -40,9 +39,15 @@ describe("transitionOverage — CHARGED → REVERSED credit-back (#715/#716)", (
   it("does NOT flip a CHARGED event on the uncollected path (fromIn excludes CHARGED)", async () => {
     const m = mockTx(0);
     // Mirrors reverseBookingUtilization's narrowed guard.
-    await transitionOverage(m.tx, { bookingUtilizationId: "bu1" }, "REVERSED", undefined, {
-      fromIn: ["PENDING", "ACCRUED", "FAILED"],
-    });
+    await transitionOverage(
+      m.tx,
+      { bookingUtilizationId: "bu1" },
+      "REVERSED",
+      undefined,
+      {
+        fromIn: ["PENDING", "ACCRUED", "FAILED"],
+      },
+    );
     const call = m.updateMany.mock.calls[0][0];
     expect(call.where.chargeStatus.in).not.toContain("CHARGED");
     expect(call.where.chargeStatus.in).toEqual(
@@ -53,9 +58,9 @@ describe("transitionOverage — CHARGED → REVERSED credit-back (#715/#716)", (
   it("fromIn is intersected with the legal from-set, never widened", async () => {
     const m = mockTx(0);
     // REVERSED legally accepts PENDING/ACCRUED/FAILED/CHARGED; a caller asking
-    // for BLOCKED (illegal) gets it filtered out, not honored.
+    // for REVERSED itself (illegal) gets it filtered out, not honored.
     await transitionOverage(m.tx, { id: "ov1" }, "REVERSED", undefined, {
-      fromIn: ["CHARGED", "BLOCKED" as OverageChargeStatus],
+      fromIn: ["CHARGED", "REVERSED"],
     });
     const call = m.updateMany.mock.calls[0][0];
     expect(call.where.chargeStatus.in).toEqual(["CHARGED"]);

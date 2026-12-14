@@ -239,8 +239,6 @@ describe("expireRecordings", () => {
 
     const scanWhere = mockRecording.findMany.mock.calls[1][0].where;
     expect(scanWhere.status).toEqual({ in: ["READY", "AVAILABLE"] });
-    expect(scanWhere).not.toHaveProperty("listingStatus");
-    expect(scanWhere).not.toHaveProperty("purchases");
     const orgArm = scanWhere.OR.find(
       (arm: { organization?: unknown }) => arm.organization !== undefined,
     );
@@ -560,7 +558,7 @@ describe("expireRecordings", () => {
       storageType: "PLATFORM",
       storagePath: { not: null },
       streamRecordingId: { not: null },
-      recordingUrl: { not: "" },
+      recordingUrl: { not: null },
     });
     const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
     expect(armWhere.transferredAt.lte.getTime()).toBeLessThanOrEqual(dayAgo);
@@ -571,7 +569,7 @@ describe("expireRecordings", () => {
         status: "AVAILABLE",
         recordingUrl: transferred.recordingUrl,
       },
-      data: { recordingUrl: "" },
+      data: { recordingUrl: null },
     });
     expect(first.streamCopiesDeleted).toBe(1);
 
@@ -600,7 +598,7 @@ describe("expireRecordings", () => {
     const result = await expireRecordings();
 
     expect(mockRecording.updateMany).not.toHaveBeenCalledWith(
-      expect.objectContaining({ data: { recordingUrl: "" } }),
+      expect.objectContaining({ data: { recordingUrl: null } }),
     );
     expect(result).toMatchObject({ streamCopiesDeleted: 0, failed: 1 });
   });

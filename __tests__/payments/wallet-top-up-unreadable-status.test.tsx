@@ -54,7 +54,7 @@ const stillPending = () =>
   json({
     topUp: {
       topUpId: "tu-1",
-      providerPaymentId: null,
+      gatewayPaymentId: null,
       status: "pending",
       amountPaise: 150_000,
       createdAt: "2026-12-05T10:00:00.000Z",

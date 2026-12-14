@@ -120,7 +120,7 @@ describe("identity reaches the event the SDK actually builds", () => {
         setSentryOrgContext({
           orgId: "org_int_2",
           orgRole: "OWNER",
-          membershipId: "mem_int_2",
+          orgMembershipId: "mem_int_2",
         });
         reportSentryError(new Error("boom"), { subsystem: "test" });
       }),

@@ -29,7 +29,7 @@ jest.mock("../../lib/prisma", () => {
       findFirst: (...args: unknown[]) => mockJobFindFirst(...args),
       updateMany: (...args: unknown[]) => mockJobUpdateMany(...args),
     },
-    membership: {
+    orgMembership: {
       findUnique: (...args: unknown[]) => mockMembershipFindUnique(...args),
       findMany: async () => [],
     },
@@ -186,7 +186,7 @@ describe("export artifact expiry", () => {
       status: "PENDING",
       startedAt: null,
       organizationId: "org-1",
-      requestedByMembershipId: "membership-1",
+      requestedByOrgMembershipId: "membership-1",
       kind: "PEOPLE",
     });
     mockJobUpdateMany.mockResolvedValue({ count: 0 });
@@ -208,7 +208,7 @@ describe("export artifact expiry", () => {
       status: "PROCESSING",
       startedAt: previousToken,
       organizationId: "org-1",
-      requestedByMembershipId: "membership-1",
+      requestedByOrgMembershipId: "membership-1",
       kind: "FINANCE",
     });
     mockJobUpdateMany
@@ -255,7 +255,7 @@ describe("export artifact expiry", () => {
       status: "PENDING",
       startedAt: null,
       organizationId: "org-1",
-      requestedByMembershipId: "membership-1",
+      requestedByOrgMembershipId: "membership-1",
       kind: "PEOPLE",
     });
     mockJobUpdateMany
@@ -311,7 +311,7 @@ describe("export artifact expiry", () => {
       status: "PROCESSING",
       startedAt: oldToken,
       organizationId: "org-1",
-      requestedByMembershipId: "membership-1",
+      requestedByOrgMembershipId: "membership-1",
       kind: "PEOPLE",
     });
     mockJobUpdateMany

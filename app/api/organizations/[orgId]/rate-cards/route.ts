@@ -207,7 +207,7 @@ export async function POST(
           await tx.orgAuditLog.create({
             data: {
               organizationId: orgId,
-              actorMembershipId: access.member.id,
+              actorOrgMembershipId: access.member.id,
               category: "PROGRAM",
               action: AUDIT_ACTIONS.PROGRAM.RATE_CARD_BUMPED,
               description: body.contractId

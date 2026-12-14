@@ -15,7 +15,7 @@ export function seedCardPayment(
     data: {
       amountPaise: amount,
       originalAmountPaise: amount,
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",

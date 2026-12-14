@@ -140,6 +140,7 @@ async function recheckClosedOrders(orders: GatewayCancel[]): Promise<Recheck> {
           {},
           holding.amountPaise,
           holding.paymentId,
+          { method: holding.method },
         );
         return outcome === "captured_after_release" ? "settled" : "unread";
       } catch {

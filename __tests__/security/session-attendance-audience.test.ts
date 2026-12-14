@@ -14,7 +14,7 @@ const mockAttendanceDb = {
   webinarPlan: { findUnique: jest.fn() },
   expertProfile: { findFirst: jest.fn() },
   collaborator: { findFirst: jest.fn() },
-  membership: { findUnique: jest.fn(), count: jest.fn() },
+  orgMembership: { findUnique: jest.fn(), count: jest.fn() },
 };
 const mockAttendanceAuth = jest.fn();
 
@@ -60,8 +60,8 @@ function seedWebinar(organizationId: string | null = null) {
     async (args: { where: { expertProfileId: string } }) =>
       TEAM[args.where.expertProfileId] ?? null,
   );
-  mockAttendanceDb.membership.count.mockResolvedValue(1);
-  mockAttendanceDb.membership.findUnique.mockImplementation(
+  mockAttendanceDb.orgMembership.count.mockResolvedValue(1);
+  mockAttendanceDb.orgMembership.findUnique.mockImplementation(
     async (args: { where: { userId_organizationId: { userId: string } } }) =>
       args.where.userId_organizationId.userId === "operator-user"
         ? {

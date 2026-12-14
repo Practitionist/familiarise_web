@@ -3,7 +3,7 @@ import { recomputeMenteesHelped } from "../../lib/profiles/mentees-helped";
 
 /**
  * One pass over every consultant, writing the derived
- * `ConsultantProfile.totalMenteesHelped`.
+ * `ConsultantProfile.learnersHelpedCount`.
  *
  * The column used to be seeded with a random integer, so this is the first
  * thing that ever made it mean anything: a seeded consultant's public stat is

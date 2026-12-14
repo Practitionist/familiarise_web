@@ -3,8 +3,8 @@
  * which rail it rode, and where its receipt is. Pure, so the detail client
  * can import it (prisma → pg → fs breaks the build) and a test can pin it.
  *
- * The funding legs are the runtime truth for sponsorship and for the rail's
- * wording; `paymentMethod` is read only for a row with no legs. `Appointment.organizationId`
+ * The funding legs are the truth for sponsorship and for the rail's wording;
+ * `paymentMethod` is the instrument, read only for a row with no legs. `Appointment.organizationId`
  * is NOT a sponsorship signal — checkout stamps it on a PERSONAL-funded booking
  * too, where the member paid their own card and must see the amount.
  */
@@ -20,7 +20,8 @@ export type PaymentDisplayLike = {
   paymentGateway: string;
   receiptUrl: string | null;
   consumerInvoice: { id: string } | null;
-  legs?: ReadonlyArray<{ source: string; amountPaise?: PaiseLike }>;
+  /** Required: an org-funded row is told apart only by its legs. */
+  legs: ReadonlyArray<{ source: string; amountPaise?: PaiseLike }>;
   refunds?: ReadonlyArray<{ amountPaise: PaiseLike }>;
 };
 
@@ -55,25 +56,21 @@ const ORG_LEG_SOURCES = new Set<string>([
   "OVERAGE_INVOICE_ACCRUAL",
 ]);
 
-/** The values checkout writes; anything else (seed strings) is the payer's own. */
-const ORG_METHODS = new Set(["WALLET", "INVOICE", "LICENSE"]);
-
 /** The two fields the funding rule reads; an earner-side row need carry no more. */
 export type PaymentFundingLike = Pick<
   PaymentDisplayLike,
   "legs" | "paymentMethod"
 >;
 
+/** A row with no legs is a free booking (no instrument) or a gateway row before its card leg. */
 export function paymentFunding(p: PaymentFundingLike): PaymentFunding {
-  const legs = p.legs ?? [];
+  const { legs } = p;
   if (legs.length > 0) {
     if (legs.some((l) => ORG_LEG_SOURCES.has(l.source))) return "ORG";
     if (legs.some((l) => l.source === "CARD")) return "SELF";
     return "CREDITS";
   }
-  if (ORG_METHODS.has(p.paymentMethod)) return "ORG";
-  if (p.paymentMethod === "CREDITS") return "CREDITS";
-  return "SELF";
+  return p.paymentMethod === "NONE" ? "CREDITS" : "SELF";
 }
 
 export const isSponsoredPayment = (p: PaymentFundingLike): boolean =>
@@ -147,18 +144,11 @@ const GATEWAY_NAME: Record<string, string> = {
 export function paymentRailLabel(p: PaymentDisplayLike): string | null {
   const funding = paymentFunding(p);
   if (funding === "SELF") return GATEWAY_NAME[p.paymentGateway] ?? null;
-  const sources = new Set((p.legs ?? []).map((l) => l.source));
-  if (sources.size > 0) {
-    const lead = FUNDING_LEG_ORDER.find(
-      (s) =>
-        sources.has(s) && (funding === "CREDITS" || ORG_LEG_SOURCES.has(s)),
-    );
-    if (lead) return LEG_RAIL_LABEL[lead];
-  }
-  if (funding === "CREDITS") return "credits";
-  if (p.paymentMethod === "INVOICE") return LEG_RAIL_LABEL.INVOICE_ACCRUAL;
-  if (p.paymentMethod === "LICENSE") return LEG_RAIL_LABEL.LICENSE;
-  return LEG_RAIL_LABEL.WALLET;
+  const sources = new Set(p.legs.map((l) => l.source));
+  const lead = FUNDING_LEG_ORDER.find(
+    (s) => sources.has(s) && (funding === "CREDITS" || ORG_LEG_SOURCES.has(s)),
+  );
+  return lead ? LEG_RAIL_LABEL[lead] : "credits";
 }
 
 export interface FundingBreakdownEntry {
@@ -272,12 +262,9 @@ export const FREE_BOOKING_REFUND_LINE =
  */
 export function isFreePayment(p: {
   amountPaise: PaiseLike;
-  paymentMethod: string;
   legs?: PaymentDisplayLike["legs"];
 }): boolean {
-  if (Number(p.amountPaise) !== 0 || ORG_METHODS.has(p.paymentMethod))
-    return false;
-  if (!p.legs) return false;
+  if (Number(p.amountPaise) !== 0 || !p.legs) return false;
   return !p.legs.some(
     (l) =>
       ORG_LEG_SOURCES.has(l.source) ||

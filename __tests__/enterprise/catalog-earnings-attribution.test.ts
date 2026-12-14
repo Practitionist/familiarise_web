@@ -5,7 +5,7 @@
 /**
  * The org that SOLD the plan is the org that gets paid.
  *
- * Host-side earnings resolve the settling org from the expert's `Membership`,
+ * Host-side earnings resolve the settling org from the expert's `OrgMembership`,
  * and the rule was "oldest ACTIVE EXPERT membership at a canHost org wins".
  * That was fine while nothing could set `Plan.organizationId` — every plan was
  * personal, so the expert's own host org was the only sensible answer.
@@ -88,7 +88,7 @@ jest.mock("../../lib/prisma", () => {
           return { id: "org-earn-1", ...data };
         }),
     },
-    membership: { findFirst: jest.fn() },
+    orgMembership: { findFirst: jest.fn() },
     webinarPlan: { findUnique: jest.fn() },
     classPlan: {
       findUnique: jest.fn().mockResolvedValue({ organizationId: null }),
@@ -114,7 +114,7 @@ import { createEarningsFromPayment } from "@/lib/payments/payouts/earnings-servi
 const tx = (
   prisma as unknown as {
     __mockTx: {
-      membership: { findFirst: jest.Mock };
+      orgMembership: { findFirst: jest.Mock };
       webinarPlan: { findUnique: jest.Mock };
     };
   }
@@ -159,7 +159,7 @@ describe("org-owned plans settle to the selling org", () => {
       organizationId: ORG_SELLER,
     });
     // The scoped lookup finds the expert at the seller org.
-    tx.membership.findFirst.mockImplementation(
+    tx.orgMembership.findFirst.mockImplementation(
       async (args: { where: { organizationId?: string } }) =>
         args.where.organizationId === ORG_SELLER
           ? {
@@ -189,7 +189,7 @@ describe("org-owned plans settle to the selling org", () => {
 
   it("falls back to the oldest membership for a personal plan", async () => {
     tx.webinarPlan.findUnique.mockResolvedValue({ organizationId: null });
-    tx.membership.findFirst.mockResolvedValue({
+    tx.orgMembership.findFirst.mockResolvedValue({
       id: "mem-oldest",
       rateCardOverrideId: null,
       payoutRecipient: "SELF",
@@ -212,7 +212,7 @@ describe("org-owned plans settle to the selling org", () => {
     tx.webinarPlan.findUnique.mockResolvedValue({
       organizationId: ORG_SELLER,
     });
-    tx.membership.findFirst.mockImplementation(
+    tx.orgMembership.findFirst.mockImplementation(
       async (args: { where: { organizationId?: string } }) =>
         args.where.organizationId === ORG_SELLER
           ? null

@@ -11,8 +11,8 @@ import {
 } from "./case-topic";
 import { slaStateOf, type SlaClock } from "./sla";
 import { fromOperatorWallTime } from "@/lib/time/operator-zone";
-import { callbackPhoneSchema } from "@/lib/validation/phone";
 import { searchId } from "@/schemas/common/id";
+import { e164PhoneSchema } from "@/schemas/phone";
 
 /**
  * Back-office Support inbox filters over the canonical SupportCase table.
@@ -182,7 +182,7 @@ function inboxViewWhere(
     case "needs-reply":
       return [
         CASE_OPEN_WHERE,
-        { activeChannel: "HUMAN", awaitingUserSince: null },
+        { activeChannel: "HUMAN", awaitingUserSinceAt: null },
       ];
     case "evidence-overdue":
       return [
@@ -276,14 +276,15 @@ export function inboxCaseWhere(
   if (window) and.push(window);
   if (f.q) {
     const contains = { contains: f.q, mode: "insensitive" as const };
-    // A phone or a payment id is matched whole, in its stored form.
-    const phone = callbackPhoneSchema.safeParse(f.q);
+    // A row id, a phone or a payment id is matched whole, in its stored form.
+    const id = searchId(f.q);
+    const phone = e164PhoneSchema.safeParse(f.q);
     and.push({
       OR: [
         { title: contains },
         { description: contains },
         { referenceNumber: contains },
-        { id: contains },
+        ...(id ? [{ id }] : []),
         { requester: { OR: [{ name: contains }, { email: contains }] } },
         ...(phone.success
           ? [

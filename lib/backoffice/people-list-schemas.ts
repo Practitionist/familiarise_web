@@ -7,10 +7,12 @@
 import {
   ExpertVerificationStatus,
   FundingSource,
+  LeadSource,
   LeadStatus,
   NewsletterMailingListMemberSource,
   NewsletterMailingListMemberStatus,
   OrgStatus,
+  PlatformFeedbackCategory,
   PlatformFeedbackStatus,
   ProfileVerificationStatus,
   PlatformRole,
@@ -141,7 +143,7 @@ export const organizationListItemSchema = z.object({
   lastBookingAt: z.string().nullable(),
   /** Also waiting on the Verification page. */
   awaitingVerification: z.boolean(),
-  _count: z.object({ memberships: z.number() }),
+  _count: z.object({ orgMemberships: z.number() }),
   /** Why the organisation waits on an operator; null outside the Needs action view. */
   needsAction: z
     .object({
@@ -218,7 +220,7 @@ export const leadPageSchema = z.object({
   leads: z.array(
     z.object({
       id: z.string(),
-      sourceCategory: z.string(),
+      sourceCategory: z.nativeEnum(LeadSource),
       companyName: z.string().nullable(),
       contactName: z.string(),
       contactEmail: z.string(),
@@ -244,10 +246,11 @@ export type LeadRow = z.infer<typeof leadPageSchema>["leads"][number];
 export const userPersonaFilterSchema = z.enum(["EXPERT", "LEARNER"]);
 export type UserPersonaFilter = z.infer<typeof userPersonaFilterSchema>;
 
-/** The Users list's role filter: a persona the account holds, or its operator role. */
+/** The Users list's role filter: a persona the account holds, or its stored role. */
 export const userRoleFilterSchema = z.enum([
   "LEARNER",
   "EXPERT",
+  "ORG_OPERATOR",
   "STAFF",
   "ADMIN",
 ]);
@@ -272,7 +275,7 @@ export function userListSearchParams(filters: {
 }): URLSearchParams {
   const params = new URLSearchParams({ page: String(filters.page) });
   if (filters.search) params.set("search", filters.search);
-  // Expert and Learner are profiles the account holds; Staff and Admin are stored roles.
+  // Expert and Learner are profiles the account holds; the rest are stored roles.
   const persona = userPersonaFilterSchema.safeParse(filters.role);
   if (persona.success) params.set("persona", persona.data);
   else if (filters.role) params.set("role", filters.role);
@@ -313,7 +316,7 @@ export const platformFeedbackSchema = z.object({
   title: z.string(),
   description: z.string(),
   rating: z.number().nullable(),
-  category: z.string().nullable(),
+  category: z.nativeEnum(PlatformFeedbackCategory),
   status: z.nativeEnum(PlatformFeedbackStatus),
   user: z.object({
     id: z.string(),
@@ -338,7 +341,7 @@ export const feedbackPageSchema = z.object({
   feedbacks: z.array(platformFeedbackSchema),
   counts: feedbackCountsSchema,
   /** Every category in use, for the filter. */
-  categories: z.array(z.string()),
+  categories: z.array(z.nativeEnum(PlatformFeedbackCategory)),
   pagination: pageMeta,
 });
 

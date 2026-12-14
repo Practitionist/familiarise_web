@@ -188,7 +188,6 @@ const priceField = (span: 2 | 3): FieldSpec => ({
   name: "price",
   kind: "price",
   label: "Price (₹)",
-  currencyName: "priceCurrency",
   description: "Use ₹0 for a free offering.",
   required: true,
   span,
@@ -605,7 +604,6 @@ export const DIGITAL_PRODUCT_MANIFEST: OfferingManifest = {
           name: "price",
           kind: "price",
           label: "Price (₹)",
-          currencyName: "priceCurrency",
           description:
             "Use ₹0 to give it away; buyers still sign in to claim it. After you lower the price of a product that has been on sale for 30 days, buyers see the earlier price struck through for 30 days.",
           required: true,

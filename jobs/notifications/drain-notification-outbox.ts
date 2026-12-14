@@ -4,7 +4,7 @@
  * Drains `NotificationOutbox` rows that lib/novu/outbox.ts staged before the
  * inline trigger attempt (status PENDING when that attempt timed out, failed
  * transiently or never ran; RETRY on any later scheduled attempt), whose
- * `nextRetryAt` is now or earlier and whose `notBefore` has passed. One tick
+ * `nextRetryAt` is now or earlier and whose `notBeforeAt` has passed. One tick
  * takes up to `MAX_BATCH` rows, urgent workflows first, and re-triggers each
  * through the same wire path the inline attempt used, with the same frozen
  * recipients and Idempotency-Key, so a row the inline path sent but could not
@@ -57,7 +57,7 @@ const DUE_ROW_SELECT = {
   transactionId: true,
   attempts: true,
   status: true,
-  notBefore: true,
+  notBeforeAt: true,
   firstAttemptAt: true,
   entityRef: true,
   lastError: true,
@@ -95,7 +95,7 @@ function outboxDueWhere(now: Date): Prisma.NotificationOutboxWhereInput {
           { status: "RETRY", nextRetryAt: { lte: now } },
         ],
       },
-      { OR: [{ notBefore: null }, { notBefore: { lte: now } }] },
+      { OR: [{ notBeforeAt: null }, { notBeforeAt: { lte: now } }] },
     ],
   };
 }

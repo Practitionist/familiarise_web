@@ -565,9 +565,9 @@ export function PlanCheckoutShell({
       if (appliedDiscount.discountAmount !== undefined) {
         discountAmount = appliedDiscount.discountAmount;
       } else if (appliedDiscount.discountType === "PERCENTAGE") {
-        discountPercent = appliedDiscount.discountValue / 100;
+        discountPercent = (appliedDiscount.percentBps ?? 0) / 10_000;
       } else if (appliedDiscount.discountType === "FIXED_AMOUNT") {
-        discountAmount = appliedDiscount.discountValue;
+        discountAmount = appliedDiscount.amountPaise ?? 0;
       }
     }
     return calculatePricing(adapter.basePricePaise, {
@@ -580,8 +580,6 @@ export function PlanCheckoutShell({
           : referralPricing?.welcomeDiscount,
       creditCapBps: referralPricing?.creditCapBps,
       promoFeeBps: referralPricing?.promoFeeBps,
-      isInternational: checkoutTaxContext.isInternational,
-      exportZeroRated: checkoutTaxContext.exportZeroRated,
       gstRegistered: checkoutTaxContext.gstRegistered,
     });
   }, [
@@ -591,8 +589,6 @@ export function PlanCheckoutShell({
     appliedDiscount,
     useReferralCredits,
     availableCredits,
-    checkoutTaxContext.isInternational,
-    checkoutTaxContext.exportZeroRated,
     checkoutTaxContext.gstRegistered,
   ]);
 

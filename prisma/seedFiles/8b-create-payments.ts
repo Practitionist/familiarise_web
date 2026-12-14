@@ -1,10 +1,10 @@
 import { faker } from "@faker-js/faker";
 import {
-  Currency,
   OccurrenceCompletionStatus,
   OccurrenceOutcome,
   PaymentGateway,
   PaymentLegSource,
+  PaymentMethod,
   PaymentStatus,
   Prisma,
   DiscountType,
@@ -66,7 +66,7 @@ export async function createPayments(users: UserWithProfiles[]) {
   const discountCodes = await prisma.discountCode.findMany();
   const appointments = await prisma.appointment.findMany({
     where: {
-      payment: {
+      payments: {
         none: {},
       },
       OR: [
@@ -140,11 +140,14 @@ export async function createPayments(users: UserWithProfiles[]) {
         switch (discountCode.discountType) {
           case DiscountType.PERCENTAGE:
             finalAmount = Math.round(
-              amount * (1 - discountCode.discountValue / 100),
+              amount * (1 - (discountCode.percentBps ?? 0) / 10_000),
             );
             break;
           case DiscountType.FIXED_AMOUNT:
-            finalAmount = Math.max(0, amount - discountCode.discountValue);
+            finalAmount = Math.max(
+              0,
+              amount - Number(discountCode.amountPaise ?? 0),
+            );
             break;
         }
       }
@@ -161,16 +164,18 @@ export async function createPayments(users: UserWithProfiles[]) {
         // summed EUR + GBP + USD + INR minor units into one figure and labelled
         // it with a single symbol — the operator home page read ₹26,47,683.47
         // for a number that was four currencies added together.
-        currency: Currency.INR,
         description,
         receiptUrl: faker.internet.url(),
-        // The upper-case values the capture webhook stores for a gateway charge.
-        paymentMethod: faker.helpers.arrayElement([
-          "CARD",
-          "UPI",
-          "NETBANKING",
-          "GATEWAY_WALLET",
-        ]),
+        // A gateway charge's instrument; a zero-amount row had none.
+        paymentMethod:
+          finalAmount > 0
+            ? faker.helpers.arrayElement<PaymentMethod>([
+                PaymentMethod.CARD,
+                PaymentMethod.UPI,
+                PaymentMethod.NETBANKING,
+                PaymentMethod.GATEWAY_WALLET,
+              ])
+            : PaymentMethod.NONE,
         paymentIntent,
         paymentGateway: faker.helpers.arrayElement<PaymentGateway>(
           Object.values(PaymentGateway),
@@ -221,7 +226,7 @@ export async function createPayments(users: UserWithProfiles[]) {
       outcome: null,
       deletedAt: null,
       appointment: {
-        payment: {
+        payments: {
           some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
         },
       },

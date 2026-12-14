@@ -8,13 +8,14 @@ import type { Prisma } from "@prisma/client";
 import type { OrganizationListItemInput } from "@/lib/backoffice/people-list-schemas";
 import { OVERDUE_ORG_INVOICE_WHERE } from "@/lib/backoffice/queue-predicates";
 import type { OrgNeedsActionReason } from "@/lib/labels/backoffice-labels";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { providerDomains } from "@/lib/sso/domains";
 
 /** The member who owns an organisation: an active OWNER membership. */
 export const ORG_OWNER_WHERE = {
   role: "OWNER",
   status: "ACTIVE",
-} satisfies Prisma.MembershipWhereInput;
+} satisfies Prisma.OrgMembershipWhereInput;
 
 /** A provider that signs nobody in until an operator approves it. */
 export const PENDING_SSO_PROVIDER_WHERE = {
@@ -54,7 +55,7 @@ export function orgSearchWhere(search: string): Prisma.OrganizationWhereInput {
       { domainClaims: { some: { domain: contains(search) } } },
       { taxInfo: { is: { gstin: contains(search) } } },
       {
-        memberships: {
+        orgMemberships: {
           some: { ...ORG_OWNER_WHERE, user: { email: contains(search) } },
         },
       },
@@ -77,17 +78,16 @@ export const ORG_LIST_SELECT = {
     select: {
       id: true,
       fundingSource: true,
-      currency: true,
       walletBalancePaise: true,
     },
   },
-  memberships: {
+  orgMemberships: {
     where: ORG_OWNER_WHERE,
     orderBy: oldestFirst,
     take: 1,
     select: { user: { select: { id: true, name: true, email: true } } },
   },
-  appointmentsByOrg: {
+  appointments: {
     where: { deletedAt: null },
     orderBy: [{ createdAt: "desc" }, { id: "asc" }],
     take: 1,
@@ -100,7 +100,7 @@ export const ORG_LIST_SELECT = {
   },
   _count: {
     select: {
-      memberships: true,
+      orgMemberships: true,
       invoices: { where: OVERDUE_ORG_INVOICE_WHERE },
     },
   },
@@ -158,11 +158,12 @@ export function toOrgListItem(
     status: row.status,
     billingEmail: row.billingEmail,
     createdAt: row.createdAt.toISOString(),
-    billingAccount: row.billingAccount,
-    owner: row.memberships.at(0)?.user ?? null,
-    lastBookingAt: row.appointmentsByOrg.at(0)?.createdAt.toISOString() ?? null,
+    billingAccount:
+      row.billingAccount && withSettlementCurrency(row.billingAccount),
+    owner: row.orgMemberships.at(0)?.user ?? null,
+    lastBookingAt: row.appointments.at(0)?.createdAt.toISOString() ?? null,
     awaitingVerification: awaitsVerification(row),
-    _count: { memberships: row._count.memberships },
+    _count: { orgMemberships: row._count.orgMemberships },
     needsAction: frozenBillingAccountIds && {
       reasons: orgNeedsActionReasons(row, frozenBillingAccountIds),
       pendingSso: row.ssoProviders.map((provider) => ({

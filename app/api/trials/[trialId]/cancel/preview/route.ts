@@ -8,6 +8,7 @@ import {
   quoteTrialRefund,
   trialCancelWindowRefusal,
 } from "@/lib/trials/cancellation";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 // A money read: never cached (repo rule for money GETs).
 const NO_STORE = { headers: { "Cache-Control": "no-store" } };
@@ -41,10 +42,10 @@ export async function GET(
           : {
               OR: [
                 {
-                  learnerProfileId: session.user.learnerProfileId ?? "__none__",
+                  learnerProfileId: session.user.learnerProfileId ?? NO_ROW_ID,
                 },
                 {
-                  expertProfileId: session.user.expertProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
                 },
               ],
             }),

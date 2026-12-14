@@ -18,8 +18,9 @@
  */
 
 import prisma from "@/lib/prisma";
-import type { CoveredPlanType, Currency } from "@prisma/client";
+import type { CoveredPlanType } from "@prisma/client";
 import { publicExpertProfileWhere } from "@/lib/profiles/public-profile";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const CARD_SELECT = {
   id: true,
@@ -27,7 +28,6 @@ const CARD_SELECT = {
   subtitle: true,
   description: true,
   pricePaise: true,
-  priceCurrency: true,
   visibility: true,
 } as const;
 
@@ -52,7 +52,7 @@ export type OrgCatalogEntry = {
   // Number, not bigint: the extended client returns plan prices as numbers
   // at runtime (#780). Still paise.
   pricePaise: number;
-  priceCurrency: Currency;
+  currency: string;
   planType: CoveredPlanType;
   isMembersOnly: boolean;
 };
@@ -91,7 +91,7 @@ export async function getOrgMemberCatalog(
       subtitle: row.subtitle,
       description: row.description,
       pricePaise: row.pricePaise,
-      priceCurrency: row.priceCurrency,
+      currency: SETTLEMENT_CURRENCY,
       planType,
       // Worth surfacing: a member should know an offering is internal, so they
       // do not try to share the link with someone outside the org.

@@ -1,5 +1,5 @@
 import { faker } from "@faker-js/faker";
-import { Platform } from "@prisma/client";
+import { MeetingEndReason, MeetingProvider } from "@prisma/client";
 import prisma from "../../lib/prisma";
 
 // Recording title templates
@@ -15,23 +15,6 @@ const RECORDING_TITLES = [
   "Progress Review Session",
   "Goal Setting Discussion",
 ];
-
-/**
- * Generate passcode for meetings
- */
-function generatePasscode(): string {
-  return faker.string.numeric(6);
-}
-
-/**
- * Generate host keys for consultants
- */
-function generateHostKeys(): string[] {
-  const numKeys = faker.number.int({ min: 1, max: 3 });
-  return Array.from({ length: numKeys }, () =>
-    faker.string.alphanumeric(12).toUpperCase(),
-  );
-}
 
 import { config } from "./config";
 
@@ -90,26 +73,17 @@ export async function createMeetings(): Promise<void> {
     }
 
     try {
-      const platform: Platform = "STREAM";
+      const platform: MeetingProvider = "STREAM";
       const streamCallId = `occurrence-${slot.id}`;
       const slotEndsAt = new Date(slot.endsAt);
-
-      // Add passcode for some meetings
-      const hasPasscode = faker.datatype.boolean({ probability: 0.6 });
-      const passcode = hasPasscode ? generatePasscode() : null;
-
-      // Generate host keys
-      const hostKeys = generateHostKeys();
 
       const meeting = await prisma.meeting.create({
         data: {
           streamCallId,
           platform,
-          passcode,
-          hostKeys,
           appointmentOccurrenceId: slot.id,
           endedAt: slotEndsAt,
-          endedReason: "call_ended",
+          endedReason: MeetingEndReason.CALL_ENDED,
         },
       });
 
@@ -142,7 +116,7 @@ export async function createMeetings(): Promise<void> {
             to: slotEndsAt,
           });
 
-          // Seed completed session recordings in durable PLATFORM storage so rows satisfy Recording_storage_and_publish_check.
+          // Seed completed session recordings in durable PLATFORM storage so rows satisfy Recording_storage_check.
           await prisma.recording.create({
             data: {
               title: j > 0 ? `${title} (Part ${j + 1})` : title,

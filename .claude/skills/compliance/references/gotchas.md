@@ -94,18 +94,20 @@ for the database is not automatically right for an external call.
 **The check.** For every early return, ask what it skips. Does it skip anything
 that is _not_ already durably done?
 
-**Still open.** A process death between the transaction commit and the vendor
-calls loses the obligation with no record that it was owed. The correct fix is a
-durable outbox row written in the same transaction — `StreamRevocationOutbox` is
-the existing pattern in the same file.
+**Closed.** A process death between the commit and the vendor calls loses nothing:
+every vendor step is a `VendorErasureOutbox` row under an `ErasureRequest`, staged
+in the scrub's transaction, from the admin's door and the person's own alike.
 
 ---
 
-## 5. Consent proof is destroyed on the hard-delete path
+## 5. Two paths for one button lost proof, then files
 
-**What broke.** `ConsentArtifact.user` is `onDelete: Cascade`. A user with no
-money history takes the hard-delete branch — a full FK cascade — which takes
-the consent ledger with them. The soft path (`scrubUser`) correctly leaves it.
+**What broke.** "Delete my account" had two paths: a scrub in place, and a hard
+delete for a user with no money history. They disagreed twice. The hard delete's
+cascade once took the consent ledger, which the scrub keeps. Later, it removed the
+rows that named the person's files before anything had deleted the files.
+
+**Now.** One path: the scrub, then the sweep's `ACCOUNT` step removes the row last.
 
 **Why it was invisible.** Two code paths implement "delete my account", both
 correct in isolation, disagreeing on the one question an auditor asks.

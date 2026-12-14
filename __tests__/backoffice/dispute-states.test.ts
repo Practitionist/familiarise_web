@@ -75,8 +75,8 @@ describe("dispute display states", () => {
 });
 
 describe("the response deadline", () => {
-  const waiting = (dueBy: string | null) =>
-    disputeDeadline({ status: "NEEDS_RESPONSE", dueBy }, NOW);
+  const waiting = (dueAt: string | null) =>
+    disputeDeadline({ status: "NEEDS_RESPONSE", dueAt }, NOW);
 
   it("counts whole days left and reads urgent at two days or fewer", () => {
     expect(waiting(at(5 * DAY))).toMatchObject({
@@ -108,14 +108,14 @@ describe("the response deadline", () => {
   it("is absent once nothing is due from us, or with no date", () => {
     expect(waiting(null)).toBeNull();
     for (const status of ["UNDER_REVIEW", "WON", "LOST", "CLOSED"] as const) {
-      expect(disputeDeadline({ status, dueBy: at(DAY) }, NOW)).toBeNull();
+      expect(disputeDeadline({ status, dueAt: at(DAY) }, NOW)).toBeNull();
     }
   });
 
   it("marks due soon exactly the rows the summary line counts", () => {
     const where = disputesDueThisWeekWhere(new Date(NOW));
     expect(where.status).toEqual({ in: RESPONSE_DUE_DISPUTE_STATUSES });
-    const cutoff = (where.dueBy as { lte: Date }).lte.getTime();
+    const cutoff = (where.dueAt as { lte: Date }).lte.getTime();
     expect(cutoff).toBe(NOW + 7 * DAY);
     for (const offset of [
       -3 * DAY,

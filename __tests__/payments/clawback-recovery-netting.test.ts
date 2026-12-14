@@ -103,8 +103,8 @@ function fakeLedger(seed: Txn[]) {
 }
 
 const CP = "cp_1";
-const RECEIVABLE = `CONSULTANT_RECEIVABLE|_|${CP}|INR`;
-const PAYABLE = `CONSULTANT_PAYABLE|_|${CP}|INR`;
+const RECEIVABLE = `EXPERT_RECEIVABLE|_|${CP}|INR`;
+const PAYABLE = `EXPERT_PAYABLE|_|${CP}|INR`;
 const payee = { rail: "CONSULTANT" as const, expertProfileId: CP };
 
 it("nets the clawback from the next payout and carries the remainder", async () => {

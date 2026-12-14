@@ -25,11 +25,13 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     learnerProfile: { findUnique: jest.fn() },
-    membership: { findMany: jest.fn() },
+    orgMembership: { findMany: jest.fn() },
   },
 }));
 jest.mock("../../lib/data/consultee-payments", () => ({
   __esModule: true,
+  PAYMENT_HISTORY_FILTERS: ["paid", "refunded", "failed"],
+  PAYMENT_HISTORY_RANGES: ["30d", "90d", "year"],
   readConsulteePayments: jest.fn(),
 }));
 

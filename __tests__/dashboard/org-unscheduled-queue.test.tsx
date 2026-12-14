@@ -70,10 +70,14 @@ it("reads PENDING and APPROVED-unallocated rows on bookings the org owns", async
         ...owned,
         occurrences: { none: expect.objectContaining({ isTentative: false }) },
         // Only the org's own money makes an approved row allocatable by it.
-        payment: {
+        payments: {
           some: expect.objectContaining({
             organizationId: "o1",
-            paymentMethod: { in: ["WALLET", "INVOICE", "LICENSE"] },
+            legs: {
+              some: {
+                source: { in: ["WALLET", "INVOICE_ACCRUAL", "LICENSE"] },
+              },
+            },
           }),
         },
       },

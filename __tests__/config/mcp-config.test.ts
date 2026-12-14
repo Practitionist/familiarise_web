@@ -100,6 +100,7 @@ describe(".mcp.json.example", () => {
     expect(Object.keys(DEFAULT.mcpServers).sort()).toEqual([
       "betterstack",
       "chrome-devtools",
+      "godaddy",
       "netlify",
       "sentry",
       "serena",
@@ -131,7 +132,7 @@ describe(".mcp.json.example", () => {
       1,
     );
     expect(valuesAfter(supabase.args, "--project-ref")).toEqual([
-      "pzmbxqdgibfkhjwzeprf",
+      "vqyewssaezwlyiqcwnzm",
     ]);
     expect(supabase.args).not.toContain("--read-write");
   });

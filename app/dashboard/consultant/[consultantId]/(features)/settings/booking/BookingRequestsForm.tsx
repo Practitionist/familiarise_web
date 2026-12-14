@@ -34,13 +34,13 @@ export function BookingRequestsForm({
   const { toast } = useToast();
   const {
     bookingMode,
-    acceptingRequests,
+    isAcceptingRequests,
     maxOpenRequests,
     maxActivePlanClients,
   } = getInitialBookingRequestSettings(consultant);
   const shown = {
     bookingMode,
-    acceptingRequests,
+    isAcceptingRequests,
     maxOpenRequests,
     maxActivePlanClients,
   };
@@ -56,12 +56,12 @@ export function BookingRequestsForm({
   useEffect(() => {
     setSettings({
       bookingMode,
-      acceptingRequests,
+      isAcceptingRequests,
       maxOpenRequests,
       maxActivePlanClients,
     });
     setLimitDraft(limitText(maxActivePlanClients));
-  }, [bookingMode, acceptingRequests, maxOpenRequests, maxActivePlanClients]);
+  }, [bookingMode, isAcceptingRequests, maxOpenRequests, maxActivePlanClients]);
 
   const onLimitDraftChange = (raw: string | null) => {
     setLimitDraft(raw);

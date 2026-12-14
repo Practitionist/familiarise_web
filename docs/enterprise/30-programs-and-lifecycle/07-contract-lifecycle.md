@@ -419,7 +419,7 @@ The three layers roll over on different clocks. A contract changes only by super
 +--------------------------------------------------------------------------+
 | 2. PROGRAM (`ProgramType`: LICENSED_SEAT | CREDIT_POOL)                  |
 |    - Cycle cadence (`BillingCycle`: MONTHLY / QUARTERLY / ANNUAL),       |
-|      `coveredEngagementsPerCycle` or `creditBudgetPerCycle`,             |
+|      `coveredEngagementsPerCycle` or `creditBudgetPaise`,             |
 |      `priceCapPerEngagementPaise`, and `overageBehavior`.                |
 +------------------------------------+-------------------------------------+
                                      |

@@ -48,7 +48,7 @@ Serverless functions on Netlify have no built-in durable queue worker and freeze
    - Active outbox scans and 7-day `SENT` body scrubs are backed by partial indexes in `prisma/sql/check-constraints.sql`:
      - `FailedEmail_active_outbox_idx` (`ON "FailedEmail" ("nextRetryAt" ASC NULLS FIRST) WHERE "status" IN ('PENDING', 'RETRY')`)
      - `FailedEmailBatch_active_outbox_idx` (`ON "FailedEmailBatch" ("nextRetryAt" ASC NULLS FIRST) WHERE "status" IN ('PENDING', 'RETRY')`)
-     - `NotificationOutbox_active_outbox_idx` (`ON "NotificationOutbox" ("nextRetryAt" ASC NULLS FIRST, "notBefore") WHERE "status" IN ('PENDING', 'RETRY')`)
+     - `NotificationOutbox_active_outbox_idx` (`ON "NotificationOutbox" ("nextRetryAt" ASC NULLS FIRST, "notBeforeAt") WHERE "status" IN ('PENDING', 'RETRY')`)
      - `FailedEmail_sent_unscrubbed_updatedAt_idx` (`ON "FailedEmail" ("updatedAt") WHERE "status" = 'SENT' AND ("htmlBody" <> '' OR "textBody" IS NOT NULL)`)
 5. **Per-Tick Aggregated Telemetry & Retention Pruning.**
    - Outbox drains aggregate failures once per tick (`0` per-row loop Sentry calls), update queue depth gauges (`email.outbox.pending`, `email.outbox.dead_letter`, `notifications.outbox.pending`, `notifications.outbox.dead_letter`), and send fallback ops alerts via `postOpsChat`.
@@ -122,7 +122,7 @@ flowchart TD
     Tx --> FE & NO & OW
     FastPath -.->|"0ms..60s Inline Attempt"| FE & NO
     Offset00 -->|"nextRetryAt <= NOW()"| FE & OW
-    Offset05 -->|"nextRetryAt <= NOW() & notBefore <= NOW()"| NO
+    Offset05 -->|"nextRetryAt <= NOW() & notBeforeAt <= NOW()"| NO
 ```
 
 ### Mermaid End-to-End Outbox Lease & Ticker Sequence Diagram

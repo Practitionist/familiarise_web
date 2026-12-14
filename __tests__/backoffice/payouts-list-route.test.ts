@@ -40,13 +40,15 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...a: unknown[]) => mockFindMany(...a),
       count: (...a: unknown[]) => mockCount(...a),
     },
+    // A CSV export writes its audit row here before it answers the file.
+    opsActionLog: { create: async () => ({ id: "export-audit" }) },
   },
 }));
 
 import { GET } from "../../app/api/admin/payouts/route";
 import { payoutListWhere } from "../../lib/api/operators/payouts";
 
-const PAYOUT_ID = "cm9payout00000000000000aa";
+const PAYOUT_ID = "0199a1b2-0000-7000-8000-0000000000aa";
 
 /** A whole row, as a database that ignored the select would return it. */
 const row = (overrides: Record<string, unknown> = {}) => ({
@@ -57,13 +59,12 @@ const row = (overrides: Record<string, unknown> = {}) => ({
     userId: "user-1",
     user: { name: "Asha Rao", email: "asha@example.test" },
   },
-  amount: 1_250_050,
-  currency: "INR",
+  amountPaise: 1_250_050,
   status: "FAILED",
   method: "BANK_TRANSFER",
   provider: "RAZORPAY",
   batchId: "batch-1",
-  kind: null,
+  isInstant: false,
   _count: { earnings: 3 },
   approvedAt: new Date("2026-12-08T05:00:00.000Z"),
   approvedBy: "admin-1",
@@ -71,7 +72,7 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   failureReason: "Beneficiary account closed",
   gatewayUtr: null,
   createdAt: new Date("2026-12-08T04:00:00.000Z"),
-  mustPayByDate: null,
+  mustPayByAt: null,
   idempotencyKey: "payout_profile-1_batch-1",
   debitAccountHash: "secret-hash",
   ...overrides,
@@ -245,7 +246,7 @@ describe("a page", () => {
       id: PAYOUT_ID,
       consultantUserId: "user-1",
       consultantName: "Asha Rao",
-      amount: 1_250_050,
+      amountPaise: 1_250_050,
       status: "FAILED",
       failureReason: "Beneficiary account closed",
       gatewayUtr: "UTR123",

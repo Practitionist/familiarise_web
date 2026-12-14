@@ -23,7 +23,7 @@ interface TdsQuarterGroup extends DeducteeRef {
   tdsSection: string | null;
   challanNumber: string | null;
   certificateNumber: string | null;
-  reportedInForm26Q: boolean;
+  isReportedInForm26Q: boolean;
   tdsPaise: number;
   /** The highest year-to-date amount credited that the group's records carry. */
   creditedToDatePaise: number;
@@ -89,7 +89,7 @@ function addGroup(totals: DeducteeTotals, group: TdsQuarterGroup): void {
     group.creditedToDatePaise,
   );
   totals.recordCount += group.recordCount;
-  if (!group.reportedInForm26Q) totals.unfiledCount += group.recordCount;
+  if (!group.isReportedInForm26Q) totals.unfiledCount += group.recordCount;
   if (group.tdsSection) totals.sections.add(group.tdsSection);
   if (group.challanNumber) totals.challans.add(group.challanNumber);
   if (group.certificateNumber) totals.certificates.add(group.certificateNumber);
@@ -140,7 +140,7 @@ export function foldQuarterDeductees(
 
 type DeducteeIdentity = Pick<
   TdsQuarterRow,
-  "name" | "email" | "userId" | "panLast4" | "panVerified"
+  "name" | "email" | "userId" | "panLast4" | "isPanVerified"
 > & {
   /** Everything a search may match, beyond what the row shows. */
   searchTerms: (string | null | undefined)[];
@@ -151,7 +151,7 @@ const NO_IDENTITY: DeducteeIdentity = {
   email: null,
   userId: null,
   panLast4: null,
-  panVerified: null,
+  isPanVerified: null,
   searchTerms: [],
 };
 
@@ -175,7 +175,7 @@ async function readIdentities(
             id: true,
             userId: true,
             user: { select: { name: true, email: true } },
-            taxInfo: { select: { panLast4: true, panVerified: true } },
+            taxInfo: { select: { panLast4: true, isPanVerified: true } },
           },
         })
       : [],
@@ -200,7 +200,7 @@ async function readIdentities(
       email,
       userId: profile.userId,
       panLast4,
-      panVerified: profile.taxInfo?.panVerified ?? false,
+      isPanVerified: profile.taxInfo?.isPanVerified ?? false,
       searchTerms: [profile.user.name, email, panLast4],
     });
   }
@@ -211,7 +211,7 @@ async function readIdentities(
       email: null,
       userId: null,
       panLast4,
-      panVerified: null,
+      isPanVerified: null,
       searchTerms: [org.name, org.taxInfo?.legalName, panLast4],
     });
   }
@@ -240,18 +240,18 @@ export async function readTdsQuarter(args: {
         "tdsSection",
         "challanNumber",
         "certificateNumber",
-        "reportedInForm26Q",
+        "isReportedInForm26Q",
       ],
       where: { financialYear, quarter },
-      _sum: { tdsDeducted: true },
-      _max: { cumulativeAmountCredited: true },
+      _sum: { tdsAmountPaise: true },
+      _max: { cumulativeAmountCreditedPaise: true },
       _count: true,
     }),
     quarter > 1
       ? prisma.tDSRecord.groupBy({
           by: ["expertProfileId", "organizationId"],
           where: { financialYear, quarter: { lt: quarter } },
-          _max: { cumulativeAmountCredited: true },
+          _max: { cumulativeAmountCreditedPaise: true },
         })
       : [],
   ]);
@@ -263,15 +263,19 @@ export async function readTdsQuarter(args: {
       tdsSection: group.tdsSection,
       challanNumber: group.challanNumber,
       certificateNumber: group.certificateNumber,
-      reportedInForm26Q: group.reportedInForm26Q,
-      tdsPaise: Number(group._sum.tdsDeducted ?? 0),
-      creditedToDatePaise: Number(group._max.cumulativeAmountCredited ?? 0),
+      isReportedInForm26Q: group.isReportedInForm26Q,
+      tdsPaise: Number(group._sum.tdsAmountPaise ?? 0),
+      creditedToDatePaise: Number(
+        group._max.cumulativeAmountCreditedPaise ?? 0,
+      ),
       recordCount: group._count,
     })),
     earlier.map((group) => ({
       expertProfileId: group.expertProfileId,
       organizationId: group.organizationId,
-      creditedToDatePaise: Number(group._max.cumulativeAmountCredited ?? 0),
+      creditedToDatePaise: Number(
+        group._max.cumulativeAmountCreditedPaise ?? 0,
+      ),
     })),
   );
   const identities = await readIdentities(deductees, args.showEmail);
@@ -287,7 +291,7 @@ export async function readTdsQuarter(args: {
         email: identity.email,
         userId: identity.userId,
         panLast4: identity.panLast4,
-        panVerified: identity.panVerified,
+        isPanVerified: identity.isPanVerified,
         organizationId:
           deductee.kind === "ORGANIZATION" ? deductee.organizationId : null,
         sections: deductee.sections,
@@ -332,15 +336,15 @@ export async function readDueQuarters(
 ): Promise<TdsDueQuarter[]> {
   const groups = await prisma.tDSRecord.groupBy({
     by: ["financialYear", "quarter"],
-    where: { reportedInForm26Q: false },
-    _sum: { tdsDeducted: true },
+    where: { isReportedInForm26Q: false },
+    _sum: { tdsAmountPaise: true },
     _count: true,
   });
   return closedUnfiledQuarters(
     groups.map((group) => ({
       financialYear: group.financialYear,
       quarter: group.quarter,
-      tdsPaise: Number(group._sum.tdsDeducted ?? 0),
+      tdsPaise: Number(group._sum.tdsAmountPaise ?? 0),
       recordCount: group._count,
     })),
     now,

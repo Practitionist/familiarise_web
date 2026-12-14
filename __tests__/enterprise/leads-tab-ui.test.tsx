@@ -81,15 +81,11 @@ jest.mock("@/components/ui/select", () => {
 });
 
 import { LeadsTab } from "../../components/dashboard/backoffice/organizations/LeadsTab";
-import {
-  LEAD_SOURCES,
-  LEAD_SOURCE_LABEL,
-  leadSourceLabel,
-} from "../../lib/labels/backoffice-labels";
+import { LEAD_SOURCE_LABEL } from "../../lib/labels/backoffice-labels";
 
 const lead = {
   id: "lead_1",
-  sourceCategory: "enterprise",
+  sourceCategory: "ENTERPRISE",
   companyName: "Acme",
   contactName: "Asha Rao",
   contactEmail: "buyer@example.test",
@@ -223,7 +219,7 @@ describe("the table", () => {
     fireEvent.click(rows.getByRole("button", { name: "Copy email" }));
     expect(writeText).toHaveBeenLastCalledWith("buyer@example.test");
     expect(rows.getByText("Enterprise demo")).toBeInTheDocument();
-    expect(rows.queryByText("enterprise")).not.toBeInTheDocument();
+    expect(rows.queryByText("ENTERPRISE")).not.toBeInTheDocument();
   });
 
   it("opens the full message in place, and closes it again", async () => {
@@ -410,18 +406,9 @@ describe("changing a status", () => {
 
 describe("the source label", () => {
   it("has words for every source a lead is stored with", () => {
-    for (const source of LEAD_SOURCES) {
-      expect(leadSourceLabel(source)).toBe(LEAD_SOURCE_LABEL[source]);
-      expect(leadSourceLabel(source)).not.toBe(source);
-    }
     expect(LEAD_SOURCE_LABEL).toEqual({
-      enterprise: "Enterprise demo",
-      "team-training": "Team training",
+      ENTERPRISE: "Enterprise demo",
+      TEAM_TRAINING: "Team training",
     });
-  });
-
-  it("reads a value no form writes as Other, never the raw value", () => {
-    expect(leadSourceLabel("ENTERPRISE")).toBe("Other");
-    expect(leadSourceLabel("")).toBe("Other");
   });
 });

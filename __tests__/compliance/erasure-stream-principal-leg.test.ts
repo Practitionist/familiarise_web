@@ -14,6 +14,10 @@ jest.mock("../../lib/novu/client", () => ({
 jest.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: jest.fn(async () => true),
 }));
+jest.mock("../../lib/storage/r2-client", () => ({
+  ...jest.requireActual("../../lib/storage/r2-client"),
+  isR2Configured: () => true,
+}));
 jest.mock("../../lib/stream/recording-storage", () => ({
   deleteRecordingAssets: jest.fn(async () => ({ success: true })),
 }));
@@ -30,6 +34,9 @@ jest.mock("../../lib/data/public-cache", () => ({
 
 const mockRevokeUserToken = jest.fn(async () => ({}));
 const mockDeleteUsers = jest.fn(async () => ({}));
+const mockQueryChannels = jest.fn(
+  async (..._args: unknown[]) => [] as unknown[],
+);
 let mockStreamConfigured = true;
 
 jest.mock("../../lib/stream-client", () => ({
@@ -44,6 +51,7 @@ jest.mock("../../lib/stream-client", () => ({
   getStreamChatClient: () => ({
     revokeUserToken: mockRevokeUserToken,
     deleteUsers: mockDeleteUsers,
+    queryChannels: mockQueryChannels,
   }),
 }));
 
@@ -72,10 +80,11 @@ const tx = {
   collaborator: { findMany: jest.fn(async () => []) },
   session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+  passkey: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   appointmentWaitlist: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   windowBackupInterest: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   erasureRequest: {
-    findFirst: jest.fn(async () => ({ id: "er-principal-1" })),
+    updateManyAndReturn: jest.fn(async () => [{ id: "er-principal-1" }]),
   },
   streamRevocationOutbox: { createMany: jest.fn(async () => ({ count: 1 })) },
 };
@@ -90,9 +99,9 @@ const db = {
     })),
   },
   ...supportScrubModels(),
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
   payoutAccount: { findMany: jest.fn(async () => []) },
-  streamRevocationOutbox: { update: jest.fn(async () => ({})) },
+  streamRevocationOutbox: { updateMany: jest.fn(async () => ({ count: 1 })) },
   $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
 };
 
@@ -104,7 +113,7 @@ beforeEach(() => {
 });
 
 describe("DPDP erasure Stream principal leg", () => {
-  it("hard-deletes the Stream user and messages and settles the principal outbox row SUCCEEDED", async () => {
+  it("hard-deletes the Stream user and messages and settles the principal outbox row SENT", async () => {
     const result = await scrubUser(db as never, "u-erased-1");
 
     expect(result.scrubbed).toBe(true);
@@ -126,16 +135,14 @@ describe("DPDP erasure Stream principal leg", () => {
       user: "hard",
       messages: "hard",
     });
-    expect(db.streamRevocationOutbox.update).toHaveBeenCalledWith({
+    expect(db.streamRevocationOutbox.updateMany).toHaveBeenCalledWith({
       where: {
-        erasureRequestId_planType_planId: {
-          erasureRequestId: "er-principal-1",
-          planType: "WEBINAR",
-          planId: "principal:u-erased-1",
-        },
+        erasureRequestId: "er-principal-1",
+        planType: "WEBINAR",
+        planId: "principal:u-erased-1",
       },
       data: {
-        status: "SUCCEEDED",
+        status: "SENT",
         attempts: 1,
         completedAt: expect.any(Date),
       },
@@ -147,16 +154,15 @@ describe("DPDP erasure Stream principal leg", () => {
 
     await scrubUser(db as never, "u-erased-1");
 
-    expect(db.streamRevocationOutbox.update).toHaveBeenCalledWith({
+    expect(db.streamRevocationOutbox.updateMany).toHaveBeenCalledWith({
       where: {
-        erasureRequestId_planType_planId: {
-          erasureRequestId: "er-principal-1",
-          planType: "WEBINAR",
-          planId: "principal:u-erased-1",
-        },
+        erasureRequestId: "er-principal-1",
+        planType: "WEBINAR",
+        planId: "principal:u-erased-1",
+        status: { not: "SENT" },
       },
       data: {
-        status: "FAILED",
+        status: "RETRY",
         attempts: 1,
         lastError: "Stream 429 rate limit",
         nextRetryAt: expect.any(Date),
@@ -172,6 +178,46 @@ describe("DPDP erasure Stream principal leg", () => {
     await expect(
       eraseStreamPrincipalFootprint("u-erased-1"),
     ).resolves.toBeUndefined();
+  });
+
+  describe("the other person's access to the one-to-one chats", () => {
+    const chat = (id: string) => ({
+      id,
+      updatePartial: jest.fn(async (_update: unknown) => ({})),
+    });
+
+    it("freezes them before the Stream user goes, and leaves group chats open", async () => {
+      const direct = ["dm-a-b", "dmo-org-pair", "dmh-pair", "consultation-1"];
+      const chats = direct.map(chat);
+      const team = chat("collab-webinar-plan-1");
+      mockQueryChannels.mockResolvedValueOnce([...chats, team]);
+
+      await eraseStreamPrincipalFootprint("u-erased-1");
+
+      expect(mockQueryChannels.mock.calls[0][0]).toEqual({
+        type: "messaging",
+        members: { $in: ["u-erased-1"] },
+        frozen: false,
+      });
+      for (const { updatePartial } of chats) {
+        expect(updatePartial).toHaveBeenCalledWith({ set: { frozen: true } });
+        expect(updatePartial.mock.invocationCallOrder[0]).toBeLessThan(
+          mockDeleteUsers.mock.invocationCallOrder[0],
+        );
+      }
+      expect(team.updatePartial).not.toHaveBeenCalled();
+    });
+
+    it("keeps the Stream user, whose membership finds them, until all are frozen", async () => {
+      const stuck = chat("dm-a-b");
+      stuck.updatePartial.mockRejectedValueOnce(new Error("Stream 503"));
+      mockQueryChannels.mockResolvedValueOnce([stuck]);
+
+      await expect(eraseStreamPrincipalFootprint("u-erased-1")).rejects.toThrow(
+        "Stream 503",
+      );
+      expect(mockDeleteUsers).not.toHaveBeenCalled();
+    });
   });
 
   it("purges 1:1 recordings and withdraws RecordingConsent on scrubUser", async () => {
@@ -220,7 +266,7 @@ describe("DPDP erasure Stream principal leg", () => {
       }),
       data: {
         status: "EXPIRED",
-        recordingUrl: "",
+        recordingUrl: null,
         removedAt: expect.any(Date),
       },
       select: {

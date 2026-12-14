@@ -49,6 +49,7 @@ import {
   managedAsNamedExpertWhere,
   orgPlanEditRefusal,
 } from "@/lib/enterprise/membership-guards";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 export type GroupEventKind = "webinar" | "class";
 
@@ -114,7 +115,7 @@ function buildPlanAccessClauses(
       {
         organization: {
           status: { not: "DEACTIVATED" as const },
-          memberships: {
+          orgMemberships: {
             some: {
               userId: session.user.id,
               status: "ACTIVE" as const,
@@ -128,7 +129,7 @@ function buildPlanAccessClauses(
             {
               collaborators: {
                 some: {
-                  expertProfileId: session.user.expertProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
                   status: "ACCEPTED" as const,
                   tier: "PRESENTER" as const,
                   expertProfile: { deletedAt: null },
@@ -353,7 +354,7 @@ async function canOrganiserRemoveParticipant(
   ) {
     return true;
   }
-  const memberships = await prisma.membership.findMany({
+  const memberships = await prisma.orgMembership.findMany({
     where: {
       userId: session.user.id,
       status: "ACTIVE",
@@ -363,8 +364,8 @@ async function canOrganiserRemoveParticipant(
   });
   return memberships.some(
     (m) =>
-      hasOrgPermission(m.role, "catalog.manage") ||
-      hasOrgPermission(m.role, "appointments.actForOrg.cancel"),
+      hasOrgPermission(m, "catalog.manage") ||
+      hasOrgPermission(m, "appointments.actForOrg.cancel"),
   );
 }
 
@@ -485,7 +486,7 @@ async function canRemoveForConduct(
     organizationId: true,
     collaborators: {
       where: {
-        expertProfileId: profileId ?? "__none__",
+        expertProfileId: profileId ?? NO_ROW_ID,
         status: "ACCEPTED" as const,
         tier: "PRESENTER" as const,
         expertProfile: { deletedAt: null },
@@ -513,7 +514,7 @@ async function canRemoveForConduct(
   }
   if (plan.collaborators.length > 0) return true;
   if (!plan.organizationId) return false;
-  const membership = await db.membership.findFirst({
+  const membership = await db.orgMembership.findFirst({
     where: {
       userId: session.user.id,
       organizationId: plan.organizationId,
@@ -524,8 +525,8 @@ async function canRemoveForConduct(
   });
   return (
     !!membership &&
-    (hasOrgPermission(membership.role, "catalog.manage") ||
-      hasOrgPermission(membership.role, "appointments.actForOrg.cancel"))
+    (hasOrgPermission(membership, "catalog.manage") ||
+      hasOrgPermission(membership, "appointments.actForOrg.cancel"))
   );
 }
 

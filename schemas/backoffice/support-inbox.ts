@@ -8,7 +8,7 @@ export const INBOX_BATCH_MAX = 25;
 export const inboxBatchActionSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("assign"),
-    assignedToId: z.string().min(1).max(64).nullable(),
+    assignedToId: idSchema.nullable(),
   }),
   z.object({
     type: z.literal("priority"),

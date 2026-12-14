@@ -157,18 +157,18 @@ export async function releaseSeatsForClosedAssignments(
  */
 export async function releaseSeatsForTerminatedAssignments(
   tx: Tx,
-  membershipIds: string[],
+  orgMembershipIds: string[],
   // #1744 row 4 — the instant the caller stamped as `periodEnd`. Selecting
   // `periodEnd >= new Date()` here matched nothing: the caller's stamp is
   // always a few milliseconds older than this helper's clock, so every
   // member-removal and erasure cascade released zero seats.
   closedAt: Date,
 ): Promise<number> {
-  if (membershipIds.length === 0) return 0;
+  if (orgMembershipIds.length === 0) return 0;
 
   const terminated = await tx.programAssignment.findMany({
     where: {
-      membershipId: { in: membershipIds },
+      orgMembershipId: { in: orgMembershipIds },
       periodEnd: closedAt,
       status: "CANCELLED",
     },
@@ -208,19 +208,24 @@ export async function closeContractSeats(
     contractId: string;
     organizationId: string;
     /** Null for the expiry job, which acts as the platform. */
-    actorMembershipId: string | null;
+    actorOrgMembershipId: string | null;
     contractStatus: "TERMINATED" | "EXPIRED";
     now: Date;
   },
 ): Promise<number> {
-  const { contractId, organizationId, actorMembershipId, now } = args;
+  const { contractId, organizationId, actorOrgMembershipId, now } = args;
   await tx.program.updateMany({
     where: { contractId, status: { in: ["ACTIVE", "PAUSED"] } },
     data: { status: "EXPIRED" },
   });
   const live = await tx.programAssignment.findMany({
     where: { program: { contractId }, status: { in: ["ACTIVE", "PAUSED"] } },
-    select: { id: true, programId: true, membershipId: true, periodEnd: true },
+    select: {
+      id: true,
+      programId: true,
+      orgMembershipId: true,
+      periodEnd: true,
+    },
   });
   if (live.length === 0) return 0;
 
@@ -247,8 +252,8 @@ export async function closeContractSeats(
   await tx.orgAuditLog.createMany({
     data: live.map((seat) => ({
       organizationId,
-      actorMembershipId,
-      targetMembershipId: seat.membershipId,
+      actorOrgMembershipId,
+      targetOrgMembershipId: seat.orgMembershipId,
       category: "PROGRAM" as const,
       action: AUDIT_ACTIONS.PROGRAM.ASSIGNMENT_CLOSED_BY_CONTRACT,
       description: `Program seat closed: contract ${CONTRACT_STATUS_LABEL[args.contractStatus].toLowerCase()}`,
@@ -256,7 +261,7 @@ export async function closeContractSeats(
         contractId,
         programId: seat.programId,
         assignmentId: seat.id,
-        membershipId: seat.membershipId,
+        orgMembershipId: seat.orgMembershipId,
         contractStatus: args.contractStatus,
       },
     })),

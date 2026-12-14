@@ -579,7 +579,7 @@ describe("Manual allocation", () => {
 
     // B-P1-05 — the delete carries its own payment guard in the WHERE clause.
     expect(mockTx.appointment.deleteMany).toHaveBeenCalledWith({
-      where: { id: "old-apt-1", payment: { none: {} } },
+      where: { id: "old-apt-1", payments: { none: {} } },
     });
   });
 
@@ -683,7 +683,7 @@ describe("Manual allocation", () => {
         row("occ-3", 3, "2025-01-20", false),
       ],
       participants: [],
-      _count: { payment: 1 },
+      _count: { payments: 1 },
     };
     mockTx.appointment.findMany.mockResolvedValue([wrapper]);
     mockTx.appointment.findFirst.mockResolvedValue({
@@ -1394,7 +1394,7 @@ describe("Auto allocation", () => {
           occurrences: blockedSlots,
           consultation: { status: AppointmentStatus.APPROVED_PENDING_PAYMENT },
           mentorship: null,
-          payment: [
+          payments: [
             {
               paymentStatus: "PENDING",
               expiresAt: new Date("2024-01-01T00:00:00Z"),
@@ -1446,7 +1446,7 @@ describe("Auto allocation", () => {
           occurrences: blockedSlots,
           consultation: { status: AppointmentStatus.APPROVED_PENDING_PAYMENT },
           mentorship: null,
-          payment: [
+          payments: [
             {
               paymentStatus: "PENDING",
               expiresAt: new Date("2026-12-31T00:00:00Z"),
@@ -2377,10 +2377,10 @@ describe("deleteExistingAppointments", () => {
     // commits between the earlier read and this write must not be
     // cascade-destroyed (Payment.appointment is onDelete: Cascade).
     expect(mockTx.appointment.deleteMany).toHaveBeenCalledWith({
-      where: { id: "old-1", payment: { none: {} } },
+      where: { id: "old-1", payments: { none: {} } },
     });
     expect(mockTx.appointment.deleteMany).toHaveBeenCalledWith({
-      where: { id: "old-2", payment: { none: {} } },
+      where: { id: "old-2", payments: { none: {} } },
     });
   });
 
@@ -2403,13 +2403,13 @@ describe("deleteExistingAppointments", () => {
           },
         ],
         participants: [{ userId: "consultant-1" }],
-        _count: { payment: 0 },
+        _count: { payments: 0 },
       },
       {
         id: "old-2",
         occurrences: [],
         participants: [],
-        _count: { payment: 0 },
+        _count: { payments: 0 },
       },
     ]);
     mockTx.appointment.deleteMany.mockImplementation(
@@ -2478,7 +2478,7 @@ describe("deleteExistingAppointments", () => {
         },
       ],
       participants: [],
-      _count: { payment: 0 },
+      _count: { payments: 0 },
     };
 
     // Call #1 — reschedule detection (tentative slots present → isReschedule).
@@ -2528,7 +2528,7 @@ describe("deleteExistingAppointments", () => {
         },
       ],
       participants: [],
-      _count: { payment: 0 },
+      _count: { payments: 0 },
     };
     mockTx.appointment.findMany.mockResolvedValue([mixedAppointment]);
 
@@ -2577,7 +2577,7 @@ describe("deleteExistingAppointments", () => {
         },
       ],
       participants: [{ userId: "consultant-1" }, { userId: "learner-1" }],
-      _count: { payment: 0 },
+      _count: { payments: 0 },
     };
     mockTx.appointment.findMany.mockResolvedValue([tentativeClassAppt]);
     mockTx.appointment.create.mockResolvedValue({
@@ -2645,7 +2645,7 @@ describe("deleteExistingAppointments", () => {
         },
       ],
       participants: [{ userId: "consultant-1" }, { userId: "learner-1" }],
-      _count: { payment: 0 },
+      _count: { payments: 0 },
     };
     mockTx.appointment.findMany.mockResolvedValue([confirmedClassAppt]);
     mockTx.appointment.create.mockResolvedValue({
@@ -2706,7 +2706,7 @@ describe("deleteExistingAppointments", () => {
         id: "placeholder-apt",
         occurrences: [],
         participants: [],
-        _count: { payment: 1 },
+        _count: { payments: 1 },
       },
     ]);
 
@@ -2745,7 +2745,7 @@ describe("deleteExistingAppointments", () => {
         id: "no-pay-1",
         occurrences: [],
         participants: [],
-        _count: { payment: 0 },
+        _count: { payments: 0 },
       },
     ]);
 
@@ -2761,7 +2761,7 @@ describe("deleteExistingAppointments", () => {
     // the WHERE re-checks at write time so a Payment committing mid-txn can
     // never be cascade-destroyed.
     expect(mockTx.appointment.deleteMany).toHaveBeenCalledWith({
-      where: { id: "no-pay-1", payment: { none: {} } },
+      where: { id: "no-pay-1", payments: { none: {} } },
     });
   });
 
@@ -2790,7 +2790,7 @@ describe("deleteExistingAppointments", () => {
           },
         ],
         participants: [],
-        _count: { payment: 1 },
+        _count: { payments: 1 },
       },
     ]);
     mockTx.appointment.update.mockResolvedValue({
@@ -2870,7 +2870,7 @@ describe("deleteExistingAppointments", () => {
           { userId: "attendee-1" },
           { userId: "attendee-2" },
         ],
-        _count: { payment: 3 },
+        _count: { payments: 3 },
       },
     ]);
     mockTx.appointment.update.mockResolvedValue({
@@ -2930,7 +2930,7 @@ describe("deleteExistingAppointments", () => {
     };
     mockTx.mentorship.findUnique.mockResolvedValue(
       makeSubscriptionEvent({
-        appointment: { occurrences: [pastSession], payment: [] },
+        appointment: { occurrences: [pastSession], payments: [] },
       }),
     );
 
@@ -2943,7 +2943,7 @@ describe("deleteExistingAppointments", () => {
         id: "past-session-apt",
         occurrences: [pastSession],
         participants: [{ userId: "consultant-1" }, { userId: "consultee-1" }],
-        _count: { payment: 1 },
+        _count: { payments: 1 },
       },
     ]);
     mockTx.appointment.findFirst.mockResolvedValue({
@@ -3015,7 +3015,7 @@ describe("partial reschedule slot count", () => {
         },
       ],
       participants: [],
-      _count: { payment: 0 },
+      _count: { payments: 0 },
     },
     {
       id: "resched-2",
@@ -3030,7 +3030,7 @@ describe("partial reschedule slot count", () => {
         },
       ],
       participants: [],
-      _count: { payment: 0 },
+      _count: { payments: 0 },
     },
   ];
 
@@ -3094,7 +3094,7 @@ describe("partial reschedule slot count", () => {
           row("tomb-1", "RESCHEDULED", new Date()),
         ],
         participants: [],
-        _count: { payment: 0 },
+        _count: { payments: 0 },
       },
     ]);
 
@@ -3806,7 +3806,7 @@ describe("#1775 B-9 — allocation lands by money", () => {
     expect(casData(0).status).toBe(AppointmentStatus.APPROVED);
     expect(casWhere(1)).toMatchObject({
       id: "consult-1",
-      appointment: { payment: { none: { paymentStatus: "SUCCEEDED" } } },
+      appointment: { payments: { none: { paymentStatus: "SUCCEEDED" } } },
       status: { in: ["PENDING", "APPROVED_PENDING_PAYMENT"] },
     });
     expect(casData(1).status).toBe(AppointmentStatus.APPROVED_PENDING_PAYMENT);

@@ -6,15 +6,13 @@
 import {
   AppointmentStatus,
   BookingSource,
-  ClassStatus,
-  Currency,
   OccurrenceOutcome,
   PaymentGateway,
   PaymentStatus,
   RescheduleInitiatorRole,
   RescheduleRequestStatus,
   TrialStatus,
-  WebinarStatus,
+  ScheduledEventStatus,
 } from "@prisma/client";
 import { z } from "zod";
 
@@ -79,7 +77,7 @@ export type StaffAppointmentType = (typeof STAFF_APPOINTMENT_TYPES)[number];
 
 /** The row's status: its lifecycle row's stored status, lowercased. */
 const LIFECYCLE_STATUSES = new Set(
-  [AppointmentStatus, TrialStatus, WebinarStatus, ClassStatus].flatMap((e) =>
+  [AppointmentStatus, TrialStatus, ScheduledEventStatus].flatMap((e) =>
     Object.values(e).map((v) => v.toLowerCase()),
   ),
 );
@@ -132,7 +130,7 @@ export const staffAppointmentSchema = z.object({
     .object({
       id: z.string(),
       amountPaise: z.number(),
-      currency: z.nativeEnum(Currency),
+      currency: z.string(),
       status: z.nativeEnum(PaymentStatus),
       gateway: z.nativeEnum(PaymentGateway),
       /** When a pending order's pay window closes. */

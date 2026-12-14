@@ -101,8 +101,8 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
 
   if (!allowed) return null;
 
-  const copyInviteLink = (invitationId: string) => {
-    const url = `${window.location.origin}/organizations/invite/${invitationId}`;
+  const copyInviteLink = (token: string) => {
+    const url = `${window.location.origin}/organizations/invite/${token}`;
     navigator.clipboard.writeText(url);
   };
 
@@ -146,7 +146,7 @@ export function MemberInvitationsPanel({ orgId }: { orgId: string }) {
         variant="ghost"
         size="icon"
         aria-label="Copy invite link"
-        onClick={() => copyInviteLink(inv.id)}
+        onClick={() => copyInviteLink(inv.token)}
       >
         <Copy className="h-4 w-4" />
       </Button>

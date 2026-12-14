@@ -77,7 +77,7 @@ const batch = (body: unknown) =>
     }),
   );
 
-const group = (status: string, category: string | null, count: number) => ({
+const group = (status: string, category: string, count: number) => ({
   status,
   category,
   _count: { _all: count },
@@ -111,11 +111,11 @@ describe("the three display states", () => {
 describe("GET /api/staff/feedbacks", () => {
   it("lists one state's statuses and counts all three states in the same answer", async () => {
     mockGroupBy.mockResolvedValue([
-      group("PENDING", "Bug Report", 4),
-      group("ACKNOWLEDGED", "Bug Report", 2),
-      group("IN_PROGRESS", null, 3),
-      group("RESOLVED", "General", 5),
-      group("CLOSED", "Bug Report", 1),
+      group("PENDING", "BUG_REPORT", 4),
+      group("ACKNOWLEDGED", "BUG_REPORT", 2),
+      group("IN_PROGRESS", "UI_UX", 3),
+      group("RESOLVED", "GENERAL", 5),
+      group("CLOSED", "BUG_REPORT", 1),
     ]);
     const res = await list("?state=seen");
     expect(res.status).toBe(200);
@@ -127,7 +127,7 @@ describe("GET /api/staff/feedbacks", () => {
     expect(args.orderBy).toEqual([{ createdAt: "desc" }, { id: "asc" }]);
     const body = feedbackPageSchema.parse(await res.json());
     expect(body.counts).toEqual({ new: 4, seen: 5, done: 6 });
-    expect(body.categories).toEqual(["Bug Report", "General"]);
+    expect(body.categories).toEqual(["BUG_REPORT", "GENERAL", "UI_UX"]);
     expect(body.pagination.total).toBe(5);
     // One read for the rows and one for every count: no statement per tab.
     expect(mockFindMany).toHaveBeenCalledTimes(1);
@@ -136,17 +136,17 @@ describe("GET /api/staff/feedbacks", () => {
 
   it("filters by category and rating, sorts by date, and counts the tabs under the same filters", async () => {
     mockGroupBy.mockResolvedValue([
-      group("PENDING", "Bug Report", 4),
-      group("PENDING", "General", 7),
-      group("RESOLVED", "General", 5),
+      group("PENDING", "BUG_REPORT", 4),
+      group("PENDING", "GENERAL", 7),
+      group("RESOLVED", "GENERAL", 5),
     ]);
     const res = await list(
-      "?state=new&category=General&rating=2&order=asc&search=sync",
+      "?state=new&category=GENERAL&rating=2&order=asc&search=sync",
     );
     const [args] = mockFindMany.mock.calls[0];
     expect(args.where).toMatchObject({
       status: { in: ["PENDING"] },
-      category: "General",
+      category: "GENERAL",
       rating: 2,
     });
     expect(args.where.OR).toHaveLength(4);
@@ -159,7 +159,7 @@ describe("GET /api/staff/feedbacks", () => {
     expect(counted.where).toMatchObject({ rating: 2 });
     const body = feedbackPageSchema.parse(await res.json());
     expect(body.counts).toEqual({ new: 7, seen: 0, done: 5 });
-    expect(body.categories).toEqual(["Bug Report", "General"]);
+    expect(body.categories).toEqual(["BUG_REPORT", "GENERAL"]);
   });
 
   it.each(["?state=PENDING", "?rating=9", "?order=sideways"])(

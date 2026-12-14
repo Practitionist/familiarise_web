@@ -1,3 +1,7 @@
+import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import * as Sentry from "@sentry/nextjs";
@@ -98,6 +102,7 @@ const LIVE_SLOTS_INCLUDE = {
 import { getSession } from "@/lib/auth-server";
 import { refundWindowHoursSchema } from "@/lib/booking/refund-window";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
+import { patchOf } from "@/schemas/common/patch";
 // Schema for POST request body based on WebinarPlanBodySchema
 // Topics are now accepted as names (strings) - API handles finding/creating
 const PostWebinarWithPlanBodySchema = WebinarPlanBodySchema.omit({
@@ -124,16 +129,14 @@ const PostWebinarWithPlanBodySchema = WebinarPlanBodySchema.omit({
 });
 
 // Schema for PATCH request body
-const PatchWebinarWithPlanBodySchema = PostWebinarWithPlanBodySchema.omit({
-  topics: true,
-})
-  .partial()
-  .extend({
-    id: z.string().min(1, "Webinar Plan ID is required for update"),
-    webinarId: z.string().optional().nullable(),
-    topics: z.array(z.string()).optional(),
-    status: z.unknown().optional(),
-  });
+const PatchWebinarWithPlanBodySchema = patchOf(
+  PostWebinarWithPlanBodySchema.omit({ topics: true }),
+).extend({
+  id: z.string().min(1, "Webinar Plan ID is required for update"),
+  webinarId: z.string().optional().nullable(),
+  topics: z.array(z.string()).optional(),
+  status: z.unknown().optional(),
+});
 
 /**
  * Creates a WebinarPlan along with an optional scheduled or draft Webinar instance and its session occurrence.
@@ -201,7 +204,6 @@ export async function POST(request: NextRequest) {
       targetAudience,
       whatsIncluded,
       faqs,
-      priceCurrency,
       expertProfileId: consultantProfileId,
       topics: topicNames,
       scheduledAt,
@@ -326,7 +328,6 @@ export async function POST(request: NextRequest) {
                   description,
                   durationInHours,
                   pricePaise,
-                  priceCurrency,
                   maxParticipants,
                   refundWindowHours,
                   language,
@@ -467,7 +468,10 @@ export async function POST(request: NextRequest) {
       result.webinar,
       "webinarPlan",
     );
-    return NextResponse.json({ data: transformedWebinar }, { status: 201 });
+    return NextResponse.json(
+      { data: withPlanCurrency(transformedWebinar) },
+      { status: 201 },
+    );
   } catch (error) {
     // --- Zod Error Handling ---
     if (error instanceof z.ZodError) {
@@ -592,7 +596,6 @@ export async function PATCH(request: NextRequest) {
       expertProfileId: consultantProfileId,
       topics: topicNames,
       scheduledAt,
-      priceCurrency,
       certificateProvided,
       waitlistEnabled,
       waitlistMax,
@@ -867,8 +870,6 @@ export async function PATCH(request: NextRequest) {
                     updateData.durationInHours = durationInHours;
                   if (pricePaise !== undefined)
                     updateData.pricePaise = pricePaise;
-                  if (priceCurrency !== undefined)
-                    updateData.priceCurrency = priceCurrency;
                   // The editor shows a webinar's effective capacity, so an edit moves
                   // that webinar's override; the plan's default moves only without one.
                   if (maxParticipants !== undefined && !webinarToUpdate)
@@ -1342,10 +1343,12 @@ export async function PATCH(request: NextRequest) {
     // Transform topics to strings in response
     let responseData;
     if (result.webinar) {
-      responseData = transformNestedPlanTopics(result.webinar, "webinarPlan");
+      responseData = withPlanCurrency(
+        transformNestedPlanTopics(result.webinar, "webinarPlan"),
+      );
     } else {
       responseData = {
-        ...result.webinarPlan,
+        ...withSettlementCurrency(result.webinarPlan),
         topics: result.webinarPlan.topics.map((t) => t.name),
       };
     }

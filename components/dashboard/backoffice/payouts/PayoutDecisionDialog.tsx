@@ -86,12 +86,12 @@ export function PayoutDecisionDialog({
         if (!open) onClose();
       }}
       title={copy.title}
-      description={`${formatCurrencyAmount(payout.amount, payout.currency)} to ${payout.consultantName}.`}
+      description={`${formatCurrencyAmount(payout.amountPaise, payout.currency)} to ${payout.consultantName}.`}
       confirmLabel={copy.confirm}
       tone={decision === "reject" ? "destructive" : "default"}
       requireReason={{ label: copy.reason }}
       requireTyped={
-        decision === "approve" && needsTypedConfirm(payout.amount)
+        decision === "approve" && needsTypedConfirm(payout.amountPaise)
           ? "APPROVE"
           : undefined
       }

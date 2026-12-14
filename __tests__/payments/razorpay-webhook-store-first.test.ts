@@ -9,6 +9,11 @@
  */
 
 const afterCallbacks: Array<() => unknown> = [];
+// The booking rail's read of a capture's refunds at Razorpay is pinned in the database tier; here nothing is refunded.
+jest.mock("../../lib/payments/webhooks/gateway-refunded-capture", () => ({
+  ...jest.requireActual("../../lib/payments/webhooks/gateway-refunded-capture"),
+  endIfRefundedAtGateway: jest.fn(async () => false),
+}));
 jest.mock("next/server", () => ({
   ...jest.requireActual("next/server"),
   after: (cb: () => unknown) => {
@@ -155,7 +160,7 @@ describe("the route stores a signed event whole before it reads its shape", () =
 
     expect(res.status).toBe(200);
     expect(logWebhookEvent).toHaveBeenCalledWith(
-      "razorpay",
+      "RAZORPAY",
       "refund.processed:rfnd_1:evt_1",
       "refund.processed",
       event,
@@ -174,7 +179,7 @@ describe("the route stores a signed event whole before it reads its shape", () =
 
     expect(res.status).toBe(200);
     expect(logWebhookEvent).toHaveBeenCalledWith(
-      "razorpay",
+      "RAZORPAY",
       "payment.dispute.created:disp_1:evt_1",
       "payment.dispute.created",
       event,
@@ -188,7 +193,7 @@ describe("the route stores a signed event whole before it reads its shape", () =
 
     expect(res.status).toBe(200);
     expect(logWebhookEvent).toHaveBeenCalledWith(
-      "razorpay",
+      "RAZORPAY",
       expect.stringMatching(/^unreadable:body_[0-9a-f]{16}:evt_1$/),
       "unreadable",
       raw,
@@ -201,7 +206,7 @@ describe("the route stores a signed event whole before it reads its shape", () =
 
     expect(res.status).toBe(200);
     expect(logWebhookEvent).toHaveBeenCalledWith(
-      "razorpay",
+      "RAZORPAY",
       expect.stringMatching(/^unreadable:body_/),
       "unreadable",
       "not json",

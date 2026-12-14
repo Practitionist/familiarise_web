@@ -5,7 +5,7 @@
 /**
  * Live MSME (Section 43B(h)) deadline derivation. The cron at
  * `jobs/compliance/msme-payment-alerts.ts` sweeps off the
- * `mustPayByDate` these tests pin down — getting any of these wrong
+ * `mustPayByAt` these tests pin down — getting any of these wrong
  * costs the org their FY tax deduction, so the cases here are the
  * non-negotiable "before-launch" guardrails.
  */

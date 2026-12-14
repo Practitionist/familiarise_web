@@ -12,9 +12,10 @@ import { Button } from "@/components/ui/button";
 import { NO_PAN_BPS_194O } from "@/lib/compliance/tds";
 import { toneBadge, type Tone } from "@/lib/dashboard/money-state";
 import { newExpertHoldCopy } from "@/lib/dashboard/hold-copy";
-import type {
-  PayoutEligibilityReason,
-  Requirement,
+import {
+  PAYOUT_ACCOUNT_WAIT_COPY,
+  type PayoutEligibilityReason,
+  type Requirement,
 } from "@/lib/payments/payouts/payout-requirements";
 
 import {
@@ -50,7 +51,7 @@ const REASON_LINE: Record<PayoutEligibilityReason, string> = {
   PAYOUT_ACCOUNT_FROZEN:
     "Payouts are frozen on your account. Contact support to lift the freeze.",
   PAYOUT_ACCOUNT_COOLING_OFF:
-    "Your payout account changed recently, so payouts to it start 48 hours after the change.",
+    "Your payout account details were submitted recently, so payouts start 48 hours after that.",
   CLAWBACK_RECOVERY_PAUSE:
     "Payouts are paused while a refunded or charged-back amount you were already paid is recovered — support can tell you more.",
   BELOW_MINIMUM:
@@ -234,6 +235,9 @@ function AccountCard({
 
       {showForms && (
         <div className="space-y-6">
+          <p className="rounded-lg bg-muted/40 px-3 py-2 text-sm">
+            {PAYOUT_ACCOUNT_WAIT_COPY}
+          </p>
           {!setup.razorpayConfigured && (
             <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
               Bank verification is not switched on for the platform yet, so
@@ -311,7 +315,7 @@ function TaxCard({
               Change
             </Button>
           </div>
-          {!taxInfo.panVerified && (
+          {!taxInfo.isPanVerified && (
             <p className="text-sm text-muted-foreground">
               {`PAN pending verification: TDS is withheld at ${NO_PAN_BPS_194O / 100}% until Familiarise verifies your PAN.`}
             </p>

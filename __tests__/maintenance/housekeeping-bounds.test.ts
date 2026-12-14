@@ -337,9 +337,9 @@ it("drains whole webhook batches, deliveries first, until a batch comes back sho
     hasMore: false,
   });
   expect(db.$executeRaw).toHaveBeenCalledTimes(4);
-  expect(sqlOf(0).sql).toContain('DELETE FROM "OutboundWebhookDelivery"');
+  expect(sqlOf(0).sql).toContain('DELETE FROM "WebhookOutbox"');
   expect(sqlOf(0).values).toContainEqual(new Date(NOW.getTime() - 30 * DAY));
-  expect(sqlOf(2).sql).toContain('("processed" OR "error" IS NOT NULL)');
+  expect(sqlOf(2).sql).toContain('("isProcessed" OR "error" IS NOT NULL)');
   expect(sqlOf(2).values).toContainEqual(new Date("2025-10-23T12:00:00Z"));
   expect(webhookEventRetentionCutoff(new Date("2028-03-01T00:00:00Z"))).toEqual(
     new Date("2027-03-01T00:00:00Z"),
@@ -457,6 +457,7 @@ it("keeps money-surface console actions eight years and the rest two", async () 
   expect(money).toEqual({
     surface: { notIn: expect.not.arrayContaining(["refunds.manage"]) },
     createdAt: { lt: new Date("2018-10-23T12:00:00Z") },
+    executedProposal: { is: null },
   });
   expect(other.surface.in).toEqual(
     expect.arrayContaining(["systemJobs.manage", "users.read"]),

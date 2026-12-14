@@ -91,7 +91,7 @@ describe("PM-36 — moneyOpsLimiter wiring (source contract)", () => {
 describe("PM-37 — evidenceDeadlinePassed guard", () => {
   const base: EvidenceDeadlineInput = {
     status: "NEEDS_RESPONSE",
-    dueBy: null,
+    dueAt: null,
     nowMs: new Date("2026-08-24T12:00:00Z").getTime(),
   };
 
@@ -103,7 +103,7 @@ describe("PM-37 — evidenceDeadlinePassed guard", () => {
     expect(
       evidenceDeadlinePassed({
         ...base,
-        dueBy: new Date("2026-08-25T12:00:00Z"),
+        dueAt: new Date("2026-08-25T12:00:00Z"),
       }),
     ).toBe(false);
   });
@@ -112,7 +112,7 @@ describe("PM-37 — evidenceDeadlinePassed guard", () => {
     expect(
       evidenceDeadlinePassed({
         ...base,
-        dueBy: new Date("2026-08-23T12:00:00Z"),
+        dueAt: new Date("2026-08-23T12:00:00Z"),
       }),
     ).toBe(true);
   });
@@ -121,7 +121,7 @@ describe("PM-37 — evidenceDeadlinePassed guard", () => {
     // WON/LOST never reach the deadline check in the route; the helper stays
     // status-blind so the two guards stay independently testable.
     expect(
-      evidenceDeadlinePassed({ ...base, status: "LOST", dueBy: null }),
+      evidenceDeadlinePassed({ ...base, status: "LOST", dueAt: null }),
     ).toBe(false);
   });
 });
@@ -133,7 +133,7 @@ describe("PM-37 — the evidence door refuses a past-due dispute before any gate
       disputeId: "disp_rzp_1",
       status: "NEEDS_RESPONSE",
       paymentGateway: "RAZORPAY",
-      dueBy: new Date(Date.now() - 60_000),
+      dueAt: new Date(Date.now() - 60_000),
     };
 
     const res = await POST(

@@ -16,12 +16,12 @@ import {
   type StatusBadgeStyle,
 } from "@/lib/labels/session-labels";
 import { toneClass } from "@/lib/ui/tone";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type SeatPaymentRow = {
   userId: string;
   paymentStatus: PaymentStatus | string;
   amountPaise: bigint | number | string;
-  currency: string;
   createdAt: Date | string;
   /** Succeeded refunds against the row, when the read selected them. */
   refunds?: ReadonlyArray<{
@@ -93,22 +93,14 @@ export type SeatPaymentSummary = {
   pending: number;
   lapsed: number;
   refunded: number;
-  /** Net of refunds, in the summary's currency only. */
+  /** Net of refunds. */
   collectedPaise: number;
   currency: string;
-  /** Seats settled in a currency other than the summary's — never summed. */
-  otherCurrency: number;
 };
 
-/**
- * `currency` is the plan's settlement currency (ADR 15: INR), which the
- * caller knows and the rows do not decide — the first row naming it made the
- * total depend on row order. A row in any other currency is counted, never
- * added: paise of two currencies do not sum.
- */
+/** Every seat settles in INR, so collected paise always sum. */
 export function summarizeSeatPayments(
   byUser: ReadonlyMap<string, SeatPaymentRow>,
-  currency = "INR",
 ): SeatPaymentSummary {
   const summary: SeatPaymentSummary = {
     paid: 0,
@@ -116,18 +108,13 @@ export function summarizeSeatPayments(
     lapsed: 0,
     refunded: 0,
     collectedPaise: 0,
-    currency,
-    otherCurrency: 0,
+    currency: SETTLEMENT_CURRENCY,
   };
   for (const row of byUser.values()) {
     const status = paymentDisplayStatus(row);
     if (isPaid(status)) {
       summary.paid += 1;
-      if (String(row.currency) === summary.currency) {
-        summary.collectedPaise += netPaise(row);
-      } else {
-        summary.otherCurrency += 1;
-      }
+      summary.collectedPaise += netPaise(row);
     } else if (status === "PENDING") {
       summary.pending += 1;
     } else if (status === "REFUNDED") {

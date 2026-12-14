@@ -42,7 +42,7 @@ function AmountCell({ payout }: Readonly<{ payout: PayoutListItem }>) {
   return (
     <div>
       <p className="font-medium tabular-nums">
-        {formatCurrencyAmount(payout.amount, payout.currency)}
+        {formatCurrencyAmount(payout.amountPaise, payout.currency)}
       </p>
       <p className="text-xs text-muted-foreground">
         {payout.earningsCount} {earnings} · {payoutMethodLabel(payout.method)}
@@ -78,12 +78,10 @@ function StatusCell({ payout }: Readonly<{ payout: PayoutListItem }>) {
     <div className="flex flex-col items-start gap-1">
       <div className="flex flex-wrap gap-1">
         <StatusBadge {...payoutStatusBadge(payout.status)} />
-        {payout.kind === "INSTANT" && (
-          <StatusBadge label="Instant" tone="neutral" />
-        )}
+        {payout.isInstant && <StatusBadge label="Instant" tone="neutral" />}
       </div>
-      {payout.mustPayByDate && NOT_SENT.has(payout.status) && (
-        <PayBy date={payout.mustPayByDate} />
+      {payout.mustPayByAt && NOT_SENT.has(payout.status) && (
+        <PayBy date={payout.mustPayByAt} />
       )}
     </div>
   );

@@ -1,16 +1,21 @@
 import { faker } from "@faker-js/faker";
-import { PlatformFeedbackStatus } from "@prisma/client";
+import {
+  PlatformFeedbackCategory,
+  PlatformFeedbackStatus,
+} from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { UserWithProfiles } from "./1a-create-users";
 
 // Feedback categories
+// The product feedback page's categories; SUPPORT_FLOW rows come from the support sheet.
 const FEEDBACK_CATEGORIES = [
-  "Bug Report",
-  "Feature Request",
-  "General",
-  "UI/UX",
-  "Performance",
-];
+  PlatformFeedbackCategory.BUG_REPORT,
+  PlatformFeedbackCategory.FEATURE_REQUEST,
+  PlatformFeedbackCategory.GENERAL,
+  PlatformFeedbackCategory.UI_UX,
+  PlatformFeedbackCategory.PERFORMANCE,
+] as const;
+type SeedCategory = (typeof FEEDBACK_CATEGORIES)[number];
 
 // Status distribution: 40% PENDING, 20% ACKNOWLEDGED, 20% IN_PROGRESS, 15% RESOLVED, 5% CLOSED
 const STATUS_WEIGHTS: { status: PlatformFeedbackStatus; weight: number }[] = [
@@ -23,10 +28,10 @@ const STATUS_WEIGHTS: { status: PlatformFeedbackStatus; weight: number }[] = [
 
 // Feedback templates by category
 const FEEDBACK_TEMPLATES: Record<
-  string,
+  SeedCategory,
   { titles: string[]; descriptions: string[] }
 > = {
-  "Bug Report": {
+  BUG_REPORT: {
     titles: [
       "Login page not loading properly",
       "Calendar sync issues with Google Calendar",
@@ -47,7 +52,7 @@ const FEEDBACK_TEMPLATES: Record<
       "I'm not receiving push notifications on my iPhone even though they're enabled in settings. I've reinstalled the app but the issue continues.",
     ],
   },
-  "Feature Request": {
+  FEATURE_REQUEST: {
     titles: [
       "Add dark mode support",
       "Enable group consultation sessions",
@@ -68,7 +73,7 @@ const FEEDBACK_TEMPLATES: Record<
       "As someone who works with international clients, having better timezone support with automatic conversion would save a lot of confusion when booking appointments.",
     ],
   },
-  General: {
+  GENERAL: {
     titles: [
       "Great experience overall",
       "Suggestion for onboarding process",
@@ -89,7 +94,7 @@ const FEEDBACK_TEMPLATES: Record<
       "I want to commend your customer support team. They resolved my issue within hours and were extremely professional and helpful throughout the process.",
     ],
   },
-  "UI/UX": {
+  UI_UX: {
     titles: [
       "Navigation menu is confusing",
       "Mobile layout needs improvement",
@@ -110,7 +115,7 @@ const FEEDBACK_TEMPLATES: Record<
       "The date picker for scheduling is hard to use on mobile. Consider using a native date picker or a more touch-friendly design.",
     ],
   },
-  Performance: {
+  PERFORMANCE: {
     titles: [
       "Page load times are slow",
       "Dashboard takes too long to load",
@@ -149,7 +154,7 @@ function getWeightedStatus(): PlatformFeedbackStatus {
   return "PENDING";
 }
 
-function generateFeedbackData(category: string) {
+function generateFeedbackData(category: SeedCategory) {
   const templates = FEEDBACK_TEMPLATES[category];
   const title = faker.helpers.arrayElement(templates.titles);
   const description = faker.helpers.arrayElement(templates.descriptions);
@@ -157,7 +162,7 @@ function generateFeedbackData(category: string) {
   // Rating weighted towards 4-5 for general/feature requests, lower for bugs
   let rating: number | null = null;
   if (faker.datatype.boolean({ probability: 0.7 })) {
-    if (category === "Bug Report" || category === "Performance") {
+    if (category === "BUG_REPORT" || category === "PERFORMANCE") {
       rating = faker.helpers.weightedArrayElement([
         { value: 1, weight: 10 },
         { value: 2, weight: 20 },
@@ -190,9 +195,7 @@ export async function createPlatformFeedback(
   console.log(`Creating ${NUM_FEEDBACKS} feedback entries...`);
 
   // Filter to users who can submit feedback (consultees and consultants)
-  const eligibleUsers = users.filter(
-    (user) => user.role === "LEARNER" || user.role === "CONSULTANT",
-  );
+  const eligibleUsers = users.filter((user) => user.role === "USER");
 
   if (eligibleUsers.length === 0) {
     console.warn("No eligible users found for feedback creation");

@@ -4,39 +4,14 @@
  * Section selection precedence (CBDT circulars, FY 2025-26):
  *   - Default: Section 194-O (0.1% w.e.f. 1-Oct-2024, Finance (No. 2) Act 2024)
  *     since Familiarise is the e-commerce operator. Applies to RESIDENT
- *     participants; non-residents pivot to Sec 195 + DTAA (194-O does not apply
- *     to NR — tracked in #738).
- *   - Explicit override: `consultant.tdsSection` is honoured for
- *     consultants whose engagement is direct (not via the platform e.g.
- *     direct-invoice contractors). This pivots between 194-O / 194J / 194C.
- *   - 194-O takes precedence over 194J in mixed-flow cases (platform-
- *     as-intermediary precedence per CBDT).
+ *     participants; non-resident payouts are blocked.
  *
  * PAN fallback (old Section 206AA — Section 397(2) of the IT Act 2025
  * for deductions on/after 1 Apr 2026):
- *   - If `panNumber` is null OR doesn't match /^[A-Z]{5}[0-9]{4}[A-Z]$/,
- *     withhold at the no-PAN rate: 5% for 194-O (s.397(2), `NO_PAN_BPS_194O`),
- *     20% only for the 194J/194C fallback (`PAN_FALLBACK_BPS`). On the resident
- *     paths this wins over the section default (it's the higher-of rule).
- *     s.397(2) exempts some non-resident payments from the no-PAN rate when the
- *     deductee furnishes the Rule 217 documents; not modelled, since
- *     non-resident payouts are blocked.
- *   - #785: callers whose PAN is encrypted at rest pass `panOnFile: true`
- *     (validated at collection) instead of the ciphertext — passing the
- *     ciphertext as `panNumber` fails the regex and wrongly hits the fallback.
- *
- * Lower-rate certificate (Section 197):
- *   - If `tdsLowerRateCert` is non-empty AND `tdsRate` is populated,
- *     use the cert's rate (which is taken from `consultant.tdsRate` —
- *     the schema doesn't carry a separate cert-rate column in v1).
- *
- * DTAA rate lookup (NON_RESIDENT only):
- *   - Cross-reference `providerCountry` against `dtaa-rates.json`.
- *   - Apply DTAA rate ONLY if it is strictly LOWER than the section
- *     default. India's TDS framework permits the LOWER of section vs
- *     DTAA — so a treaty rate of 10% never reduces a 0.1% Section 194-O.
- *   - Captures `dtaaRateApplied` on the Payout when applied; null
- *     otherwise.
+ *   - Without a PAN on file, withhold at the 194-O no-PAN rate of 5%
+ *     (s.397(2), `NO_PAN_BPS_194O`); it wins over the section default.
+ *   - The PAN is encrypted at rest on the tax-info row, so callers pass
+ *     `panOnFile` (validated at collection), never the PAN itself.
  *
  * Removed provisions (DO NOT implement):
  *   - TCS Section 206C(1H): removed 1 Apr 2025.
@@ -57,7 +32,6 @@
  *     residual 194J/194C cases (entity-type-aware withholding). Null until
  *     declared via /api/consultant/tax-info — reads as INELIGIBLE for the
  *     194-O ₹5L exemption (fail-closed).
- *   - `tdsSection` override stays the per-consultant escape hatch.
  *   - Rate inputs move Float→integer bps (#781 §C) so storage is exact.
  *   - Emit a `TdsAdjustment` (#778 §D) on refund-driven reversals instead of a
  *     bare negative `TDSRecord`.
@@ -68,9 +42,7 @@
  * ───────────────────────────────────────────────────────────────────────────
  */
 
-import type { ExpertProfile } from "@prisma/client";
 import { reportSentryError } from "@/lib/observability/report";
-import dtaaRatesJson from "./dtaa-rates.json";
 
 /** Default rates per section in integer basis points (10000 = 100%, 10 = 0.1%). (#1367) */
 export const TDS_SECTION_DEFAULT_BPS: Record<string, number> = {
@@ -103,13 +75,10 @@ export const PAN_FALLBACK_RATE = 0.2;
 export const NO_PAN_BPS_194O = 500;
 export const NO_PAN_RATE_194O = 0.05;
 
-/** Default section when none is explicitly set on the consultant. */
+/** The section every platform payout is withheld under. */
 export const DEFAULT_SECTION = "194O";
 
 const IT2025_EFFECTIVE_FROM = new Date("2026-04-01T00:00:00+05:30");
-
-const DTAA_RATES: Record<string, number> =
-  (dtaaRatesJson as { rates: Record<string, number> }).rates ?? {};
 
 export interface TdsComputation {
   tdsSection: string; // "194J" | "194O" | "194C" | "393-8(v)" | "195"
@@ -120,7 +89,6 @@ export interface TdsComputation {
   /** Legacy decimal alias (0.10 = 10%), equal to rateApplied. */
   tdsRate: number;
   tdsAmountPaise: number;
-  dtaaRateApplied: number | null;
   fallbackApplied: boolean; // true if 206AA/PAN-missing fallback triggered
   reason: string; // human-readable explanation for audit log
 }
@@ -254,28 +222,13 @@ export async function resolveEffectiveTdsRate(
   };
 }
 
-/**
- * The minimal shape `computeTdsForPayout` needs from a consultant. Lifted
- * out of `Pick<ConsultantProfile, ...>` so non-Prisma callers (synthetic
- * inputs from `OrganizationPayout` paths that don't carry a per-consultant
- * FK) can pass a structurally compatible object.
- */
+/** What `computeTdsForPayout` needs from a payee: whether a PAN is on file. */
 export type TdsConsultantInput = {
-  panNumber: string | null;
   /**
-   * #785 — PAN is on file but stored ENCRYPTED at rest, so its plaintext format
-   * can't be validated here. true ⟹ treat as a valid PAN for the rate decision
-   * (validated at collection time). Payout callers MUST use this instead of
-   * passing the ciphertext as `panNumber` — the ciphertext fails `isValidPan`
-   * and wrongly triggers the higher no-PAN rate (5% vs 0.1% under 194-O).
+   * The PAN is encrypted at rest and validated at collection; true means a
+   * valid PAN is on file, so the section rate applies instead of the no-PAN rate.
    */
   panOnFile?: boolean;
-  residencyStatus: ExpertProfile["residencyStatus"];
-  tdsSection: string | null;
-  /** #781 §C / #1367 — integer basis points (1000 = 10%). */
-  tdsRateBps: number | null;
-  tdsLowerRateCert: string | null;
-  providerCountry: string | null;
 };
 
 /**
@@ -304,7 +257,7 @@ function computeTdsPaiseFromBps(
 
 /**
  * Compute TDS for a payout to a consultant. Pure function — no side
- * effects, no DB reads. Caller passes in the consultant's tax fields
+ * effects, no DB reads. Caller passes whether a PAN is on file
  * (and optionally a DB-resolved `ResolvedTdsRate` from `resolveEffectiveTdsRate`).
  */
 export function computeTdsForPayout(params: {
@@ -315,36 +268,19 @@ export function computeTdsForPayout(params: {
   const { grossAmountPaise, consultant, resolvedRate } = params;
   const reasons: string[] = [];
 
-  // --- 1. Section selection
-  const explicitSection = consultant.tdsSection ?? null;
-  const tdsSection = explicitSection ?? DEFAULT_SECTION;
+  // --- 1. Section: every platform payout is 194-O.
+  const tdsSection = DEFAULT_SECTION;
   const sectionDefaultBps =
-    resolvedRate?.rateBps ??
-    TDS_SECTION_DEFAULT_BPS[tdsSection] ??
-    TDS_SECTION_DEFAULT_BPS[DEFAULT_SECTION];
-  const sectionDefaultRate = sectionDefaultBps / 10_000;
-  if (explicitSection) {
-    reasons.push(`section=${tdsSection} (explicit override)`);
-  } else {
-    reasons.push(`section=${tdsSection} (platform default)`);
-  }
+    resolvedRate?.rateBps ?? TDS_SECTION_DEFAULT_BPS[DEFAULT_SECTION];
+  reasons.push(`section=${tdsSection} (platform default)`);
 
-  // --- 2. PAN fallback — wins over everything else. #771 P0-1: 194-O has its
-  // own 5% no-PAN rate; 206AA's 20% applies to 194J/194C. #785: a PAN counts as
-  // present when a valid plaintext PAN is supplied OR panOnFile asserts an
-  // encrypted-at-rest PAN — the ciphertext can't be format-checked here.
-  const hasValidPan =
-    consultant.panOnFile === true || isValidPan(consultant.panNumber);
-  if (!hasValidPan) {
-    const fallbackBps =
-      resolvedRate?.noPanRateBps ??
-      (isEcoSection(tdsSection) ? NO_PAN_BPS_194O : PAN_FALLBACK_BPS);
+  // --- 2. PAN fallback: without a PAN on file the no-PAN rate wins.
+  if (consultant.panOnFile !== true) {
+    const fallbackBps = resolvedRate?.noPanRateBps ?? NO_PAN_BPS_194O;
     const fallbackRate = fallbackBps / 10_000;
     const amt = computeTdsPaiseFromBps(grossAmountPaise, fallbackBps);
     reasons.push(
-      isEcoSection(tdsSection)
-        ? `Section 194-O no-PAN fallback → ${(fallbackRate * 100).toFixed(0)}%`
-        : `Section 206AA fallback (PAN missing or malformed) → ${(fallbackRate * 100).toFixed(0)}%`,
+      `Section 194-O no-PAN fallback → ${(fallbackRate * 100).toFixed(0)}%`,
     );
     return {
       tdsSection,
@@ -352,68 +288,22 @@ export function computeTdsForPayout(params: {
       rateApplied: fallbackRate,
       tdsRate: fallbackRate,
       tdsAmountPaise: amt,
-      dtaaRateApplied: null,
       fallbackApplied: true,
       reason: reasons.join("; "),
     };
   }
 
-  // --- 3. Section 197 lower-rate certificate — overrides section default
-  // when both the cert ref AND a per-consultant rate are populated. The
-  // schema doesn't carry a separate `tdsLowerRateCertRate` field, so we
-  // re-purpose the consultant's rate (bps) as the cert's rate.
-  const certBps = consultant.tdsRateBps;
-  if (consultant.tdsLowerRateCert && certBps !== null) {
-    const certRate = certBps / 10_000;
-    const amt = computeTdsPaiseFromBps(grossAmountPaise, certBps);
-    reasons.push(
-      `Section 197 cert ${consultant.tdsLowerRateCert} → ${(certRate * 100).toFixed(2)}%`,
-    );
-    return {
-      tdsSection,
-      rateAppliedBps: certBps,
-      rateApplied: certRate,
-      tdsRate: certRate,
-      tdsAmountPaise: amt,
-      dtaaRateApplied: null,
-      fallbackApplied: false,
-      reason: reasons.join("; "),
-    };
-  }
-
-  // --- 4. DTAA lookup (NON_RESIDENT only)
-  let effectiveBps = sectionDefaultBps;
-  let dtaaRateApplied: number | null = null;
-  if (consultant.residencyStatus === "NON_RESIDENT") {
-    const country = (consultant.providerCountry ?? "").toUpperCase();
-    const dtaaRate = country ? DTAA_RATES[country] : undefined;
-    if (dtaaRate === undefined) {
-      reasons.push(`no DTAA entry for country=${country || "(none)"}`);
-    } else {
-      const dtaaBps = Math.round(dtaaRate * 10_000);
-      if (dtaaBps < sectionDefaultBps) {
-        effectiveBps = dtaaBps;
-        dtaaRateApplied = dtaaBps / 10_000;
-        reasons.push(
-          `DTAA ${country} ${(dtaaRateApplied * 100).toFixed(2)}% applied (lower than section ${(sectionDefaultRate * 100).toFixed(2)}%)`,
-        );
-      } else {
-        reasons.push(
-          `DTAA ${country} ${(dtaaRate * 100).toFixed(2)}% NOT lower than section default ${(sectionDefaultRate * 100).toFixed(2)}% — section wins`,
-        );
-      }
-    }
-  }
-
-  const effectiveRate = effectiveBps / 10_000;
-  const tdsAmountPaise = computeTdsPaiseFromBps(grossAmountPaise, effectiveBps);
+  const effectiveRate = sectionDefaultBps / 10_000;
+  const tdsAmountPaise = computeTdsPaiseFromBps(
+    grossAmountPaise,
+    sectionDefaultBps,
+  );
   return {
     tdsSection,
-    rateAppliedBps: effectiveBps,
+    rateAppliedBps: sectionDefaultBps,
     rateApplied: effectiveRate,
     tdsRate: effectiveRate,
     tdsAmountPaise,
-    dtaaRateApplied,
     fallbackApplied: false,
     reason: reasons.join("; "),
   };

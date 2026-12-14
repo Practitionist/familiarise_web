@@ -2,6 +2,8 @@
 
 **When to load**: Enabling or debugging international card acceptance, Apple Pay, PayPal via Razorpay, MoneySaver Export Virtual Accounts (`USD`/`EUR`/`GBP`), multi-currency `currency` orders, RBI PA-CB limits (`₹25,00,000`), purpose codes (`P1006` / `P0802`), or automated FIRS / e-FIRA generation.
 
+**Not at launch.** The owner decided on 11 December 2026 to launch in India, in rupees, with every buyer taxed as a buyer in India, and to sell abroad later (`docs/decisions/2026-12-11-launch-in-india-in-rupees.md`). This file is background for that later work; nothing here is enabled at launch.
+
 See also: [`docs/finance/10-money-in/04-razorpay-gateway-and-currency.md`](../../../../../../docs/finance/10-money-in/04-razorpay-gateway-and-currency.md).
 
 ---
@@ -76,7 +78,7 @@ Razorpay holds final RBI authorization across **PA-O** (Online), **PA-P** (Physi
    - Never mix `USD` cents and `INR` paise in `LedgerEntry.amount` or `ConsultantEarnings`. Either:
      - Keep `Payment.amountPaise` in `INR` paise and use display-only FX conversion before creating an `INR` order (works for Visa/Mastercard/Amex), OR
      - Store `displayCurrency` / `displayAmountSubunits` separately on `Payment` and record ledger entries strictly from the settled INR amount (`payload.payment.entity.base_amount` in INR paise on `payment.captured`).
-3. **Zero-Rated GST Export Evidentiary Checklist (`lib/payments/tax/tax-engine.ts`)**:
+3. **Zero-Rated GST Export Evidentiary Checklist (later work: today every consumer is taxed as a buyer in India, `CONSUMER_TAX_COUNTRY` in `lib/payments/tax/tax-engine.ts`)**:
    - Under Section 2(6) and Section 16 of the IGST Act, 0% GST export of services (`SAC 999293`) requires:
      1. Supplier in India (`Familiarise`),
      2. Recipient outside India (verified billing address + country != `IN`),

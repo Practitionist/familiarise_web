@@ -14,6 +14,7 @@ import {
   MANUAL_RECOVERY_PREFIX,
   REFUND_STATUSES_RETURNING_MONEY,
 } from "@/lib/payments/webhooks/auto-refund-marker";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 type CheckoutInput = z.infer<typeof checkoutSchema>;
 
@@ -109,7 +110,6 @@ export async function replayByIdempotencyKey(
       paymentStatus: true,
       paymentGateway: true,
       amountPaise: true,
-      currency: true,
       appointmentId: true,
       isMockPayment: true,
       expiresAt: true,
@@ -191,7 +191,7 @@ export async function replayByIdempotencyKey(
       paymentId: existing.id,
       paymentIntent: { id: existing.paymentIntent, client_secret: null },
       amount: Number(existing.amountPaise),
-      currency: existing.currency,
+      currency: SETTLEMENT_CURRENCY,
       isMockPayment: existing.isMockPayment,
       // #1861 L1 — Checkout's `timeout` is sized to the hold's end.
       holdExpiresAt: existing.expiresAt?.toISOString() ?? null,

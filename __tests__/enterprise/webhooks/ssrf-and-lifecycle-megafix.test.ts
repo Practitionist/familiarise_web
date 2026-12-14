@@ -281,7 +281,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     });
     expect(stub.deliveryUpdates[0]).toMatchObject({
       where: { id: "del-stale-inflight", status: "IN_FLIGHT" },
-      data: expect.objectContaining({ status: "SUCCESS" }),
+      data: expect.objectContaining({ status: "SENT" }),
     });
   });
 
@@ -380,7 +380,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
         findUnique: jest.fn().mockResolvedValue({ expertProfileId: null }),
         update: jest.fn().mockResolvedValue({}),
       },
-      membership: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      orgMembership: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       programAssignment: { ...zeroCount(), ...emptyFind() },
       payoutAccount: zeroCount(),
       // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
@@ -394,9 +394,10 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
       mentorship: { count: jest.fn().mockResolvedValue(0) },
       appointment: { count: jest.fn().mockResolvedValue(0) },
       collaborator: emptyFind(),
-      erasureRequest: { findFirst: jest.fn().mockResolvedValue(null) },
+      erasureRequest: { updateManyAndReturn: jest.fn().mockResolvedValue([]) },
       session: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       account: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      passkey: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       appointmentWaitlist: {
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
@@ -424,7 +425,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
           razorpayCustomerId: null,
         }),
       },
-      membership: {
+      orgMembership: {
         findMany: jest.fn().mockResolvedValue([
           {
             id: "mem-erase-1",
@@ -452,7 +453,7 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
     expect(dispatched[0]).toMatchObject({
       eventType: "member.removed",
       payload: expect.objectContaining({
-        membershipId: "mem-erase-1",
+        orgMembershipId: "mem-erase-1",
         role: "EXPERT",
         previousStatus: "ACTIVE",
         source: "dpdp_erasure",

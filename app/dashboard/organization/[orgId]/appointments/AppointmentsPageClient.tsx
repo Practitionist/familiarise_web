@@ -64,7 +64,7 @@ interface AppointmentSlot {
 export interface AppointmentRow {
   id: string;
   /** Settled charges on the booking; the open move, when there is one. */
-  _count?: { payment?: number };
+  _count?: { payments?: number };
   /** Sessions parked for ops (stamped by the list read). */
   parkedSessions?: number;
   /** A subscription's plan end has passed (stamped by the list read). */
@@ -98,7 +98,7 @@ export interface AppointmentRow {
    * appointment across every registrant, so this is how a sponsor learns which
    * of its own people were in it without learning who else was.
    */
-  payment?: {
+  payments?: {
     id: string;
     user: { id: string; name: string | null; email: string } | null;
   }[];
@@ -155,7 +155,7 @@ function getMember(row: AppointmentRow): string {
   // funded seats, so these are our people and only ours. Without this the row
   // read "—" and a sponsor could see that it had paid for a webinar without
   // being told whom it had paid for.
-  const funded = row.payment ?? [];
+  const funded = row.payments ?? [];
   const names = funded
     .map((p) => p.user?.name || p.user?.email)
     .filter((n): n is string => Boolean(n));
@@ -217,7 +217,7 @@ export function rowStatus(stored: AppointmentRow): {
         row.webinar?.status ??
         row.class?.status,
       source: row.consultation?.bookingSource ?? row.mentorship?.bookingSource,
-      paid: (row._count?.payment ?? 0) > 0,
+      paid: (row._count?.payments ?? 0) > 0,
       reschedule: openMove(row),
       parkedSessions: row.parkedSessions,
       planEnded: row.planEnded,

@@ -672,7 +672,7 @@ function seedAccess(
   db.appointmentOccurrence.findMany.mockResolvedValue([]);
   db.appointmentOccurrence.findFirst.mockResolvedValue(null);
   db.collaborator.findFirst.mockResolvedValue(null);
-  db.user.findUnique.mockResolvedValue({ expertProfileId: null });
+  db.user.findUnique.mockResolvedValue({ expertProfile: null });
   db.consentArtifact.findFirst.mockResolvedValue({ id: "consent-1" });
 }
 
@@ -797,7 +797,7 @@ describe("resolveMeetingAccess still admits a live session", () => {
 
   it("refuses someone whose only row is their own from a collaboration that has ended", async () => {
     seedAccess(webinar("SCHEDULED"));
-    db.user.findUnique.mockResolvedValue({ expertProfileId: "cp-ex" });
+    db.user.findUnique.mockResolvedValue({ expertProfile: { id: "cp-ex" } });
     // The old row is still CONFIRMED; Postgres returns it unless the gate leaves staff rows out.
     db.appointmentParticipant.findFirst.mockImplementation(
       async (args: { where: { role?: { not?: string } } }) =>
@@ -817,7 +817,9 @@ describe("resolveMeetingAccess still admits a live session", () => {
     "marks an accepted %s as speaking crew: %s",
     async (role, speakingCrew) => {
       seedAccess(webinar("SCHEDULED"), { joinerIsParticipant: false });
-      db.user.findUnique.mockResolvedValue({ expertProfileId: "cp-crew" });
+      db.user.findUnique.mockResolvedValue({
+        expertProfile: { id: "cp-crew" },
+      });
       db.collaborator.findFirst.mockResolvedValue({ id: "collab-1", role });
 
       const access = await resolveMeetingAccess("slot-abc", "user_1");
@@ -847,7 +849,9 @@ describe("resolveMeetingAccess still admits a live session", () => {
   // a participant and cannot end the call for everyone.
   it("admits an accepted co-presenter as a host", async () => {
     seedAccess(webinar("SCHEDULED"), { joinerIsParticipant: false });
-    db.user.findUnique.mockResolvedValue({ expertProfileId: "cp-collab" });
+    db.user.findUnique.mockResolvedValue({
+      expertProfile: { id: "cp-collab" },
+    });
     db.collaborator.findFirst.mockResolvedValue({
       id: "collab-1",
       role: "CO_HOST",
@@ -862,7 +866,9 @@ describe("resolveMeetingAccess still admits a live session", () => {
 
   it("admits an accepted crew collaborator as a participant, not a host", async () => {
     seedAccess(webinar("SCHEDULED"), { joinerIsParticipant: false });
-    db.user.findUnique.mockResolvedValue({ expertProfileId: "cp-collab" });
+    db.user.findUnique.mockResolvedValue({
+      expertProfile: { id: "cp-collab" },
+    });
     db.collaborator.findFirst.mockResolvedValue({
       id: "collab-1",
       role: "MODERATOR",
@@ -935,5 +941,47 @@ describe("resolveMeetingAccess still admits a live session", () => {
     expect(access.message).toBe("This session has ended.");
     // And nothing enumerated the wrapper's other calls to decide it.
     expect(db.appointmentOccurrence.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("resolveMeetingAccess loads the meeting in one statement", () => {
+  const MEETING_ID = "0193a3c4-5b6d-7e8f-9a0b-1c2d3e4f5a6b";
+  const OCCURRENCE_ID = "0193a3c4-5b6d-7e8f-9a0b-1c2d3e4f5a6c";
+
+  it("joins the call-id lookup and the meeting-id lookup", async () => {
+    db.meeting.findUnique.mockResolvedValue(null);
+
+    await resolveMeetingAccess(MEETING_ID, "user_1");
+
+    expect(db.meeting.findUnique).toHaveBeenCalledTimes(2);
+    expect(db.meeting.findUnique).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: { streamCallId: MEETING_ID },
+        relationLoadStrategy: "join",
+      }),
+    );
+    expect(db.meeting.findUnique).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: { id: MEETING_ID },
+        relationLoadStrategy: "join",
+      }),
+    );
+  });
+
+  it("joins the occurrence lookup behind a stale call link", async () => {
+    db.meeting.findUnique.mockResolvedValue(null);
+
+    await resolveMeetingAccess(`occurrence-${OCCURRENCE_ID}`, "user_1");
+
+    expect(db.meeting.findUnique).toHaveBeenCalledTimes(2);
+    expect(db.meeting.findUnique).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: { appointmentOccurrenceId: OCCURRENCE_ID },
+        relationLoadStrategy: "join",
+      }),
+    );
   });
 });

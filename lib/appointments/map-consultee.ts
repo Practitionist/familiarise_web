@@ -37,6 +37,8 @@ import {
   trialHoldFacts,
 } from "./list-status-facts";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
+import { schedulableSessionsOf } from "@/lib/booking/entitlement";
+import { openProposalTarget } from "./consultee-affordances";
 import { trialMeta } from "./trial-labels";
 import {
   toDate,
@@ -143,7 +145,7 @@ function mapConsultation(
     meta: null,
     organizationId: c.appointment?.organizationId ?? null,
     pendingPaymentUrl: c.pendingPaymentUrl ?? null,
-    pendingPaymentId: payablePaymentId(c.appointment?.payment),
+    pendingPaymentId: payablePaymentId(c.appointment?.payments),
     bookingSource: c.bookingSource,
     ...facts,
     collaborators: [],
@@ -154,6 +156,22 @@ function mapConsultation(
       source: c,
     },
   };
+}
+
+/** A subscription the expert approved: its sold sessions are the row's total. */
+const SOLD_SUBSCRIPTION_STATUSES = new Set([
+  "APPROVED",
+  "APPROVED_PENDING_PAYMENT",
+  "COMPLETED",
+]);
+
+/** Sold now, or before an open whole-booking move parked it at PENDING. */
+function wasSold(status: string, moveOrigin: string | null | undefined) {
+  return (
+    SOLD_SUBSCRIPTION_STATUSES.has(status) ||
+    (typeof moveOrigin === "string" &&
+      SOLD_SUBSCRIPTION_STATUSES.has(moveOrigin))
+  );
 }
 
 function mapSubscription(
@@ -191,11 +209,18 @@ function mapSubscription(
     ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
-    group: groupProgress(occurrences, now),
+    // A sold plan counts its entitlement, as on the detail page and the host's count.
+    group: {
+      ...groupProgress(occurrences, now),
+      total:
+        (wasSold(status, openProposalTarget([target])?.proposal.originStatus)
+          ? schedulableSessionsOf(s)
+          : null) ?? liveOccurrences(occurrences).length,
+    },
     meta: null,
     organizationId: target?.organizationId ?? null,
     pendingPaymentUrl: s.pendingPaymentUrl ?? null,
-    pendingPaymentId: payablePaymentId(target?.payment),
+    pendingPaymentId: payablePaymentId(target?.payments),
     bookingSource: s.bookingSource,
     ...facts,
     planEnded: planEndedOf(s, now),
@@ -290,7 +315,7 @@ function mapWebinar(
     seatStatus,
     ...facts,
     // The learner's own held order, so a seat they must pay has a Pay link.
-    pendingPaymentId: payablePaymentId(w.appointment?.payment),
+    pendingPaymentId: payablePaymentId(w.appointment?.payments),
     collaborators: collaborators(w.webinarPlan.collaborators),
     collaboratorRole: null,
     raw: {
@@ -334,7 +359,7 @@ function mapClass(c: TConsulteeClass, now: Date, zone?: string): AppointmentVM {
     seatStatus,
     ...facts,
     // The learner's own held order, so a seat they must pay has a Pay link.
-    pendingPaymentId: payablePaymentId(target?.payment),
+    pendingPaymentId: payablePaymentId(target?.payments),
     collaborators: collaborators(c.classPlan.collaborators),
     collaboratorRole: null,
     raw: {
@@ -385,7 +410,7 @@ function mapTrial(t: TTrialWithPlan, now: Date): AppointmentVM {
             ? `/checkout/plans/trial/${t.id}`
             : null)),
     pendingPaymentId: payablePaymentId(
-      (t.appointment as { payment?: unknown } | null)?.payment as Parameters<
+      (t.appointment as { payments?: unknown } | null)?.payments as Parameters<
         typeof payablePaymentId
       >[0],
     ),

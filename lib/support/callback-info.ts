@@ -1,6 +1,6 @@
 /** Pure client-safe support callback parser and diagnostic escalation builder. */
 
-import { callbackPhoneSchema } from "@/lib/validation/phone";
+import { e164PhoneSchema } from "@/schemas/phone";
 
 const CALLBACK_PREFIX = "[callback requested:";
 
@@ -16,7 +16,7 @@ export function extractCallbackInfo(
   if (trimmed.toLowerCase().startsWith(CALLBACK_PREFIX)) {
     const closeIdx = trimmed.indexOf("]", CALLBACK_PREFIX.length);
     if (closeIdx !== -1) {
-      const parsed = callbackPhoneSchema.safeParse(
+      const parsed = e164PhoneSchema.safeParse(
         trimmed.slice(CALLBACK_PREFIX.length, closeIdx),
       );
       if (parsed.success) {

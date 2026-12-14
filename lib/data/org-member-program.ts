@@ -30,18 +30,18 @@ interface UpcomingSession {
 
 export async function getMyProgramData(params: {
   orgId: string;
-  membershipId: string;
+  orgMembershipId: string;
   userId: string;
   learnerProfileId: string | null;
 }) {
-  const { orgId, membershipId, userId, learnerProfileId } = params;
+  const { orgId, orgMembershipId, userId, learnerProfileId } = params;
   const now = new Date();
   const nowMs = now.getTime();
 
   // Active assignments for this membership in the current cycle. Latest first.
   const assignments = await prisma.programAssignment.findMany({
     where: {
-      membershipId,
+      orgMembershipId,
       status: "ACTIVE",
       periodStart: { lte: now },
       periodEnd: { gte: now },
@@ -61,7 +61,7 @@ export async function getMyProgramData(params: {
   // Latest 20 utilizations across this membership's assignments. Pull the
   // assignmentId set first so the WHERE stays index-friendly.
   const allAssignmentIds = await prisma.programAssignment.findMany({
-    where: { membershipId },
+    where: { orgMembershipId },
     select: { id: true },
   });
   const rawUtilizations = allAssignmentIds.length

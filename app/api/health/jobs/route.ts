@@ -89,7 +89,7 @@ async function readDigestVerdicts(db: Db, environment: string) {
     where: {
       jobName: OPS_DIGEST_JOB,
       status: "COMPLETED",
-      result: { path: ["environment"], equals: environment },
+      environment,
     },
     orderBy: { startedAt: "desc" },
     select: { result: true },

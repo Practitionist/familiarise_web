@@ -91,7 +91,7 @@ The `timezone` query parameter changes labels only, never instants.
 **Setup (owner approval, with reason "seed a subscription whose open week contains the 2027 US change; checkout allows start dates only 90 days out"):**
 
 1. As B1, buy `qa-TZ-01b` `[local]` with the earliest start date.
-2. `UPDATE "Subscription" SET "schedulingPeriodStartsAt" = '2027-03-08T05:00:00Z', "planEndsAt" = '2027-05-03T04:00:00Z' WHERE id = :sid RETURNING id;` (00:00 EST on 8 March; 00:00 EDT on 3 May = day0 + 56).
+2. `UPDATE "Mentorship" SET "schedulingPeriodStartsAt" = '2027-03-08T05:00:00Z', "planEndsAt" = '2027-05-03T04:00:00Z' WHERE id = :sid RETURNING id;` (00:00 EST on 8 March; 00:00 EDT on 3 May = day0 + 56).
 3. Allocate within 48 h of payment: a paid plan with no session for 48 h is refunded in full by the 48-h sweep where sweeps run (SU-81).
 
 **Steps:**
@@ -115,7 +115,7 @@ The `timezone` query parameter changes labels only, never instants.
 
 **Steps:**
 
-1. Compute plan week starts from the DB: `SELECT "schedulingPeriodStartsAt", "planEndsAt", "schedulingTimezone" FROM "Subscription" WHERE id = :sid;` and convert.
+1. Compute plan week starts from the DB: `SELECT "schedulingPeriodStartsAt", "planEndsAt", "schedulingTimezone" FROM "Mentorship" WHERE id = :sid;` and convert.
 2. As H3 and as B1, read the week ranges on the allocate page, the subscription detail and any "Week N of 8" chip.
 3. Auto-schedule week 1 (the tray's Auto). R-06.
 

@@ -6,7 +6,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { searchId } from "@/schemas/common/id";
+import { NO_ROW_ID, searchId } from "@/schemas/common/id";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { readReviewReportSignals } from "@/lib/moderation/review-context";
@@ -108,13 +108,18 @@ function buildModerationFilterWhere(
   const filterWhere: Prisma.ModerationReportWhereInput = {};
 
   if (type) filterWhere.type = type;
+  // Text that is not an id names the id no row holds.
   if (assignedToId) {
     filterWhere.assignedToId =
-      assignedToId === "unassigned" ? null : assignedToId;
+      assignedToId === "unassigned"
+        ? null
+        : (searchId(assignedToId) ?? NO_ROW_ID);
   }
   if (organizationId) {
     filterWhere.organizationId =
-      organizationId === "personal" ? null : organizationId;
+      organizationId === "personal"
+        ? null
+        : (searchId(organizationId) ?? NO_ROW_ID);
   }
   if (search) {
     const searchedId = searchId(search);

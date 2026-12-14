@@ -21,6 +21,7 @@ import {
 } from "@/lib/backoffice/capability";
 import { findMoneyTab } from "@/lib/backoffice/money-tabs";
 import { opensPricingReferrals } from "@/lib/backoffice/pricing-referral-tabs";
+import { opensSystemHealth } from "@/lib/backoffice/system-health-tabs";
 
 // The tree's own role: an admin in the admin tree, staff in the staff tree.
 const nav = (tree: BackofficeTree) =>
@@ -110,7 +111,6 @@ describe("buildBackofficeNav", () => {
       "organizations",
       "compliance",
       "announcements",
-      "system-jobs",
       "maintenance",
       "leads",
       "newsletter",
@@ -144,7 +144,6 @@ describe("buildBackofficeNav", () => {
       "metrics",
       "organizations",
       "announcements",
-      "system-jobs",
       "maintenance",
     ]) {
       expect(adminPaths).toContain(path);
@@ -229,9 +228,9 @@ describe("buildBackofficeNav", () => {
         expect(paths).not.toContain(gone);
       }
     }
-    // Job control is admin's, so the page and its tabs are too.
+    // Job control is admin's; staff hold the Incidents tab, so the item is theirs too.
     expect(flatten(nav("admin"))).toContain("system-jobs");
-    expect(flatten(nav("staff"))).not.toContain("system-jobs");
+    expect(flatten(nav("staff"))).toContain("system-jobs");
     for (const folder of ["stuck-work"]) {
       expect(
         existsSync(
@@ -251,9 +250,22 @@ describe("buildBackofficeNav", () => {
     }
   });
 
-  it("counts 24 items for an admin and 16 for staff", () => {
+  it("counts 24 items for an admin and 17 for staff", () => {
     expect(flatten(nav("admin"))).toHaveLength(24);
-    expect(flatten(nav("staff"))).toHaveLength(16);
+    expect(flatten(nav("staff"))).toHaveLength(17);
+  });
+
+  it("lists System health first under Platform for staff, who are shown its Incidents tab", () => {
+    for (const tree of ["admin", "staff"] as const) {
+      const platform = nav(tree).find((g) => g.label === "Platform");
+      expect(platform?.items[0]).toMatchObject({
+        name: "System health",
+        path: "system-jobs",
+      });
+    }
+    // Maintenance and Video quality stay admin's.
+    expect(flatten(nav("staff"))).not.toContain("maintenance");
+    expect(flatten(nav("staff"))).not.toContain("video-config");
   });
 
   it("has no Leads item: the lead pipeline is a tab of Organizations", () => {
@@ -393,7 +405,7 @@ describe("buildBackofficeNav", () => {
         ],
       ],
       ["Growth", ["Feedback"]],
-      ["Platform", ["Team", "Metrics", "Audit log"]],
+      ["Platform", ["System health", "Team", "Metrics", "Audit log"]],
     ]);
   });
 
@@ -464,6 +476,10 @@ describe("buildBackofficeNav", () => {
       "referral-credits": {
         gate: "opensPricingReferrals",
         admits: opensPricingReferrals,
+      },
+      "system-jobs": {
+        gate: "opensSystemHealth",
+        admits: opensSystemHealth,
       },
     };
 

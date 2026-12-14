@@ -14,7 +14,7 @@ jest.mock("../../lib/prisma", () => ({
     appointment: { findUnique: jest.fn() },
     user: { findUnique: jest.fn() },
     recording: { findFirst: jest.fn(async () => null) },
-    membership: { findFirst: jest.fn(async () => null) },
+    orgMembership: { findFirst: jest.fn(async () => null) },
     // #1852 — the support context reads the caller's seat org on a webinar.
     appointmentParticipant: { findUnique: jest.fn(async () => null) },
   },
@@ -47,7 +47,7 @@ beforeEach(() => {
         completionStatus: "COMPLETED",
       },
     ],
-    payment: [],
+    payments: [],
     // The caller's own live learner seat; none unless a case seats them.
     participants: [],
     consultation: null,

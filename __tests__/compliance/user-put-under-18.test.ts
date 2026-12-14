@@ -91,3 +91,24 @@ it("accepts an 18th birthday today and writes the parsed date", async () => {
     new Date("2013-03-15"),
   );
 });
+
+it.each([
+  ["098765 43210", "+919876543210"],
+  ["011 2345 6789", "+911123456789"],
+  ["00 44 20 7946 0958", "+442079460958"],
+  ["+44 (0)20 7946 0958", "+442079460958"],
+])("stores the phone %s as %s", async (typed, stored) => {
+  const ok = await put({ phone: typed });
+  expect(ok.status).toBe(200);
+  expect(mockUserUpdate.mock.calls[0][0].data.phone).toBe(stored);
+});
+
+it("refuses a phone that is not one", async () => {
+  const bad = await put({ phone: "12345" });
+  expect(bad.status).toBe(400);
+  expect(await bad.json()).toMatchObject({
+    code: "VALIDATION",
+    field: "phone",
+  });
+  expect(mockUserUpdate).not.toHaveBeenCalled();
+});

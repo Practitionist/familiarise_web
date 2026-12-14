@@ -191,7 +191,7 @@ export async function POST(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "SETTINGS",
           action: AUDIT_ACTIONS.SETTINGS.DOMAIN_VERIFIED,
           description: `Domain '${domain}' verified via DNS TXT`,

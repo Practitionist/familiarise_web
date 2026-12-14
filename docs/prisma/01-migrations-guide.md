@@ -8,14 +8,12 @@ A comprehensive, general-purpose reference for managing database migrations with
 
 > **Status in this repository.** This guide is general-purpose and deliberately
 > uses a fictional schema, so it describes Prisma Migrate as it works anywhere.
-> This repository does not use versioned migrations yet: there is no
-> `prisma/migrations` directory and no `_prisma_migrations` table, and the
-> schema is managed with `prisma db push` plus the hand-applied SQL sidecars in
-> `prisma/sql/`. The command reference and the safe-versus-dangerous operation
-> rules below apply in full today; the workflow, deployment and squashing
-> chapters apply after the cutover. See [README.md](./README.md) for what applies
-> when, and [03-cutover-to-migrations.md](./03-cutover-to-migrations.md) for the
-> procedure that closes the gap.
+> Since 12 December 2026 this repository uses versioned migrations throughout:
+> `prisma/migrations` holds the whole history, a change is written against a
+> local database with `npm run db:migrate:dev` (a guarded `migrate dev`), and
+> `.github/workflows/db-migrate.yml` runs `migrate deploy` against the dev
+> project and then production with the owner's approval. Every chapter below
+> applies. See [README.md](./README.md) for the repository's workflow.
 
 ---
 

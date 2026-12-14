@@ -147,10 +147,10 @@ async function takeCannotFundPromo(
   });
   if (waiver) return true;
   if (!ENABLE_HOST_ORGS) return false;
-  const hostMembership = await db.membership.findFirst({
+  const hostMembership = await db.orgMembership.findFirst({
     where: {
       expertProfileId: consultantProfileId,
-      role: "EXPERT",
+      persona: "EXPERT",
       status: "ACTIVE",
       organization: { canHost: true, status: "ACTIVE" },
     },

@@ -31,7 +31,7 @@ jest.mock("../../../lib/enterprise/system-events", () => ({
 import { NextRequest } from "next/server";
 import { handleAllocate } from "../../../lib/scheduling/allocate-route";
 
-const C_ID = "clzzzzzzz000consultation1";
+const C_ID = "0193b2c4-fe9e-747c-8bf2-c90a177ef274";
 const patch = () =>
   handleAllocate(
     new NextRequest("http://localhost/x", {

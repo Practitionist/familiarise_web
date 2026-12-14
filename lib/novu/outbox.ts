@@ -31,6 +31,15 @@ export type NovuPayload = Record<
   string | number | boolean | null | undefined
 >;
 
+/** A stored payload as JSON returns it: flat, with no `undefined`. */
+const novuPayloadSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.boolean(), z.null()]),
+);
+
+/** The dead-letter reason for a row whose stored payload does not parse. */
+const INVALID_PAYLOAD = "payload:invalid";
+
 export interface TriggerResult {
   success: boolean;
   error?: Error | string;
@@ -57,7 +66,7 @@ export interface StagedTrigger {
   attempts: number;
   status: string;
   /** Scheduled floor; inline attempts before it leave the row for the drain. */
-  notBefore: Date | null;
+  notBeforeAt: Date | null;
   /** Stamped just before a generation's first provider call; null while none is outstanding. */
   firstAttemptAt?: Date | null;
   entityRef?: string | null;
@@ -74,7 +83,7 @@ export interface StageTriggerArgs {
   dedupeKey?: string;
   entityRef?: string;
   /** The earliest instant the relay may send; null means as soon as possible. */
-  notBefore?: Date;
+  notBeforeAt?: Date;
   /** Stage inside the caller's transaction so a rollback takes the row too. */
   tx?: Pick<Tx, "notificationOutbox">;
 }
@@ -186,7 +195,7 @@ const STAGED_SELECT = {
   transactionId: true,
   attempts: true,
   status: true,
-  notBefore: true,
+  notBeforeAt: true,
   firstAttemptAt: true,
   entityRef: true,
   lastError: true,
@@ -206,10 +215,10 @@ function stagedRowData(args: Omit<StageTriggerArgs, "tx">) {
       args.dedupeKey,
     ),
     entityRef: args.entityRef ?? deriveEntityRef(args.payload) ?? null,
-    notBefore: args.notBefore ?? null,
+    notBeforeAt: args.notBeforeAt ?? null,
     status: "PENDING" as const,
     nextRetryAt:
-      args.notBefore ?? new Date(Date.now() + INLINE_ATTEMPT_LEASE_MS),
+      args.notBeforeAt ?? new Date(Date.now() + INLINE_ATTEMPT_LEASE_MS),
   };
 }
 
@@ -691,13 +700,11 @@ async function triggerMany(
  */
 async function sendChunk(
   row: StagedTrigger,
+  payload: NovuPayload,
   anchor: Date,
   chunk: string[],
 ): Promise<ChunkOutcome> {
-  const wire = toWire(
-    row.workflowId as NovuWorkflowId,
-    row.payload as NovuPayload,
-  );
+  const wire = toWire(row.workflowId as NovuWorkflowId, payload);
   const transactionId = row.transactionId || row.id;
   const idempotencyKey = triggerIdempotencyKey(
     transactionId,
@@ -799,8 +806,8 @@ export async function attemptTrigger(
   const now = new Date(opts.now?.() ?? Date.now());
   if (
     !opts.relay &&
-    row.notBefore &&
-    new Date(row.notBefore).getTime() > now.getTime()
+    row.notBeforeAt &&
+    new Date(row.notBeforeAt).getTime() > now.getTime()
   ) {
     return { success: true, staged: row, outcome: "PENDING" };
   }
@@ -842,6 +849,8 @@ export async function attemptTrigger(
   if (pastReplayWindow(row.firstAttemptAt)) {
     return deadLetter(PROVIDER_WINDOW_EXPIRED, row.attempts);
   }
+  const payload = novuPayloadSchema.safeParse(row.payload);
+  if (!payload.success) return deadLetter(INVALID_PAYLOAD, row.attempts);
 
   let recipients = row.recipients;
   let anchor = row.firstAttemptAt ? new Date(row.firstAttemptAt) : null;
@@ -1009,7 +1018,7 @@ export async function attemptTrigger(
   const unsent = recipients.slice(NOVU_BULK_LIMIT);
   let sent: ChunkOutcome;
   try {
-    sent = await sendChunk(row, sentAnchor, chunk);
+    sent = await sendChunk(row, payload.data, sentAnchor, chunk);
   } catch (error) {
     // Unknown outcome: the next attempt resends the same body under the same key.
     const reported = reportTriggerFailure(

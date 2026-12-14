@@ -44,7 +44,7 @@ type ExportJob = {
   id: string;
   kind: OrgDataExportKind;
   status: "PENDING" | "PROCESSING" | "READY" | "FAILED" | "EXPIRED";
-  requestedByMembershipId: string;
+  requestedByOrgMembershipId: string;
   fileSizeBytes: number | string | null;
   expiresAt: string | null;
   error: string | null;

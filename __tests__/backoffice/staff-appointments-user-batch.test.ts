@@ -37,7 +37,7 @@ jest.mock("../../lib/prisma", () => ({
           mentorship: null,
           webinar: null,
           class: null,
-          payment: [],
+          payments: [],
         },
       ]),
       count: jest.fn(async () => 1),

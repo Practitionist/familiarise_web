@@ -248,7 +248,7 @@ Worked example: an invitation is sent on 1 March at 10:00 IST and never answered
 
 ### Revocations still owed
 
-The ops digest (`lib/observability/ops-digest.ts`, section "Access revocations") carries one line when any `COLLAB_REVOKE` row is still `PENDING` or `FAILED`: the count and the age of the oldest, for example "2 collaborator access revocations still owed (oldest 3 days)". A former team member keeps their Stream membership until that row is done, although every gate that reads Postgres already refuses them. A line that stays for more than a day means Stream has been refusing the removal; the row's recorded error says why.
+The ops digest (`lib/observability/ops-digest.ts`, section "Access revocations") carries one line when any `COLLAB_REVOKE` row is not yet `SENT`: the count and the age of the oldest, for example "2 collaborator access revocations still owed (oldest 3 days)". A former team member keeps their Stream membership until that row is done, although every gate that reads Postgres already refuses them. A line that stays for more than a day means Stream has been refusing the removal; the row's recorded error says why.
 
 ### The back-office list
 

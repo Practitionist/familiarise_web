@@ -242,11 +242,12 @@ describe("an unverified expert's plans", () => {
       seedExpert("PENDING_VERIFICATION"),
       seedExpert("VERIFIED"),
     ]);
-    await prisma.membership.createMany({
+    await prisma.orgMembership.createMany({
       data: hosts.map((h) => ({
         userId: h.userId,
         organizationId: org.id,
-        role: "EXPERT" as const,
+        role: "MEMBER" as const,
+        persona: "EXPERT" as const,
         expertProfileId: h.expertProfileId,
       })),
     });
@@ -353,11 +354,12 @@ describe("an unverified expert's plans", () => {
       seedConsultee(),
       seedConsultee(),
     ]);
-    await prisma.membership.create({
+    await prisma.orgMembership.create({
       data: {
         userId: member.userId,
         organizationId: org.id,
-        role: "LEARNER",
+        role: "MEMBER",
+        persona: "LEARNER",
         learnerProfileId: member.learnerProfileId,
       },
     });

@@ -136,7 +136,6 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
         title: "New Session Title",
         recordingUrl: "https://internal.example/raw.mp4",
         storagePath: "recordings/rec-1.mp4",
-        previewClipStoragePath: "previews/rec-1.mp4",
         updatedAt: new Date("2026-03-10T10:00:00Z"),
       });
 
@@ -157,7 +156,6 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
       expect(data.recording.title).toBe("New Session Title");
       expect(data.recording.storagePath).toBeUndefined();
       expect(data.recording.recordingUrl).toBeUndefined();
-      expect(data.recording.previewClipStoragePath).toBeUndefined();
     });
 
     it("rejects non-owners with 403", async () => {
@@ -216,7 +214,6 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
         id: "rec-del",
         status: "AVAILABLE",
         storagePath: "recordings/rec-del.mp4",
-        previewClipStoragePath: "previews/rec-del.mp4",
         meeting: {
           occurrence: {
             appointment: {
@@ -254,7 +251,7 @@ describe("Recording CRUD & Mid-Call DPDP Consent Withdrawal", () => {
           where: { id: "rec-del", status: "AVAILABLE" },
           data: {
             status: "EXPIRED",
-            recordingUrl: "",
+            recordingUrl: null,
             removedAt: expect.any(Date),
             removalReason: "EXPERT_DELETED",
           },

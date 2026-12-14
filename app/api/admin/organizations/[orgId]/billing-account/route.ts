@@ -15,6 +15,7 @@ import { creditLimitRaisePaise } from "@/lib/backoffice/ops-proposal-amounts";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { assertWalletFundingSwitchable } from "@/lib/api/organizations/wallet";
 import { recordBillingAccountUpdate } from "@/lib/enterprise/billing-account-audit";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { assertVerifiedDomainOrThrow } from "@/lib/enterprise/governance";
 import { RetiredCreditLimitKeySchema } from "@/schemas/organizations";
 
@@ -95,7 +96,7 @@ export const PATCH = withOpsAction(
       await recordBillingAccountUpdate(tx, {
         organizationId: params.orgId,
         // The org's audit page renders this prefix as "Platform admin".
-        actorMembershipId: `__admin_stub_${actor.userId}`,
+        actorOrgMembershipId: `__admin_stub_${actor.userId}`,
         before: ba,
         after: next,
       });
@@ -110,7 +111,7 @@ export const PATCH = withOpsAction(
           fundingSource: next.fundingSource,
           creditLimitPaise: next.creditLimitPaise,
         },
-        response: { billingAccount: next },
+        response: { billingAccount: withSettlementCurrency(next) },
       };
     },
   },

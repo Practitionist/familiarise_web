@@ -10,7 +10,7 @@ export function isOrganisationRowLock(
   const [pieces, ...values] = statement;
   return (
     Array.isArray(pieces) &&
-    pieces.join("").includes('FROM "organizations"') &&
+    pieces.join("").includes('FROM "Organization"') &&
     values.includes(organizationId)
   );
 }

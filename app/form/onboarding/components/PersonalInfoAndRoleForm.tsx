@@ -26,7 +26,7 @@ import { DATE_OF_BIRTH_HELPER } from "@/lib/compliance/age";
 import { trackOnboardingEvent } from "@/utils/onboarding-telemetry";
 import { useSession } from "@/lib/auth-client";
 import { z } from "zod";
-import { PlatformRole, Gender } from "@prisma/client";
+import { OnboardingPath, Gender } from "@prisma/client";
 
 type FormData = z.infer<typeof PersonalInfoAndRoleFormSchema>;
 // DateOfBirthSchema accepts a Date OR a `YYYY-MM-DD` string (the wizard
@@ -39,18 +39,21 @@ interface Props {
   onNext: (data: FormData) => void;
   initialData: Partial<FormData>;
   /**
-   * Add mode (PR-6): an onboarded account adding a consultant identity. The
-   * role is fixed, the picker is hidden, and the pending-invite gate is
-   * skipped — the user is here BECAUSE of an invite.
+   * Add mode: an onboarded account adding the expert persona. The path is
+   * fixed, the picker is hidden, and the pending-invite gate is skipped — the
+   * user is here BECAUSE of an invite.
    */
-  lockedRole?: "CONSULTANT";
+  lockedPath?: "EXPERT";
 }
 
 // User-facing copy avoids internal role jargon (#onboarding-ux): "LEARNER"
 // means nothing to a new visitor — the picker answers "what do you want to
-// do?" instead. Enum VALUES are unchanged; only labels/descriptions differ.
-const ROLE_INFO: Record<string, { title: string; description: string }> = {
-  CONSULTANT: {
+// do?" instead.
+const PATH_INFO: Record<
+  OnboardingPath,
+  { title: string; description: string }
+> = {
+  EXPERT: {
     title: "I want to offer my expertise",
     description:
       "Create a consultant profile, get verified, and start taking sessions",
@@ -59,7 +62,7 @@ const ROLE_INFO: Record<string, { title: string; description: string }> = {
     title: "I want expert guidance",
     description: "Find experienced professionals and book your first session",
   },
-  ORG_WORKSPACE: {
+  ORGANISATION: {
     title: "For my organization",
     description: "Create and manage an organization for your school or company",
   },
@@ -78,7 +81,7 @@ const INVITE_CHECK_TIMEOUT_MS = 8_000;
 const PersonalInfoAndRoleForm: React.FC<Props> = ({
   onNext,
   initialData,
-  lockedRole,
+  lockedPath,
 }) => {
   const { data: session } = useSession();
   const [optionalOpen, setOptionalOpen] = useState(false);
@@ -135,12 +138,12 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
       });
   }, []);
   useEffect(() => {
-    if (lockedRole) {
+    if (lockedPath) {
       setInviteCheckDone(true);
       return;
     }
     loadPendingInvites();
-  }, [loadPendingInvites, lockedRole]);
+  }, [loadPendingInvites, lockedPath]);
 
   const {
     register,
@@ -167,14 +170,14 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
       email: session?.user?.email || "",
       onlineStatus: false,
       onboardingCompleted: false,
-      role: lockedRole ?? PlatformRole.LEARNER,
+      path: lockedPath ?? OnboardingPath.LEARNER,
       gender: null,
       city: "",
       country: "",
       linkedinUrl: "",
       bio: "",
       ...initialData,
-      ...(lockedRole ? { role: lockedRole } : {}),
+      ...(lockedPath ? { path: lockedPath } : {}),
     },
   });
 
@@ -190,19 +193,19 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
           email: session?.user?.email || "",
           onlineStatus: false,
           onboardingCompleted: false,
-          role: lockedRole ?? PlatformRole.LEARNER,
+          path: lockedPath ?? OnboardingPath.LEARNER,
           gender: null,
           city: "",
           country: "",
           linkedinUrl: "",
           bio: "",
           ...initialData,
-          ...(lockedRole ? { role: lockedRole } : {}),
+          ...(lockedPath ? { path: lockedPath } : {}),
         },
         { keepDirtyValues: true },
       );
     }
-  }, [initialData, reset, session?.user?.email, lockedRole]);
+  }, [initialData, reset, session?.user?.email, lockedPath]);
 
   // Sync email from session when it loads after form mount
   useEffect(() => {
@@ -213,7 +216,7 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
     }
   }, [session?.user?.email, reset]);
 
-  const selectedRole = watch("role");
+  const selectedPath = watch("path");
   const bioLength = watch("bio")?.length || 0;
 
   const onSubmit = async (data: FormData) => {
@@ -525,15 +528,15 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
         </CollapsibleContent>
       </Collapsible>
 
-      {/* Role Selection — hidden in add mode, where the role is fixed */}
-      {lockedRole ? (
+      {/* Path selection — hidden in add mode, where the path is fixed */}
+      {lockedPath ? (
         <div className="rounded-lg border border-border bg-muted/50 p-4 text-sm text-muted-foreground">
           You are adding an <strong>expert profile</strong> to your existing
           account. Confirm your details below, then set up your expertise,
           availability and verification.
         </div>
       ) : null}
-      <div className={lockedRole ? "hidden" : "space-y-4"}>
+      <div className={lockedPath ? "hidden" : "space-y-4"}>
         {/* Visible heading for sighted users. It carries no `id`: the group is
             named by the fieldset's sr-only legend, and pointing
             aria-labelledby here as well would name the group twice. */}
@@ -555,25 +558,26 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
           wrapping the real input.
         */}
         <Controller
-          name="role"
+          name="path"
           control={control}
           render={({ field }) => (
             <fieldset
               className="border-0 p-0"
-              aria-describedby={errors.role ? "role-picker-error" : undefined}
+              aria-describedby={errors.path ? "role-picker-error" : undefined}
             >
               <legend className="sr-only">I want to join as a…</legend>
               <div
                 // No explicit group role here: fieldset + legend IS the
                 // radiogroup, and nesting an explicit role inside announces
                 // two group boundaries for a single group.
-                className={`grid gap-3 ${Object.keys(ROLE_INFO).length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}
+                className={`grid gap-3 ${Object.keys(PATH_INFO).length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}
               >
-                {Object.entries(ROLE_INFO).map(([role, info]) => {
-                  const selected = field.value === role;
+                {Object.values(OnboardingPath).map((path) => {
+                  const info = PATH_INFO[path];
+                  const selected = field.value === path;
                   return (
                     <label
-                      key={role}
+                      key={path}
                       className={cn(
                         "relative cursor-pointer rounded-lg border-2 p-4 text-left transition-colors",
                         "focus-within:ring-4 focus-within:ring-ring/40",
@@ -585,9 +589,9 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
                       <input
                         type="radio"
                         name={field.name}
-                        value={role}
+                        value={path}
                         checked={selected}
-                        onChange={() => field.onChange(role as PlatformRole)}
+                        onChange={() => field.onChange(path)}
                         onBlur={field.onBlur}
                         ref={field.ref}
                         className="sr-only"
@@ -611,28 +615,28 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
             </fieldset>
           )}
         />
-        <FieldError id="role-picker-error" message={errors.role?.message} />
+        <FieldError id="role-picker-error" message={errors.path?.message} />
       </div>
 
-      {/* Role-specific info */}
-      {selectedRole && (
+      {/* Path-specific info */}
+      {selectedPath && (
         <div className="bg-muted/50 rounded-lg p-4 text-sm">
           <p className="text-muted-foreground">
-            {selectedRole === "CONSULTANT" && (
+            {selectedPath === "EXPERT" && (
               <>
                 As a <strong>Consultant</strong>, you'll be able to create
                 consultation plans, set your availability, and connect with
                 consultees who need your expertise.
               </>
             )}
-            {selectedRole === "LEARNER" && (
+            {selectedPath === "LEARNER" && (
               <>
                 As a <strong>Consultee</strong>, you'll be able to browse
                 consultants, book sessions, and get personalized guidance from
                 experts in your field.
               </>
             )}
-            {selectedRole === "ORG_WORKSPACE" && (
+            {selectedPath === "ORGANISATION" && (
               <>
                 As an <strong>Organization Owner</strong>, you&apos;ll be able
                 to create and manage an organization, invite team members,
@@ -640,7 +644,6 @@ const PersonalInfoAndRoleForm: React.FC<Props> = ({
                 company.
               </>
             )}
-            {/* STAFF and ADMIN roles are invite-only via admin dashboard */}
           </p>
         </div>
       )}

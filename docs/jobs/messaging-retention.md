@@ -1,6 +1,6 @@
 # Job history and messaging retention
 
-`pruneSystemJobExecutions` in `scripts/cleanup/prune-system-job-executions.ts` owns job-history retention and messaging payload/history cleanup. The registered `prune-system-job-executions` cleanup route, driven by the ticker, and the admin System Jobs door call this same implementation. This worker does not deliver messages or replay dead letters. The windows it enforces are listed in [the retention table](../compliance/02-dpdp-and-privacy.md#retention-windows).
+`pruneSystemJobExecutions` in `scripts/cleanup/prune-system-job-executions.ts` owns job-history retention and messaging payload/history cleanup. The registered `prune-system-job-executions` cleanup route, driven by the ticker, and the admin Run door on System health call this same implementation. This worker does not deliver messages or replay dead letters. The windows it enforces are listed in [the retention table](../compliance/02-dpdp-and-privacy.md#retention-windows).
 
 | Cohort                                             | Existing policy                                 | Write condition                                                                |
 | -------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -14,7 +14,7 @@
 | `EmailEvent` history                               | Delete after 1 year (calendar)                  | Selected ID, `receivedAt` still old                                            |
 | `OrgDataExportJob` (`READY`, `FAILED`, `EXPIRED`)  | Delete after 1 year by `createdAt`              | Selected ID, status still terminal, `createdAt` still old                      |
 | Anonymous `CookiePreference` rows (`userId` null)  | Delete after 13 months by `consentUpdatedAt`    | Selected ID, `userId` still null, `consentUpdatedAt` still old                 |
-| `MeetingPresence` and `MeetingAttendance`          | Delete 3 years after the occurrence's `endsAt`  | Selected ID, the occurrence still ended before the cutoff                      |
+| `MeetingPresence`                                  | Delete 3 years after the occurrence's `endsAt`  | Selected ID, the occurrence still ended before the cutoff                      |
 | Settled `AdminRunRequest` rows                     | Delete `DONE`/`FAILED` after 30 days            | Selected ID, still `DONE` or `FAILED`, `finishedAt` still old                  |
 
 For sent email/batch rows, the delivery timestamp is `sentAt`, falling back to `updatedAt` only for legacy rows without `sentAt`. Parameterized SQL scrubs the body/payload without updating either timestamp. `htmlBody` becomes an empty string, `textBody` becomes null, and batch payload becomes an empty JSON array. A scrub must not postpone deletion of a legacy row by restarting its age.

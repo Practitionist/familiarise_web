@@ -7,6 +7,7 @@ import {
   isPrivileged,
   authorizeEventAccess,
 } from "@/lib/auth-helpers";
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { ClassInstanceUpdateSchema } from "@/schemas/event-instance";
 import { PROFILE_WITH_USER_SELECT } from "@/lib/booking/list-selects";
 import {
@@ -16,6 +17,7 @@ import {
   UNTOUCHED_EVENT,
 } from "@/lib/booking/offering-delete";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 export async function GET(
   request: NextRequest,
@@ -62,7 +64,10 @@ export async function GET(
       },
     });
 
-    return NextResponse.json({ data: classData }, { status: 200 });
+    return NextResponse.json(
+      { data: withPlanCurrency(classData) },
+      { status: 200 },
+    );
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -120,7 +125,7 @@ export async function PUT(
           ? {}
           : {
               classPlan: {
-                expertProfileId: session.user.expertProfileId ?? "__none__",
+                expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
               },
             }),
       },
@@ -154,7 +159,10 @@ export async function PUT(
     });
 
     await purgePlanSurfaces(classData.classPlan);
-    return NextResponse.json({ data: classData }, { status: 200 });
+    return NextResponse.json(
+      { data: withPlanCurrency(classData) },
+      { status: 200 },
+    );
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -194,7 +202,7 @@ export async function DELETE(
         ? {}
         : {
             classPlan: {
-              expertProfileId: session.user.expertProfileId ?? "__none__",
+              expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
             },
           }),
     };
@@ -246,7 +254,10 @@ export async function DELETE(
     }
 
     await purgePlanSurfaces(classData.classPlan);
-    return NextResponse.json({ data: classData }, { status: 200 });
+    return NextResponse.json(
+      { data: withPlanCurrency(classData) },
+      { status: 200 },
+    );
   } catch (error) {
     const refusal = offeringDeleteRefusal(error);
     if (refusal) {

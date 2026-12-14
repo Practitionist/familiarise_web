@@ -229,7 +229,6 @@ export class WebinarService {
       description: plan?.description ?? undefined,
       // The form edits rupees; the API takes paise.
       pricePaise: priceToPaise(plan?.price),
-      priceCurrency: plan?.priceCurrency,
       durationInHours: plan?.durationInHours ?? 1,
       certificateProvided: plan?.certificateProvided,
       waitlistEnabled: plan?.waitlistEnabled,

@@ -474,7 +474,7 @@ blocked at the Zod layer before reaching the server.
 ## Session refetch on membership change
 
 Any API call that flips a membership role (e.g.
-`PATCH /members/[memberId]`) returns a fresh `Membership` shape. The
+`PATCH /members/[memberId]`) returns a fresh `OrgMembership` shape. The
 dashboard shell listens for the response and re-fetches the session
 via BetterAuth's session client so `organizationMemberships[]` is
 updated without a full reload.

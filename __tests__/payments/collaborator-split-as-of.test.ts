@@ -47,10 +47,7 @@ jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
   withNewExpertHold: jest.fn(
     async (_db: unknown, _id: unknown, at: unknown) => at,
   ),
-  resolveEarningsAnchor: jest.fn(async () => ({
-    lastOccurrenceEndsAt: null,
-    appointmentOccurrenceId: null,
-  })),
+  lastLiveOccurrenceEnd: jest.fn(async () => null),
 }));
 jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
   mintConsumerInvoiceBestEffort: jest.fn(),
@@ -182,7 +179,7 @@ function makeDb(
       ),
     },
     paymentLeg: memTable([]),
-    membership: memTable([]),
+    orgMembership: memTable([]),
     supportCase: memTable([]),
     overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
     expertCustomerRelationship: memTable([]),
@@ -399,7 +396,7 @@ describe("a capture decides its split inside its own transaction", () => {
     await settleSeat(tx, CAPTURED, preplanned);
 
     expect(tx.collaborator.findMany).toHaveBeenCalledTimes(1);
-    expect(tx.membership.findFirst).not.toHaveBeenCalled();
+    expect(tx.orgMembership.findFirst).not.toHaveBeenCalled();
     expect(netByExpert(tx)).toEqual({
       "cp-host": 640_000,
       "cp-collab": 160_000,

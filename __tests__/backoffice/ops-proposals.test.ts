@@ -221,8 +221,16 @@ jest.mock("../../lib/prisma", () => {
         mockRows.set(row.id, row);
         return { id: row.id, expiresAt: row.expiresAt };
       },
-      findUnique: async ({ where }: { where: { id: string } }) =>
-        mockRows.get(where.id) ?? null,
+      // The money extension reads the BigInt column as a number.
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        const row = mockRows.get(where.id);
+        if (!row) return null;
+        const amount = row.amountPaise;
+        return {
+          ...row,
+          amountPaise: typeof amount === "bigint" ? Number(amount) : null,
+        };
+      },
       updateMany: async ({
         where,
         data,
@@ -241,6 +249,7 @@ jest.mock("../../lib/prisma", () => {
 });
 
 const mockRan = jest.fn();
+const mockPriced = jest.fn();
 jest.mock("../../app/api/admin/refunds/issue/route", () => {
   const { withOpsAction } = jest.requireActual<
     typeof import("../../lib/backoffice/ops-action-log")
@@ -255,6 +264,7 @@ jest.mock("../../app/api/admin/refunds/issue/route", () => {
         mode: "tx",
         run: async (_tx, ctx) => {
           mockRan(ctx.actor.userId);
+          mockPriced(ctx.priced);
           return {
             target: { kind: "Payment", id: ctx.body.paymentId },
             response: { refunded: ctx.body.amountPaise },
@@ -389,6 +399,23 @@ it("holds an amount above ₹25,000 with two admins, then runs once as the appro
   const again = await call(approve, {}, { id });
   expect(again.status).toBe(409);
   expect(mockRan).toHaveBeenCalledTimes(1);
+});
+
+it("runs the door with the figure that cleared it: the unheld price, or the amount a second admin approved", async () => {
+  mockPriced.mockClear();
+  await propose(2_500_000, "pay_9");
+  expect(mockPriced).toHaveBeenLastCalledWith({
+    amountPaise: 2_500_000,
+    replay: false,
+  });
+
+  const id = (await propose(2_500_001)).json.proposalId as string;
+  mockViewer = "admin_b";
+  expect((await call(approve, {}, { id })).status).toBe(200);
+  expect(mockPriced).toHaveBeenLastCalledWith({
+    amountPaise: 2_500_001,
+    replay: false,
+  });
 });
 
 it("rejects without running, and refuses an expired proposal", async () => {

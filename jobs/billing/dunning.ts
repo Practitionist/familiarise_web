@@ -39,6 +39,7 @@ import {
   MAX_REMINDERS,
   REMINDER_INTERVAL_MS,
 } from "@/lib/payments/billing/dunning-policy";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // #812 — Stage 3 (config-gated). After the 3rd reminder, if the invoice is
 // still OVERDUE this long past being marked overdue, suspend the org's
@@ -65,7 +66,6 @@ interface OverdueInvoice {
   organizationId: string;
   invoiceNumber: string;
   totalPaise: number;
-  displayCurrency: string;
   dueDate: Date;
   organization: { name: string };
 }
@@ -87,7 +87,7 @@ function overdueEmailArgs(
     invoiceNumber: inv.invoiceNumber,
     orgName: inv.organization.name,
     totalPaise: inv.totalPaise,
-    currency: inv.displayCurrency,
+    currency: SETTLEMENT_CURRENCY,
     dueDate: inv.dueDate,
     daysLate: daysBetween(inv.dueDate, now),
     reminderStage,
@@ -136,7 +136,7 @@ async function stageOverdueNotices(
       invoiceNumber: inv.invoiceNumber,
       orgName: inv.organization.name,
       totalPaise: inv.totalPaise,
-      currency: inv.displayCurrency,
+      currency: SETTLEMENT_CURRENCY,
       daysLate,
       reminderStage,
       payUrl,
@@ -227,7 +227,7 @@ async function recoverBeforeSuspension(
           await tx.orgAuditLog.create({
             data: {
               organizationId: captured.settled.organizationId,
-              actorMembershipId: null,
+              actorOrgMembershipId: null,
               category: "INVOICE",
               action: AUDIT_ACTIONS.INVOICE.INVOICE_PAID,
               description: `Invoice ${captured.settled.invoiceNumber} paid by dunning gateway recovery`,
@@ -303,7 +303,6 @@ async function dunning(opts: {
       organizationId: true,
       invoiceNumber: true,
       totalPaise: true,
-      displayCurrency: true,
       dueDate: true,
       organization: { select: { name: true } },
     },
@@ -332,8 +331,8 @@ async function dunning(opts: {
           await tx.orgAuditLog.create({
             data: {
               organizationId: inv.organizationId,
-              actorMembershipId: null,
-              targetMembershipId: null,
+              actorOrgMembershipId: null,
+              targetOrgMembershipId: null,
               category: "INVOICE",
               action: AUDIT_ACTIONS.INVOICE.INVOICE_OVERDUE,
               description: `Invoice ${inv.invoiceNumber} marked overdue (due ${formatAuditDate(inv.dueDate)})`,
@@ -377,7 +376,6 @@ async function dunning(opts: {
             organizationId: true,
             invoiceNumber: true,
             totalPaise: true,
-            displayCurrency: true,
             dueDate: true,
             markedOverdueAt: true,
             lastDunningReminderAt: true,
@@ -469,7 +467,6 @@ async function dunning(opts: {
               providerPaymentOrderId: true,
               invoiceNumber: true,
               totalPaise: true,
-              displayCurrency: true,
               dueDate: true,
               organization: { select: { name: true } },
             },
@@ -520,7 +517,7 @@ async function dunning(opts: {
             await tx.orgAuditLog.create({
               data: {
                 organizationId: inv.organizationId,
-                actorMembershipId: null,
+                actorOrgMembershipId: null,
                 category: "INVOICE",
                 action: AUDIT_ACTIONS.INVOICE.INVOICE_DUNNING_SUSPENDED,
                 description: `Invoice ${inv.invoiceNumber} unpaid past dunning grace — org sponsored bookings suspended`,
@@ -528,7 +525,7 @@ async function dunning(opts: {
                   invoiceId: inv.id,
                   invoiceNumber: inv.invoiceNumber,
                   totalPaise: inv.totalPaise,
-                  currency: inv.displayCurrency,
+                  currency: SETTLEMENT_CURRENCY,
                 },
               },
             });

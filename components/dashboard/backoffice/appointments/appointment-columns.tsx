@@ -14,6 +14,7 @@ import {
   paymentStatusBadge,
   SESSION_OUTCOME_LABEL,
 } from "@/lib/labels/session-labels";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
@@ -69,7 +70,7 @@ export function bookingAmount(appointment: StaffAppointment): string {
   if (appointment.free) return "Free";
   const { payment } = appointment;
   if (!payment) return "Not paid";
-  return formatCurrencyAmount(payment.amountPaise, payment.currency);
+  return formatCurrencyAmount(payment.amountPaise, SETTLEMENT_CURRENCY);
 }
 
 function amountCell(appointment: StaffAppointment) {

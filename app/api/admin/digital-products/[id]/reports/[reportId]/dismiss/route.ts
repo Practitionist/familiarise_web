@@ -1,5 +1,6 @@
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
+import { isId } from "@/schemas/common/id";
 
 /**
  * Dismiss one open report of a product: the report is resolved and the product
@@ -13,6 +14,9 @@ export const POST = withOpsAction(
   {
     mode: "tx",
     run: async (tx, { params }) => {
+      if (!isId(params.reportId ?? "") || !isId(params.id ?? "")) {
+        throw new OpsRefusal("NOT_FOUND", "No such report.", 404);
+      }
       const now = new Date();
       const dismissed = await tx.digitalProductReport.updateMany({
         where: { id: params.reportId, productId: params.id, resolvedAt: null },

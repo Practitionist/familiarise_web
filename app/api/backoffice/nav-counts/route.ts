@@ -64,7 +64,7 @@ const COUNT_ALL = { _count: { _all: true } } as const;
 /** One aggregate's row: the queue's size and the one `_min` column it asked for. */
 const aggregateRow = z.object({
   _count: z.object({ _all: z.number() }),
-  _min: z.record(z.date().nullable()),
+  _min: z.record(z.string(), z.date().nullable()),
 });
 
 function settleAggregate(value: unknown): QueueDetail {
@@ -82,7 +82,7 @@ const disputeGroups = z.array(
     status: z.nativeEnum(DisputeStatus),
     _count: z.object({ _all: z.number() }),
     _min: z.object({
-      dueBy: z.date().nullable(),
+      dueAt: z.date().nullable(),
       createdAt: z.date().nullable(),
     }),
   }),
@@ -102,7 +102,7 @@ function settleDisputes(value: unknown): QueueDetail {
     respondBy: earliest(
       groups
         .filter((g) => RESPONSE_DUE_DISPUTE_STATUSES.includes(g.status))
-        .map((g) => g._min.dueBy),
+        .map((g) => g._min.dueAt),
     ),
   };
 }
@@ -196,7 +196,7 @@ function queueReads(
           by: ["status"],
           where: OPEN_DISPUTE_WHERE,
           ...COUNT_ALL,
-          _min: { dueBy: true, createdAt: true },
+          _min: { dueAt: true, createdAt: true },
         }),
       settleDetail: settleDisputes,
     },

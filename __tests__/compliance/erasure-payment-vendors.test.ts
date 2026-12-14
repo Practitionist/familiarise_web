@@ -72,7 +72,7 @@ const tx = models({
   ...supportScrubModels(),
   payoutAccount: { updateMany: payoutAccountUpdate },
   collaborator: { findMany: jest.fn(async () => []) },
-  erasureRequest: { findFirst: jest.fn(async () => null) },
+  erasureRequest: { updateManyAndReturn: jest.fn(async () => []) },
 });
 const db = models({
   user: {
@@ -84,7 +84,7 @@ const db = models({
     })),
     update: userUpdate,
   },
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
   payoutAccount: {
     findMany: jest.fn(async () => [
       { id: "pa1", razorpayContactId: "cont_1", razorpayFundAccId: "fa_1" },

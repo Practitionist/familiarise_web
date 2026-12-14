@@ -112,7 +112,7 @@ describe("retireSupersededPlaceholderTx", () => {
     ).resolves.toMatchObject({ seat: { endsSeat: true } });
     expect(tx.refund.updateMany).toHaveBeenCalledWith({
       where: { id: "w-1", status: "SUCCEEDED" },
-      data: { metadata: { seatIntent: intent, endsSeat: true } },
+      data: { endsSeat: true },
     });
     expect(mockStampSeat).toHaveBeenCalledWith(
       tx,

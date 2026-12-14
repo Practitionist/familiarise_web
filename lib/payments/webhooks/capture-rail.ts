@@ -4,7 +4,6 @@
  * app's own rows can name.
  */
 import type { PrismaLike } from "@/lib/prisma";
-import { parseMintedOrderId } from "@/lib/api/organizations/wallet";
 
 export type CaptureRail =
   | { rail: "booking" }
@@ -60,7 +59,7 @@ export async function resolveCaptureRail(
     return { rail: payment.parentPaymentId ? "overage" : "booking" };
   }
 
-  const invoice = await db.organizationInvoice.findFirst({
+  const invoice = await db.organizationInvoice.findUnique({
     where: { providerPaymentOrderId: orderId },
     select: { id: true, organizationId: true },
   });
@@ -75,26 +74,21 @@ export async function resolveCaptureRail(
     };
   }
 
-  // The top-up row keeps its minted order inside `notes`; the exact id is
-  // re-read from each candidate, so a longer id sharing the prefix never matches.
-  const topUps = await db.walletTopUp.findMany({
-    where: { notes: { contains: `razorpay_order=${orderId}` } },
+  const topUp = await db.walletTopUp.findUnique({
+    where: { gatewayOrderId: orderId },
     select: {
-      providerOrderId: true,
+      clientIdempotencyKey: true,
       amountPaise: true,
-      notes: true,
       billingAccountId: true,
       billingAccount: { select: { ownerOrgId: true } },
     },
-    take: 5,
   });
-  const topUp = topUps.find((row) => parseMintedOrderId(row.notes) === orderId);
   if (topUp) {
     return {
       rail: "wallet_top_up",
       notes: {
         type: "credit_purchase",
-        walletEntryOrderId: topUp.providerOrderId,
+        walletEntryOrderId: topUp.clientIdempotencyKey,
         organizationId: topUp.billingAccount.ownerOrgId,
         billingAccountId: topUp.billingAccountId,
         amountPaise: String(topUp.amountPaise),

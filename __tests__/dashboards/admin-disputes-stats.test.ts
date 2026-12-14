@@ -76,7 +76,7 @@ describe("GET /api/admin/disputes — a fragment search", () => {
 describe("GET /api/admin/disputes — the summary line", () => {
   it("counts disputes waiting on a response that is overdue or due within seven days, whatever the list is filtered to", async () => {
     const before = Date.now();
-    mockedCount.mockImplementation(async ({ where }) => (where?.dueBy ? 3 : 2));
+    mockedCount.mockImplementation(async ({ where }) => (where?.dueAt ? 3 : 2));
 
     const res = await GET(
       req("http://localhost/api/admin/disputes?search=acme&state=won"),
@@ -88,16 +88,16 @@ describe("GET /api/admin/disputes — the summary line", () => {
 
     const due = mockedCount.mock.calls
       .map(([args]) => args)
-      .filter((args) => args.where?.dueBy);
+      .filter((args) => args.where?.dueAt);
     expect(due).toHaveLength(1);
     // The same statuses the open view's deadline order reads, with no search or state.
     expect(due[0].where.status).toEqual({ in: RESPONSE_DUE_DISPUTE_STATUSES });
-    expect(Object.keys(due[0].where)).toEqual(["status", "dueBy"]);
+    expect(Object.keys(due[0].where)).toEqual(["status", "dueAt"]);
     const week = 7 * 24 * 60 * 60 * 1000;
-    expect(due[0].where.dueBy.lte.getTime()).toBeGreaterThanOrEqual(
+    expect(due[0].where.dueAt.lte.getTime()).toBeGreaterThanOrEqual(
       before + week,
     );
-    expect(due[0].where.dueBy.lte.getTime()).toBeLessThanOrEqual(
+    expect(due[0].where.dueAt.lte.getTime()).toBeLessThanOrEqual(
       Date.now() + week,
     );
   });

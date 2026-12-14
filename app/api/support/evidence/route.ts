@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
   const data = await prisma.supportCaseEvidenceRequest.findMany({
     where: {
       recipientUserId: auth.session.user.id,
-      supportCase: {
+      case: {
         deletedAt: null,
         ...(organizationId
           ? { appointment: evidenceAppointmentScope(organizationId) }
@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
       dueAt: true,
       respondedAt: true,
       cancelledAt: true,
-      supportCase: {
+      case: {
         select: { appointmentId: true, resolvedAt: true, closedAt: true },
       },
     },
@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
   const recipientsByAppointment = await evidenceRecipientsByAppointment(
     prisma,
     data.flatMap((row) =>
-      row.supportCase.appointmentId ? [row.supportCase.appointmentId] : [],
+      row.case.appointmentId ? [row.case.appointmentId] : [],
     ),
   );
   const allowedAppointments = new Set(
@@ -66,10 +66,10 @@ export async function GET(req: NextRequest) {
     data: data
       .filter(
         (row) =>
-          row.supportCase.appointmentId &&
-          allowedAppointments.has(row.supportCase.appointmentId),
+          row.case.appointmentId &&
+          allowedAppointments.has(row.case.appointmentId),
       )
-      .map(({ supportCase, ...row }) => ({
+      .map(({ case: supportCase, ...row }) => ({
         ...row,
         caseClosed: Boolean(supportCase.resolvedAt || supportCase.closedAt),
       })),

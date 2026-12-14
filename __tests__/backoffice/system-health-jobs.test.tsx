@@ -80,7 +80,7 @@ const metric = (
   p95Ms: 4_800,
   itemsProcessed: 3,
   lastSuccessAt: ago(10),
-  lastRun: { at: ago(10), status: "COMPLETED", outcome: "completed" },
+  lastRun: { at: ago(10), status: "COMPLETED", outcome: "COMPLETED" },
   consecutiveFailures: 0,
   lastError: null,
   missed: { state: "ok", basis: "slo" },
@@ -130,7 +130,7 @@ const METRICS: JobRunMetrics = {
       jobName: "reconcile-pending-refunds",
       consecutiveFailures: 3,
       lastSuccessAt: ago(300),
-      lastRun: { at: ago(5), status: "FAILED", outcome: "failed" },
+      lastRun: { at: ago(5), status: "FAILED", outcome: "FAILED" },
       lastError: "Razorpay answered 502 for the refund list",
     }),
     metric({ jobName: "reconcile-ledgers" }),
@@ -152,7 +152,7 @@ const RUNNING_SCHEDULE = { value: "netlify", netlifyTickerRuns: true };
 const PAUSED_SCHEDULE = { value: "paused-prelaunch", netlifyTickerRuns: false };
 let runAnswer: { status: number; outcome: string | null; body: unknown } = {
   status: 200,
-  outcome: "completed",
+  outcome: "COMPLETED",
   body: { processed: 4 },
 };
 
@@ -173,7 +173,8 @@ function serve() {
               status: "FAILED",
               startedAt: ago(5),
               durationMs: 2_300,
-              result: { outcome: "failed" },
+              outcome: "FAILED",
+              result: {},
               errorLog: "Razorpay answered 502 for the refund list",
             },
             {
@@ -181,7 +182,8 @@ function serve() {
               status: "COMPLETED",
               startedAt: ago(300),
               durationMs: 900,
-              result: { outcome: "completed", summary: { processed: 4 } },
+              outcome: "COMPLETED",
+              result: { summary: { processed: 4 } },
               errorLog: null,
             },
           ],
@@ -256,7 +258,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   window.history.replaceState(null, "", "/dashboard/admin/system-jobs");
   overview = { ledgerReport: null };
-  runAnswer = { status: 200, outcome: "completed", body: { processed: 4 } };
+  runAnswer = { status: 200, outcome: "COMPLETED", body: { processed: 4 } };
   serve();
 });
 afterEach(cleanup);
@@ -512,7 +514,7 @@ describe("Run now", () => {
   it("reports a stand-down as a plain notice, not a failure", async () => {
     runAnswer = {
       status: 409,
-      outcome: "held",
+      outcome: "HELD",
       body: { error: "The job is already running." },
     };
     renderPanel("all");
@@ -532,7 +534,7 @@ describe("Run now", () => {
   it("says in a plain sentence when earnings were already paid out, with no alarm word", async () => {
     runAnswer = {
       status: 200,
-      outcome: "completed",
+      outcome: "COMPLETED",
       body: { alreadyPaidCount: 2 },
     };
     renderPanel("all");
@@ -587,7 +589,7 @@ describe("money checks", () => {
   ) => ({
     id: "report-1",
     runAt: "2026-10-23T00:00:00.000Z",
-    ok,
+    isBalanced: ok,
     scope: "full",
     status,
   });
@@ -685,7 +687,7 @@ describe("banners", () => {
       ledgerReport: {
         id: "r",
         runAt: "2026-10-23T00:00:00.000Z",
-        ok: true,
+        isBalanced: true,
         scope: "full",
         status: "COMPLETED",
       },
@@ -732,7 +734,7 @@ describe("banners", () => {
       ledgerReport: {
         id: "r",
         runAt: "2026-10-23T00:00:00.000Z",
-        ok: false,
+        isBalanced: false,
         scope: "full",
         status: "COMPLETED",
       },

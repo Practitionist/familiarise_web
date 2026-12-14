@@ -189,7 +189,7 @@ async function handleMockPaymentCaptured(
           where: { id: earning.id },
           data: {
             status: EarningStatus.READY,
-            holdUntil: new Date(),
+            holdUntilAt: new Date(),
           },
         });
       }

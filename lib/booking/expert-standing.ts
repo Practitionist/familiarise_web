@@ -9,7 +9,7 @@ const StandingRowsSchema = z.array(
   z.object({
     verificationStatus: z.nativeEnum(ExpertVerificationStatus),
     deletedAt: z.date().nullable(),
-    acceptingRequests: z.boolean(),
+    isAcceptingRequests: z.boolean(),
     bookingMode: z.nativeEnum(BookingMode),
     maxOpenRequests: z.number().int().nullable(),
   }),
@@ -29,7 +29,7 @@ export async function readExpertStandingForShare(
 ): Promise<ExpertStanding | null> {
   const [row] = StandingRowsSchema.parse(
     await tx.$queryRaw(
-      Prisma.sql`SELECT "verificationStatus", "deletedAt", "acceptingRequests", "bookingMode", "maxOpenRequests" FROM "ConsultantProfile" WHERE "id" = ${consultantProfileId} FOR SHARE`,
+      Prisma.sql`SELECT "verificationStatus", "deletedAt", "isAcceptingRequests", "bookingMode", "maxOpenRequests" FROM "ExpertProfile" WHERE "id" = ${consultantProfileId} FOR SHARE`,
     ),
   );
   return row ?? null;

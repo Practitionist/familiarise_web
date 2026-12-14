@@ -22,7 +22,7 @@ The consultee dashboard's appointments list (`GET /api/appointments`) takes **~2
 `app/api/appointments/route.ts` performs three **sequential** awaits, each a remote round-trip:
 
 1. `requireApiAuth()` — session resolution
-2. `prisma.membership.findMany(...)`
+2. `prisma.orgMembership.findMany(...)`
 3. `listAppointmentsScoped(...)`
 
 `lib/api/scope/list-appointments.ts` then runs:

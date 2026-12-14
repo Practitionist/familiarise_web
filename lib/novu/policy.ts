@@ -10,7 +10,7 @@ const BELL_PREFERENCE_SELECT = {
   inAppEnabled: true,
   appointmentReminders: true,
   paymentNotifications: true,
-  subscriptionAlerts: true,
+  mentorshipAlerts: true,
   trialNotifications: true,
   supportUpdates: true,
   feedbackAlerts: true,

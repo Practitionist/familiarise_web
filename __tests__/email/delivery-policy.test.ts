@@ -9,7 +9,7 @@ import {
 
 const policy: EmailDeliveryPolicy = {
   userId: "user",
-  category: "appointments",
+  category: "APPOINTMENTS",
 };
 function recipient() {
   return {
@@ -20,7 +20,7 @@ function recipient() {
       emailEnabled: true,
       appointmentReminders: true,
       paymentNotifications: true,
-      subscriptionAlerts: true,
+      mentorshipAlerts: true,
       trialNotifications: true,
       supportUpdates: true,
       feedbackAlerts: true,
@@ -39,7 +39,7 @@ beforeEach(() => {
 it("round-trips the policy through the typed columns", () => {
   expect(deliveryColumns(policy)).toEqual({
     deliveryUserId: "user",
-    deliveryCategory: "appointments",
+    deliveryCategory: "APPOINTMENTS",
   });
   expect(deliveryColumns(undefined)).toEqual({
     deliveryUserId: null,

@@ -88,7 +88,7 @@ export async function expectHandled(
   const rows = await storedRefundRows(gatewayRefundId);
   expect(rows).toHaveLength(deliveries);
   for (const row of rows) {
-    expect(row).toMatchObject({ processed: true, error: null });
+    expect(row).toMatchObject({ isProcessed: true, error: null });
   }
 }
 

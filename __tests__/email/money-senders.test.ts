@@ -58,7 +58,7 @@ function user(
       emailEnabled: true,
       appointmentReminders: true,
       paymentNotifications,
-      subscriptionAlerts: true,
+      mentorshipAlerts: true,
       trialNotifications: true,
       supportUpdates: true,
       feedbackAlerts: true,

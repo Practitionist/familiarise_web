@@ -1,12 +1,12 @@
 /**
  * Public invitation preview — no authentication required.
  *
- * GET ?token=<invitation-id>
+ * GET ?token=<invitation token>
  *
  * Returns enough context for the invite landing page to show a meaningful
  * "You've been invited to join Acme Corp as a Learner" message before the
- * visitor signs in. The token is the invitation's id, a random uuid: hard to guess
- * but not a secret-grade token, so the route is rate limited per IP.
+ * visitor signs in. The token is the invitation's own random v4 column, never its id,
+ * and the route is rate limited per IP.
  *
  * Deliberately returns the minimum: orgName, orgLogo, role, expiresAt.
  * Does NOT expose inviter identity, member counts, or billing info.
@@ -16,7 +16,7 @@
  * the response is identical (same HTTP status, same message). This prevents
  * state enumeration: a caller cannot distinguish "never issued" from "already
  * used" from "expired", limiting information leakage to the happy path only.
- * A token that is not an id answers 400 with the same message, before any read.
+ * A token that is not a uuid answers 400 with the same message, before any read.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
   }
 
   const invitation = await prisma.invitation.findUnique({
-    where: { id: token },
+    where: { token },
     select: {
       status: true,
       expiresAt: true,

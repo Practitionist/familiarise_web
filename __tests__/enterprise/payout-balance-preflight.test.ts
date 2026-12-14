@@ -3,13 +3,12 @@
  */
 
 /**
- * #863 — RazorpayX balance preflight. Insufficient balance holds the batch
- * (ok:false) and pages ops; an unknown balance or a disabled flag fails OPEN
- * (ok:true) so a new read dependency never stalls payouts.
+ * RazorpayX balance preflight: a short balance, an unread one or a missing live
+ * setting holds the batch (ok:false) and pages ops; a disabled flag passes it.
  */
 
 const mockGetBalance = jest.fn();
-const mockConfigured = jest.fn();
+const mockMissing = jest.fn<string[], []>();
 const mockRecordSystemError = jest.fn().mockResolvedValue(undefined);
 let liveEnabled = true;
 
@@ -20,7 +19,8 @@ jest.mock("../../lib/feature-flags", () => ({
 }));
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   getRazorpayPayoutsService: () => ({ getAccountBalance: mockGetBalance }),
-  isRazorpayPayoutsConfigured: () => mockConfigured(),
+  missingLivePayoutSettings: () => mockMissing(),
+  LIVE_SETTINGS_MISSING: "RAZORPAYX_LIVE_SETTINGS_MISSING",
 }));
 jest.mock("../../lib/enterprise/system-events", () => {
   return {
@@ -34,7 +34,7 @@ import { assertPayoutBalance } from "@/lib/payments/payouts/balance-preflight";
 beforeEach(() => {
   mockGetBalance.mockReset();
   mockRecordSystemError.mockClear();
-  mockConfigured.mockReturnValue(true);
+  mockMissing.mockReturnValue([]);
   liveEnabled = true;
 });
 
@@ -57,25 +57,21 @@ describe("assertPayoutBalance (#863)", () => {
     expect(mockRecordSystemError).not.toHaveBeenCalled();
   });
 
-  it("fails OPEN on an unknown balance (null) — but pages, because the guard is now blind", async () => {
+  it("holds the batch and pages ops when the balance cannot be read", async () => {
     mockGetBalance.mockResolvedValue(null);
     const r = await assertPayoutBalance(1000);
 
-    // Fail-open stays: RazorpayX's queue_if_low_balance is the gateway-side
-    // backstop, and a brand-new read dependency must not stall payouts.
-    expect(r.ok).toBe(true);
-    expect(r.balancePaise).toBeNull();
-
-    // But it is no longer SILENT. getAccountBalance swallows every error and
-    // returns null, and its own source comment says the endpoint is unverified
-    // against the sandbox — so without this, a wrong URL or a changed response
-    // shape would turn the pre-batch guard into a permanent no-op with nothing
-    // anywhere saying so, on the code path that runs just before real money
-    // leaves.
+    expect(r).toMatchObject({ ok: false, balancePaise: null });
     expect(mockRecordSystemError).toHaveBeenCalledTimes(1);
     expect(mockRecordSystemError.mock.calls[0][0].summary).toMatch(
       /RAZORPAYX_BALANCE_UNKNOWN/,
     );
+  });
+
+  it("passes unread when there is nothing to send", async () => {
+    const r = await assertPayoutBalance(0);
+    expect(r.ok).toBe(true);
+    expect(mockGetBalance).not.toHaveBeenCalled();
   });
 
   it("is a no-op ok when live payouts are disabled (never reads the balance)", async () => {
@@ -85,10 +81,13 @@ describe("assertPayoutBalance (#863)", () => {
     expect(mockGetBalance).not.toHaveBeenCalled();
   });
 
-  it("is a no-op ok when the gateway is not configured", async () => {
-    mockConfigured.mockReturnValue(false);
+  it("holds the batch and names what is missing when the live settings are incomplete", async () => {
+    mockMissing.mockReturnValue(["RAZORPAYX_KEY_ID"]);
     const r = await assertPayoutBalance(1000);
-    expect(r.ok).toBe(true);
+    expect(r.ok).toBe(false);
     expect(mockGetBalance).not.toHaveBeenCalled();
+    expect(mockRecordSystemError.mock.calls[0][0].summary).toMatch(
+      /RAZORPAYX_LIVE_SETTINGS_MISSING.*RAZORPAYX_KEY_ID/,
+    );
   });
 });

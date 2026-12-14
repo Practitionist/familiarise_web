@@ -35,7 +35,7 @@ const CONFIG_QUERY_KEY = ["admin-referral-program-config"];
 interface ReferralProgramConfigData {
   id: string;
   isActive: boolean;
-  paused: boolean;
+  isPaused: boolean;
   monthlyBudgetPaise: number;
   currentPeriod: string;
   currentMonthSpentPaise: number;
@@ -102,7 +102,7 @@ function formOf(cfg: ReferralProgramConfigData): FormValues {
 
 interface ConfigPayload extends Record<string, unknown> {
   expectedVersion: number;
-  paused: boolean;
+  isPaused: boolean;
   monthlyBudgetPaise: number;
   referrerRewardPaise: number;
   discountBps: number;
@@ -147,7 +147,7 @@ function configPayload(
   }
   return {
     expectedVersion: version,
-    paused,
+    isPaused: paused,
     monthlyBudgetPaise,
     referrerRewardPaise,
     discountBps,
@@ -200,7 +200,7 @@ export function ProgramEconomicsTab() {
 
   useEffect(() => {
     if (!cfg) return;
-    setPaused(cfg.paused);
+    setPaused(cfg.isPaused);
     setForm(formOf(cfg));
   }, [cfg]);
 
@@ -251,8 +251,8 @@ export function ProgramEconomicsTab() {
             <div className="flex flex-wrap items-center gap-2">
               <BudgetBadge cfg={cfg} />
               <StatusBadge
-                label={cfg.paused ? "Paused" : "Active"}
-                tone={cfg.paused ? "warning" : "success"}
+                label={cfg.isPaused ? "Paused" : "Active"}
+                tone={cfg.isPaused ? "warning" : "success"}
               />
             </div>
           )}

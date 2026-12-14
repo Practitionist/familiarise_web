@@ -8,7 +8,6 @@ interface OrgWorkspaceSettings {
   id: string;
   defaultLandingOrganizationId: string | null;
   locale: string | null;
-  currencyDisplayCode: string | null;
   updatedAt: string;
 }
 
@@ -26,5 +25,4 @@ export interface SettingsGetResponse {
 export interface PatchSettingsBody {
   defaultLandingOrganizationId?: string | null;
   locale?: string | null;
-  currencyDisplayCode?: string | null;
 }

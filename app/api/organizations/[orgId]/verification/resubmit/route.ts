@@ -67,7 +67,7 @@ export async function POST(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "SYSTEM",
           action: AUDIT_ACTIONS.SYSTEM.VERIFICATION_RESUBMITTED,
           description: "Verification resubmitted",

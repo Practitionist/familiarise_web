@@ -25,11 +25,11 @@ const mockRetryTable = {
       where: { kind?: string; planId?: string };
       data: { status: string };
     };
-    if (data.status !== "SUCCEEDED") return { count: 0 };
+    if (data.status !== "SENT") return { count: 0 };
     const settled = retryRows.filter(
       (row) => row.kind === where.kind && row.planId === where.planId,
     );
-    for (const row of settled) row.status = "SUCCEEDED";
+    for (const row of settled) row.status = "SENT";
     return { count: settled.length };
   }),
   update: jest.fn(async () => ({})),
@@ -95,7 +95,8 @@ const tx = {
   sessionAccessLog: { updateMany: none() },
   $queryRaw: jest.fn(async () => [{ ready: true }]),
   account: { deleteMany: none() },
-  erasureRequest: { findFirst: mockRequest },
+  passkey: { deleteMany: none() },
+  erasureRequest: { updateManyAndReturn: mockRequest },
   streamRevocationOutbox: mockRetryTable,
 };
 const db = erasureClient(tx, mockRetryTable);
@@ -108,7 +109,7 @@ beforeEach(() => {
 
 describe("the revocation an erased co-host leaves owed", () => {
   it("is the collaborator intent, still owed after a failed attempt, when no erasure request is being processed", async () => {
-    mockRequest.mockResolvedValue(null);
+    mockRequest.mockResolvedValue([]);
 
     await scrubUser(db as never, "u1");
 
@@ -125,7 +126,7 @@ describe("the revocation an erased co-host leaves owed", () => {
   });
 
   it("is the erasure request's outbox row alone when a request is being processed", async () => {
-    mockRequest.mockResolvedValue({ id: "er-1" });
+    mockRequest.mockResolvedValue([{ id: "er-1" }]);
 
     await scrubUser(db as never, "u1");
 

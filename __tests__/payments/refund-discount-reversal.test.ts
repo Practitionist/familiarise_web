@@ -96,7 +96,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
       create: jest.fn(async ({ data }: { data: object }) => {
         const row = {
           id: `ce-${holds.consultant.length}`,
-          refundedShareAmount: 0,
+          refundedSharePaise: 0,
           payoutId: null,
           payout: null,
           ...data,
@@ -110,7 +110,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
           data,
         }: {
           where: { id: string };
-          data: { refundedShareAmount: number; status?: string };
+          data: { refundedSharePaise: number; status?: string };
         }) => {
           const row = holds.consultant.find((e) => e.id === where.id);
           Object.assign(row ?? {}, data);
@@ -167,7 +167,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
     platformFeeSchedule: { findFirst: jest.fn(async () => null) },
     expertFeeWaiver: { findFirst: jest.fn(async () => null) },
     expertCustomerRelationship: { findUnique: jest.fn(async () => null) },
-    membership: { findFirst: jest.fn(async () => null) },
+    orgMembership: { findFirst: jest.fn(async () => null) },
     organization: {
       findUnique: jest.fn(async () => ({
         status: "ACTIVE",

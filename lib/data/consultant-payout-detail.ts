@@ -7,14 +7,18 @@
  * session first (requirePersonalProfileAccess).
  */
 
-import type { Currency, PayoutMethod, PayoutStatus } from "@prisma/client";
+import type { PayoutMethod, PayoutStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
-import { sanitizePayoutFailure } from "@/lib/dashboard/earnings-state";
+import {
+  sanitizePayoutFailure,
+  shownToExpert,
+} from "@/lib/dashboard/earnings-state";
 import {
   RECOVERY_RELEASING_STATUSES,
   clawbackRecoveredPaise,
 } from "@/lib/payments/payouts/clawback-recovery";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface PayoutTimelineStep {
   label: string;
@@ -25,7 +29,7 @@ export interface ConsultantPayoutDetail {
   id: string;
   status: PayoutStatus;
   method: PayoutMethod;
-  currency: Currency;
+  currency: string;
   amountPaise: number;
   tdsPaise: number;
   tdsRateBps: number | null;
@@ -64,16 +68,15 @@ export async function readConsultantPayoutDetail(args: {
   expertProfileId: string;
 }): Promise<ConsultantPayoutDetail | null> {
   const { payoutId, expertProfileId: consultantProfileId } = args;
-  const payout = await prisma.expertPayout.findFirst({
+  const row = await prisma.expertPayout.findFirst({
     where: { id: payoutId, expertProfileId: consultantProfileId },
     select: {
       id: true,
       status: true,
       method: true,
-      currency: true,
-      amount: true,
-      tdsDeducted: true,
-      netAmount: true,
+      amountPaise: true,
+      tdsAmountPaise: true,
+      netAmountPaise: true,
       tdsRateAppliedBps: true,
       tdsFinancialYear: true,
       gatewayUtr: true,
@@ -87,7 +90,7 @@ export async function readConsultantPayoutDetail(args: {
         orderBy: { createdAt: "asc" },
         select: {
           id: true,
-          grossAmount: true,
+          grossAmountPaise: true,
           expertSharePaise: true,
           payment: {
             select: {
@@ -113,7 +116,8 @@ export async function readConsultantPayoutDetail(args: {
       },
     },
   });
-  if (!payout) return null;
+  if (!row) return null;
+  const payout = shownToExpert(row);
   const recoveredPaise = RECOVERY_RELEASING_STATUSES.includes(payout.status)
     ? 0
     : await clawbackRecoveredPaise(prisma, payout.id);
@@ -136,14 +140,15 @@ export async function readConsultantPayoutDetail(args: {
     id: payout.id,
     status: payout.status,
     method: payout.method,
-    currency: payout.currency,
-    amountPaise: payout.amount,
-    tdsPaise: payout.tdsDeducted,
+    currency: SETTLEMENT_CURRENCY,
+    amountPaise: payout.amountPaise,
+    tdsPaise: payout.tdsAmountPaise,
     tdsRateBps: payout.tdsRateAppliedBps,
     tdsFinancialYear: payout.tdsFinancialYear,
     recoveredPaise,
     netPaise:
-      payout.netAmount ?? payout.amount - payout.tdsDeducted - recoveredPaise,
+      payout.netAmountPaise ??
+      payout.amountPaise - payout.tdsAmountPaise - recoveredPaise,
     utr: payout.status === "COMPLETED" ? payout.gatewayUtr : null,
     failure:
       payout.status === "FAILED"
@@ -165,7 +170,7 @@ export async function readConsultantPayoutDetail(args: {
           a?.trial?.mentorshipPlan?.title ??
           e.payment.description ??
           "Payment",
-        grossPaise: e.grossAmount,
+        grossPaise: e.grossAmountPaise,
         sharePaise: e.expertSharePaise,
       };
     }),

@@ -136,7 +136,7 @@ const learner = {
   session: { id: "s2", userId: "u-l" },
   user: {
     id: "u-l",
-    role: "LEARNER",
+    role: "USER",
     banned: false,
     onboardingCompleted: true,
   },
@@ -406,7 +406,7 @@ describe("Recordings list route", () => {
     ).toEqual(["org-a", "org-b"]);
     for (const row of data) {
       expect(row).toMatchObject({
-        actorMembershipId: null,
+        actorOrgMembershipId: null,
         category: "SYSTEM",
         action: "STREAM_RECORDING_ACCESSED",
         description: "Platform operator read recording metadata",

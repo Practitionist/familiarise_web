@@ -1,6 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import type { IncidentRemedyKind } from "@prisma/client";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { z } from "zod";
@@ -24,7 +25,7 @@ import {
 import { useListParams } from "@/hooks/useListParams";
 import { traceHref } from "@/lib/backoffice/entity-trace-types";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
-import { incidentPhase } from "@/lib/labels/backoffice-labels";
+import { incidentPhase, isKeyOf } from "@/lib/labels/backoffice-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
 import {
   fromOperatorWallTime,
@@ -78,13 +79,16 @@ const STATES = [
 ];
 
 /** What each remedy gives the learner. */
-const REMEDY_KIND: Record<string, string> = {
+const REMEDY_KIND: Record<IncidentRemedyKind, string> = {
   REFUND_AT_DUE: "Refund",
   REFUND_NOW: "Refund",
   TRIAL_REOFFER: "New trial",
   MENTORSHIP_EXTEND: "Plan extension",
   CLASS_EXISTING: "Class make-up or refund",
 };
+
+const remedyWords = (kind: string): string =>
+  isKeyOf(REMEDY_KIND, kind) ? REMEDY_KIND[kind] : "Remedy";
 
 async function fetchIncidents(page: number, state: string | null) {
   const query = new URLSearchParams({ page: String(page) });
@@ -120,10 +124,17 @@ export function incidentWindowBody(startsAt: string, endsAt: string) {
     : null;
 }
 
-/** The remedy counts, then each remedy that needs a person with its payment and trace. */
+/**
+ * The remedy counts, then each remedy that needs a person with its payment and
+ * trace. The list is for a viewer who may act on an incident, in this tree;
+ * the route sends it to nobody else.
+ */
 function Remedies({ incident }: Readonly<{ incident: IncidentListRow }>) {
-  const { basePath } = useBackofficeCapability();
-  const { remedies, failedRemedies } = incident;
+  const { basePath, can } = useBackofficeCapability();
+  const { remedies } = incident;
+  const failedRemedies = can("incidents.declare")
+    ? incident.failedRemedies
+    : [];
   return (
     <div className="space-y-1 text-sm">
       <p className="text-muted-foreground">
@@ -135,7 +146,7 @@ function Remedies({ incident }: Readonly<{ incident: IncidentListRow }>) {
           {failedRemedies.map((remedy) => (
             <li key={remedy.id} className="text-xs">
               <span className="font-medium">
-                {REMEDY_KIND[remedy.kind] ?? "Remedy"} failed
+                {remedyWords(remedy.kind)} failed
               </span>
               {remedy.error && (
                 <span className="text-muted-foreground">: {remedy.error}</span>

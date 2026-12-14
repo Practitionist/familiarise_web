@@ -92,6 +92,7 @@ const mockDb = strict("prisma", {
   emailOutbox: mockEmpty("emailOutbox"),
   notificationOutbox: mockEmpty("notificationOutbox"),
   parkedCapture: mockEmpty("parkedCapture"),
+  walletTopUp: mockEmpty("walletTopUp"),
   $queryRaw: jest.fn(async () => mockSelected),
 });
 jest.mock("@/lib/prisma", () => ({

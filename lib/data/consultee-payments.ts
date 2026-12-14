@@ -14,10 +14,11 @@
 
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { LIFECYCLE_HISTORY_ENTITIES } from "@/lib/appointments/booking-status";
 import { spendableCreditsWhere } from "@/lib/referrals/service";
 import { scopeToWhereOrgId, type Scope } from "@/lib/api/scope/parse";
 import { refundedPaise } from "@/lib/appointments/seat-payments";
-import { ORG_FUNDED_PAYMENT_METHODS } from "@/lib/payments/org-funded";
+import { notOrgFundedLegsWhere } from "@/lib/payments/org-funded";
 import {
   isSponsoredPayment,
   paymentDiscountBreakdown,
@@ -41,6 +42,11 @@ import {
   BUYER_PAYMENT_DISPLAY_SELECT,
   DISCOUNT_CODE_SUMMARY_SELECT,
 } from "@/lib/data/payments-select";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+  type SettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 /** A Date on the server seed, an ISO string after a JSON refetch. */
 type Stamp = Date | string;
@@ -70,7 +76,12 @@ export interface ConsulteePaymentRow {
   planTitle: string;
   consultantName: string;
   organizationId: string | null;
-  discount: { code: string; type: string; value: number } | null;
+  discount: {
+    code: string;
+    type: string;
+    percentBps: number | null;
+    amountPaise: number | null;
+  } | null;
   /** Paise each pre-tax discount took off the list price. */
   discountBreakdown: PaymentDiscountBreakdown;
   refunds: ConsulteePaymentRefund[];
@@ -108,7 +119,7 @@ export interface ConsulteeCreditUsageRow {
   payment: {
     id: string;
     amountPaise: number;
-    currency: string;
+    currency: SettlementCurrency;
     createdAt: Stamp;
   } | null;
 }
@@ -128,7 +139,6 @@ const planSelect = {
   select: {
     title: true,
     pricePaise: true,
-    priceCurrency: true,
     expertProfile: {
       select: { user: { select: { name: true } } },
     },
@@ -237,7 +247,7 @@ function historyWhere(
   // removed row (#781 §B), as the seat-payments read already treats it.
   return {
     userId,
-    user: { learnerProfileId: consulteeId },
+    user: { learnerProfile: { id: consulteeId } },
     parentPaymentId: null,
     deletedAt: null,
     ...scopeToWhereOrgId(scope),
@@ -320,6 +330,7 @@ export function paymentRowSelect(userId: string) {
         // a pay link lapsed rather than being withdrawn.
         statusHistory: {
           where: {
+            entity: { in: LIFECYCLE_HISTORY_ENTITIES },
             OR: [
               { toStatus: "EXPIRED" as const },
               {
@@ -328,6 +339,7 @@ export function paymentRowSelect(userId: string) {
               },
             ],
           },
+          orderBy: { createdAt: "asc" as const },
           select: { fromStatus: true, toStatus: true, reason: true },
         },
       },
@@ -343,6 +355,7 @@ async function findPayments(
 ) {
   return prisma.payment.findMany({
     where,
+    relationLoadStrategy: "join",
     select: paymentRowSelect(userId),
     orderBy: { createdAt: "desc" },
     skip,
@@ -367,7 +380,7 @@ function toPaymentInput(
     refunds: p.refunds,
     amountPaise: p.amountPaise,
     taxAmountPaise: p.taxAmountPaise,
-    currency: p.currency,
+    currency: SETTLEMENT_CURRENCY,
     createdAt: p.createdAt,
     expiresAt: p.expiresAt,
     gatewayOrderMinted:
@@ -421,7 +434,7 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
     amountPaise: p.amountPaise,
     originalAmountPaise: p.originalAmountPaise,
     taxAmountPaise: p.taxAmountPaise,
-    currency: p.currency,
+    currency: SETTLEMENT_CURRENCY,
     status: p.paymentStatus,
     paymentMethod: p.paymentMethod,
     paymentGateway: p.paymentGateway,
@@ -435,7 +448,8 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
       ? {
           code: p.discountCode.code,
           type: p.discountCode.discountType,
-          value: p.discountCode.discountValue,
+          percentBps: p.discountCode.percentBps,
+          amountPaise: p.discountCode.amountPaise,
         }
       : null,
     discountBreakdown: paymentDiscountBreakdown({
@@ -502,7 +516,6 @@ export async function readConsulteePayments(args: {
             select: {
               id: true,
               amountPaise: true,
-              currency: true,
               createdAt: true,
             },
           },
@@ -521,8 +534,11 @@ export async function readConsulteePayments(args: {
     total,
     page: query.page,
     pageSize: query.pageSize,
-    credits,
-    creditUsages,
+    credits: credits.map(withSettlementCurrency),
+    creditUsages: creditUsages.map((u) => ({
+      ...u,
+      payment: u.payment && withSettlementCurrency(u.payment),
+    })),
     creditSummary: {
       total: sum(creditAgg._sum.amountPaise),
       used: sum(creditAgg._sum.usedAmountPaise),
@@ -561,16 +577,15 @@ export async function readConsulteeMoneySummary(args: {
     prisma.payment.findMany({
       where: {
         userId,
-        user: { learnerProfileId: consulteeId },
+        user: { learnerProfile: { id: consulteeId } },
         parentPaymentId: null,
         deletedAt: null,
         paymentStatus: "SUCCEEDED",
         createdAt: { gte: since },
-        paymentMethod: { notIn: ORG_FUNDED_PAYMENT_METHODS },
+        ...notOrgFundedLegsWhere(),
       },
       select: {
         amountPaise: true,
-        currency: true,
         refunds: {
           where: { deletedAt: null, status: "SUCCEEDED" },
           select: { amountPaise: true, status: true },
@@ -584,7 +599,7 @@ export async function readConsulteeMoneySummary(args: {
   ]);
   const byCurrency = new Map<string, number>();
   for (const p of paid) {
-    const currency = p.currency || "INR";
+    const currency = SETTLEMENT_CURRENCY;
     const net = Number(p.amountPaise) - refundedPaise(p);
     byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + net);
   }
@@ -625,7 +640,6 @@ export async function readConsulteeFailedRefunds(
     },
     select: {
       amountPaise: true,
-      currency: true,
       createdAt: true,
       payment: {
         select: {
@@ -649,6 +663,6 @@ export async function readConsulteeFailedRefunds(
     .map((r) => ({
       paymentId: r.payment.parentPaymentId ?? r.payment.id,
       amountPaise: Number(r.amountPaise),
-      currency: r.currency,
+      currency: SETTLEMENT_CURRENCY,
     }));
 }

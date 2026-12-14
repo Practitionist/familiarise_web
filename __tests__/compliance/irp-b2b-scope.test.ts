@@ -14,7 +14,7 @@ describe("IRP uploader scope", () => {
     expect(irpCandidateWhere(since)).toEqual({
       irpStatus: "PENDING",
       issuedAt: { gte: since, not: null },
-      gstin: { not: null },
+      buyerGstin: { not: null },
     });
   });
 });

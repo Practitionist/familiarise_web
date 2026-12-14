@@ -27,7 +27,7 @@ const mockDb = {
   organizationPayout: { updateMany: jest.fn(), findUniqueOrThrow: jest.fn() },
   organizationEarnings: { updateMany: jest.fn(async () => ({ count: 1 })) },
   tDSRecord: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  membership: { findMany: jest.fn(async () => [{ userId: "owner-1" }]) },
+  orgMembership: { findMany: jest.fn(async () => [{ userId: "owner-1" }]) },
   $transaction: jest.fn(async (run: (tx: unknown) => Promise<unknown>) => {
     mockEvents.push("begin");
     const result = await run(mockDb);

@@ -42,6 +42,7 @@ it("links each queue's How to fix to a heading the runbooks have", async () => {
   expect(linked.map((queue) => queue.key)).toEqual([
     "refundsOwed",
     "parkedCaptures",
+    "uncreditedTopUps",
     "stuckAutoRefunds",
     "payoutsStuck",
     "dunningNotices",

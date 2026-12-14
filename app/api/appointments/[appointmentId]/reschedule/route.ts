@@ -310,7 +310,7 @@ async function requestReschedule(
       orgScope?.trial?.mentorshipPlan?.organizationId ??
       null;
     const hostOrgMembership = hostOrgId
-      ? await prisma.membership.findUnique({
+      ? await prisma.orgMembership.findUnique({
           where: {
             userId_organizationId: {
               userId: session.user.id,
@@ -327,7 +327,7 @@ async function requestReschedule(
     const isHostOrgOperator =
       hostOrgMembership?.status === "ACTIVE" &&
       hostOrgMembership.organization.status !== "DEACTIVATED" &&
-      hasOrgPermission(hostOrgMembership.role, "catalog.manage");
+      hasOrgPermission(hostOrgMembership, "catalog.manage");
     const fundingOrgActor = orgScope
       ? await resolveOrgActor(session.user.id, orgScope, "reschedule")
       : null;
@@ -825,17 +825,17 @@ async function requestReschedule(
             // A subscription tranche keeps the date its delivered cycle stamped.
             const pendingEarningsWhere = {
               status: "PENDING" as const,
-              holdUntil: { not: null, lt: rescheduledHoldUntil },
+              holdUntilAt: { not: null, lt: rescheduledHoldUntil },
               cycleOrdinal: null,
               payment: { appointmentId },
             };
             await tx.expertEarnings?.updateMany?.({
               where: pendingEarningsWhere,
-              data: { holdUntil: rescheduledHoldUntil },
+              data: { holdUntilAt: rescheduledHoldUntil },
             });
             await tx.organizationEarnings?.updateMany?.({
               where: pendingEarningsWhere,
-              data: { holdUntil: rescheduledHoldUntil },
+              data: { holdUntilAt: rescheduledHoldUntil },
             });
           }
 

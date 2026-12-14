@@ -70,7 +70,7 @@ jest.mock("@/lib/prisma", () => {
   const person = (id: string) => ({
     id: `p-${id}`,
     userId: id,
-    user: { name: id },
+    user: { name: id, erasedAt: null },
   });
   const endsAt = new Date(Date.now() + 3 * DAY);
   const booking = {

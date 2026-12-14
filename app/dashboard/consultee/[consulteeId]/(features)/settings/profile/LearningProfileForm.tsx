@@ -92,7 +92,7 @@ export default function LearningProfileForm({
   const saved = useMemo(() => {
     if (!consulteeData) return null;
     // The settings query uses TConsulteeProfileWithBackground, so
-    // user.education and user.workExperiences are properly typed.
+    // user.educations and user.workExperiences are properly typed.
     const { user } = consulteeData;
     return {
       profileSettings: {
@@ -103,7 +103,7 @@ export default function LearningProfileForm({
         skillsToDevelop: consulteeData.skillsToDevelop ?? [],
         budgetPreference: consulteeData.budgetPreference ?? null,
       } satisfies ProfileFormData,
-      educationList: (user?.education ?? []).map((edu): EducationForm => ({
+      educationList: (user?.educations ?? []).map((edu): EducationForm => ({
         id: edu.id,
         institution: edu.institution,
         institutionDomain: edu.institutionDomain ?? undefined,

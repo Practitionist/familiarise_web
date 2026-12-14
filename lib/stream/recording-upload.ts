@@ -12,13 +12,13 @@ import {
   RecordingOrigin,
   RecordingStatus,
   RecordingStorageType,
+  MeetingEndReason,
 } from "@prisma/client";
 
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import type { FileErrorCode } from "@/lib/documents/file-errors";
 import { lockAppointment } from "@/lib/documents/upload-pipeline";
 import { resolveAppointmentOrgId } from "@/lib/meetings/call-provisioning";
-import type { MeetingEndReason } from "@/lib/meetings/end-reasons";
 import { findOrCreateOccurrenceMeetingTx } from "@/lib/meetings/occurrence-meeting";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { stageRecordingUploadClosedNotice } from "@/lib/storage/upload-closed-notice";
@@ -70,7 +70,7 @@ const MAX_UPLOADED_RECORDINGS_PER_SESSION = 5;
 /** The server probe's whole budget; the edge times a request out near 26 s. */
 const PROBE_TIMEOUT_MS = 15_000;
 /** A Meeting created for an upload has no Stream call: it is born ended and settled, so no sweep reads Stream for it. */
-const UPLOAD_ROOM_END: MeetingEndReason = "stream_not_found";
+const UPLOAD_ROOM_END = MeetingEndReason.STREAM_NOT_FOUND;
 /** Outcomes that mean nothing took place to record. */
 const NOT_HELD_OUTCOMES: ReadonlySet<OccurrenceOutcome> = new Set([
   "HOST_ABSENT",
@@ -626,7 +626,7 @@ export async function verifyRecordingUpload(
         data: {
           id: recordingId,
           title: generateRecordingTitle(row.appointment, row.startsAt),
-          recordingUrl: "",
+          recordingUrl: null,
           durationInMinutes: Math.max(
             0,
             Math.round(video.durationSeconds / 60),

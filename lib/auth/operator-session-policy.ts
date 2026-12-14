@@ -28,7 +28,7 @@ const OPERATOR_SESSION_PATHS: ReadonlySet<string> = new Set([
   "/passkey/verify-authentication",
 ]);
 
-export function isOperatorRole(role: string | null | undefined): boolean {
+export function isBackofficeRole(role: string | null | undefined): boolean {
   return role === "ADMIN" || role === "STAFF";
 }
 
@@ -37,7 +37,7 @@ export function refusesOperatorSession(
   role: string | null | undefined,
   path: string | null | undefined,
 ): boolean {
-  if (!isOperatorRole(role)) return false;
+  if (!isBackofficeRole(role)) return false;
   // No endpoint context means an internal call we cannot attribute; refuse.
   return !path || !OPERATOR_SESSION_PATHS.has(path);
 }
@@ -51,5 +51,5 @@ export function refusesOperatorAccount(
   role: string | null | undefined,
   providerId: string,
 ): boolean {
-  return isOperatorRole(role) && providerId !== "credential";
+  return isBackofficeRole(role) && providerId !== "credential";
 }

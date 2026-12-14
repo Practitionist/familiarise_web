@@ -91,7 +91,7 @@ export async function DELETE(
         assertActorMayManage(
           {
             kind: "member",
-            membershipId: access.member.id,
+            orgMembershipId: access.member.id,
             role: access.member.role,
           },
           existing.role,
@@ -111,7 +111,7 @@ export async function DELETE(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "MEMBER",
           action: AUDIT_ACTIONS.MEMBER.INVITE_REVOKED,
           description: `Revoked a pending ${MEMBER_ROLE_LABEL[existing.role]} invitation`,

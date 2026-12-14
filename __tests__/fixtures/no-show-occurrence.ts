@@ -39,7 +39,7 @@ function baseMeeting(): Meeting {
   return {
     id: "meeting-1",
     endedAt: new Date("2026-09-01T11:00:00Z"),
-    endedReason: "call_ended",
+    endedReason: "CALL_ENDED",
     streamCallId: "slot-cons-1",
     extendedSeconds: 0,
     attendanceSettledAt: null,

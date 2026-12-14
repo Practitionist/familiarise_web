@@ -64,11 +64,12 @@ jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import * as Sentry from "@sentry/nextjs";
-import { initSentry } from "../../sentry.shared.config";
+import { initSentry, resetSentryBudgetState } from "../../sentry.shared.config";
 import { markExpected, isExpectedError } from "@/lib/observability/expected";
 import { reportSentryError } from "@/lib/observability/report";
 import { SessionLookupFailedError } from "@/lib/auth/session-lookup-error";
 import { SYNTHETIC_DSN } from "../fixtures/sentry-fake-transport";
+import { invalidUuidFindError } from "../fixtures/invalid-uuid-errors";
 
 /** Let the SDK's async capture pipeline drain before asserting. */
 const flush = () => Sentry.flush(2000);
@@ -90,6 +91,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   sent.length = 0;
+  resetSentryBudgetState();
 });
 
 describe("the marker reaches beforeSend (row 19)", () => {
@@ -185,5 +187,81 @@ describe("the marker reaches beforeSend (row 19)", () => {
     const event = eventFor("pool exhausted");
     expect(event.level).toBe("warning");
     expect(event.tags?.expected).toBe("true");
+  });
+});
+
+describe("a malformed id that reaches a uuid column", () => {
+  const captureIn = (transaction: string | null, tag?: string) =>
+    Sentry.withIsolationScope((isolation) => {
+      if (tag) isolation.setTag(tag, "run-1");
+      Sentry.withScope((scope) => {
+        if (transaction) scope.setTransactionName(transaction);
+        Sentry.captureException(invalidUuidFindError());
+      });
+    });
+
+  it.each([
+    ["a route handler", "GET /api/trials/[trialId]"],
+    ["a page", "Page Server Component (/explore/experts/[consultantId])"],
+    ["a server action", "serverAction/createEventChannel"],
+  ])("is an expected warning in %s", async (_label, transaction) => {
+    captureIn(transaction);
+    await flush();
+    const event = eventFor("not-a-uuid");
+    expect(event.level).toBe("warning");
+    expect(event.tags?.expected).toBe("true");
+  });
+
+  it("is an expected warning when it escapes to Next's onRequestError", async () => {
+    Sentry.captureRequestError(
+      invalidUuidFindError(),
+      new Request("https://example.invalid/dashboard/x", {
+        method: "GET",
+      }) as unknown as Parameters<typeof Sentry.captureRequestError>[1],
+      {
+        routerKind: "App Router",
+        routePath: "/dashboard/[id]",
+        routeType: "render",
+      },
+    );
+    await flush();
+    expect(eventFor("not-a-uuid").level).toBe("warning");
+  });
+
+  it.each([
+    ["a job process", null],
+    ["a cleanup route", "POST /api/cleanup/[job]"],
+    ["a payment webhook", "POST /api/webhooks/razorpay"],
+    ["a Stream webhook", "POST /api/stream/webhooks"],
+    ["an erasure run by ops", "POST /api/admin/erasure-requests/[id]/process"],
+    ["an erasure the person asked for", "DELETE /api/user/[id]"],
+    ["a job an admin started", "POST /api/admin/system-jobs/run"],
+  ])("is an error in %s", async (_label, transaction) => {
+    captureIn(transaction);
+    await flush();
+    const event = eventFor("not-a-uuid");
+    expect(event.level).not.toBe("warning");
+    expect(event.tags?.expected).not.toBe("true");
+  });
+
+  it("is an error under a job's run id, whatever request carries it", async () => {
+    captureIn("POST /api/trials/[trialId]", "job_run_id");
+    await flush();
+    expect(eventFor("not-a-uuid").level).not.toBe("warning");
+  });
+
+  it("writes the fault log outside a caller's request only", async () => {
+    const fault = jest.spyOn(console, "error").mockImplementation(() => {});
+    Sentry.withScope((scope) => {
+      scope.setTransactionName("GET /api/trials/[trialId]");
+      reportSentryError(invalidUuidFindError(), { subsystem: "api" });
+    });
+    expect(fault).not.toHaveBeenCalled();
+    reportSentryError(invalidUuidFindError(), { subsystem: "cron" });
+    expect(fault).toHaveBeenCalledWith(
+      expect.stringContaining("observability.fault"),
+    );
+    fault.mockRestore();
+    await flush();
   });
 });

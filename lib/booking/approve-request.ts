@@ -7,6 +7,7 @@ import {
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * #1775 B-9 — approving a REQUEST-mode booking is one decision with two
@@ -27,7 +28,7 @@ export const SETTLED_CONSULTATION: Prisma.ConsultationWhereInput = {
   OR: [
     {
       appointment: {
-        payment: {
+        payments: {
           some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
         },
       },
@@ -39,14 +40,14 @@ export const SETTLED_CONSULTATION: Prisma.ConsultationWhereInput = {
 };
 export const UNPAID_CONSULTATION = {
   appointment: {
-    payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+    payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
   },
 } as const;
 export const SETTLED_SUBSCRIPTION: Prisma.MentorshipWhereInput = {
   OR: [
     {
       appointment: {
-        payment: {
+        payments: {
           some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
         },
       },
@@ -60,7 +61,7 @@ export const UNPAID_SUBSCRIPTION: { OR: Prisma.MentorshipWhereInput[] } = {
     { appointment: null },
     {
       appointment: {
-        payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+        payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
       },
     },
   ],
@@ -311,7 +312,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
         paymentId: paymentResult.paymentId,
         appointmentId: row.appointment?.id ?? row.id,
         amount: paymentResult.amountPaise,
-        currency: paymentResult.currency,
+        currency: SETTLEMENT_CURRENCY,
         consultantName,
         appointmentType: "CONSULTATION",
         planTitle: plan.title,
@@ -334,7 +335,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
         consultantName,
         appointmentType: args.kind,
         amount: paymentResult.amountPaise,
-        currency: paymentResult.currency,
+        currency: SETTLEMENT_CURRENCY,
         paymentUrl,
         expiresAt,
         paymentId: paymentResult.paymentId,
@@ -355,7 +356,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
     status: "minted",
     paymentUrl,
     paymentAmount: paymentResult.amountPaise,
-    paymentCurrency: paymentResult.currency,
+    paymentCurrency: SETTLEMENT_CURRENCY,
     payExpiresAt: expiresAt,
   };
 }

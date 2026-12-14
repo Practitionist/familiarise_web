@@ -19,9 +19,9 @@ import type {
   ClassContent,
   ClassPlan,
   ExpertProfile,
-  Domain,
-  SubDomain,
-  Tag as PrismaTag,
+  ExpertiseDomain,
+  ExpertiseSubDomain,
+  ExpertiseTag as PrismaTag,
   Topic as PrismaTopic,
   User,
 } from "@prisma/client";
@@ -53,8 +53,8 @@ export type CheckoutClassPlanData = Omit<ClassPlan, "pricePaise"> & {
             isCurrent: boolean;
           }>;
         };
-        domain: Domain | null;
-        subDomains: SubDomain[];
+        domain: ExpertiseDomain | null;
+        subDomains: ExpertiseSubDomain[];
         tags: PrismaTag[];
       })
     | null;
@@ -199,6 +199,7 @@ export function useClassCheckout(
   const totalSessions = planDetails?.totalSessions;
   const sessionsPerWeek = planDetails?.sessionsPerWeek || 2;
   const durationInMonths = planDetails?.durationInMonths || 1;
+  const sessionCount = totalSessions || sessionsPerWeek * durationInMonths * 4;
 
   return {
     appointmentType: "CLASS",
@@ -283,11 +284,9 @@ export function useClassCheckout(
     pricingTitle: "Class Pricing",
     feeLabel: "Enrollment Fee",
     includes: planIncludes(planDetails?.whatsIncluded, [
-      `${totalSessions || sessionsPerWeek * durationInMonths * 4} total sessions (${planDetails?.totalHours || sessionsPerWeek * durationInMonths * 4} hours)`,
+      `${sessionCount} total sessions (${sessionCount * (planDetails?.sessionDurationInHours ?? 1)} hours)`,
       `${sessionsPerWeek} sessions per week`,
-      planDetails?.materialProvided &&
-        planDetails.materialProvided !== "None" &&
-        "Course materials",
+      planDetails?.materialProvided && "Course materials",
       planDetails?.recordingEnabled && "Session recordings",
       planDetails?.certificateProvided && "Certificate of completion",
     ]),

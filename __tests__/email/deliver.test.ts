@@ -327,7 +327,7 @@ describe("per-recipient daily cap", () => {
 describe("attempt-time recipient recheck and first-attempt anchor", () => {
   const guarded: RenderedEmail = {
     ...message,
-    deliveryPolicy: { userId: "user-1", category: "appointments" },
+    deliveryPolicy: { userId: "user-1", category: "APPOINTMENTS" },
   };
   const account = {
     email: "user@example.com",
@@ -349,7 +349,7 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
     expect(result.success).toBe(true);
     expect(mockCreate.mock.calls[0][0].data).toMatchObject({
       deliveryUserId: "user-1",
-      deliveryCategory: "appointments",
+      deliveryCategory: "APPOINTMENTS",
     });
     expect(mockPolicyUser).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "user-1" } }),
@@ -464,7 +464,7 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
     expect(mockCreate.mock.calls[0][0].data).toMatchObject({
       status: "PENDING",
       deliveryUserId: "user-1",
-      deliveryCategory: "appointments",
+      deliveryCategory: "APPOINTMENTS",
     });
   });
 });

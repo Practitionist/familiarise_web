@@ -11,7 +11,11 @@ import {
   type Family,
   type FamilyId,
 } from "./families";
-import type { NovuWorkflowId, WorkflowTemplate } from "./types";
+import {
+  NOVU_CATEGORY,
+  type NovuWorkflowId,
+  type WorkflowTemplate,
+} from "./types";
 
 export type {
   InAppTemplate,
@@ -126,7 +130,7 @@ export function toFamilyDto(family: Family): CreateWorkflowDto {
     // Novu caps a description at 256 characters; org-billing's ten events
     // overflowed it on the first sync. The events are listed in families.ts.
     description: `${family.description} ${members.length} events; see lib/novu/templates/families.ts.`,
-    tags: family.category ? [family.category] : [],
+    tags: family.category ? [NOVU_CATEGORY[family.category]] : [],
     active: true,
     validatePayload: false,
     source: "dashboard",

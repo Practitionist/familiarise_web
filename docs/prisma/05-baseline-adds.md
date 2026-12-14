@@ -2,13 +2,13 @@
 title: Baseline adds (per-change specification)
 type: reference
 audience: the engineers who write the baseline add pull requests, and the owner who decided the calls
-status: planned
+status: built on the baseline branch
 last-reviewed: 2026-12-08
 ---
 
 # Baseline adds (per-change specification)
 
-The columns the cutover baseline adds, with proposed names and types. How to read an entry, how the live numbers were taken and the owner's calls are in [`03-baseline-changes-overview.md`](./03-baseline-changes-overview.md). Everything here is **(planned)**.
+The columns the cutover baseline adds, with proposed names and types. How to read an entry, how the live numbers were taken and the owner's calls are in [`03-baseline-changes-overview.md`](./03-baseline-changes-overview.md). AD-01 to AD-04 are **built on the `feat/cutover-baseline` branch** and reach `dev` with it on cutover day; what was built, and the four places it differs from this spec, are in [`../decisions/2026-12-09-baseline-adds.md`](../decisions/2026-12-09-baseline-adds.md). The entries below are kept as the specification they were built from.
 
 Each add had to earn its place: before proposing a column, the entry shows that the fact is not already stored. Names follow the meaning of the fact (`prisma/AGENTS.md`, rules 7 and 8): `buyerGstin`, not `gstin`; `gatewayOrderId`, not `providerOrderId` for a gateway's order id. The collection UI for the new address is a follow-up issue for the enterprise session, as the owner decided; it is not part of these entries.
 

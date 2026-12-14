@@ -253,8 +253,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         reportSentryError(logErr, { subsystem: "admin", op: "ops-log" }),
       );
     const run = () =>
-      withRunContext({ triggeredBy: `admin:${user.id}`, opsActionLogId }, () =>
-        handlers.invoke(manualRunRequest(jobId, windowStart ?? null)),
+      withRunContext(
+        { trigger: "ADMIN", triggeredByUserId: user.id, opsActionLogId },
+        () => handlers.invoke(manualRunRequest(jobId, windowStart ?? null)),
       );
 
     let res: NextResponse;

@@ -40,30 +40,28 @@ const runSchema = z.object({
   status: z.enum(["RUNNING", "COMPLETED", "FAILED", "CANCELLED"]),
   startedAt: z.string(),
   durationMs: z.number().nullable(),
+  /** The run's verdict; null while it runs. */
+  outcome: z.string().nullable(),
   result: z.unknown(),
   errorLog: z.string().nullable(),
 });
 type JobRun = z.infer<typeof runSchema>;
 const runsSchema = z.object({ executions: z.array(runSchema) });
 
-const outcomeOf = (run: JobRun): unknown =>
-  z.object({ outcome: z.unknown() }).safeParse(run.result).data?.outcome;
-
 /** How a run ended, from its status and the outcome it recorded. */
 export function runResult(run: JobRun): { label: string; tone: Tone } {
-  const outcome = outcomeOf(run);
   if (run.status === "RUNNING") return { label: "Running", tone: "info" };
   if (run.status === "COMPLETED") {
-    return outcome === "attention"
+    return run.outcome === "ATTENTION"
       ? { label: "Needs attention", tone: "caution" }
       : { label: "Completed", tone: "success" };
   }
   if (run.status === "FAILED") {
-    return outcome === "partial"
+    return run.outcome === "PARTIAL"
       ? { label: "Partial", tone: "caution" }
       : { label: "Failed", tone: "critical" };
   }
-  return { label: outcomeLabel(outcome) ?? "Stood down", tone: "neutral" };
+  return { label: outcomeLabel(run.outcome) ?? "Stood down", tone: "neutral" };
 }
 
 const WINDOW: Record<JobRunMetric["missed"]["state"], string> = {

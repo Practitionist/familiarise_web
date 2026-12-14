@@ -152,7 +152,7 @@ describe("assertCollaboratorsAvailable", () => {
     // shapes, clock bound included — read off the emitted predicate, not retyped.
     type DeadTerm = {
       consultation?: { status?: string; bookingSource?: string };
-      payment: {
+      payments: {
         every: {
           OR: Array<{ paymentStatus: string; expiresAt?: { lt: Date } }>;
         };
@@ -165,7 +165,7 @@ describe("assertCollaboratorsAvailable", () => {
           t.consultation?.bookingSource === row.bookingSource &&
           row.payments.length > 0 &&
           row.payments.every((p) =>
-            t.payment.every.OR.some(
+            t.payments.every.OR.some(
               (d) =>
                 d.paymentStatus === p.paymentStatus &&
                 (!d.expiresAt || p.expiresAt < d.expiresAt.lt),

@@ -417,7 +417,7 @@ export default async function MyArrangementPage({
                           )}
                         </td>
                         <td className="px-4 py-2 text-right whitespace-nowrap">
-                          {formatCurrencyAmount(e.grossAmount, "INR")}
+                          {formatCurrencyAmount(e.grossAmountPaise, "INR")}
                         </td>
                         <td className="px-4 py-2 text-right whitespace-nowrap">
                           {formatCurrencyAmount(e.expertSharePaise, "INR")}

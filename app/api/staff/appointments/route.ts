@@ -10,6 +10,7 @@ import { listDateRangeShape } from "@/lib/backoffice/list-date-range";
 import { getStaffAppointments } from "@/lib/data/staff-appointments";
 import type { Scope } from "@/lib/api/scope/parse";
 import { reportSentryError } from "@/lib/observability/report";
+import { NO_ROW_ID, searchId } from "@/schemas/common/id";
 
 /** A positive whole number, else `fallback`; never above `max`. */
 const positiveInt = (fallback: number, max: number) =>
@@ -34,7 +35,10 @@ const DateRangeSchema = z.object(listDateRangeShape);
  * The `appointments.manage` gate is what earns `all`.
  */
 function staffScope(orgId: string | null): Scope {
-  return orgId ? { kind: "org", orgId } : { kind: "all" };
+  // Text that is not an id names the id no row holds.
+  return orgId
+    ? { kind: "org", orgId: searchId(orgId.trim()) ?? NO_ROW_ID }
+    : { kind: "all" };
 }
 
 export async function GET(req: NextRequest) {

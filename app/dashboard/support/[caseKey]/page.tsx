@@ -39,7 +39,7 @@ export default async function CaseLink({
     redirect(
       `/dashboard/organization/${view.organizationId}/support/requests/${key}`,
     );
-  if (user.role === "ORG_WORKSPACE" && user.orgWorkspaceProfileId)
+  if (user.role === "ORG_OPERATOR" && user.orgWorkspaceProfileId)
     redirect(
       `/dashboard/org-workspace/${user.orgWorkspaceProfileId}/support/requests/${key}`,
     );

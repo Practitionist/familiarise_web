@@ -8,7 +8,6 @@ import {
   assertChargeableTotal,
   deriveCheckoutAmount,
 } from "@/lib/payments/pricing/derive-checkout-amount";
-import { validateDiscountCurrency } from "@/lib/payments/validation/currency-guards";
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
 
 /**
@@ -33,17 +32,15 @@ async function lockCodeStillPricingOrder(
       isActive: true,
       expiresAt: true,
       discountType: true,
-      discountValue: true,
+      percentBps: true,
+      amountPaise: true,
       maxDiscountPaise: true,
-      currency: true,
       maxUses: true,
       currentUses: true,
     },
   });
   const usableCode =
-    liveCode?.isActive &&
-    !(liveCode.expiresAt && judgedAt > liveCode.expiresAt) &&
-    validateDiscountCurrency(liveCode, priced.currency)
+    liveCode?.isActive && !(liveCode.expiresAt && judgedAt > liveCode.expiresAt)
       ? liveCode
       : null;
   // With a code the total before referral credits moves one-for-one with the discount, so

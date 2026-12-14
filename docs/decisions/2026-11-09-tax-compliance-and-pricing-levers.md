@@ -91,7 +91,7 @@ On a domestic card or UPI payment at 2.36 % the gateway would cost 2,345 (₹23.
 
 **P2, after launch.** Host-funded coupons with a `DiscountCodeUse` audit and per-user limits; early-bird prices; codes on digital products and replays; the consent notice-text hash and version check and the breach-lifecycle closure, due before about 13 May 2027 and tracked in #2468.
 
-**P3.** Section 15(3)(b) post-sale discount credit notes on organisation invoices; subscription duration tiers; deleting the dead `lib/compliance/form15.ts`, `dtaa-rates.json` and the s.197 branch.
+**P3.** Section 15(3)(b) post-sale discount credit notes on organisation invoices; subscription duration tiers; deleting the dead `lib/compliance/form15.ts`. The cutover baseline deleted `dtaa-rates.json`, the s.197 and DTAA branches of `lib/compliance/tds.ts` and the expert-profile tax columns they read (`docs/prisma/04-baseline-drops.md`, DR-02).
 
 **Deferred.** IRP e-invoicing until aggregate turnover nears ₹5 crore, LUT exports, s.195 for non-residents, country pricing, an order bump and mixed packages.
 

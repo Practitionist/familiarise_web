@@ -70,12 +70,27 @@ describe("the code's stored form", () => {
 
 describe("what checkout accepts", () => {
   it.each([
-    [{ discountType: "PERCENTAGE", discountValue: 1, maxDiscountPaise: null }],
-    [{ discountType: "PERCENTAGE", discountValue: 100, maxDiscountPaise: 1 }],
+    [
+      {
+        discountType: "PERCENTAGE",
+        percentBps: 100,
+        amountPaise: null,
+        maxDiscountPaise: null,
+      },
+    ],
+    [
+      {
+        discountType: "PERCENTAGE",
+        percentBps: 10_000,
+        amountPaise: null,
+        maxDiscountPaise: 1,
+      },
+    ],
     [
       {
         discountType: "FIXED_AMOUNT",
-        discountValue: 1,
+        percentBps: null,
+        amountPaise: 1,
         maxDiscountPaise: null,
       },
     ],
@@ -85,11 +100,35 @@ describe("what checkout accepts", () => {
   });
 
   it.each([
-    [{ discountType: "PERCENTAGE", discountValue: 0, maxDiscountPaise: null }],
     [
       {
         discountType: "PERCENTAGE",
-        discountValue: 101,
+        percentBps: 0,
+        amountPaise: null,
+        maxDiscountPaise: null,
+      },
+    ],
+    [
+      {
+        discountType: "PERCENTAGE",
+        percentBps: 10_100,
+        amountPaise: null,
+        maxDiscountPaise: null,
+      },
+    ],
+    [
+      {
+        discountType: "PERCENTAGE",
+        percentBps: 1000,
+        amountPaise: 500,
+        maxDiscountPaise: null,
+      },
+    ],
+    [
+      {
+        discountType: "FIXED_AMOUNT",
+        percentBps: 1000,
+        amountPaise: null,
         maxDiscountPaise: null,
       },
     ],
@@ -102,14 +141,16 @@ describe("what checkout accepts", () => {
     expect(
       discountTermsRefusal({
         discountType: "FIXED_AMOUNT",
-        discountValue: 20_000,
+        percentBps: null,
+        amountPaise: 20_000,
         maxDiscountPaise: 10_000,
       }),
     ).toBe("Only a percentage code takes a cap.");
     expect(
       discountTermsRefusal({
         discountType: "FIXED_AMOUNT",
-        discountValue: 0,
+        percentBps: null,
+        amountPaise: 0,
         maxDiscountPaise: null,
       }),
     ).not.toBeNull();
@@ -212,19 +253,35 @@ describe("what the list says", () => {
     [
       {
         discountType: "PERCENTAGE",
-        discountValue: 10,
+        percentBps: 1000,
+        amountPaise: null,
         maxDiscountPaise: 30_000,
       },
       "10% off, up to ₹300",
     ],
     [
-      { discountType: "PERCENTAGE", discountValue: 10, maxDiscountPaise: null },
+      {
+        discountType: "PERCENTAGE",
+        percentBps: 1000,
+        amountPaise: null,
+        maxDiscountPaise: null,
+      },
       "10% off",
     ],
     [
       {
+        discountType: "PERCENTAGE",
+        percentBps: 2150,
+        amountPaise: null,
+        maxDiscountPaise: null,
+      },
+      "21.5% off",
+    ],
+    [
+      {
         discountType: "FIXED_AMOUNT",
-        discountValue: 20_000,
+        percentBps: null,
+        amountPaise: 20_000,
         maxDiscountPaise: null,
       },
       "₹200 off",
@@ -232,7 +289,8 @@ describe("what the list says", () => {
     [
       {
         discountType: "FIXED_AMOUNT",
-        discountValue: 19_950,
+        percentBps: null,
+        amountPaise: 19_950,
         maxDiscountPaise: null,
       },
       "₹199.50 off",
@@ -296,7 +354,8 @@ describe("the form's request bodies", () => {
     code: "WELCOME10",
     description: "Welcome offer",
     discountType: "PERCENTAGE",
-    discountValue: 10,
+    percentBps: 1000,
+    amountPaise: null,
     currency: "INR",
     isActive: true,
     expiresAt: "2027-01-01T12:00:30.000Z",
@@ -318,9 +377,9 @@ describe("the form's request bodies", () => {
       code: "WELCOME10",
       description: "Welcome offer",
       discountType: "PERCENTAGE",
-      discountValue: 10,
+      percentBps: 1000,
+      amountPaise: null,
       maxDiscountPaise: 30_000,
-      currency: "INR",
       maxUses: 100,
       expiresAt: "2027-01-01T12:00:00.000Z",
       reason,
@@ -335,7 +394,8 @@ describe("the form's request bodies", () => {
       ),
     ).toMatchObject({
       discountType: "FIXED_AMOUNT",
-      discountValue: 19_995,
+      percentBps: null,
+      amountPaise: 19_995,
       maxDiscountPaise: null,
       maxUses: null,
       expiresAt: null,
@@ -372,6 +432,39 @@ describe("the form's request bodies", () => {
         NOW,
       ),
     ).toEqual({ maxDiscountPaise: null, description: "Extended", reason });
+  });
+
+  it("an edit that changes the type submits the new value and clears the old one and the cap", () => {
+    expect(
+      editDiscountBody(
+        row,
+        { ...opened, discountType: "FIXED_AMOUNT", value: "200" },
+        NOW,
+      ),
+    ).toEqual({
+      discountType: "FIXED_AMOUNT",
+      percentBps: null,
+      amountPaise: 20_000,
+      maxDiscountPaise: null,
+      reason,
+    });
+    expect(editDiscountBody(row, { ...opened, value: "15" }, NOW)).toEqual({
+      percentBps: 1500,
+      reason,
+    });
+  });
+
+  it("opens a stored fractional percent as it is, and an edit that leaves it alone does not re-read it", () => {
+    const fractional = { ...row, percentBps: 2150 };
+    const values = { ...discountFormValues(fractional), reason };
+    expect(values.value).toBe("21.5");
+    expect(
+      editDiscountBody(fractional, { ...values, maxUses: "50" }, NOW),
+    ).toEqual({ maxUses: 50, reason });
+    // Typed again, the field takes a whole percent only.
+    expect(
+      editDiscountBody(fractional, { ...values, value: "22.5" }, NOW),
+    ).toBe("A percentage is a whole number from 1 to 100.");
   });
 
   it("an untouched expiry with seconds is not a change", () => {

@@ -149,10 +149,10 @@ const queueDetailSchema = z.object({
 });
 export type QueueDetail = z.infer<typeof queueDetailSchema>;
 
-/** The body of `/api/backoffice/nav-counts`; `queues` is present only with `detail=1`. */
+/** The body of `/api/backoffice/nav-counts`: only the badges and queues the viewer may open; `queues` is present only with `detail=1`. */
 export const navCountsSchema = z.object({
-  counts: z.record(z.enum(BADGE_KEYS), z.number().int().nonnegative()),
-  queues: z.record(z.enum(QUEUE_KEYS), queueDetailSchema).optional(),
+  counts: z.partialRecord(z.enum(BADGE_KEYS), z.number().int().nonnegative()),
+  queues: z.partialRecord(z.enum(QUEUE_KEYS), queueDetailSchema).optional(),
 });
 export type NavCounts = z.infer<typeof navCountsSchema>;
 export type BackofficeNavCounts = NavCounts["counts"];

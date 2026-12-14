@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { OrgRole } from "@prisma/client";
+import type { Persona } from "@prisma/client";
 
 import {
   DashboardHeader,
@@ -18,12 +18,12 @@ import { SupportHome } from "./SupportHome";
 
 function MemberHome({
   orgId,
-  role,
+  persona,
   canSponsor,
   canHost,
 }: Readonly<{
   orgId: string;
-  role: OrgRole;
+  persona: Persona | null;
   canSponsor: boolean;
   canHost: boolean;
 }>) {
@@ -34,14 +34,14 @@ function MemberHome({
     ctaLabel: "Open Appointments",
     ctaHref: `${base}/appointments`,
   };
-  if (role === "LEARNER" && canSponsor) {
+  if (persona === "LEARNER" && canSponsor) {
     primary = {
       title: "Your sponsored sessions live here",
       body: "This organization covers your sessions through one or more programs. My Program shows your current allowance and recent activity.",
       ctaLabel: "Open My Program",
       ctaHref: `${base}/my-program`,
     };
-  } else if (role === "EXPERT" && canHost) {
+  } else if (persona === "EXPERT" && canHost) {
     primary = {
       title: "Your arrangement with this organization",
       body: "Compensation shows the split this organization pays on your sessions and what you have earned under it.",
@@ -73,7 +73,8 @@ function MemberHome({
  * the door to My Program, Compensation or Appointments.
  */
 export function HomePageClient({ orgId }: { orgId: string }) {
-  const { role, suspended, canSponsor, canHost, isLoading } = useOrgRole(orgId);
+  const { role, persona, suspended, canSponsor, canHost, isLoading } =
+    useOrgRole(orgId);
 
   // Role resolves LEARNER while the org payload is in flight (fail-closed in
   // useOrgRole); a neutral skeleton avoids painting the wrong home first.
@@ -112,7 +113,7 @@ export function HomePageClient({ orgId }: { orgId: string }) {
         </Button>
       </Section>
     );
-  } else if (hasOrgPermission(role, "activity.read")) {
+  } else if (hasOrgPermission({ role }, "activity.read")) {
     description = "What needs doing on this organization.";
     body = <OperatorHome orgId={orgId} />;
   } else if (role === "BILLING_ADMIN") {
@@ -131,7 +132,7 @@ export function HomePageClient({ orgId }: { orgId: string }) {
     body = (
       <MemberHome
         orgId={orgId}
-        role={role}
+        persona={persona}
         canSponsor={canSponsor}
         canHost={canHost}
       />

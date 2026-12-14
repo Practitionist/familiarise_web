@@ -26,5 +26,9 @@ export default defineConfig({
   datasource: {
     // For Prisma CLI (migrations, introspection) - use direct connection
     url: databaseUrl,
+    // Wiped by every `migrate diff --from-migrations`; a local container only (scripts/ci/check-migrations.ts).
+    ...(process.env.SHADOW_DATABASE_URL
+      ? { shadowDatabaseUrl: process.env.SHADOW_DATABASE_URL }
+      : {}),
   },
 });

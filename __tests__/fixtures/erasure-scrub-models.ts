@@ -42,7 +42,7 @@ export function erasureClient<Outbox>(
         ...userRow,
       })),
     },
-    membership: { findMany: jest.fn(async () => []) },
+    orgMembership: { findMany: jest.fn(async () => []) },
     payoutAccount: { findMany: jest.fn(async () => []) },
     streamRevocationOutbox,
     $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) =>

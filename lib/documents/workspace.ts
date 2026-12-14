@@ -2,10 +2,12 @@ import "server-only";
 
 import prisma from "@/lib/prisma";
 import {
+  documentWithdrawalRefusal,
   documentWriteRefusal,
   resolveDocumentParty,
   type DocumentBookingKind,
   type DocumentPartyRole,
+  type DocumentWriteRefusal,
 } from "./document-party";
 import { isPastRetention } from "./document-dates";
 import { MAX_DOCS_PER_APPOINTMENT } from "./document-review";
@@ -29,11 +31,7 @@ export interface DocumentWorkspace {
     terminalAt: string | null;
     confirmed: boolean;
     /** Why writes are refused, or null when the viewer may upload, review and reply. */
-    readOnlyReason:
-      | "APPOINTMENT_TERMINAL"
-      | "BOOKING_NOT_CONFIRMED"
-      | "UPLOAD_WINDOW_CLOSED"
-      | null;
+    readOnlyReason: DocumentWriteRefusal | null;
     uploadWindow: { open: boolean; closesAt: string | null };
     keptUntil: string | null;
   };
@@ -62,6 +60,7 @@ export async function readDocumentWorkspace(
     : buildThreadViews(rows, {
         viewerRole: party.role,
         writable: readOnlyReason === null,
+        withdrawable: documentWithdrawalRefusal(booking) === null,
       });
 
   return {

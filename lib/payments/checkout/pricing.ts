@@ -7,7 +7,6 @@ import type { CheckoutInput } from "@/schemas/checkout";
 import {
   type BookingMode,
   type ExpertVerificationStatus,
-  type Currency,
   type OfferingPlanStatus,
   type OrgPlanVisibility,
 } from "@prisma/client";
@@ -24,10 +23,7 @@ import {
 } from "@/lib/payments/pricing/derive-checkout-amount";
 import { appointmentTypeToServiceType } from "@/lib/payments/tax/tax-engine";
 import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
-import {
-  validatePlanCurrency,
-  validateDiscountCurrency,
-} from "@/lib/payments/validation/currency-guards";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
 import { normalizeDiscountCode } from "@/lib/payments/pricing/discount-code";
 import { planSaleRefusal } from "@/lib/api/plans/visibility";
@@ -62,7 +58,6 @@ import { CHECKOUT_PRE_COMMIT_TX_OPTIONS } from "@/lib/payments/checkout/request-
 export async function calculateAmountAndValidate(
   validatedData: CheckoutInput,
   userId: string,
-  buyerCountry: string = "IN",
   /**
    * #1465-triage — the org scope `handleCheckout` already resolved (membership
    * verified) before it calls this. Only reaches the slot-availability gate,
@@ -83,13 +78,12 @@ export async function calculateAmountAndValidate(
   return await prisma.$transaction(async (tx) => {
     let amount = 0;
     let plan;
-    let priceCurrency: Currency = "INR";
     let classSessionsQuoted: number | null = null;
     let subscriptionSchedulingPeriod: { startsAt: Date; endsAt: Date } | null =
       null;
 
     // Lazy-create LearnerProfile if this is the user's first
-    // consumer action. ORG_WORKSPACE / CONSULTANT users who also book
+    // consumer action. ORG_OPERATOR / CONSULTANT users who also book
     // personal sessions (valid, if rare) would hit "User profile not
     // found" before this helper existed — now we seed the profile on
     // demand inside the checkout tx.
@@ -123,7 +117,7 @@ export async function calculateAmountAndValidate(
         status?: OfferingPlanStatus | null;
         expertProfile: {
           verificationStatus: ExpertVerificationStatus;
-          acceptingRequests: boolean;
+          isAcceptingRequests: boolean;
           bookingMode: BookingMode;
         } | null;
       },
@@ -193,7 +187,6 @@ export async function calculateAmountAndValidate(
           plan.expertProfile.id,
         );
         amount = plan.pricePaise;
-        priceCurrency = plan.priceCurrency;
         break;
 
       case "MENTORSHIP":
@@ -239,7 +232,6 @@ export async function calculateAmountAndValidate(
           },
         );
         amount = plan.pricePaise;
-        priceCurrency = plan.priceCurrency;
         break;
 
       case "WEBINAR": {
@@ -309,7 +301,6 @@ export async function calculateAmountAndValidate(
         }
 
         amount = plan.pricePaise;
-        priceCurrency = plan.priceCurrency;
         break;
       }
 
@@ -388,7 +379,6 @@ export async function calculateAmountAndValidate(
         );
         amount = enrolment.basePaise;
         classSessionsQuoted = enrolment.remaining;
-        priceCurrency = plan.priceCurrency;
         break;
       }
 
@@ -445,27 +435,10 @@ export async function calculateAmountAndValidate(
 
         discountCodeId = discount.id;
 
-        // Validate FIXED_AMOUNT discount currency matches plan currency (INR for MVP)
-        if (
-          !validateDiscountCurrency(
-            {
-              discountType: discount.discountType,
-              currency: discount.currency,
-            },
-            priceCurrency,
-          )
-        ) {
-          // #1586 J32 — its prose matched the "discount code" AVAILABILITY
-          // pattern and told the buyer the plan was gone.
-          throw Object.assign(
-            new Error("Discount code currency does not match plan currency"),
-            { httpStatus: 400, code: "DISCOUNT_CURRENCY_MISMATCH" },
-          );
-        }
-
         appliedDiscount = {
           discountType: discount.discountType,
-          discountValue: discount.discountValue,
+          percentBps: discount.percentBps,
+          amountPaise: discount.amountPaise,
           maxDiscountPaise: discount.maxDiscountPaise,
         };
 
@@ -480,12 +453,6 @@ export async function calculateAmountAndValidate(
         );
       }
     }
-
-    // Use priceCurrency extracted from plan (set in the switch above)
-    const currency = priceCurrency;
-
-    // Validate plan currency (MVP: all plans must be INR)
-    validatePlanCurrency(currency);
 
     // #1319 — list price, then discount, then GST on the discounted base, then
     // referral credits against the tax-inclusive total. That sequence is now a
@@ -505,7 +472,6 @@ export async function calculateAmountAndValidate(
     });
     const quoteTerms: CheckoutQuoteTerms = {
       basePaise: amount,
-      buyerCountry,
       gstRegime,
       serviceType: appointmentTypeToServiceType(validatedData.appointmentType),
       welcomeDiscount: attribution.welcomeDiscount,
@@ -532,8 +498,7 @@ export async function calculateAmountAndValidate(
     }
     // Original plan price before any discounts/credits, used for consultant
     // earnings — discounts are platform-funded, not consultant-funded.
-    const { originalAmount, taxAmount, creditsApplied, isInternational } =
-      derived;
+    const { originalAmount, taxAmount, creditsApplied } = derived;
     amount = derived.amount;
 
     // A total of 1 to 99 paise is refused; exactly 0 goes on to the zero-amount path.
@@ -543,15 +508,13 @@ export async function calculateAmountAndValidate(
       amount,
       originalAmount,
       taxAmount,
-      currency,
+      currency: SETTLEMENT_CURRENCY,
       discountCodeId,
       learnerProfileId: user.learnerProfile.id,
       // #1365 — the buyer's remembered GST state, resolved in the same lookup
       // that resolves the consultee so the invoice mint needs no extra read.
       consulteeBillingStateCode: user.learnerProfile.billingStateCode,
       creditsApplied,
-      buyerCountry,
-      isInternational,
       classSessionsQuoted,
       subscriptionSchedulingPeriod,
       attributionSource: attribution.source,
@@ -562,6 +525,8 @@ export async function calculateAmountAndValidate(
       // What this order was derived from apart from its code and the credit balance, so
       // the commit can quote it again with the same derivation.
       quoteTerms,
+      // A booking confirmed at checkout names its buyer in the notice its commit stages.
+      buyerName: user.name,
     };
   }, txOptions);
 }

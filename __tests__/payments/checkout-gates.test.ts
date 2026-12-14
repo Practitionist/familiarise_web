@@ -52,7 +52,7 @@ const profile = {
   userId: "cons-user",
   deletedAt: null,
   verificationStatus: "VERIFIED",
-  acceptingRequests: true,
+  isAcceptingRequests: true,
   user: { id: "cons-user", timezone: "Asia/Kolkata" },
 };
 const publishedPlan = {

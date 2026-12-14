@@ -233,7 +233,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
   const grouped = await prisma.expertEarnings.groupBy({
     by: ["paymentId"],
     where: { expertProfileId: consultantProfileId },
-    _sum: { expertSharePaise: true, refundedShareAmount: true },
+    _sum: { expertSharePaise: true, refundedSharePaise: true },
   });
   if (grouped.length === 0) {
     return {
@@ -248,13 +248,14 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
   let lifetime = 0;
   for (const g of grouped) {
     const net =
-      sumPaise(g._sum.expertSharePaise) - sumPaise(g._sum.refundedShareAmount);
+      sumPaise(g._sum.expertSharePaise) - sumPaise(g._sum.refundedSharePaise);
     netByPayment.set(g.paymentId, net);
     lifetime += net;
   }
 
   const payments = await prisma.payment.findMany({
     where: { id: { in: [...netByPayment.keys()] } },
+    relationLoadStrategy: "join",
     select: {
       id: true,
       appointment: {
@@ -263,6 +264,7 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
           mentorship: { select: { mentorshipPlanId: true } },
           webinar: { select: { webinarPlanId: true } },
           class: { select: { classPlanId: true } },
+          trial: { select: { mentorshipPlanId: true } },
         },
       },
     },
@@ -280,6 +282,9 @@ async function readEarningsByPlan(consultantProfileId: string): Promise<{
     } else if (a?.class?.classPlanId) {
       paidClassPlanIds.add(a.class.classPlanId);
       key = offeringStatKey("class", a.class.classPlanId);
+    } else if (a?.trial) {
+      // A paid trial earns for the plan it trials.
+      key = offeringStatKey("subscription", a.trial.mentorshipPlanId);
     }
     if (!key) continue;
     byPlan.set(key, (byPlan.get(key) ?? 0) + (netByPayment.get(p.id) ?? 0));

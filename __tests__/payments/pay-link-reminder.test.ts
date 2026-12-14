@@ -110,7 +110,7 @@ function reminderCandidate(id = "cons_1", ageMs = 0) {
     requestedBy: { user: consultee },
     consultationPlan: { expertProfile: consultantUser },
     appointment: {
-      payment: [
+      payments: [
         {
           id: `pay_${id}`,
           amountPaise: 5000,
@@ -233,7 +233,7 @@ describe("the 24 h expiry tells the consultee", () => {
         appointment: {
           id: "apt_1",
           organizationId: null,
-          payment: [{ id: "pay_1" }],
+          payments: [{ id: "pay_1" }],
           occurrences: [{ startsAt: inSixHours }],
         },
       },
@@ -273,7 +273,7 @@ describe("the 24 h expiry tells the consultee", () => {
         appointment: {
           id: "apt_s1",
           organizationId: null,
-          payment: [{ id: "pay_s1" }],
+          payments: [{ id: "pay_s1" }],
           occurrences: [],
         },
       },
@@ -318,7 +318,7 @@ describe("the 24 h expiry tells the consultee", () => {
         appointment: {
           id: "apt_s2",
           organizationId: null,
-          payment: [{ id: "pay_s2" }],
+          payments: [{ id: "pay_s2" }],
           occurrences: [],
         },
       },
@@ -359,7 +359,7 @@ describe("a lapsed pay-link notifies once whichever pass claims it (#1724 QA)", 
     const appointment = {
       id: "apt_1",
       organizationId: null,
-      payment: [payment],
+      payments: [payment],
       consultation,
       mentorship: null,
       webinar: null,

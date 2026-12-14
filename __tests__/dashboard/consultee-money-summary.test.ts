@@ -27,7 +27,7 @@ const m = prisma as unknown as {
 type Row = {
   amountPaise: number;
   currency: string;
-  paymentMethod: string;
+  legSource: string;
   organizationId: string | null;
   refunds: { amountPaise: number; status: string }[];
 };
@@ -37,7 +37,7 @@ const ROWS: Row[] = [
   {
     amountPaise: 150_000,
     currency: "INR",
-    paymentMethod: "CARD",
+    legSource: "CARD",
     organizationId: "org-1",
     refunds: [],
   },
@@ -45,15 +45,15 @@ const ROWS: Row[] = [
   {
     amountPaise: 50_000,
     currency: "INR",
-    paymentMethod: "CARD",
+    legSource: "CARD",
     organizationId: null,
     refunds: [{ amountPaise: 25_000, status: "SUCCEEDED" }],
   },
   // Organization money on each rail: never personal spend.
-  ...["WALLET", "INVOICE", "LICENSE"].map((paymentMethod) => ({
+  ...["WALLET", "INVOICE_ACCRUAL", "LICENSE"].map((legSource) => ({
     amountPaise: 99_000,
     currency: "INR",
-    paymentMethod,
+    legSource,
     organizationId: "org-1",
     refunds: [],
   })),
@@ -61,7 +61,7 @@ const ROWS: Row[] = [
 
 type FundingWhere = {
   organizationId?: string | null;
-  paymentMethod?: { notIn?: string[] };
+  legs?: { none?: { source?: { in?: string[] } } };
 };
 
 /** Applies the two funding filters a WHERE may carry to the fixture rows. */
@@ -70,7 +70,7 @@ function applyFunding(where: FundingWhere): Row[] {
     (r) =>
       (!("organizationId" in where) ||
         r.organizationId === where.organizationId) &&
-      !(where.paymentMethod?.notIn ?? []).includes(r.paymentMethod),
+      !(where.legs?.none?.source?.in ?? []).includes(r.legSource),
   );
 }
 

@@ -122,10 +122,13 @@ export function CreateTicketDialog({
   const parsedRole = z.nativeEnum(OrgRole).safeParse(selectedOrg?.role);
   const canOwnOperations =
     parsedRole.success &&
-    hasOrgPermission(parsedRole.data, "supportCases.operations.manage");
+    hasOrgPermission(
+      { role: parsedRole.data },
+      "supportCases.operations.manage",
+    );
   const canOwnBilling =
     parsedRole.success &&
-    hasOrgPermission(parsedRole.data, "supportCases.billing.manage");
+    hasOrgPermission({ role: parsedRole.data }, "supportCases.billing.manage");
 
   const create = useMutation({
     mutationFn: async () => {

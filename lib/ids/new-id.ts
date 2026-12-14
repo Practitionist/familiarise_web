@@ -62,3 +62,9 @@ export function newId(): string {
     h.slice(10).join("")
   );
 }
+
+/** The smallest v7 id minted at `ms`: every id minted at `ms` or later sorts at or after it. */
+export function firstIdAt(ms: number): string {
+  const hex = Math.floor(ms).toString(16).padStart(12, "0");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-7000-8000-000000000000`;
+}

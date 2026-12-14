@@ -26,7 +26,10 @@ export const MIN_SHARE_PERCENT = 1;
 export const MAX_SHARE_PERCENT = 90;
 
 export const sharePercentSchema = z
-  .number({ required_error: "Enter a revenue share" })
+  .number({
+    error: (issue) =>
+      issue.input === undefined ? "Enter a revenue share" : undefined,
+  })
   .int("The revenue share must be a whole percent")
   .min(
     MIN_SHARE_PERCENT,
@@ -65,7 +68,7 @@ const inviteBody = {
 
 export const inviteCollaboratorSchemas: Record<
   PlanKind,
-  z.ZodType<InviteCollaboratorBody, z.ZodTypeDef, unknown>
+  z.ZodType<InviteCollaboratorBody>
 > = {
   webinar: z
     .object({ ...inviteBody, role: z.enum(WEBINAR_COLLABORATOR_ROLES) })
@@ -81,7 +84,7 @@ const atLeastOneTerm = (body: UpdatePendingTermsBody) =>
 /** A pending invitation's terms: the role, the share, or both. */
 export const updatePendingTermsSchemas: Record<
   PlanKind,
-  z.ZodType<UpdatePendingTermsBody, z.ZodTypeDef, unknown>
+  z.ZodType<UpdatePendingTermsBody>
 > = {
   webinar: z
     .object({

@@ -113,9 +113,8 @@ describe("the retired rank gates keep their resolved roles (#1851)", () => {
     MAINTAINER: 80,
     BILLING_ADMIN: 70,
     MANAGER: 60,
-    EXPERT: 40,
     SUPPORT: 30,
-    LEARNER: 20,
+    MEMBER: 10,
   };
   const ALL = Object.keys(RANK) as OrgRole[];
   const floor = (min: OrgRole) =>

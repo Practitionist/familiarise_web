@@ -50,7 +50,7 @@ jest.mock("../../lib/prisma", () => ({
     class: { findMany: jest.fn() },
     collaborator: { findMany: jest.fn() },
     expertProfile: { findUnique: jest.fn() },
-    membership: { findMany: jest.fn() },
+    orgMembership: { findMany: jest.fn() },
     appointmentOccurrence: { groupBy: jest.fn() },
     appointmentWaitlist: { groupBy: jest.fn(async () => []) },
   },
@@ -61,7 +61,7 @@ const db = prisma as unknown as {
   class: { findMany: jest.Mock };
   collaborator: { findMany: jest.Mock };
   expertProfile: { findUnique: jest.Mock };
-  membership: { findMany: jest.Mock };
+  orgMembership: { findMany: jest.Mock };
   appointmentOccurrence: { groupBy: jest.Mock };
   appointmentWaitlist: { groupBy: jest.Mock };
 };
@@ -183,7 +183,7 @@ beforeEach(() => {
   });
   db.webinar.findMany.mockResolvedValue([]);
   db.collaborator.findMany.mockResolvedValue([]);
-  db.membership.findMany.mockResolvedValue([]);
+  db.orgMembership.findMany.mockResolvedValue([]);
   db.expertProfile.findUnique.mockResolvedValue({
     userId: "user-consultant",
   });
@@ -441,11 +441,11 @@ describe("planner GET projects expertProfile", () => {
     jest.clearAllMocks();
     mockedAuth.mockResolvedValue({
       session: {
-        user: { id: "u-1", role: "CONSULTANT", expertProfileId: "cp-1" },
+        user: { id: "u-1", role: "USER", expertProfileId: "cp-1" },
       },
     });
     db.expertProfile.findUnique.mockResolvedValue({ userId: "u-1" });
-    db.membership.findMany.mockResolvedValue([]);
+    db.orgMembership.findMany.mockResolvedValue([]);
     db.collaborator.findMany.mockResolvedValue([]);
     db.webinar.findMany.mockResolvedValue([]);
     db.class.findMany.mockResolvedValue([]);
@@ -539,8 +539,8 @@ describe("planner GET projects expertProfile", () => {
           expertProfileId: "cp-1",
           organizationId: "org-1",
           organization: {
-            memberships: [
-              { expertProfileId: "cp-1", status: standing, role: "EXPERT" },
+            orgMemberships: [
+              { expertProfileId: "cp-1", status: standing, persona: "EXPERT" },
             ],
           },
           collaborators: [],

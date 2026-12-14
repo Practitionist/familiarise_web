@@ -75,7 +75,7 @@ export const SLA_SELECT = {
   statutoryDueAt: true,
   resolvedAt: true,
   reopenedAt: true,
-  awaitingUserSince: true,
+  awaitingUserSinceAt: true,
   pausedSeconds: true,
 } as const;
 

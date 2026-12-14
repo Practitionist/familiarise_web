@@ -1,4 +1,4 @@
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 
 export type BookingBlock = "backoffice" | "own-plan";
 
@@ -14,7 +14,7 @@ export function bookingBlockFor(
   expertProfileId: string,
 ): BookingBlock | null {
   if (!viewer) return null;
-  if (isOperatorRole(viewer.role)) return "backoffice";
+  if (isBackofficeRole(viewer.role)) return "backoffice";
   if (viewer.expertProfileId && viewer.expertProfileId === expertProfileId) {
     return "own-plan";
   }

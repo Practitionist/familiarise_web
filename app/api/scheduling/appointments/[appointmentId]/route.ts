@@ -8,6 +8,10 @@ import {
 } from "@/lib/booking/participants";
 import type { PlanRef } from "@/lib/collaborators/team";
 import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
+import {
   resolveCollaborationViewer,
   seesAttendeePayments,
   seesAttendees,
@@ -201,13 +205,12 @@ export async function GET(
           },
         },
         ...(access.payments !== "none" && {
-          payment: {
+          payments: {
             where: access.payments === "own" ? { userId: ownId } : undefined,
             select: {
               id: true,
               amountPaise: true,
               taxAmountPaise: true,
-              currency: true,
               paymentStatus: true,
               paymentMethod: true,
               createdAt: true,
@@ -233,9 +236,15 @@ export async function GET(
     const isParty =
       (!!request && request.requestedById === session.user.learnerProfileId) ||
       (!!hostProfileId && hostProfileId === session.user.expertProfileId);
+    const priced = {
+      ...appointment,
+      ...("payments" in appointment && {
+        payments: appointment.payments.map(withSettlementCurrency),
+      }),
+    };
     const data = isStaffNonParty(session.user.role, isParty)
       ? {
-          ...appointment,
+          ...priced,
           consultation: appointment.consultation && {
             ...appointment.consultation,
             requestedBy: publicRequester(appointment.consultation.requestedBy),
@@ -245,8 +254,8 @@ export async function GET(
             requestedBy: publicRequester(appointment.mentorship.requestedBy),
           },
         }
-      : appointment;
-    return NextResponse.json({ data }, { status: 200 });
+      : priced;
+    return NextResponse.json({ data: withPlanCurrency(data) }, { status: 200 });
   } catch (error) {
     console.error("Error fetching appointment:", error);
     Sentry.captureException(

@@ -9,6 +9,7 @@ import {
   DISCOUNT_CODE_SUMMARY_SELECT,
   FUNDING_LEG_SUMMARY_SELECT,
 } from "@/lib/data/payments-select";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import prisma from "@/lib/prisma";
 
 const PERSON = { select: { id: true, name: true, email: true } } as const;
@@ -24,7 +25,6 @@ const PAYMENT_DETAIL_SELECT = {
   originalAmountPaise: true,
   taxAmountPaise: true,
   welcomeDiscountPaise: true,
-  currency: true,
   description: true,
   receiptUrl: true,
   paymentMethod: true,
@@ -88,7 +88,9 @@ export async function readPaymentDetail(paymentId: string) {
   if (!row) return null;
   const { appointment, earnings, ...payment } = row;
   return {
-    ...payment,
+    ...withSettlementCurrency(payment),
+    refunds: payment.refunds.map(withSettlementCurrency),
+    disputes: payment.disputes.map(withSettlementCurrency),
     appointment: appointment && {
       id: appointment.id,
       appointmentType: appointment.appointmentType,

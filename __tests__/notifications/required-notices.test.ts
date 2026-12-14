@@ -54,7 +54,7 @@ const MUTED = {
   emailEnabled: false,
   appointmentReminders: false,
   paymentNotifications: false,
-  subscriptionAlerts: false,
+  mentorshipAlerts: false,
   trialNotifications: false,
   supportUpdates: false,
   feedbackAlerts: false,
@@ -133,13 +133,13 @@ describe("the email gate", () => {
     ]);
     const recipients = await loadEmailRecipients(
       ["buyer", "expert", "erased"],
-      "appointments",
+      "APPOINTMENTS",
       undefined,
       ["buyer", "erased"],
     );
     expect(recipients.map((r) => [r.userId, r.allowed, r.category])).toEqual([
       ["buyer", true, null],
-      ["expert", false, "appointments"],
+      ["expert", false, "APPOINTMENTS"],
     ]);
     expect(recipients[0].unsubscribeUrl).toBeNull();
   });

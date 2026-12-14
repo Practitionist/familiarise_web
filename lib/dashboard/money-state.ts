@@ -595,7 +595,7 @@ function deriveMoney(
   if (paid) {
     const rail = paymentRailLabel(paid);
     const when = formatInViewerZone(
-      toDate(paid.createdAt),
+      toDate(paid.capturedAt ?? paid.createdAt),
       zone ?? defaultViewerZone(),
       "d MMM yyyy",
     );
@@ -1175,7 +1175,7 @@ export function deriveBookingPresentation(
     b.state,
     moneyState,
     viewer,
-    paidRow ? toDate(paidRow.createdAt) : null,
+    paidRow ? toDate(paidRow.capturedAt ?? paidRow.createdAt) : null,
     holdExpiresAt,
     zone,
     now,

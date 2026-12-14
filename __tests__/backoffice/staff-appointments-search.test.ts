@@ -59,13 +59,13 @@ async function searched(text: string) {
 
 it("finds the booking a pasted pay_ id paid for, by exact match through its payment", async () => {
   expect(await searched("pay_ABC123")).toEqual({
-    payment: { some: { gatewayPaymentId: "pay_ABC123" } },
+    payments: { some: { gatewayPaymentId: "pay_ABC123" } },
   });
 });
 
 it("finds the booking a pasted order_ id paid for, by exact match through its payment", async () => {
   expect(await searched("order_XYZ789")).toEqual({
-    payment: { some: { paymentIntent: "order_XYZ789" } },
+    payments: { some: { paymentIntent: "order_XYZ789" } },
   });
 });
 

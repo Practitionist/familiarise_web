@@ -78,16 +78,6 @@ const db = {
       id: "doc_1",
       ...args.data,
     })),
-    update: jest.fn(async (args: { data: object }) => ({
-      id: "doc_1",
-      fileName: "f.pdf",
-      originalName: "degree.pdf",
-      fileSize: 2 * MB,
-      mimeType: "application/pdf",
-      storagePath: "verification/u1/f.pdf",
-      description: null,
-      ...args.data,
-    })),
   },
   // The owner's share lock reads no row once erasure has stamped the user.
   $queryRaw: jest.fn(async (..._a: unknown[]) => [{ id: "u1" }]),
@@ -222,6 +212,9 @@ describe("POST /api/verification/documents/commit", () => {
         storagePath: publishedKey(),
       }),
     });
+    expect(
+      db.profileVerificationDocument.create.mock.calls[0][0].data,
+    ).not.toHaveProperty("fileUrl");
     expect((await res.json()).data).toMatchObject({
       id: "doc_1",
       fileUrl: "/api/verification/documents/doc_1/download",
@@ -272,12 +265,14 @@ describe("POST /api/verification/documents/commit", () => {
       originalName: "degree.pdf",
       fileSize: MB,
       mimeType: "application/pdf",
-      fileUrl: "/api/verification/documents/doc_0/download",
       storagePath: PATH,
       description: null,
     });
     const res = await post(commit, { ...declared, storagePath: PATH });
-    expect((await res.json()).data.id).toBe("doc_0");
+    expect((await res.json()).data).toMatchObject({
+      id: "doc_0",
+      fileUrl: "/api/verification/documents/doc_0/download",
+    });
     expect(mockVerify).not.toHaveBeenCalled();
   });
 
@@ -316,7 +311,6 @@ describe("POST /api/verification/documents/commit", () => {
         originalName: "degree.pdf",
         fileSize: MB,
         mimeType: "application/pdf",
-        fileUrl: "/api/verification/documents/doc_0/download",
         storagePath: PATH,
         description: null,
       });

@@ -256,10 +256,10 @@ count) until the busy-time ledger lands **(planned)**. The app-level occupancy
 predicate is deliberately not the same as the constraint's: a RESCHEDULED row
 still occupies for readers (`OCCUPYING_OCCURRENCE_WHERE`), because a pending
 reschedule holds the original time until it resolves.
-The predicate lives only in `prisma/sql/check-constraints.sql` (a DROP then an
-ADD, applied by `scripts/db/apply-sidecars.ts`), so re-applying it on the shared
-database briefly removes the constraint: change it only in an owner-approved
-window, and never add a standalone swap script.
+The predicate lives in `prisma/migrations/0_baseline_04_booking_guards`. A
+change is a new migration that drops and re-adds the constraint inside one
+transaction, so no session sees the table without it; never add a standalone
+swap script.
 Never assume the sidecars are present on a database you did not push to with
 the full chain.
 The neighbouring sidecar `appointment_occurrence_live_ordinal_key` is a
@@ -349,7 +349,7 @@ commits first is always seen. A top-up that only appends sessions skips the chec
 The move for a sold event is the webinar re-time (`retimeWebinar` in
 `lib/booking/event-retime.ts`, the "Move to a new date" button) or, for a class,
 the series move (`retimeClassSeries`, "Move upcoming sessions"), which carry the
-24-hour notice and the `retimeBy` free leave. The series move reads a snapshot
+24-hour notice and the `retimeDeadlineAt` free leave. The series move reads a snapshot
 before its locks and re-reads the class status and its movable sessions inside
 the transaction, refusing with 409 `RETIME_NOT_ALLOWED` when they differ. The host's menu and the timings page apply the same rule
 through `allowsManageTimings`, but they are conveniences; the transaction is the

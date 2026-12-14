@@ -52,7 +52,6 @@ function pendingOrder(extra: Record<string, unknown> = {}) {
     userId: "user-1",
     deletedAt: null,
     paymentStatus: "PENDING",
-    buyerCountry: "IN",
     consumerStateCode: null,
     user: { learnerProfile: { billingStateCode: null } },
     ...extra,
@@ -135,16 +134,16 @@ describe("PATCH /api/checkout/pending/[paymentId] (buyer state)", () => {
     expect(profileUpdateMany).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["a row that already has a state", { consumerStateCode: "29" }],
-    ["an international buyer", { buyerCountry: "GB" }],
-  ])("does not ask or write for %s", async (_label, extra) => {
-    findPayment.mockResolvedValueOnce(pendingOrder(extra));
+  it.each([["a row that already has a state", { consumerStateCode: "29" }]])(
+    "does not ask or write for %s",
+    async (_label, extra) => {
+      findPayment.mockResolvedValueOnce(pendingOrder(extra));
 
-    const res = await patch({});
+      const res = await patch({});
 
-    expect(res.status).toBe(200);
-    expect(paymentUpdateMany).not.toHaveBeenCalled();
-    expect(profileUpdateMany).not.toHaveBeenCalled();
-  });
+      expect(res.status).toBe(200);
+      expect(paymentUpdateMany).not.toHaveBeenCalled();
+      expect(profileUpdateMany).not.toHaveBeenCalled();
+    },
+  );
 });

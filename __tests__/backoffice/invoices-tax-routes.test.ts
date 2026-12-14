@@ -4,9 +4,10 @@
 
 /**
  * The Invoices & tax reads: an invoice list filters to one India month and
- * refuses a month that is not one, its CSV is the same filtered read, the
- * Overdue line counts by the predicate the overdue filter lists, and the TDS
- * quarter view reads one quarter from the stored records.
+ * refuses a month that is not one, its CSV is the same filtered read, an
+ * organisation invoice carries what it still owes from the settlement helper,
+ * the Overdue line counts by the predicate the overdue filter lists, and the
+ * TDS quarter view reads one quarter from the stored records.
  */
 
 import { NextRequest } from "next/server";
@@ -19,6 +20,12 @@ jest.mock("../../lib/feature-flags", () => ({ ENABLE_TDS_ADMIN_VIEW: true }));
 const mockViewer = { id: "admin-1", role: "ADMIN" };
 jest.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({ session: { user: mockViewer } }),
+}));
+
+// What an invoice still owes is the settlement helper's figure; the route only passes it on.
+const mockOutstanding = jest.fn();
+jest.mock("../../lib/payments/billing/org-invoice-settlement", () => ({
+  outstandingPaiseByInvoice: (...args: unknown[]) => mockOutstanding(...args),
 }));
 
 const mockCalls: Record<string, unknown[]> = {};
@@ -45,6 +52,8 @@ jest.mock("../../lib/prisma", () => ({
     tDSRecord: mockModel("tDSRecord"),
     expertProfile: mockModel("expertProfile"),
     organization: mockModel("organization"),
+    // A CSV export writes its audit row here before it answers the file.
+    opsActionLog: { create: async () => ({ id: "export-audit" }) },
   },
 }));
 
@@ -105,7 +114,7 @@ const orgInvoice = (overrides: Record<string, unknown> = {}) => ({
   createdAt: new Date("2026-10-01T06:30:00.000Z"),
   dueDate: new Date("2026-11-01T06:30:00.000Z"),
   paidAt: null,
-  gstin: "29ABCDE1234F1Z5",
+  buyerGstin: "29ABCDE1234F1Z5",
   subtotalPaise: 500_000,
   cgstPaise: 0,
   sgstPaise: 0,
@@ -122,6 +131,7 @@ beforeEach(() => {
     for (const key of Object.keys(store)) delete store[key];
   }
   mockViewer.role = "ADMIN";
+  mockOutstanding.mockReset().mockResolvedValue(new Map());
 });
 
 describe("invoice month filter", () => {
@@ -253,6 +263,38 @@ describe("invoice rows", () => {
       organization: { id: "org-1", name: "Acme Learning" },
     });
   });
+
+  it("sends what each organisation invoice still owes, from one helper call for the page", async () => {
+    const rows = [
+      orgInvoice({ id: "a" }),
+      orgInvoice({ id: "b", status: "PAID" }),
+      orgInvoice({ id: "c" }),
+    ];
+    mockRows["organizationInvoice.findMany"] = rows;
+    mockOutstanding.mockResolvedValue(
+      new Map([
+        ["a", 240_000],
+        ["b", 0],
+      ]),
+    );
+    const body = orgInvoiceListPageSchema.parse(
+      await (await get(invoicesGet, "/api/admin/invoices?scope=b2b")).json(),
+    );
+    // The helper's figure as it is; an invoice it does not name owes nothing.
+    expect(body.invoices.map((inv) => inv.outstandingPaise)).toEqual([
+      240_000, 0, 0,
+    ]);
+    expect(mockOutstanding).toHaveBeenCalledTimes(1);
+    expect(mockOutstanding.mock.calls[0][1]).toEqual(rows);
+  });
+
+  it("asks nothing about what is owed for a learner invoice", async () => {
+    mockRows["consumerInvoice.findMany"] = [consumerInvoice];
+    const res = await get(invoicesGet, "/api/admin/invoices?scope=b2c");
+    const body = (await res.json()) as { invoices: Record<string, unknown>[] };
+    expect(body.invoices[0]).not.toHaveProperty("outstandingPaise");
+    expect(mockOutstanding).not.toHaveBeenCalled();
+  });
 });
 
 describe("overdue organisation invoices", () => {
@@ -289,6 +331,7 @@ describe("invoice CSV", () => {
     mockRows["organizationInvoice.findMany"] = [
       orgInvoice({ status: "PAID", paidAt: new Date("2026-10-20T06:30:00Z") }),
     ];
+    mockOutstanding.mockResolvedValue(new Map([["inv-o1", 125_050]]));
     await get(invoicesGet, `/api/admin/invoices?${FILTERS}&page=2`);
     const res = await get(
       invoicesGet,
@@ -309,11 +352,30 @@ describe("invoice CSV", () => {
       .replace("\uFEFF", "")
       .split("\r\n");
     expect(header).toBe(
-      "Invoice number,Issued (IST),Organisation,GSTIN,Taxable value,CGST,SGST,IGST,Total,Currency,Status,Due (IST),Paid (IST)",
+      "Invoice number,Issued (IST),Organisation,GSTIN,Taxable value,CGST,SGST,IGST,Total,Outstanding,Currency,Status,Due (IST),Paid (IST)",
     );
     expect(row).toBe(
-      "ACME-2026-001,2026-10-02 12:00,Acme Learning,29ABCDE1234F1Z5,5000.00,0.00,0.00,900.00,5900.00,INR,Paid,2026-11-01 12:00,2026-10-20 12:00",
+      "ACME-2026-001,2026-10-02 12:00,Acme Learning,29ABCDE1234F1Z5,5000.00,0.00,0.00,900.00,5900.00,1250.50,INR,Paid,2026-11-01 12:00,2026-10-20 12:00",
     );
+  });
+
+  it("reads what is owed once for a whole export, however many rows it holds", async () => {
+    const rows = Array.from({ length: CSV_EXPORT_ROW_CAP + 1 }, (_, at) =>
+      orgInvoice({ id: `inv-${at}` }),
+    );
+    mockRows["organizationInvoice.findMany"] = rows;
+    mockOutstanding.mockResolvedValue(new Map([["inv-0", 590_000]]));
+    const res = await get(
+      invoicesGet,
+      "/api/admin/invoices?scope=b2b&format=csv",
+    );
+    expect(mockOutstanding).toHaveBeenCalledTimes(1);
+    expect(mockOutstanding.mock.calls[0][1]).toHaveLength(rows.length);
+    const lines = (await res.text()).replace("\uFEFF", "").trim().split("\r\n");
+    // The header and the capped rows; the first owes its total, the rest nothing.
+    expect(lines).toHaveLength(CSV_EXPORT_ROW_CAP + 1);
+    expect(lines[1].split(",").slice(8, 10)).toEqual(["5900.00", "5900.00"]);
+    expect(lines[2].split(",").slice(8, 10)).toEqual(["5900.00", "0.00"]);
   });
 
   it("exports learner invoices with the table's columns", async () => {
@@ -363,9 +425,9 @@ const QUARTER_GROUPS = [
     tdsSection: "194O",
     challanNumber: "0510308/00042",
     certificateNumber: null,
-    reportedInForm26Q: true,
-    _sum: { tdsDeducted: BigInt(40_000) },
-    _max: { cumulativeAmountCredited: BigInt(9_000_000) },
+    isReportedInForm26Q: true,
+    _sum: { tdsAmountPaise: BigInt(40_000) },
+    _max: { cumulativeAmountCreditedPaise: BigInt(9_000_000) },
     _count: 2,
   },
   {
@@ -374,9 +436,9 @@ const QUARTER_GROUPS = [
     tdsSection: "194O",
     challanNumber: null,
     certificateNumber: null,
-    reportedInForm26Q: false,
-    _sum: { tdsDeducted: BigInt(-5_000) },
-    _max: { cumulativeAmountCredited: BigInt(8_500_000) },
+    isReportedInForm26Q: false,
+    _sum: { tdsAmountPaise: BigInt(-5_000) },
+    _max: { cumulativeAmountCreditedPaise: BigInt(8_500_000) },
     _count: 1,
   },
   {
@@ -385,9 +447,9 @@ const QUARTER_GROUPS = [
     tdsSection: "194O",
     challanNumber: null,
     certificateNumber: null,
-    reportedInForm26Q: false,
-    _sum: { tdsDeducted: BigInt(60_000) },
-    _max: { cumulativeAmountCredited: BigInt(6_000_000) },
+    isReportedInForm26Q: false,
+    _sum: { tdsAmountPaise: BigInt(60_000) },
+    _max: { cumulativeAmountCreditedPaise: BigInt(6_000_000) },
     _count: 3,
   },
   {
@@ -396,9 +458,9 @@ const QUARTER_GROUPS = [
     tdsSection: "194J",
     challanNumber: null,
     certificateNumber: "CERT-9",
-    reportedInForm26Q: true,
-    _sum: { tdsDeducted: BigInt(10_000) },
-    _max: { cumulativeAmountCredited: BigInt(1_000_000) },
+    isReportedInForm26Q: true,
+    _sum: { tdsAmountPaise: BigInt(10_000) },
+    _max: { cumulativeAmountCreditedPaise: BigInt(1_000_000) },
     _count: 1,
   },
 ];
@@ -412,7 +474,7 @@ function serveQuarter() {
       {
         expertProfileId: "cp-a",
         organizationId: null,
-        _max: { cumulativeAmountCredited: BigInt(5_000_000) },
+        _max: { cumulativeAmountCreditedPaise: BigInt(5_000_000) },
       },
     ],
   ];
@@ -426,7 +488,7 @@ function serveQuarter() {
       id: "cp-a",
       userId: "user-a",
       user: { name: "Asha Rao", email: "asha@example.test" },
-      taxInfo: { panLast4: "234F", panVerified: true },
+      taxInfo: { panLast4: "234F", isPanVerified: true },
     },
     {
       id: "cp-b",
@@ -479,7 +541,7 @@ describe("TDS quarter view", () => {
       userId: "user-a",
       organizationId: null,
       panLast4: "234F",
-      panVerified: true,
+      isPanVerified: true,
       sections: ["194O"],
       // 90,000.00 credited to date, less the 50,000.00 of the quarter before.
       creditedPaise: 4_000_000,
@@ -496,7 +558,7 @@ describe("TDS quarter view", () => {
       organizationId: "org-1",
       userId: null,
       panLast4: "999Z",
-      panVerified: null,
+      isPanVerified: null,
       sections: ["194J"],
       certificates: ["CERT-9"],
       unfiledCount: 0,
@@ -574,25 +636,25 @@ describe("TDS quarters waiting to be filed", () => {
       {
         financialYear: "2026-27",
         quarter: 3,
-        _sum: { tdsDeducted: BigInt(70_000) },
+        _sum: { tdsAmountPaise: BigInt(70_000) },
         _count: 4,
       },
       {
         financialYear: "2026-27",
         quarter: 2,
-        _sum: { tdsDeducted: BigInt(50_000) },
+        _sum: { tdsAmountPaise: BigInt(50_000) },
         _count: 3,
       },
       {
         financialYear: "2025-26",
         quarter: 4,
-        _sum: { tdsDeducted: BigInt(-2_000) },
+        _sum: { tdsAmountPaise: BigInt(-2_000) },
         _count: 1,
       },
     ];
     const res = await get(tdsGet, "/api/admin/tds?view=due");
     expect(calls("tDSRecord.groupBy")[0].where).toEqual({
-      reportedInForm26Q: false,
+      isReportedInForm26Q: false,
     });
     expect(tdsDueQuartersSchema.parse(await res.json())).toEqual({
       quarters: [

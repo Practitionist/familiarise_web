@@ -29,7 +29,7 @@ async function getViewerOrgs(): Promise<Record<string, string>> {
   const session = await getOptionalSession();
   const userId = session?.user?.id;
   if (!userId) return {};
-  const memberships = await prisma.membership.findMany({
+  const memberships = await prisma.orgMembership.findMany({
     where: { userId, status: "ACTIVE" },
     select: { organization: { select: { id: true, name: true } } },
   });

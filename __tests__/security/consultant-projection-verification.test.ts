@@ -55,7 +55,7 @@ const user = {
   bio: null,
   workExperiences: [],
   certifications: [],
-  education: [],
+  educations: [],
 };
 
 describe("getVerificationQueue", () => {

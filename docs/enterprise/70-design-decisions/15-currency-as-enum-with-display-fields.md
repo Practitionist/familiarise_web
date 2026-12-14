@@ -2,11 +2,13 @@
 title: Settlement currency stays the Currency enum; a foreign gateway code is parked, not settled
 band: 70-design-decisions
 audience: sde3
-status: live
+status: superseded
 last-reviewed: 2026-12-06
 ---
 
 # ADR 15 — Settlement currency is the `Currency` enum, not free-text
+
+> **Superseded for storage on 9 December 2026.** At the cutover baseline no settled money row stores a currency; a capture parked in a foreign currency still keeps its gateway code in `ParkedCapture.currency`. Outgoing payloads still carry `currency: "INR"`. See `docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`.
 
 ## Context
 
@@ -70,8 +72,8 @@ remain the reference pattern.
   snapshots `exchangeRateAtCheckout` and `exchangeRateAtRefund`, as the home of
   the buyer-facing code, fed by a navbar selector of nine display currencies
   (`SUPPORTED_CURRENCY_CODES` in `lib/currency-codes.ts`). The selector and its
-  rate feed were removed for the India launch; nothing writes the four columns,
-  and the schema freeze drops them. Do not re-add a display currency: real
+  rate feed were removed for the India launch, and the cutover baseline drops
+  the four columns. Do not re-add a display currency: real
   multi-currency would charge in that currency through the gateway.
 - **`CURRENCY_MULTIPLIERS`** played the role `toCurrencyEnum` plays now and was
   deleted because nothing imported it.

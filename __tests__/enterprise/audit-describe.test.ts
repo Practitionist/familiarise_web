@@ -17,8 +17,8 @@ const SEAT = "4b2b90f1-d5c7-4ddd-b83a-bfc192f11668";
 const INVOICE_PAID = "02c5e4ca-5f1c-429a-b90e-30f30949de4a";
 const INVOICE_VOID = "42515ad7-7a00-4406-abaf-efc3944dfec6";
 const MEMBER_GONE = "23cf0e23-76ed-4576-8150-2aacc4788e7c";
-const USER_KAREN = "cmu15kint0048c7yoh84ez6nn";
-const USER_ERASED = "cmu15kint0048c7yoh84ezzzz";
+const USER_KAREN = "0193b2c4-cd57-743f-8b56-355ff02750a4";
+const USER_ERASED = "0193b2c4-0f42-7d4c-803d-df9f6de4c7dc";
 
 const at = new Date("2026-11-01T10:00:00Z");
 const row = (
@@ -27,12 +27,12 @@ const row = (
   action: string,
   description: string,
   details: unknown,
-  targetMembershipId: string | null = null,
+  targetOrgMembershipId: string | null = null,
 ) => ({
   id,
   organizationId: ORG,
-  actorMembershipId: null,
-  targetMembershipId,
+  actorOrgMembershipId: null,
+  targetOrgMembershipId,
   category,
   action,
   description,
@@ -72,7 +72,7 @@ const AUDIT_ROWS = [
     "CONSENT",
     "CONSENT_GRANTED",
     `Consent granted for member ${MEMBER_A}`,
-    { membershipId: MEMBER_A, version: 1 },
+    { orgMembershipId: MEMBER_A, version: 1 },
     MEMBER_A,
   ),
   row(
@@ -91,7 +91,7 @@ const AUDIT_ROWS = [
       programId: PROGRAM,
       contractId: CONTRACT,
       assignmentId: SEAT,
-      membershipId: MEMBER_B,
+      orgMembershipId: MEMBER_B,
       contractStatus: "EXPIRED",
     },
   ),
@@ -128,7 +128,7 @@ const AUDIT_ROWS = [
     "MEMBER",
     "MEMBER_REMOVED",
     `Removed member ${MEMBER_GONE} (soft delete)`,
-    { role: "LEARNER", previousStatus: "ACTIVE" },
+    { role: "MEMBER", persona: "LEARNER", previousStatus: "ACTIVE" },
     MEMBER_GONE,
   ),
   row(
@@ -136,7 +136,7 @@ const AUDIT_ROWS = [
     "MEMBER",
     "MEMBER_ADDED",
     `Added ${USER_KAREN} as LEARNER`,
-    { role: "LEARNER", departmentLabel: null },
+    { role: "MEMBER", persona: "LEARNER", departmentLabel: null },
     MEMBER_GONE,
   ),
   row(
@@ -144,7 +144,7 @@ const AUDIT_ROWS = [
     "MEMBER",
     "MEMBER_ADDED",
     `Added ${USER_ERASED} as LEARNER`,
-    { role: "LEARNER", departmentLabel: null },
+    { role: "MEMBER", persona: "LEARNER", departmentLabel: null },
     MEMBER_GONE,
   ),
 ];
@@ -198,7 +198,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     orgAuditLog: { findMany: (args: unknown) => mockAuditFindMany(args) },
-    membership: {
+    orgMembership: {
       findMany: async (args: Where) => {
         if (args.where?.role === "OWNER") {
           return [
@@ -212,7 +212,8 @@ jest.mock("../../lib/prisma", () => ({
           .filter((id) => PEOPLE.has(id))
           .map((id) => ({
             id,
-            role: "LEARNER",
+            role: "MEMBER",
+            persona: "LEARNER",
             user: { name: PEOPLE.get(id), email: `${id}@x.test` },
           }));
       },

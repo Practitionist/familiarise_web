@@ -46,7 +46,7 @@ ENABLE_LIVE_PAYOUTS=false                            # "true" from the payout ca
 
 1. **Default to Test Mode (`rzp_test_`)** for local development and deploy previews; **delete `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION`** when flipping live keys.
 2. **Sandbox Entity IDs (`cust_*`, `cont_*`, `fa_*`) Never Reach Live Keys**:
-   - Every Razorpay `cust_*` / `cont_*` / `fa_*` ID is bound to Test **or** Live mode. Production is a new, empty database, so before the live keys the owner runs the read-only count in checklist 1.5 of `docs/finance/70-operations/07-go-live-checklist.md` and expects `0`, `0`, `0`.
+   - Every Razorpay `cust_*` / `cont_*` / `fa_*` ID is bound to Test **or** Live mode. Production is wiped and rebuilt before the live keys, so the owner runs the read-only count in checklist 1.5 of `docs/finance/70-operations/07-go-live-checklist.md` and expects `0`, `0`, `0`.
    - The reset there applies only when that count finds rows and no live key was ever set on that database. It clears `isVerified` on `PayoutAccount` and sets `status = 'PENDING_VERIFICATION'` on `OrganizationPayoutAccount`, which has no `isVerified`. Never run it after a live key has been set: stop and take the counts to the owner.
 3. **Never expose secrets to the browser**: Only `NEXT_PUBLIC_RAZORPAY_KEY_ID` is public, and it must exactly match `RAZORPAY_KEY_ID`.
 

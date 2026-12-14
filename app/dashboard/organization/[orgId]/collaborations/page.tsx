@@ -28,7 +28,7 @@ export default async function OrgCollaborationsPage({
   });
   if (access.error) notFound();
 
-  const orgView = hasOrgPermission(access.member.role, "catalog.manage");
+  const orgView = hasOrgPermission(access.member, "catalog.manage");
   if (!orgView && !deliversForOrg(access.member)) notFound();
 
   return (

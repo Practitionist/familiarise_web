@@ -59,7 +59,7 @@ const OTHER = "0193a8b2-5c4e-7abc-8def-0123456789ac";
 
 /** The id columns each statement compares or fills, retyped to uuid in the shadow. */
 const SHADOWS: Record<string, string[]> = {
-  ConsultantPayout: ["id"],
+  ExpertPayout: ["id"],
   OrganizationPayout: ["id"],
   Payment: ["id"],
   DigitalProductPurchase: ["id", "productId", "buyerId"],

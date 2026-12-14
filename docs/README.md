@@ -87,6 +87,10 @@ Booking system, slot allocation, validation, and scheduling logic for all 5 even
 - [2026-11-13-product-lifecycles.md](./decisions/2026-11-13-product-lifecycles.md) - One target lifecycle per booking product: the four state machines kept, dead stored values removed, "Requests reviewed first" enforced at checkout for 1:1s only, with the as-is product comparison, a ₹1,000 worked example and what Trains 1 and 2 still build
 - [2026-11-19-booking-audit-decisions.md](./decisions/2026-11-19-booking-audit-decisions.md) - The booking audit decisions: nothing is placed on a calendar unless a person clicks (the job's top-up pass is removed), Regular time deferred, long classes scheduled in batches, a plan cancel that prices a released session at its original start, request holds that end by the clock, the 90-day horizon for 1:1s, and what is built, planned or not built
 - [2026-11-21-refund-idempotency-key-binding.md](./decisions/2026-11-21-refund-idempotency-key-binding.md) - A refund dedupe key replays a refund only for the same payment and amount; any other reuse is a 422 `IDEMPOTENCY_KEY_REUSED`, and seat effects follow the persisted refund
+- [2026-12-12-hand-refunded-capture-ends-refunded.md](./decisions/2026-12-12-hand-refunded-capture-ends-refunded.md) - A capture refunded by hand in the Razorpay dashboard before any door confirmed it ends refunded, never confirmed: one shared function expires the order, records the capture and the hand refund and refunds the rest, the reconciler and a late capture webhook both reach it, and operations are alerted once
+- [2026-12-12-held-event-refund-pays-at-most-approved.md](./decisions/2026-12-12-held-event-refund-pays-at-most-approved.md) - A whole class or webinar refund is priced by the run's own seat plan and never pays more than was approved: a larger plan at run time is refused before any seat is stamped, and a smaller one is paid with one alert per run
+- [2026-12-12-mismatched-topup-capture-never-credited.md](./decisions/2026-12-12-mismatched-topup-capture-never-credited.md) - The orphaned top-up sweep credits a capture only as Razorpay recorded it, on the row's order at the row's amount; a mismatch is never credited, is named in one alert per run for 30 days, and stays on the Backlog tab of System health for a manual refund
+- [2026-12-12-refunded-mismatched-topup-closes.md](./decisions/2026-12-12-refunded-mismatched-topup-closes.md) - Once Razorpay reports a mismatched top-up capture refunded in full, the orphaned-captures sweep sets `captureRefundedAt` by compare-and-set and names it in that run's alert; the row leaves the Backlog tab of System health, is never credited and is not read again
 - [2026-11-21-unverified-experts-cannot-be-booked.md](./decisions/2026-11-21-unverified-experts-cannot-be-booked.md) - An expert who is not verified cannot be booked: every booking door and pay-link refuses them, their plans are shown to them only, a moderation reject stops new sales and honours paid bookings, and an organisation's invited experts are verified first
 - [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
 - [2026-11-23-session-outcome-report-window.md](./decisions/2026-11-23-session-outcome-report-window.md) - Accepted, steps 1 to 5 built (the strong-or-weak evidence judgement, the confirmed stamp on a negative verdict, the earning gate for an unconfirmed learner absence, the 48-hour window-close pass, the ops Confirm door, participant no-show reports as a session-scoped case with a stored reason, the consultant no-show proposed then claimed on confirmation, and the void refund and class series waiting for confirmation, and the notices and refund copy of the 2026-11-24 record): a forfeit, a host refund with a strike or a host-attributed void takes effect only with strong evidence, a participant report or an ops confirmation inside a 48-hour report window, with the as-is outcome table, the Preply model and an India-first search, a worked example, the four decided rules and a build plan
@@ -143,6 +147,9 @@ The money subsystem: checkout and pricing, capture and webhooks, the double-entr
 - [finance/60-tax/06-open-gst-questions-for-the-accountant.md](./finance/60-tax/06-open-gst-questions-for-the-accountant.md) - The two open GST questions for the CA (referral credits on refunds, member-paid overage) and what the code does until they are answered
 - [2026-11-09-tax-compliance-and-pricing-levers.md](./decisions/2026-11-09-tax-compliance-and-pricing-levers.md) - Launch unregistered under the s.22 threshold with the regime from `PLATFORM_GSTIN`; one order pipeline; the profitability floor on every platform-funded lever; the roadmap and cited sources
 - [2026-11-12-bug-hunt-money-doors.md](./decisions/2026-11-12-bug-hunt-money-doors.md) - The recover door refuses returned or contested money, an abandoned wallet top-up is kept and a late payment credited, staff limits count credit at its value, and a reload or second tab counts the buyer's own open order; the options not chosen and the one fix not built
+- [2026-12-11-launch-in-india-in-rupees.md](./decisions/2026-12-11-launch-in-india-in-rupees.md) - Launch in India, in rupees, with every consumer taxed as a buyer in India, and what still follows an organisation's own country
+- [2026-12-11-payout-bank-details-wait-48-hours.md](./decisions/2026-12-11-payout-bank-details-wait-48-hours.md) - Every submission of payout bank details waits 48 hours except a first account with no money owed (issue #3366), with the worked timeline
+- [2026-12-11-individuals-first-organisations-after-gst.md](./decisions/2026-12-11-individuals-first-organisations-after-gst.md) - Individuals buy at launch and organisations buy after GST registration, which `assertOrgBillingAvailable` already enforces
 - [2026-11-09-payment-gateways-one-rail.md](./decisions/2026-11-09-payment-gateways-one-rail.md) - Why only Razorpay and RazorpayX are integrated: Stripe removed, the US-entity route and the merchant-of-record platforms rejected, Cashfree, Tazapay and Xflow deferred with revisit triggers
 
 ---
@@ -197,6 +204,7 @@ Stream.io integration for messaging and video calls. This is the implemented mes
 - [troubleshooting.md](./stream/troubleshooting.md) - Troubleshooting
 - [2026-11-14-event-membership-follows-seats.md](./decisions/2026-11-14-event-membership-follows-seats.md) - Event chat and call members come from seats that hold access (`paidParticipant()`), never from payments, so a registration cannot re-add someone who left, was removed or was refunded
 - [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
+- [2026-12-12-erasure-chat-freeze-holds.md](./decisions/2026-12-12-erasure-chat-freeze-holds.md) - The erasure freeze of one-to-one chats holds: the dormant-chat sweep never reopens one, and `stream-sync` leaves an erased person's Stream user to their open erasure
 
 ---
 
@@ -307,6 +315,7 @@ Session documents, plan materials and their relationship to recordings: the thre
 - [documents/README.md](./documents/README.md) - Session documents and plan materials architecture
 - [01-architecture.md](./documents/01-architecture.md) - Threading model, CAS transitions, 2-phase direct upload
 - [2026-10-12-session-documents-and-recordings.md](./decisions/2026-10-12-session-documents-and-recordings.md) - ADR-01 to ADR-19
+- [2026-12-12-learner-withdraws-after-expert-erasure.md](./decisions/2026-12-12-learner-withdraws-after-expert-erasure.md) - After the expert's erasure the learner can still withdraw their own file waiting for review, with every other guard kept
 
 ---
 
@@ -397,6 +406,10 @@ Live hosting operations on Netlify Pro, multi-platform Mumbai compute evaluation
 - [emergency-failback-runbook.md](./deployment/emergency-failback-runbook.md) - `< 90s` hot-standby failback runbook (`Platform X -> Netlify` with zero code reverts)
 - [netlify.md](./deployment/netlify.md) - Full operating handbook for live Netlify Pro (`sin`) deployments, env contexts, and build/cold-start controls
 - [netlify-vs-vercel-product-map.md](./deployment/netlify-vs-vercel-product-map.md) - Netlify, Vercel and Cloudflare products by layer, how they map onto each other, and the measured 2026-10-31 facts
+- [db-split-plan.md](./deployment/db-split-plan.md) - The database split plan: today's project becomes production and `familiarise-e2e` becomes dev, dev first, with the point of no return, the environment table and the verification
+- [2026-12-11-production-is-todays-project.md](./decisions/2026-12-11-production-is-todays-project.md) - Production is today's wiped and rebuilt project, `familiarise-e2e` becomes dev, and the rejected alternatives (a new production project, wiping today's project to be dev, Supabase branching)
+- [vendor-environment-separation.md](./deployment/vendor-environment-separation.md) - The rule of one variable name with one value per Netlify context, the context table in key names only, and the R2, Upstash and Netlify hygiene separations with their verify commands
+- [2026-12-12-dev-and-production-use-separate-vendor-accounts.md](./decisions/2026-12-12-dev-and-production-use-separate-vendor-accounts.md) - Dev and production use separate vendor accounts with the same variable names; what is done now, what is mandatory or optional at go-live, and the reversal of the Stream plan
 - [google-cloud.md](./deployment/google-cloud.md) - GCP project `familiarise` (`384845845365`), Google OAuth setup, and `gcloud` CLI guide
 
 ## Guides & Developer Resources
@@ -470,6 +483,7 @@ Generic software architecture patterns and learning material (not Familiarise-sp
 
 Internal team documentation — onboarding, testing guides, and contributor resources.
 
+- [01-who-does-what.md](./team/01-who-does-what.md) - The operations playbook for one founder (`ADMIN`) and a few interns (`STAFF`): roles and two-factor, the daily digest and the queues on Home, the weekly payout approval and the review of System health's Backlog tab, the two-person money rules, what each alert means, maintenance and staff changes, and what interns must never do
 - [platform-testing-playbook.md](./team/platform-testing-playbook.md) - Comprehensive platform feature walkthrough and testing checklists
 
 ---

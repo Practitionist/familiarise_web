@@ -7,13 +7,15 @@
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 
+import { bpsAsPercent } from "@/lib/backoffice/fee-percent";
+import { isWellFormedDiscount } from "@/lib/payments/pricing/derive-checkout-amount";
 import { normalizeDiscountCode } from "@/lib/payments/pricing/discount-code";
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 export const DISCOUNT_TYPES = ["PERCENTAGE", "FIXED_AMOUNT"] as const;
 export type DiscountKind = (typeof DISCOUNT_TYPES)[number];
 
-/** `discountValue` and `maxUses` are 32-bit integer columns. */
+/** `maxUses` is a 32-bit integer column. */
 export const INT_COLUMN_MAX = 2_147_483_647;
 
 /** Letters, digits, hyphen and underscore: a code no buyer has to guess the spacing of. */
@@ -37,8 +39,10 @@ export const discountCodeRowSchema = z.object({
   code: z.string(),
   description: z.string(),
   discountType: z.enum(DISCOUNT_TYPES),
-  /** A whole percent for PERCENTAGE, paise for FIXED_AMOUNT. */
-  discountValue: z.number().int(),
+  /** PERCENTAGE only: basis points, 2100 is 21%. */
+  percentBps: z.number().int().nullable(),
+  /** FIXED_AMOUNT only: paise off. */
+  amountPaise: z.number().int().nullable(),
   currency: z.string(),
   isActive: z.boolean(),
   expiresAt: z.string().nullable(),
@@ -115,8 +119,8 @@ export function discountCodeStateWhere(
 }
 
 /**
- * Whether a code's terms (the code, its type, value and currency) can no
- * longer change: a use is counted or a payment was priced with it.
+ * Whether a code's terms (the code, its type and its value) can no longer
+ * change: a use is counted or a payment was priced with it.
  */
 export function discountTermsLocked(code: {
   currentUses: number;
@@ -127,38 +131,36 @@ export function discountTermsLocked(code: {
 
 interface DiscountTerms {
   discountType: DiscountKind;
-  discountValue: number;
+  percentBps: number | null;
+  amountPaise: number | null;
   maxDiscountPaise: number | null;
 }
 
 /**
- * Why checkout would not price these terms, or null when it would: a
- * percentage is a whole 1 to 100, a fixed amount is positive paise within the
- * column, and only a percentage takes a cap.
+ * Why checkout would not price these terms, or null when it would: the code
+ * carries exactly the value its type reads, and only a percentage takes a cap.
  */
 export function discountTermsRefusal(terms: DiscountTerms): string | null {
-  if (terms.discountType === "PERCENTAGE") {
-    return terms.discountValue >= 1 && terms.discountValue <= 100
-      ? null
-      : "A percentage is a whole number from 1 to 100.";
+  if (!isWellFormedDiscount(terms)) {
+    return terms.discountType === "PERCENTAGE"
+      ? "A percentage is more than zero and at most 100, with no fixed amount."
+      : "A fixed amount is more than zero, with no percentage.";
   }
-  if (terms.discountValue < 1 || terms.discountValue > INT_COLUMN_MAX) {
-    return "A fixed amount is more than zero and at most ₹2,14,74,836.47.";
-  }
-  return terms.maxDiscountPaise === null
-    ? null
-    : "Only a percentage code takes a cap.";
+  return terms.discountType === "FIXED_AMOUNT" &&
+    terms.maxDiscountPaise !== null
+    ? "Only a percentage code takes a cap."
+    : null;
 }
 
 const rupees = (paise: number) =>
   formatCurrencyAmountDroppingZeroFraction(paise, "INR");
 
-/** What a code takes off: "10% off, up to ₹300", "10% off" or "₹200 off". */
+/** What a code takes off: "10% off, up to ₹300", "21.5% off" or "₹200 off". */
 export function describeDiscount(terms: DiscountTerms): string {
   if (terms.discountType === "FIXED_AMOUNT") {
-    return `${rupees(terms.discountValue)} off`;
+    return `${rupees(terms.amountPaise ?? 0)} off`;
   }
-  const percent = `${terms.discountValue}% off`;
+  const percent = `${bpsAsPercent(terms.percentBps ?? 0)} off`;
   return terms.maxDiscountPaise === null
     ? percent
     : `${percent}, up to ${rupees(terms.maxDiscountPaise)}`;

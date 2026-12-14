@@ -17,6 +17,7 @@ import {
   INVOICE_VOID_MODE_LABEL,
   MEMBER_ROLE_LABEL,
   ORG_STATUS_LABEL,
+  PERSONA_LABEL,
   PROGRAM_STATUS_LABEL,
   PROGRAM_TYPE_LABEL,
 } from "@/lib/labels/org-labels";
@@ -30,7 +31,7 @@ export interface AuditDescribable {
   action: string;
   description: string;
   details: Prisma.JsonValue | null;
-  targetMembershipId: string | null;
+  targetOrgMembershipId: string | null;
 }
 
 /** The entities a page of rows names, resolved in one batch per kind. */
@@ -47,17 +48,18 @@ const num = z.number().optional().catch(undefined);
 
 const DetailsSchema = z
   .object({
-    membershipId: str,
+    orgMembershipId: str,
     contractId: str,
     successorContractId: str,
     programId: str,
     invoiceId: str,
     effectiveTo: z.string().nullable().optional().catch(undefined),
-    from: z.unknown(),
-    to: z.unknown(),
+    from: z.unknown().optional(),
+    to: z.unknown().optional(),
     mode: str,
     reason: z.string().nullable().optional().catch(undefined),
     role: str,
+    persona: str,
     type: str,
     contractStatus: str,
     utr: str,
@@ -67,7 +69,7 @@ const DetailsSchema = z
     selfLeave: z.boolean().optional().catch(undefined),
     fileName: str,
     planType: str,
-    patch: z.record(z.unknown()).optional().catch(undefined),
+    patch: z.record(z.string(), z.unknown()).optional().catch(undefined),
   })
   .catch({ from: undefined, to: undefined });
 
@@ -75,6 +77,7 @@ type Details = z.infer<typeof DetailsSchema>;
 
 const RoleSnapshotSchema = z.object({
   role: z.string().optional().catch(undefined),
+  persona: z.string().nullable().optional().catch(undefined),
 });
 
 /** Rows written before the paise rename name the limit `creditLimit`; undefined is missing, null is unlimited. */
@@ -95,12 +98,16 @@ const BillingSnapshotSchema = z
   }));
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const ID_PATTERN = new RegExp(String.raw`\b(?:${UUID}|c[a-z0-9]{24})\b`, "g");
+const ID_PATTERN = new RegExp(String.raw`\b${UUID}\b`, "g");
 const ISO_PATTERN = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\b/g;
 const PAISE_PATTERN = /\b(\d+) paise\b/g;
 const SNAKE_ENUM_PATTERN = /\b[A-Z]{2,}(?:_[A-Z]+)+\b/g;
+const ROLE_WORDS: Readonly<Record<string, string>> = {
+  ...MEMBER_ROLE_LABEL,
+  ...PERSONA_LABEL,
+};
 const ROLE_WORD_PATTERN = new RegExp(
-  String.raw`\b(?:${Object.keys(MEMBER_ROLE_LABEL).join("|")})\b`,
+  String.raw`\b(?:${Object.keys(ROLE_WORDS).join("|")})\b`,
   "g",
 );
 
@@ -129,7 +136,6 @@ const SETTING_LABEL: Readonly<Record<string, string>> = {
   msmeStatus: "MSME status",
   msmeWrittenAgreementOnFile: "MSME agreement",
   defaultCancellationPolicy: "cancellation policy",
-  defaultRefundPolicy: "refund policy",
   isPublic: "public listing",
   streamRecordingRetentionDays: "recording retention",
 };
@@ -169,6 +175,15 @@ const MATERIAL_VERB: Readonly<Record<string, string>> = {
 };
 
 /** A label from a closed map, or null when the value is not one of its keys. */
+/** A membership's rung with its persona, as people read it ("Owner · Expert", "Learner"). */
+function grantLabel(role: unknown, persona: unknown): string | null {
+  const rung = labelOf(MEMBER_ROLE_LABEL, role);
+  if (!rung) return null;
+  const side = labelOf(PERSONA_LABEL, persona);
+  if (!side) return rung;
+  return role === "MEMBER" ? side : `${rung} · ${side}`;
+}
+
 function labelOf(
   map: Readonly<Record<string, string>>,
   value: unknown,
@@ -200,8 +215,8 @@ export function auditReferenceIds(rows: readonly AuditDescribable[]) {
   const named = new Set<string>();
   for (const row of rows) {
     const d = DetailsSchema.parse(row.details);
-    if (row.targetMembershipId) members.add(row.targetMembershipId);
-    if (d.membershipId) members.add(d.membershipId);
+    if (row.targetOrgMembershipId) members.add(row.targetOrgMembershipId);
+    if (d.orgMembershipId) members.add(d.orgMembershipId);
     if (d.contractId) contracts.add(d.contractId);
     if (d.successorContractId) contracts.add(d.successorContractId);
     if (d.programId) programs.add(d.programId);
@@ -230,7 +245,7 @@ export async function loadAuditNameBook(
   const inOrgs = { in: orgIds };
   const [members, users, contracts, programs, invoices] = await Promise.all([
     ids.members.length
-      ? prisma.membership.findMany({
+      ? prisma.orgMembership.findMany({
           where: { id: { in: ids.members }, organizationId: inOrgs },
           select: { id: true, user: { select: { name: true, email: true } } },
         })
@@ -240,7 +255,7 @@ export async function loadAuditNameBook(
           where: {
             id: { in: ids.users },
             erasedAt: null,
-            memberships: { some: { organizationId: inOrgs } },
+            orgMemberships: { some: { organizationId: inOrgs } },
           },
           select: { id: true, name: true, email: true },
         })
@@ -335,8 +350,8 @@ function composeFromDetails(
   };
   const invoice = (id: string | undefined) =>
     (id && book.invoices.get(id)) || null;
-  const subject = member(d.membershipId ?? row.targetMembershipId);
-  const role = labelOf(MEMBER_ROLE_LABEL, d.role);
+  const subject = member(d.orgMembershipId ?? row.targetOrgMembershipId);
+  const role = grantLabel(d.role, d.persona);
 
   switch (row.action) {
     case "CONSENT_GRANTED":
@@ -361,14 +376,10 @@ function composeFromDetails(
         : `${who} was removed from the organisation`;
     }
     case "ROLE_CHANGE": {
-      const from = labelOf(
-        MEMBER_ROLE_LABEL,
-        RoleSnapshotSchema.safeParse(d.from).data?.role,
-      );
-      const to = labelOf(
-        MEMBER_ROLE_LABEL,
-        RoleSnapshotSchema.safeParse(d.to).data?.role,
-      );
+      const before = RoleSnapshotSchema.safeParse(d.from).data;
+      const after = RoleSnapshotSchema.safeParse(d.to).data;
+      const from = grantLabel(before?.role, before?.persona);
+      const to = grantLabel(after?.role, after?.persona);
       if (!from || !to) return null;
       return `${subject ?? "A member"}'s role changed: ${from} → ${to}`;
     }
@@ -402,7 +413,7 @@ function composeFromDetails(
     }
     case "PROGRAM_ASSIGNED": {
       const p = program(d.programId);
-      if (!p || !d.membershipId) return null;
+      if (!p || !d.orgMembershipId) return null;
       return `${subject ?? "A member"} assigned to ${p}`;
     }
     case "ASSIGNMENT_CLOSED_BY_CONTRACT": {
@@ -549,8 +560,5 @@ function scrubStoredDescription(
       return namesPerson ? "a removed member" : id;
     })
     .replace(SNAKE_ENUM_PATTERN, (code) => humanizeEnum(code).toLowerCase())
-    .replace(
-      ROLE_WORD_PATTERN,
-      (code) => labelOf(MEMBER_ROLE_LABEL, code) ?? code,
-    );
+    .replace(ROLE_WORD_PATTERN, (code) => labelOf(ROLE_WORDS, code) ?? code);
 }

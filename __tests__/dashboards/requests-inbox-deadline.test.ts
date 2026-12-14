@@ -64,7 +64,7 @@ function wrapper(
       completionStatus: "SCHEDULED",
       deletedAt: null,
     })),
-    payment: opts.payLink
+    payments: opts.payLink
       ? [
           {
             id: `${id}-p0`,

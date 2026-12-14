@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { recordBookingUtilization } from "../../../lib/api/organizations/program-helpers";
+import { learnerSeat } from "../seed";
 
 const DAY_MS = 24 * 3_600_000;
 export const CREDIT_PAISE = 20_000;
@@ -28,13 +29,18 @@ async function seedAssignment(userId: string) {
   const program = await prisma.program.create({
     data: { contractId: contract.id, type: "LICENSED_SEAT", name: "Seat" },
   });
-  const membership = await prisma.membership.create({
-    data: { userId, organizationId: org.id, role: "LEARNER" },
+  const membership = await prisma.orgMembership.create({
+    data: {
+      userId,
+      organizationId: org.id,
+      role: "MEMBER",
+      ...(await learnerSeat(userId)),
+    },
   });
   return prisma.programAssignment.create({
     data: {
       programId: program.id,
-      membershipId: membership.id,
+      orgMembershipId: membership.id,
       periodStart: new Date(Date.now() - DAY_MS),
       periodEnd: new Date(Date.now() + 30 * DAY_MS),
     },
@@ -74,7 +80,7 @@ export async function seedCheckoutConsumption(
       code: `DBTIER-${randomUUID().slice(0, 8)}`,
       description: "db tier",
       discountType: "PERCENTAGE",
-      discountValue: 10,
+      percentBps: 1000,
       maxUses: 5,
       currentUses: 1,
     },

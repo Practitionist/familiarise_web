@@ -4,7 +4,7 @@
  * look like an outage. Nothing here declares an incident; only an operator does.
  */
 
-import type { Prisma } from "@prisma/client";
+import { MeetingEndReason, type Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
@@ -12,17 +12,16 @@ import {
   DEAD_LETTER_PREFIX,
   MAX_REMEDY_ATTEMPTS,
 } from "@/lib/booking/incident-keys";
-import type { MeetingEndReason } from "@/lib/meetings/end-reasons";
 
 const HOUR_MS = 3_600_000;
 const SUGGESTION_DAYS = 7;
 const SIGNAL_ROWS_CAP = 5_000;
 /** Ends a call can have without anything having gone wrong. */
 const EXPECTED_END_REASONS: MeetingEndReason[] = [
-  "call_ended",
-  "session_timeout",
-  "ended_early",
-  "reconciled",
+  MeetingEndReason.CALL_ENDED,
+  MeetingEndReason.SESSION_TIMEOUT,
+  MeetingEndReason.ENDED_EARLY,
+  MeetingEndReason.RECONCILED,
 ];
 /** A bucket is flagged at this many signals and this multiple of the hourly mean. */
 const MIN_SIGNALS = 5;
@@ -48,7 +47,10 @@ export interface IncidentListRow {
   reportedAt: string | null;
   settledAt: string | null;
   remedies: { due: number; done: number; rebooked: number; failed: number };
-  /** The oldest failed remedies, at most `FAILED_REMEDIES_SHOWN`; `remedies.failed` is the full count. */
+  /**
+   * The oldest failed remedies, at most `FAILED_REMEDIES_SHOWN`; `remedies.failed` is the full count.
+   * Empty for a viewer who is given the counts alone.
+   */
   failedRemedies: FailedRemedy[];
 }
 
@@ -71,10 +73,42 @@ const countsBy = (
 
 export const INCIDENTS_PAGE_SIZE = 20;
 
-/** One page of declared incidents, newest first, with the total for the pager; `state` keeps the open or the resolved ones. */
+/** The oldest failed remedies of each incident a count says has one, one read per such incident. */
+async function readFailedRemedies(
+  failedWhere: Prisma.IncidentRemedyWhereInput,
+  incidentIds: string[],
+): Promise<Map<string, FailedRemedy[]>> {
+  const byIncident = new Map<string, FailedRemedy[]>();
+  for (const incidentId of incidentIds) {
+    const rows = await prisma.incidentRemedy.findMany({
+      where: { ...failedWhere, incidentId },
+      orderBy: [{ dueAt: "asc" }, { id: "asc" }],
+      take: FAILED_REMEDIES_SHOWN,
+      select: { id: true, kind: true, paymentId: true, lastError: true },
+    });
+    byIncident.set(
+      incidentId,
+      rows.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        paymentId: r.paymentId,
+        error: (r.lastError ?? "").slice(DEAD_LETTER_PREFIX.length).trim(),
+      })),
+    );
+  }
+  return byIncident;
+}
+
+/**
+ * One page of declared incidents, newest first, with the total for the pager;
+ * `state` keeps the open or the resolved ones. The remedies that gave up are
+ * listed, with why each failed, only when `failedRemedyDetail` is set; the
+ * counts are always given.
+ */
 export async function readIncidents(
-  page = 1,
-  state: IncidentState | null = null,
+  page: number,
+  state: IncidentState | null,
+  { failedRemedyDetail }: { failedRemedyDetail: boolean },
 ): Promise<{ rows: IncidentListRow[]; total: number }> {
   const where = state ? STATE_WHERE[state] : {};
   const total = await prisma.platformIncident.count({ where });
@@ -123,26 +157,12 @@ export async function readIncidents(
     where: failedWhere,
     _count: { _all: true },
   });
-  // One read per incident a count says has one, so a page of settled incidents costs nothing more.
-  const failedByIncident = new Map<string, FailedRemedy[]>();
-  for (const group of failed) {
-    const rows = await prisma.incidentRemedy.findMany({
-      where: { ...failedWhere, incidentId: group.incidentId },
-      orderBy: [{ dueAt: "asc" }, { id: "asc" }],
-      take: FAILED_REMEDIES_SHOWN,
-      select: { id: true, kind: true, paymentId: true, lastError: true },
-    });
-    failedByIncident.set(
-      group.incidentId,
-      rows.map((r) => ({
-        id: r.id,
-        kind: r.kind,
-        paymentId: r.paymentId,
-        error: (r.lastError ?? "").slice(DEAD_LETTER_PREFIX.length).trim(),
-      })),
-    );
-  }
-  const [dueBy, doneBy, rebookedBy, failedBy] = [
+  // A page of settled incidents has none to read, so it costs nothing more.
+  const failedByIncident = await readFailedRemedies(
+    failedWhere,
+    failedRemedyDetail ? failed.map((group) => group.incidentId) : [],
+  );
+  const [dueAt, doneBy, rebookedBy, failedBy] = [
     due,
     done,
     rebooked,
@@ -159,7 +179,7 @@ export async function readIncidents(
     reportedAt: i.reportedAt?.toISOString() ?? null,
     settledAt: i.settledAt?.toISOString() ?? null,
     remedies: {
-      due: dueBy.get(i.id) ?? 0,
+      due: dueAt.get(i.id) ?? 0,
       done: doneBy.get(i.id) ?? 0,
       rebooked: rebookedBy.get(i.id) ?? 0,
       failed: failedBy.get(i.id) ?? 0,

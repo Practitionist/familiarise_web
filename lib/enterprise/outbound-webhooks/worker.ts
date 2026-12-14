@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
-import type { Prisma } from "@prisma/client";
+import type { OutboxStatus, Prisma } from "@prisma/client";
 import type { PrismaLike } from "@/lib/prisma";
 /**
  * Outbound webhook delivery worker.
@@ -12,26 +12,23 @@ import type { PrismaLike } from "@/lib/prisma";
  *   2. For each row, signs the body and POSTs to the endpoint URL with
  *      a 10-second timeout.
  *   3. Records the outcome:
- *        - 2xx → status=SUCCESS, deliveredAt=now, endpoint.lastSuccessAt
+ *        - 2xx → status=SENT, deliveredAt=now, endpoint.lastSuccessAt
  *        - 4xx (except 408 / 429) → status=FAILED, no retry — receiver
  *          told us the request is malformed; retrying won't help.
  *        - 5xx / 408 / 429 / network error → status=RETRY with the next
- *          backoff slot, OR status=FAILED if we just used the last
- *          attempt (5).
+ *          backoff slot, OR status=DEAD_LETTER if that was the last
+ *          attempt (`MAX_ATTEMPTS`, 5).
  *
  * Backoff schedule
  * ----------------
- *   attempt 1 → 1 minute
- *   attempt 2 → 5 minutes
- *   attempt 3 → 30 minutes
- *   attempt 4 → 2 hours
- *   attempt 5 → 8 hours (last)
- *   attempt 6 → FAILED
+ *   after failed attempt 1 → 1 minute
+ *   after failed attempt 2 → 5 minutes
+ *   after failed attempt 3 → 30 minutes
+ *   after failed attempt 4 → 2 hours
+ *   failed attempt 5       → DEAD_LETTER
  *
- * Total wall-clock window from first attempt to FAILED: ~10h 36m.
- * Pairs with the 9h replay window in `signing.ts` so a receiver can
- * still verify the last attempt's signature even when the worker has
- * been catching up.
+ * At least 2h 36m pass from the first attempt to DEAD_LETTER, more in
+ * practice because the drainer runs every 15 minutes.
  *
  * Why the delivery table is the queue (no broker)
  * ------------------------------------------------
@@ -168,7 +165,6 @@ const BACKOFF_MS = [
   5 * 60_000, // attempt 2 → 5 min
   30 * 60_000, // attempt 3 → 30 min
   2 * 60 * 60_000, // attempt 4 → 2 h
-  8 * 60 * 60_000, // attempt 5 → 8 h
 ] as const;
 
 export interface WorkerRunResult {
@@ -202,7 +198,7 @@ type DeliveryRow = {
   id: string;
   eventType: string;
   payload: unknown;
-  status: import("@prisma/client").DeliveryStatus;
+  status: OutboxStatus;
   attempts: number;
   createdAt: Date;
   endpoint: DeliveryEndpointInfo;
@@ -272,7 +268,7 @@ async function recordSucceededDelivery(args: {
   await args.prisma.webhookOutbox.updateMany({
     where: { id: args.row.id, status: "IN_FLIGHT" },
     data: {
-      status: "SUCCESS",
+      status: "SENT",
       httpStatusCode: args.httpStatusCode,
       signature: args.signature,
       attempts: args.attemptNumber,

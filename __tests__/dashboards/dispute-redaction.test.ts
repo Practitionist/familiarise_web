@@ -21,7 +21,9 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     dispute: {
       findMany: jest.fn(async () => []),
-      findUnique: jest.fn(async () => ({ id: "d1" })),
+      findUnique: jest.fn(async () => ({
+        id: "0193a8b2-0000-7000-8000-0000000000d1",
+      })),
       count: jest.fn(async () => 0),
     },
   },
@@ -56,7 +58,7 @@ describe("dispute views by role", () => {
       expect(select).toMatchObject({
         status: true,
         amountPaise: true,
-        dueBy: true,
+        dueAt: true,
       });
     },
   );
@@ -66,7 +68,9 @@ describe("dispute views by role", () => {
     await readDispute(
       new NextRequest("http://localhost/api/admin/disputes/d1"),
       {
-        params: Promise.resolve({ disputeId: "d1" }),
+        params: Promise.resolve({
+          disputeId: "0193a8b2-0000-7000-8000-0000000000d1",
+        }),
       },
     );
     const { select } = (prisma.dispute.findUnique as jest.Mock).mock
@@ -82,7 +86,9 @@ describe("dispute views by role", () => {
     await readDispute(
       new NextRequest("http://localhost/api/admin/disputes/d1"),
       {
-        params: Promise.resolve({ disputeId: "d1" }),
+        params: Promise.resolve({
+          disputeId: "0193a8b2-0000-7000-8000-0000000000d1",
+        }),
       },
     );
     const { select } = (prisma.dispute.findUnique as jest.Mock).mock

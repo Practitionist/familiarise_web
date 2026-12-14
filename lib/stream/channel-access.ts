@@ -46,7 +46,7 @@ export async function collabChannelAccess(
   }
 
   if (plan.organizationId) {
-    const membership = await prisma.membership.findFirst({
+    const membership = await prisma.orgMembership.findFirst({
       where: {
         organizationId: plan.organizationId,
         userId,
@@ -57,7 +57,7 @@ export async function collabChannelAccess(
     });
     if (
       membership &&
-      hasAnyOrgPermission(membership.role, ["messaging.read", "catalog.manage"])
+      hasAnyOrgPermission(membership, ["messaging.read", "catalog.manage"])
     ) {
       return "ok";
     }

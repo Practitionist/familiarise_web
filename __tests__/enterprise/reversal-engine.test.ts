@@ -166,11 +166,11 @@ describe("applyReversal — PAYOUT_CLAWBACK", () => {
           id: "tds-1",
           financialYear: "2026-27",
           quarter: 3,
-          tdsDeducted: 100,
+          tdsAmountPaise: 100,
           tdsRateBps: 10,
           tdsSection: "194O",
-          cumulativeAmountCredited: 100_000,
-          reportedInForm26Q: false,
+          cumulativeAmountCreditedPaise: 100_000,
+          isReportedInForm26Q: false,
         }),
         findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -201,7 +201,7 @@ describe("applyReversal — PAYOUT_CLAWBACK", () => {
       expect.objectContaining({
         organizationId: "org-1",
         orgPayoutId: "payout-1",
-        tdsDeducted: -100,
+        tdsAmountPaise: -100,
         isReversal: true,
       }),
     ]);

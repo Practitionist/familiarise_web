@@ -62,12 +62,12 @@ const hostEarning = (consultantProfileId: string, paymentId: string) =>
     data: {
       expertProfileId: consultantProfileId,
       paymentId,
-      grossAmount: BigInt(SHAPE.price),
+      grossAmountPaise: BigInt(SHAPE.price),
       platformFeePaise: BigInt(160_000),
       expertSharePaise: BigInt(640_000),
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
 

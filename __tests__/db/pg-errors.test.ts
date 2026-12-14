@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import {
   isExclusionViolation,
+  isForeignKeyViolation,
   isLockTimeout,
   isPoolExhaustion,
   isRolledBackTransaction,
@@ -17,6 +18,26 @@ const driverAdapterError = (code: string, msg: string) =>
   });
 
 describe("pg-errors predicates", () => {
+  describe("isForeignKeyViolation", () => {
+    it.each([
+      ["Prisma's P2003", { code: "P2003" }],
+      [
+        "the foreign-key SQLSTATE 23503",
+        { code: "P2010", meta: { code: "23503" } },
+      ],
+      [
+        "a RESTRICT refusal, SQLSTATE 23001",
+        { code: "P2010", meta: { code: "23001" } },
+      ],
+    ])("matches %s", (_label, error) => {
+      expect(isForeignKeyViolation(error)).toBe(true);
+    });
+
+    it("does not match a unique violation", () => {
+      expect(isForeignKeyViolation({ code: "P2002" })).toBe(false);
+    });
+  });
+
   describe("isUniqueViolation", () => {
     it("matches Prisma's P2002 code", () => {
       expect(isUniqueViolation({ code: "P2002" })).toBe(true);

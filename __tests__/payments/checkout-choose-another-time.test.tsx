@@ -89,9 +89,6 @@ beforeEach(() => {
     }
     if (url === "/api/checkout/context") {
       return jsonResponse(200, {
-        buyerCountry: "IN",
-        isInternational: false,
-        exportZeroRated: false,
         gstRegistered: true,
         billingStateCode: "06",
         referralCreditsPaise: 0,

@@ -9,6 +9,7 @@ import {
 import { readOwnStrikes } from "@/lib/booking/expert-reliability";
 import { EXPERT_STRIKE_THRESHOLD } from "@/lib/booking/expert-reliability-rules";
 import { reportSentryError } from "@/lib/observability/report";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import {
   personNamesMatch,
   verifiedPayoutHolderName,
@@ -25,7 +26,7 @@ const newestFirst = [{ createdAt: "desc" as const }, { id: "asc" as const }];
 async function readPanState(expertProfileId: string, name: string) {
   const taxInfo = await prisma.expertTaxInfo.findUnique({
     where: { expertProfileId },
-    select: { panEncrypted: true, panLast4: true, panVerified: true },
+    select: { panEncrypted: true, panLast4: true, isPanVerified: true },
   });
   const payoutHolderName = await verifiedPayoutHolderName(
     prisma,
@@ -33,7 +34,7 @@ async function readPanState(expertProfileId: string, name: string) {
   );
   let state: "VERIFIED" | "PENDING" | "NOT_PROVIDED" = "NOT_PROVIDED";
   if (taxInfo?.panEncrypted)
-    state = taxInfo.panVerified ? "VERIFIED" : "PENDING";
+    state = taxInfo.isPanVerified ? "VERIFIED" : "PENDING";
   return {
     state,
     panLast4: taxInfo?.panLast4 ?? null,
@@ -75,8 +76,7 @@ async function readPayouts(expertProfileId: string) {
     take: EXPERT_PAYOUTS_TAKE,
     select: {
       id: true,
-      amount: true,
-      currency: true,
+      amountPaise: true,
       status: true,
       createdAt: true,
       processedAt: true,
@@ -84,8 +84,8 @@ async function readPayouts(expertProfileId: string) {
   });
   return rows.map((row) => ({
     id: row.id,
-    amountPaise: Number(row.amount),
-    currency: row.currency,
+    amountPaise: Number(row.amountPaise),
+    currency: SETTLEMENT_CURRENCY,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
     processedAt: row.processedAt?.toISOString() ?? null,

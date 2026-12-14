@@ -50,13 +50,9 @@ const ERROR_LOG_MAX_CHARS = 8_000;
 
 const LEASE_EXPIRED_SWEEP_MESSAGE = "Lease expired (stale RUNNING row swept)";
 
-const runEnvironmentSchema = z.object({ environment: z.string() });
-
 /** The fields a taker's sweep writes on the row it took over. */
 const sweptResultSchema = z.object({
-  outcome: z.string().optional(),
   reason: z.string().optional(),
-  environment: z.string().optional(),
   takenOverBy: z.string().optional(),
 });
 
@@ -165,11 +161,8 @@ async function recordJobFinish(
       where: { id: executionId, status: "RUNNING" },
       data: {
         status: statusOfOutcome(outcome),
-        result: {
-          outcome,
-          environment: jobEnvironment(),
-          ...(checkpoint ?? {}),
-        },
+        outcome,
+        result: { ...(checkpoint ?? {}) },
         endedAt: now,
         durationMs: Math.max(0, now.getTime() - acquiredAtMs),
         errorLog:
@@ -182,7 +175,7 @@ async function recordJobFinish(
     });
     if (finished.count === 0) return "lost";
     noteRunFinished(executionId, checkpoint ?? null);
-    if (outcome === "completed") await touchRedisHeartbeat();
+    if (outcome === "COMPLETED") await touchRedisHeartbeat();
     return "landed";
   } catch (err) {
     console.warn(`[${jobName}] job-trail finish write failed:`, err);
@@ -253,14 +246,13 @@ export async function withCronLock<T>(
     // The partial unique index allows at most one RUNNING row per job.
     const running = await delegate.findFirst({
       where: { jobName, status: "RUNNING" },
-      select: { id: true, startedAt: true, createdAt: true, result: true },
+      select: { id: true, startedAt: true, createdAt: true },
     });
     if (running && running.startedAt > cutoff) {
       throw new CronLockHeldError(jobName, running.id);
     }
     if (running) {
-      // The swept row keeps its owner's environment, not the taker's.
-      const owner = runEnvironmentSchema.safeParse(running.result);
+      // The swept row keeps its owner's environment column, not the taker's.
       const swept = await delegate.updateMany({
         where: {
           id: running.id,
@@ -272,12 +264,8 @@ export async function withCronLock<T>(
           endedAt: now,
           durationMs: Math.max(0, now.getTime() - running.createdAt.getTime()),
           errorLog: LEASE_EXPIRED_SWEEP_MESSAGE,
-          result: {
-            outcome: "failed",
-            reason: "lease-expired",
-            ...(owner.success ? owner.data : {}),
-            takenOverBy: rowId,
-          },
+          outcome: "FAILED",
+          result: { reason: "lease-expired", takenOverBy: rowId },
         },
       });
       if (swept.count > 0) noteCounter("leaseTakeover");
@@ -289,8 +277,9 @@ export async function withCronLock<T>(
         jobId: jobName,
         jobName,
         status: "RUNNING",
-        triggeredBy: currentRun()?.triggeredBy ?? schedulerTrigger(),
-        result: { environment: jobEnvironment() },
+        trigger: currentRun()?.trigger ?? schedulerTrigger(),
+        triggeredByUserId: currentRun()?.triggeredByUserId,
+        environment: jobEnvironment(),
       },
       select: { id: true },
     });
@@ -341,7 +330,7 @@ export async function withCronLock<T>(
       delegate,
       executionId,
       acquiredAtMs,
-      "failed",
+      "FAILED",
       err,
     );
     if (finish === "lost") throw await leaseLost();
@@ -356,7 +345,7 @@ export async function withCronLock<T>(
     executionId,
     acquiredAtMs,
     outcome,
-    outcome === "failed" || outcome === "partial"
+    outcome === "FAILED" || outcome === "PARTIAL"
       ? new Error(`Job returned ${outcome}`)
       : undefined,
     checkpointOf(result),

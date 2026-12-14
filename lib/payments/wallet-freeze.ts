@@ -31,6 +31,7 @@ import { z } from "zod";
 
 import prisma from "@/lib/prisma";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
+import { isId } from "@/schemas/common/id";
 
 const FREEZE_CATEGORY = "WALLET_FREEZE";
 const UNFREEZE_CATEGORY = "WALLET_UNFREEZE";
@@ -85,8 +86,10 @@ export async function frozenWalletAccountIds(
   for (const event of events) {
     if (!event.correlationId || seen.has(event.correlationId)) continue;
     seen.add(event.correlationId);
-    if (event.category === FREEZE_CATEGORY) {
-      frozen.push(event.correlationId.slice(FREEZE_KEY_PREFIX.length));
+    // The correlation id is text: only an id-shaped tail may reach an id filter.
+    const accountId = event.correlationId.slice(FREEZE_KEY_PREFIX.length);
+    if (event.category === FREEZE_CATEGORY && isId(accountId)) {
+      frozen.push(accountId);
     }
   }
   return frozen;

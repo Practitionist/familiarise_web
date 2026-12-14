@@ -11,7 +11,7 @@
  *   1. a lost dispute on a PAID earning whose `ConsultantPayout` COMPLETED
  *      drives exactly ONE `applyReversal({ kind: "CONSULTANT_CLAWBACK" })`;
  *   2. the clawback amount is derived from the SAME `reversalNow` integer the
- *      earnings reversal posted to `refundedShareAmount` — never a second
+ *      earnings reversal posted to `refundedSharePaise` — never a second
  *      derivation of the proration factor, so a partial dispute cannot round
  *      two ways. The GROSS→NET scale is then applied to that one integer, so
  *      the two DIVERGE exactly and only by the withheld TDS: the earnings
@@ -161,20 +161,20 @@ interface ConsultantEarningRow {
   paymentId: string;
   status: EarningStatus;
   expertSharePaise: number;
-  refundedShareAmount: number;
+  refundedSharePaise: number;
   expertProfileId: string;
   payoutId: string | null;
   /**
    * The relation the handler selects: `status` gates on "the cash actually
-   * left", and `amount` + `tdsDeducted` give the GROSS→NET scale for the
+   * left", and `amount` + `tdsAmountPaise` give the GROSS→NET scale for the
    * clawback (W1a). Both optional in the fixture so a payout with no TDS (or a
    * partial select) still scales to exactly 1.
    */
   payout: {
     status: PayoutStatus;
     /** `ConsultantPayout.amount` — the GROSS. Named to match the handler's select. */
-    amount?: number;
-    tdsDeducted?: number;
+    amountPaise?: number;
+    tdsAmountPaise?: number;
   } | null;
 }
 
@@ -229,7 +229,7 @@ function makeTxStub() {
         return row ? { ...row } : null;
       },
       // W1c — the LOST branch writes through a CAS `updateMany` (source status
-      // in WHERE, `refundedShareAmount` pinned to the pre-read). This stub
+      // in WHERE, `refundedSharePaise` pinned to the pre-read). This stub
       // EVALUATES that predicate and applies the write, so a landed reversal
       // reports `{count: 1}` and a lost race reports `{count: 0}` — exactly as
       // Postgres would. Returning a constant count would make the handler's
@@ -243,7 +243,7 @@ function makeTxStub() {
         where: {
           id: string;
           status?: { in: EarningStatus[] } | EarningStatus;
-          refundedShareAmount?: number;
+          refundedSharePaise?: number;
         };
         data: Record<string, unknown>;
       }) => {
@@ -256,8 +256,8 @@ function makeTxStub() {
           : null;
         if (wantStatus && !wantStatus.includes(row.status)) return { count: 0 };
         if (
-          where.refundedShareAmount !== undefined &&
-          row.refundedShareAmount !== where.refundedShareAmount
+          where.refundedSharePaise !== undefined &&
+          row.refundedSharePaise !== where.refundedSharePaise
         ) {
           return { count: 0 };
         }
@@ -348,10 +348,10 @@ function seedEarning(
     paymentId: "pay_db_1",
     status: "PAID",
     expertSharePaise: 6_000,
-    refundedShareAmount: 0,
+    refundedSharePaise: 0,
     expertProfileId: "cp_1",
     payoutId: "cpay_1",
-    payout: { status: "COMPLETED", amount: 10_000, tdsDeducted: 0 },
+    payout: { status: "COMPLETED", amountPaise: 10_000, tdsAmountPaise: 0 },
     ...over,
   });
 }
@@ -450,7 +450,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     // A partial loss reverses half the share; the row stays PAID, not REFUNDED.
     expect(store.expertEarnings[0]).toMatchObject({
       status: "PAID",
-      refundedShareAmount: 3_000, // floor(6000 × 0.5)
+      refundedSharePaise: 3_000, // floor(6000 × 0.5)
     });
 
     const calls = consultantClawbackCalls();
@@ -460,13 +460,13 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
       consultantPayoutId: "cpay_1",
       expertProfileId: "cp_1",
     });
-    // GROSS vs NET. The earnings reversal stays GROSS (`refundedShareAmount`
+    // GROSS vs NET. The earnings reversal stays GROSS (`refundedSharePaise`
     // measures earnings, not cash). The clawback is the NET actually
     // disbursed. This payout withholds no TDS, so the scale is exactly 1 and
     // the two coincide — which is the point: identity is a consequence of the
     // arithmetic, not an assumption. The TDS case is pinned separately below.
     expect(calls[0].amountPaise).toBe(
-      store.expertEarnings[0].refundedShareAmount,
+      store.expertEarnings[0].refundedSharePaise,
     );
     expect(calls[0].amountPaise).toBe(3_000);
     expect(calls[0].refundId).toBe("dispute:disp_row_1");
@@ -478,14 +478,18 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     seedEarning({
       id: "ce_paid",
       expertSharePaise: 6_000,
-      payout: { status: "COMPLETED", amount: 10_000, tdsDeducted: 1_000 },
+      payout: {
+        status: "COMPLETED",
+        amountPaise: 10_000,
+        tdsAmountPaise: 1_000,
+      },
     });
     seedOpenDispute(5_000); // 50 % of the payment
 
     await loseWithFigure();
 
     // Earnings are reversed GROSS: the whole 3_000 share is no longer earned.
-    expect(store.expertEarnings[0].refundedShareAmount).toBe(3_000);
+    expect(store.expertEarnings[0].refundedSharePaise).toBe(3_000);
 
     // The receivable is NET: 3_000 × (1 − 1_000/10_000) = 2_700. Clawing back
     // the gross would demand 300 paise the platform never sent — and that
@@ -494,7 +498,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].amountPaise).toBe(2_700);
     expect(calls[0].amountPaise).toBeLessThan(
-      store.expertEarnings[0].refundedShareAmount as number,
+      store.expertEarnings[0].refundedSharePaise as number,
     );
   });
 
@@ -503,7 +507,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     seedEarning({
       id: "ce_paid",
       expertSharePaise: 6_000,
-      payout: { status: "COMPLETED", amount: 10_000, tdsDeducted: 0 },
+      payout: { status: "COMPLETED", amountPaise: 10_000, tdsAmountPaise: 0 },
     });
     seedOpenDispute(5_000);
 
@@ -524,7 +528,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     // earnings loop and never re-derives a key.
     await loseWithFigure();
     expect(consultantClawbackCalls()).toHaveLength(1);
-    expect(store.expertEarnings[0].refundedShareAmount).toBe(6_000);
+    expect(store.expertEarnings[0].refundedSharePaise).toBe(6_000);
   });
 
   test("earnings sharing one batch payout become ONE clawback carrying the sum", async () => {
@@ -563,7 +567,7 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     expect(byPayout.get("cpay_2")).toBe(1_000);
     // …and the clawbacks still sum to the earnings reversals, exactly.
     const reversed = store.expertEarnings.reduce(
-      (s, e) => s + e.refundedShareAmount,
+      (s, e) => s + e.refundedSharePaise,
       0,
     );
     expect([...byPayout.values()].reduce((s, n) => s + n, 0)).toBe(reversed);
@@ -580,7 +584,7 @@ describe("LOST dispute — cases with no cash out stay untouched", () => {
 
     expect(store.expertEarnings[0]).toMatchObject({
       status: "REFUNDED",
-      refundedShareAmount: 6_000,
+      refundedSharePaise: 6_000,
     });
     expect(consultantClawbackCalls()).toHaveLength(0);
   });
@@ -596,7 +600,7 @@ describe("LOST dispute — cases with no cash out stay untouched", () => {
 
     await loseWithFigure();
 
-    expect(store.expertEarnings[0].refundedShareAmount).toBe(6_000);
+    expect(store.expertEarnings[0].refundedSharePaise).toBe(6_000);
     expect(consultantClawbackCalls()).toHaveLength(0);
     // The page is what catches this case — with no journal behind it.
     const pages = recordSystemError.mock.calls
@@ -621,7 +625,7 @@ describe("LOST dispute — cases with no cash out stay untouched", () => {
 
     await loseWithFigure();
 
-    expect(store.expertEarnings[0].refundedShareAmount).toBe(6_000);
+    expect(store.expertEarnings[0].refundedSharePaise).toBe(6_000);
     expect(consultantClawbackCalls()).toHaveLength(0);
   });
 });

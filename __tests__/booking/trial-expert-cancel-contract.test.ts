@@ -16,7 +16,7 @@ const trialDetail = {
     appointmentType: "TRIAL",
     organizationId: null,
     occurrences: [],
-    payment: [],
+    payments: [],
     participants: [],
     rescheduleRequests: [],
     trial: {

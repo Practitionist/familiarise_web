@@ -13,6 +13,7 @@ import { formatFundingBreakdown } from "@/lib/appointments/payment-display";
 import { humanizeEnum, toneTextClass } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import type { ConsulteePaymentDetail } from "@/lib/data/consultee-payment-detail";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const DATE_TIME = new Intl.DateTimeFormat("en-IN", {
   day: "numeric",
@@ -184,7 +185,10 @@ export function PaymentDetailClient({
               <li key={refund.id} className="space-y-1 py-3 text-sm first:pt-0">
                 <div className="flex items-center justify-between gap-3">
                   <span className="font-medium text-foreground">
-                    {formatCurrencyAmount(refund.amountPaise, refund.currency)}
+                    {formatCurrencyAmount(
+                      refund.amountPaise,
+                      SETTLEMENT_CURRENCY,
+                    )}
                   </span>
                   <span className="text-muted-foreground">
                     {humanizeEnum(refund.status)}

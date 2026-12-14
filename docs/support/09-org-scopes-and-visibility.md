@@ -112,7 +112,6 @@ Three sibling rails hang off a booking, and each answers a different question. A
 | Public review             | `ConsultantReview`, `ConsultantReviewRevision` | Public on the expert's profile; staff moderate through `ModerationAction`.                                             | [reviews](../reviews/README.md)             |
 | Support case              | `SupportCase` and related rows                 | As in the scopes above.                                                                                                | This folder                                 |
 | Support CSAT              | `SupportCase.csatRating`                       | Staff reporting only.                                                                                                  | [case lifecycle](02-case-lifecycle.md#csat) |
-| Self-service helpfulness  | `SupportFlowOutcome.helpfulRating`             | Staff analytics only.                                                                                                  | [intake and flows](01-intake-and-flows.md)  |
 
 A moderation action on a review or a rating can be appealed through a support case (`MODERATION_APPEAL`), reviewed by a different operator; see [decisions and appeals](03-decisions-appeals-and-supersede.md#appeals).
 

@@ -218,20 +218,14 @@ export async function POST(req: NextRequest) {
     const writeResult = await withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
-          // #1549 — the pair's review for THIS (track, event), or a NULL-track legacy
-          // row the write adopts. The same rule the composer uses (pickExistingReview),
-          // so the form never shows a review this write would not update.
+          // The pair's review for THIS (track, event): the rule the composer uses
+          // (pickExistingReview), so the form never shows a review this write would not update.
           const candidates = await tx.expertReview.findMany({
             where: {
               expertProfileId: reviewable.expertProfileId,
               learnerProfileId: sessionLearnerProfileId,
-              OR: [
-                {
-                  track: reviewable.track,
-                  ratingUnitId: reviewable.ratingUnitId,
-                },
-                { track: null },
-              ],
+              track: reviewable.track,
+              ratingUnitId: reviewable.ratingUnitId,
             },
             select: {
               id: true,

@@ -48,7 +48,7 @@ export const POST = withOpsAction(
         orgId: params.orgId,
         invoiceId: params.invoiceId,
         purchaseOrderId: body.purchaseOrderId,
-        actorMembershipId: `__admin_stub_${actor.userId}`,
+        actorOrgMembershipId: `__admin_stub_${actor.userId}`,
       });
       return {
         target: { kind: "OrganizationInvoice", id: issued.invoiceId },
@@ -70,6 +70,8 @@ export const POST = withOpsAction(
   },
   {
     stepUp: true,
+    // A refund landing while the draft is checked must not commit beside its issue.
+    serializable: true,
     secondApprover: {
       route: "/api/admin/organizations/[orgId]/invoices/[invoiceId]/issue",
       target: ({ params }) => ({

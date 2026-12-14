@@ -53,7 +53,7 @@ describe("scheduling consultant projection (behavioural)", () => {
     });
     mockAppointmentFindUnique.mockResolvedValue({
       id: "appt-1",
-      payment: [],
+      payments: [],
       participants: [],
     });
     const { GET } =

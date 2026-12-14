@@ -161,7 +161,7 @@ describe("applyCreditsToPayment — one REFERRAL_CREDIT leg per payment", () => 
 });
 
 describe("getUserReferrals — derives EXPIRED status at read time", () => {
-  it("projects EXPIRED for stale SIGNED_UP referrals while keeping fresh or REWARDED rows intact", async () => {
+  it("projects EXPIRED for stale SIGNED_UP referrals while keeping fresh or VESTED rows intact", async () => {
     mockTx.referralCode.findUnique.mockResolvedValue({ id: "code-1" });
     mockTx.referralProgramConfig.findUnique.mockResolvedValue({
       qualifyWindowDays: WINDOW_DAYS,
@@ -182,7 +182,7 @@ describe("getUserReferrals — derives EXPIRED status at read time", () => {
       },
       {
         id: "ref-rewarded",
-        status: "REWARDED",
+        status: "VESTED",
         signedUpAt: new Date(now - 60 * DAY_MS),
         referredUser: { name: "Rewarded", image: null },
       },
@@ -193,7 +193,7 @@ describe("getUserReferrals — derives EXPIRED status at read time", () => {
     expect(result.map((r) => ({ id: r.id, status: r.status }))).toEqual([
       { id: "ref-stale-window", status: "EXPIRED" },
       { id: "ref-fresh", status: "SIGNED_UP" },
-      { id: "ref-rewarded", status: "REWARDED" },
+      { id: "ref-rewarded", status: "VESTED" },
     ]);
   });
 });

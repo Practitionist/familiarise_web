@@ -41,14 +41,14 @@ and invitation-accept paths (see [JIT & session
 refresh](../20-iam-and-security/02-jit-and-session-refresh.md) §2). The
 `customSession` hook in `lib/auth.ts` reads the live row's
 `sessionGeneration` on every session lookup (`liveSessionGeneration`) and
-re-loads memberships from the database *unconditionally* — the
-`memberships.findMany` always runs (`prisma.membership.findMany({ where: {
+re-loads memberships from the database _unconditionally_ — the
+`memberships.findMany` always runs (`prisma.orgMembership.findMany({ where: {
 status: "ACTIVE", userId } })`). Because memberships are always re-read,
 the user's effective permissions update on the next round-trip with no
 forced logout. The marker carried in the session payload
 (`additionalFields.sessionGeneration`) is what client code can compare
-against its cached payload to *detect* staleness; the always-on refetch is
-what actually *corrects* it. Today the marker is not yet used as a
+against its cached payload to _detect_ staleness; the always-on refetch is
+what actually _corrects_ it. Today the marker is not yet used as a
 skip-the-refetch fast-path — that optimization is noted as future work in
 `lib/auth.ts`.
 
@@ -60,7 +60,7 @@ session kill: removal, downgrade, and soft-suspend all bump
 `sessionGeneration`, and the removed member's `organizationMemberships`
 drops on their next request. BetterAuth's `admin` plugin is installed, but
 its `revokeUserSessions` endpoint is **caller-scoped** (it runs
-`adminMiddleware` plus a `session:["revoke"]` check against the *calling*
+`adminMiddleware` plus a `session:["revoke"]` check against the _calling_
 admin's session) and cannot join the membership transaction, so it is not
 the primitive for system-initiated changes.
 
@@ -88,7 +88,7 @@ already queried Prisma on every read, so the cache saved one indexed
 lookup while letting revocation, bans and the dangerous removal/downgrade
 case lag by up to five minutes.
 
-A design note on *why a counter and not a boolean*: concurrent role
+A design note on _why a counter and not a boolean_: concurrent role
 mutations (a script bulk-promoting interns) race against a boolean "stale"
 flag — the first reader clears it and later mutations are lost. A
 monotonic counter incremented atomically inside each mutation's

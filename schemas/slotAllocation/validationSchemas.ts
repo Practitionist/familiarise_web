@@ -59,13 +59,15 @@ export const slotStartsSchema = z
 export const allocationRequestSchema = z
   .object({
     isAuto: z.boolean({
-      required_error: "'isAuto' is required",
-      invalid_type_error: "'isAuto' must be a boolean (true/false)",
+      error: (issue) =>
+        issue.input === undefined
+          ? "'isAuto' is required"
+          : "'isAuto' must be a boolean (true/false)",
     }),
 
     useRequestedSlots: z
       .boolean({
-        invalid_type_error: "'useRequestedSlots' must be a boolean",
+        error: "'useRequestedSlots' must be a boolean",
       })
       .optional(),
 
@@ -74,7 +76,7 @@ export const allocationRequestSchema = z
     // reschedule/re-allocation flows omit it to keep replace semantics.
     initialAllocation: z
       .boolean({
-        invalid_type_error: "'initialAllocation' must be a boolean",
+        error: "'initialAllocation' must be a boolean",
       })
       .optional(),
 
@@ -82,7 +84,7 @@ export const allocationRequestSchema = z
     // expectedTentativeSlotCount is required so stale tabs are always caught.
     isReschedule: z
       .boolean({
-        invalid_type_error: "'isReschedule' must be a boolean",
+        error: "'isReschedule' must be a boolean",
       })
       .optional(),
 
@@ -90,7 +92,7 @@ export const allocationRequestSchema = z
     // live tentative slot count or the allocate returns 409.
     expectedTentativeSlotCount: z
       .number({
-        invalid_type_error: "'expectedTentativeSlotCount' must be a number",
+        error: "'expectedTentativeSlotCount' must be a number",
       })
       .int()
       .nonnegative()
@@ -104,7 +106,7 @@ export const allocationRequestSchema = z
     // consultee cannot wave away the consultant's schedule.
     override: z
       .boolean({
-        invalid_type_error: "'override' must be a boolean",
+        error: "'override' must be a boolean",
       })
       .optional(),
 
@@ -113,7 +115,7 @@ export const allocationRequestSchema = z
     // on the consultee's behalf, only after the shortfall has been shown.
     allowPartial: z
       .boolean({
-        invalid_type_error: "'allowPartial' must be a boolean",
+        error: "'allowPartial' must be a boolean",
       })
       .optional()
       .default(false),
@@ -124,7 +126,7 @@ export const allocationRequestSchema = z
     // the same reason as `allowPartial`.
     topUp: z
       .boolean({
-        invalid_type_error: "'topUp' must be a boolean",
+        error: "'topUp' must be a boolean",
       })
       .optional()
       .default(false),
@@ -229,7 +231,7 @@ export const paginationSchema = z.object({
  * Output: "slots: Each slot must be a valid ISO datetime; isAuto: Required field"
  */
 export function formatZodError(error: z.ZodError): string {
-  return error.errors
+  return error.issues
     .map((err) => {
       const path = err.path.join(".");
       return path ? `${path}: ${err.message}` : err.message;

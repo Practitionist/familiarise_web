@@ -10,7 +10,7 @@
  * Filters:
  *   category=MEMBER|CONTRACT|PROGRAM|WALLET|INVOICE|PAYOUT|SETTINGS|CONSENT|SYSTEM
  *   action=<string literal from AUDIT_ACTIONS>
- *   actorMembershipId=<uuid>
+ *   actorOrgMembershipId=<uuid>
  *   from=ISO-8601 (inclusive lower bound)
  *   to=ISO-8601   (exclusive upper bound)
  *   limit=1..200  (default 50)
@@ -41,8 +41,8 @@ const CategorySchema = z.enum([
 const QuerySchema = z.object({
   category: CategorySchema.optional(),
   action: z.string().min(1).max(128).optional(),
-  actorMembershipId: z.string().uuid().optional(),
-  targetMembershipId: z.string().uuid().optional(),
+  actorOrgMembershipId: z.string().uuid().optional(),
+  targetOrgMembershipId: z.string().uuid().optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -82,9 +82,11 @@ export async function GET(
       AND: [rowScope],
       ...(q.category && { category: q.category }),
       ...(q.action && { action: q.action }),
-      ...(q.actorMembershipId && { actorMembershipId: q.actorMembershipId }),
-      ...(q.targetMembershipId && {
-        targetMembershipId: q.targetMembershipId,
+      ...(q.actorOrgMembershipId && {
+        actorOrgMembershipId: q.actorOrgMembershipId,
+      }),
+      ...(q.targetOrgMembershipId && {
+        targetOrgMembershipId: q.targetOrgMembershipId,
       }),
       ...(q.from || q.to
         ? {

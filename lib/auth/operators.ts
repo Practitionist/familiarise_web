@@ -5,13 +5,13 @@ import prisma from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 
 /** The roles an operator account can hold. */
-export const OPERATOR_ROLES = ["STAFF", "ADMIN"] as const;
-export type OperatorRole = (typeof OPERATOR_ROLES)[number];
+export const BACKOFFICE_ROLES = ["STAFF", "ADMIN"] as const;
+export type BackofficeRole = (typeof BACKOFFICE_ROLES)[number];
 
-export interface CreatedOperator {
+export interface CreatedBackofficeUser {
   userId: string;
   email: string;
-  role: OperatorRole;
+  role: BackofficeRole;
   profileId: string;
 }
 
@@ -31,11 +31,11 @@ export interface CreatedOperator {
  * Consent is not stamped here: lib/auth.ts skips the signup consent rows for
  * this path, and the operator gives consent on first sign-in.
  */
-export async function createOperator(input: {
+export async function createBackofficeUser(input: {
   email: string;
   name: string;
-  role: OperatorRole;
-}): Promise<CreatedOperator> {
+  role: BackofficeRole;
+}): Promise<CreatedBackofficeUser> {
   const email = input.email.trim().toLowerCase();
   const existing = await prisma.user.findUnique({
     where: { email },
@@ -83,20 +83,14 @@ export async function createOperator(input: {
           data: { userId: user.id },
           select: { id: true },
         });
-        await tx.user.update({
-          where: { id: user.id },
-          data: { adminProfileId: profile.id, ...settled },
-        });
+        await tx.user.update({ where: { id: user.id }, data: settled });
         return profile.id;
       }
       const profile = await tx.staffProfile.create({
         data: { userId: user.id },
         select: { id: true },
       });
-      await tx.user.update({
-        where: { id: user.id },
-        data: { staffProfileId: profile.id, ...settled },
-      });
+      await tx.user.update({ where: { id: user.id }, data: settled });
       return profile.id;
     });
     return { userId: user.id, email, role: input.role, profileId };

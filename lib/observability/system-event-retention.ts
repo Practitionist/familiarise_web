@@ -38,13 +38,13 @@ function likePattern(prefix: string): string {
 function prunableIds(cutoff: Date, take: number): Prisma.Sql {
   const patterns = STATE_BEARING_EVENT_PREFIXES.map(likePattern);
   return Prisma.sql`
-    SELECT e."id" FROM "system_events" e
+    SELECT e."id" FROM "SystemEvent" e
     WHERE e."createdAt" < ${cutoff}
       AND e."category" <> ${PENDING_ROW_FAILURE_CATEGORY}
       AND NOT (
         COALESCE(e."correlationId" LIKE ANY (${patterns}::text[]), false)
         AND NOT EXISTS (
-          SELECT 1 FROM "system_events" n
+          SELECT 1 FROM "SystemEvent" n
           WHERE n."correlationId" = e."correlationId"
             AND n."category" = e."category"
             AND (n."createdAt", n."id") > (e."createdAt", e."id")))
@@ -82,7 +82,7 @@ export async function pruneSystemEvents(
       const pruned =
         candidates.length > 0
           ? await prisma.$executeRaw(Prisma.sql`
-              DELETE FROM "system_events" WHERE "id" IN (
+              DELETE FROM "SystemEvent" WHERE "id" IN (
                 SELECT p."id" FROM (${prunableIds(cutoff, limit)}) p
                 WHERE p."id" IN (${Prisma.join(candidates.map((row) => row.id))}))`)
           : 0;

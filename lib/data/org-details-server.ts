@@ -11,7 +11,7 @@ import { orgDetailsInclude } from "@/lib/data/org-details-include";
  *
  * Exists so app/dashboard/organization/[orgId]/layout.tsx can SEED
  * `orgDetailsQueryKey(orgId)`. Without that seed `useOrgRole` reads
- * `data?.membership.role ?? "LEARNER"` during SSR, fails closed, and ~15
+ * `data?.membership.role ?? "MEMBER"` during SSR, fails closed, and ~15
  * components under the org tree hit `if (!allowed) return null` — so the org
  * dashboard emits no markup at all, and the prefetches already written in
  * analytics/page.tsx and members/page.tsx are dead on arrival behind that gate.
@@ -42,6 +42,7 @@ export async function getOrgDetailsForSeed(
     organization: org,
     membership: {
       role: access.member.role,
+      persona: access.member.persona,
       status: access.member.status,
       expertProfileId: access.member.expertProfileId,
     },

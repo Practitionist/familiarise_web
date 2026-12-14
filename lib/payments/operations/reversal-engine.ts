@@ -198,7 +198,7 @@ async function reversePayoutClawback(
   await tx.orgAuditLog.create({
     data: {
       organizationId,
-      actorMembershipId: null,
+      actorOrgMembershipId: null,
       category: "PAYOUT",
       action: AUDIT_ACTIONS.PAYOUT.PAYOUT_CLAWBACK,
       description: `Payout clawback: ${formatCurrencyAmount(clawbackPaise, "INR")} recovered from an organisation payout`,
@@ -297,7 +297,7 @@ export async function clawBackCompletedOrgPayout(
   await tx.orgAuditLog.create({
     data: {
       organizationId,
-      actorMembershipId: null,
+      actorOrgMembershipId: null,
       category: "PAYOUT",
       action: AUDIT_ACTIONS.PAYOUT.PAYOUT_CLAWBACK,
       description: `${input.label}: ${formatCurrencyAmount(clawbackPaise, "INR")} recovered from an organisation payout`,

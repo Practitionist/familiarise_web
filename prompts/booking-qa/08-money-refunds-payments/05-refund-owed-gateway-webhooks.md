@@ -32,9 +32,9 @@ SELECT "refundOwedKey", "refundOwedPaise", "refundOwedReason", "refundOwedAt", "
 
 ```sql
 BEGIN;
-UPDATE "Consultation" SET "requestStatus" = 'CANCELLED', "cancelledAt" = now() WHERE id = (SELECT "consultationId" FROM "Appointment" WHERE id = :aid);
+UPDATE "Consultation" SET "status" = 'CANCELLED', "cancelledAt" = now() WHERE id = (SELECT "consultationId" FROM "Appointment" WHERE id = :aid);
 UPDATE "AppointmentOccurrence" SET "completionStatus" = 'CANCELLED', "deletedAt" = now() WHERE "appointmentId" = :aid;
-UPDATE "Payment" SET "refundOwedKey" = 'cancel:' || :aid || ':' || id, "refundOwedPaise" = amount,
+UPDATE "Payment" SET "refundOwedKey" = 'cancel:' || :aid || ':' || id, "refundOwedPaise" = "amountPaise",
   "refundOwedReason" = 'qa-MO-56 emulated crash after commit', "refundOwedAt" = now() - interval '20 minutes', "refundOwedAttempts" = 0
 WHERE "appointmentId" = :aid AND "paymentStatus" = 'SUCCEEDED' RETURNING id;
 COMMIT;
@@ -44,7 +44,7 @@ COMMIT;
 
 **Expect:** run 1: `owed.scanned ≥ 1`, `owed.refunded ≥ 1`; one `Refund` with the marker's key and `amountPaise = amount`; marker cleared. Run 2: no new `Refund` (the key is unique); the payment is not scanned.
 
-**Cross-check:** B2's Payments shows one refund; staff Stuck work → "Refunds the bookings owe" no longer lists it.
+**Cross-check:** B2's Payments shows one refund; the Backlog tab of System health (as AD) → "Refunds the bookings owe" no longer lists it.
 
 **Probe further:** before the owner runs the job, what does B2 see: "Cancelled" with no refund line, or "refund pending"? The first is a MISSED-OPPORTUNITY.
 
@@ -70,7 +70,7 @@ COMMIT;
 
 **Expect:** `refundOwedAttempts` 1 → 2 → 3; each attempt leaves a `Refund` `FAILED` with a `failureReason` (only the newest carries the key; older ones have a null key); no `SUCCEEDED` refund; the refundable balance is restored after each failure. After run 3, exactly one `SystemEvent` whose message starts "Refund owed on payment <pid> failed 3 times — refund by hand". Run 4 doesn't scan the payment. `refundOwedKey` stays set.
 
-**Cross-check:** staff Stuck work lists it under "Refunds the bookings owe" with attempts 3 and the last error; B3's Payments shows the refund as not yet returned (record the words); H1's earning stays held (MO-49).
+**Cross-check:** the Backlog tab of System health (as AD) lists it under "Refunds the bookings owe" with attempts 3 and the last error; B3's Payments shows the refund as not yet returned (record the words); H1's earning stays held (MO-49).
 
 **Probe further:** after AD refunds by hand (MO-32 door), does the marker clear, the stuck item go, and the earning release?
 
@@ -81,8 +81,8 @@ COMMIT;
 **Setup (QA-ONLY emulation, owner-approved; salvaged from old 019 Phase 5):** a cancelled-shape booking with its marker as in MO-56, plus the placeholder a timed-out first attempt would leave:
 
 ```sql
-INSERT INTO "Refund" (id, "amountPaise", currency, status, "refundId", "dedupeKey", "paymentGateway", "paymentId", "updatedAt")
-VALUES (gen_random_uuid(), :amount, 'INR', 'PENDING', 'pending_qa-MO-59', 'cancel:' || :aid || ':' || :pid, 'RAZORPAY', :pid, now()) RETURNING id;
+INSERT INTO "Refund" (id, "amountPaise", status, "refundId", "dedupeKey", "paymentGateway", "paymentId", "updatedAt")
+VALUES (uuidv7(), :amount, 'PENDING', 'pending_qa-MO-59', 'cancel:' || :aid || ':' || :pid, 'RAZORPAY', :pid, now()) RETURNING id;
 ```
 
 **Steps:** NEEDS-OWNER-RUN `retry-auto-refunds`, then `reconcile-refunds`.
@@ -95,11 +95,11 @@ VALUES (gen_random_uuid(), :amount, 'INR', 'PENDING', 'pending_qa-MO-59', 'cance
 
 **Why it matters:** the marker is the work queue; ops must see age, attempts and reason.
 
-**Steps:** with MO-56 (before the run), MO-58 and MO-59 rows present, open as ST `/dashboard/staff/stuck-work` and Money → Refunds.
+**Steps:** with MO-56 (before the run), MO-58 and MO-59 rows present, open as AD `/dashboard/admin/system-jobs?tab=backlog` and Money → Refunds.
 
 **Expect:** "Refunds the bookings owe" lists each marker older than its queue limit, oldest first, with attempts and last error, linking to Money → Refunds. Record the threshold at which an item appears. A marker older than 6 h past its last retry is also reported once a day as an ops event (`… still owe a refund more than 6 h after their door committed`).
 
-**Probe further:** can ST open the booking from the queue in one click? Is the buyer's name and amount shown?
+**Probe further:** can AD open the booking from the queue in one click? Is the buyer's name and amount shown?
 
 ## MO-61 — A refund the gateway refuses on the cancel itself
 
@@ -139,7 +139,7 @@ VALUES (gen_random_uuid(), :amount, 'INR', 'PENDING', 'pending_qa-MO-59', 'cance
 
 ```sql
 SELECT (SELECT count(*) FROM "LedgerTransaction" WHERE "idempotencyKey" = 'booking:' || :pid) AS journals,
-       (SELECT count(*) FROM "ConsultantEarnings" WHERE "paymentId" = :pid) AS earnings,
+       (SELECT count(*) FROM "ExpertEarnings" WHERE "paymentId" = :pid) AS earnings,
        (SELECT count(*) FROM "PaymentLeg" WHERE "paymentId" = :pid) AS legs,
        (SELECT "paymentStatus" FROM "Payment" WHERE id = :pid) AS status;
 ```
@@ -149,7 +149,7 @@ journals 1, earnings 1, legs 1, status `SUCCEEDED`; the occurrence non-tentative
 **Probe further:** the route stores `WebhookEvent."eventId"` as `<event type>:<entity id>:<event id>` (for example `payment.captured:pay_…:qa-MO-63-1`), taking the event id from the header only when it is 1 to 64 letters, digits, `_` or `-`, and a body hash otherwise; confirm each posted delivery's row exists under its `qa-` id before cleanup. Record every event id and entity id the owner posts in this folder, and retire only those, never by prefix (another run's fixtures share the ids). The match is on the last part and the entity together, so a real gateway event, which ends in its own `evt_` id, can never match:
 
 ```sql
-UPDATE "WebhookEvent" SET error = 'permanent: qa fixture', processed = true, "processedAt" = now()
+UPDATE "WebhookEvent" SET error = 'permanent: qa fixture', "isProcessed" = true, "processedAt" = now()
 WHERE split_part("eventId", ':', 3) IN ('qa-MO-63-1', 'qa-MO-63-2' /* plus the ids posted in MO-64, MO-65, MO-70 and MO-71 */)
   AND split_part("eventId", ':', 2) IN (:postedEntityIds);
 ```
@@ -245,14 +245,14 @@ WHERE split_part("eventId", ':', 3) IN ('qa-MO-63-1', 'qa-MO-63-2' /* plus the i
 - The `Subscription` still `PENDING` with no sessions placed: the capture moves no plan status, and the plan now waits in the expert's Requests for its first cycle to be allocated.
 - Renewal row only: a new `Subscription` whose `renewedFromSubscriptionId` is the predecessor's id, with its own `schedulingPeriodStartsAt` and `schedulingPeriodEndsAt`; the predecessor row is not changed by the capture.
 - Exactly one `LedgerTransaction` with `idempotencyKey = 'booking:<paymentId>'`.
-- One `ConsultantEarnings` row per sold cycle, `cycleOrdinal` 0 to N−1 with no gaps, where N is the sold `sessionsTotal` divided by the sold `sessionsPerWeek` (the subscription's own columns, or its plan's where those are null), rounded up (16 sessions at 2 a week is 8 rows, 0 to 7); every row's `holdUntil` null; `grossAmount` summed over the rows equals the payment's `originalAmount` for a one-expert plan.
+- One `ConsultantEarnings` row per sold cycle, `cycleOrdinal` 0 to N−1 with no gaps, where N is the sold `sessionsTotal` divided by the sold `sessionsPerWeek` (the subscription's own columns, or its plan's where those are null), rounded up (16 sessions at 2 a week is 8 rows, 0 to 7); every row's `holdUntil` null; `grossAmountPaise` summed over the rows equals the payment's `originalAmount` for a one-expert plan.
 
 Run MQ-1 for each, and the MO-63 count query read as journals 1, earnings N, legs 1, then:
 
 ```sql
 SELECT array_agg("cycleOrdinal" ORDER BY "cycleOrdinal") AS ordinals,
-       sum("grossAmount") AS gross, count(*) FILTER (WHERE "holdUntil" IS NOT NULL) AS held
-FROM "ConsultantEarnings" WHERE "paymentId" = :pid;
+       sum("grossAmountPaise") AS gross, count(*) FILTER (WHERE "holdUntilAt" IS NOT NULL) AS held
+FROM "ExpertEarnings" WHERE "paymentId" = :pid;
 ```
 
 **Probe further:** on `dev` before the fix for issue #2962 the expected result is the parked state, and the report must say which of these it saw: (a) parked: the plan, its placeholder appointment and the `HELD` participant exist from checkout but look unpaid, the payment is `SUCCEEDED` with a `REQUIRES_MANUAL_RECOVERY` description, one `LedgerTransaction` with `idempotencyKey = 'unapplied:<paymentId>'`, no `booking:` journal and no earnings; (b) no booking at all (no plan or appointment for the payment); (c) no journals at all, not even the `unapplied:` receipt. Only (a) is the known parked state; (b) and (c) are separate findings. Retire the posted event ids at cleanup as in MO-63.

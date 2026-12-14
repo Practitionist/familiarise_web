@@ -98,11 +98,11 @@ const NOT_ACCEPTING_BOOKINGS_MESSAGE =
  */
 export function assertExpertTakesDirectCheckout(
   appointmentType: string,
-  profile: { acceptingRequests: boolean; bookingMode: BookingMode } | null,
+  profile: { isAcceptingRequests: boolean; bookingMode: BookingMode } | null,
 ): void {
   const oneToOne =
     appointmentType === "CONSULTATION" || appointmentType === "MENTORSHIP";
-  if (oneToOne && profile?.acceptingRequests === false) {
+  if (oneToOne && profile?.isAcceptingRequests === false) {
     throw new BookingRuleError(
       "NOT_ACCEPTING_BOOKINGS",
       NOT_ACCEPTING_BOOKINGS_MESSAGE,

@@ -67,9 +67,12 @@ describe("enterprise FSM terminality invariants", () => {
       expect({
         entity,
         derived,
-        hint:
-          "a transition edge was added/removed from a terminal state — this is the resurrection-edge detector",
-      }).toEqual({ entity, derived: [...expected].sort(), hint: expect.any(String) });
+        hint: "a transition edge was added/removed from a terminal state — this is the resurrection-edge detector",
+      }).toEqual({
+        entity,
+        derived: [...expected].sort(),
+        hint: expect.any(String),
+      });
     }
   });
 
@@ -92,7 +95,7 @@ describe("enterprise FSM terminality invariants", () => {
     },
   );
 
-  describe("Membership (#1132 follow-up)", () => {
+  describe("OrgMembership (#1132 follow-up)", () => {
     it("REMOVED → ACTIVE is a deliberate, documented edge (direct-add reactivation)", () => {
       expect(MEMBER_ALLOWED_FROM.ACTIVE).toContain("REMOVED");
     });

@@ -12,7 +12,7 @@ import { z } from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readOffsetParams } from "@/lib/backoffice/list-paging";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
-import { searchId, searchUserId } from "@/schemas/common/id";
+import { searchId } from "@/schemas/common/id";
 
 /** A filter no row passes: a term that is not id-shaped names no row. */
 const NOTHING = { id: { in: [] } } satisfies Prisma.ExpertEarningsWhereInput;
@@ -31,7 +31,7 @@ function expertFilterOf(
   }
   const userId = searchParams.get("expertUserId")?.trim();
   if (userId) {
-    const id = searchUserId(userId);
+    const id = searchId(userId);
     return id ? { userId: id } : null;
   }
   return undefined;
@@ -112,7 +112,7 @@ export async function GET(req: NextRequest) {
         where,
         include: {
           // An allowlist: STAFF hold `payouts.read`, so a bare `include:` would
-          // hand them the consultant's panNumber and ibanOrAccount.
+          // hand them the consultant's statutory fields (udyamNumber, MSME status).
           expertProfile: {
             select: {
               ...consultantPublicScalars,
@@ -123,7 +123,6 @@ export async function GET(req: NextRequest) {
             select: {
               id: true,
               amountPaise: true,
-              currency: true,
               user: { select: { id: true, name: true, email: true } },
               appointment: { select: BOOKING_TITLE_SELECT },
             },
@@ -149,7 +148,7 @@ export async function GET(req: NextRequest) {
       expertProfileId: r.expertProfileId,
       expertSharePaise: r.expertSharePaise,
       status: r.status,
-      holdUntil: r.holdUntil,
+      holdUntilAt: r.holdUntilAt,
       expertProfile: {
         userId: r.expertProfile.userId,
         user: {

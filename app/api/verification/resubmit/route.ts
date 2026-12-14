@@ -13,7 +13,7 @@ import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { ExpertVerificationStatus } from "@prisma/client";
 import { getSession } from "@/lib/auth-server";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { applyRateLimit, verificationSubmitLimiter } from "@/lib/rate-limit";
 import {
   submitVerificationRequest,
@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
       },
     });
     // The expert profile is the persona; a back-office account acts as no expert.
-    if (!user?.expertProfile || isOperatorRole(user.role)) {
+    if (!user?.expertProfile || isBackofficeRole(user.role)) {
       return NextResponse.json(
         { error: "Only an expert account can resubmit verification" },
         { status: 403 },

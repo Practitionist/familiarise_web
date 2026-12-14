@@ -15,7 +15,7 @@ const consultantBreakdownSchema = z.object({
   consultantName: z.string().nullable(),
   consultantEmail: z.string().nullable(),
   panLast4: z.string().nullable(),
-  panVerified: z.boolean(),
+  isPanVerified: z.boolean(),
   /** Paise. */
   totalCredited: z.number(),
   /** Paise. */

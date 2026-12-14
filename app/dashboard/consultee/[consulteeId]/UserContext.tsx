@@ -1,13 +1,14 @@
 "use client";
 
 import { User } from "@prisma/client";
+import type { UserProfileIds } from "@/types/user";
 import { createContext, useContext } from "react";
 
 import type { ViewedPerson } from "@/lib/dashboard/operator-view";
 
 interface UserContextType {
   /** The signed-in viewer: the learner, or an operator inspecting them. */
-  userDetails: User | null;
+  userDetails: (User & UserProfileIds) | null;
   /** The learner whose dashboard the route opens. */
   learner: ViewedPerson | null;
 }
@@ -27,7 +28,7 @@ export function UserProvider({
   learner,
 }: {
   children: React.ReactNode;
-  userDetails: User | null;
+  userDetails: (User & UserProfileIds) | null;
   learner: ViewedPerson | null;
 }) {
   return (

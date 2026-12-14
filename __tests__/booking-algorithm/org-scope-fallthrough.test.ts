@@ -122,7 +122,7 @@ describe("fall-through 3 — the trial list", () => {
     jest.doMock("../../lib/prisma", () => ({
       __esModule: true,
       default: {
-        membership: { findMany: jest.fn(async () => learnerAt(ORG)) },
+        orgMembership: { findMany: jest.fn(async () => learnerAt(ORG)) },
         trial: {
           findMany: trialFindMany,
           count: jest.fn(async () => 0),
@@ -165,7 +165,7 @@ describe("fall-through 4 — the consultation request list", () => {
     jest.doMock("../../lib/prisma", () => ({
       __esModule: true,
       default: {
-        membership: { findMany: jest.fn(async () => learnerAt(ORG)) },
+        orgMembership: { findMany: jest.fn(async () => learnerAt(ORG)) },
         consultation: {
           findMany: consultationFindMany,
           count: jest.fn(async () => 0),
@@ -211,7 +211,7 @@ describe("fall-through 5 — the consultant appointments list", () => {
     jest.doMock("../../lib/prisma", () => ({
       __esModule: true,
       default: {
-        membership: { findMany: jest.fn(async () => learnerAt(ORG)) },
+        orgMembership: { findMany: jest.fn(async () => learnerAt(ORG)) },
       },
     }));
     jest.doMock("../../lib/auth-helpers", () => ({

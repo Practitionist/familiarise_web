@@ -8,7 +8,7 @@
  * - Unregistered (PLATFORM_GSTIN unset): no GST at all, under the CGST s.22
  *   aggregate-turnover threshold
  * - Domestic: 18% GST on consulting/education services
- * - Export: Zero-rated under IGST Act Section 2(6) when:
+ * - Export (an organisation billed outside India): Zero-rated under IGST Act Section 2(6) when:
  *   1. Supplier is in India
  *   2. Recipient is outside India
  *   3. Payment is received in convertible foreign exchange
@@ -40,6 +40,9 @@ export interface TaxDetermination {
   /** Human-readable note for invoices */
   notes?: string;
 }
+
+/** Every consumer sale is taxed as a sale to a buyer in India; only an organisation is billed by its own country. */
+export const CONSUMER_TAX_COUNTRY = "IN";
 
 export type ServiceType = "CONSULTING" | "EDUCATION" | "TRAINING";
 

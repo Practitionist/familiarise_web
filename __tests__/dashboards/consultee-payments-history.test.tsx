@@ -40,11 +40,11 @@ function row(
   const paymentInput = {
     id,
     paymentStatus: status,
-    paymentMethod: legs ? "WALLET" : "CARD",
+    paymentMethod: legs ? "NONE" : "CARD",
     paymentGateway: "RAZORPAY",
     receiptUrl: "https://rzp.io/receipt/1",
     consumerInvoice: null,
-    legs,
+    legs: legs ?? [],
     refunds,
     amountPaise: 150_000,
     currency: "INR",

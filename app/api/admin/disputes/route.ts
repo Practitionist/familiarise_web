@@ -24,10 +24,12 @@ import {
 } from "@/lib/backoffice/money-list-filters";
 import { PARTIAL_SEARCH_COUNT_CAP } from "@/lib/backoffice/money-search";
 import type { DisputeListItem } from "@/lib/backoffice/money-list-schemas";
+import { opsActorOf, recordCsvExport } from "@/lib/backoffice/ops-action-log";
 import { RESPONSE_DUE_DISPUTE_STATUSES } from "@/lib/backoffice/queue-predicates";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { disputeReasonText } from "@/lib/labels/money-labels";
 import { z } from "zod";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /** List rows never carry evidence, billing details or internal notes; the payer's email follows the detail view's `disputes.manage` gate. */
 const disputeListSelect = (withEmail: boolean) =>
@@ -35,11 +37,10 @@ const disputeListSelect = (withEmail: boolean) =>
     id: true,
     disputeId: true,
     amountPaise: true,
-    currency: true,
     status: true,
     reason: true,
     paymentGateway: true,
-    dueBy: true,
+    dueAt: true,
     createdAt: true,
     payment: {
       select: {
@@ -53,7 +54,7 @@ const disputeListSelect = (withEmail: boolean) =>
   }) satisfies Prisma.DisputeSelect;
 
 const BY_DEADLINE: Prisma.DisputeOrderByWithRelationInput[] = [
-  { dueBy: { sort: "asc", nulls: "last" } },
+  { dueAt: { sort: "asc", nulls: "last" } },
   { createdAt: "desc" },
   { id: "desc" },
 ];
@@ -133,11 +134,11 @@ function toDisputeListItem({ payment, ...d }: DisputeRow): DisputeListItem {
     id: d.id,
     disputeId: d.disputeId,
     amountPaise: Number(d.amountPaise),
-    currency: d.currency,
+    currency: SETTLEMENT_CURRENCY,
     status: d.status,
     reason: d.reason,
     paymentGateway: d.paymentGateway,
-    dueBy: d.dueBy?.toISOString() ?? null,
+    dueAt: d.dueAt?.toISOString() ?? null,
     createdAt: d.createdAt.toISOString(),
     payment: payment && {
       id: payment.id,
@@ -156,7 +157,7 @@ function toDisputeListItem({ payment, ...d }: DisputeRow): DisputeListItem {
 /** Every column reads the list item, so a file holds nothing the list does not send. */
 const DISPUTE_CSV_COLUMNS: CsvColumn<DisputeListItem>[] = [
   { header: "Opened (IST)", cell: (d) => csvOperatorTime(d.createdAt) },
-  { header: "Respond by (IST)", cell: (d) => csvOperatorTime(d.dueBy) },
+  { header: "Respond by (IST)", cell: (d) => csvOperatorTime(d.dueAt) },
   { header: "Payer name", cell: (d) => d.payment?.buyer?.name },
   { header: "Payer email", cell: (d) => d.payment?.buyer?.email },
   { header: "Booking", cell: (d) => d.payment?.booking?.title },
@@ -213,6 +214,20 @@ export async function GET(req: NextRequest) {
         take: CSV_EXPORT_ROW_CAP + 1,
         withEmail,
         countCap,
+      });
+      const { state, orgId, from, to, search } = query.data;
+      await recordCsvExport({
+        actor: opsActorOf(auth.session),
+        surface: "disputes.read",
+        list: "disputes",
+        filters: {
+          state: state ?? null,
+          orgId: orgId ?? null,
+          from: from ?? null,
+          to: to ?? null,
+          searchApplied: Boolean(search),
+        },
+        rowsRead: rows.length,
       });
       return csvExportResponse(
         "disputes",

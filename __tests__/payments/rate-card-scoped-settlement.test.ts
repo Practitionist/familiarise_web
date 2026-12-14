@@ -95,7 +95,7 @@ jest.mock("../../lib/prisma", () => {
           return { id: "org-earn-1", ...data };
         }),
     },
-    membership: { findFirst: jest.fn() },
+    orgMembership: { findFirst: jest.fn() },
     webinarPlan: { findUnique: jest.fn() },
     classPlan: {
       findUnique: jest.fn().mockResolvedValue({ organizationId: null }),
@@ -131,7 +131,7 @@ const tx = (
     __mockTx: {
       rateCard: { findFirst: jest.Mock };
       bookingUtilization: { findUnique: jest.Mock };
-      membership: { findFirst: jest.Mock };
+      orgMembership: { findFirst: jest.Mock };
       webinarPlan: { findUnique: jest.Mock };
     };
   }
@@ -165,7 +165,7 @@ beforeEach(() => {
   capturedOrgEarnings.length = 0;
   delete process.env.RATE_CARD_SCOPED_RESOLUTION;
   tx.bookingUtilization.findUnique.mockResolvedValue(null);
-  tx.membership.findFirst.mockResolvedValue({
+  tx.orgMembership.findFirst.mockResolvedValue({
     id: "mem-1",
     rateCardOverrideId: null,
     payoutRecipient: "SELF",
@@ -235,7 +235,7 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
   it("an ORGANIZATION-recipient snapshot carries bps that sum to 10000 (#1584 P1-EC01)", async () => {
     // The org absorbs the consultant slice; the persisted bps used to keep
     // the card's 10/80 split next to consultantSharePaise: 0.
-    tx.membership.findFirst.mockResolvedValue({
+    tx.orgMembership.findFirst.mockResolvedValue({
       id: "mem-1",
       rateCardOverrideId: null,
       payoutRecipient: "ORGANIZATION",

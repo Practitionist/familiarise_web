@@ -10,6 +10,7 @@ import { CancellationReason } from "@prisma/client";
 import { sumPaise } from "@/lib/payments/utils/money";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/admin/analytics/cancellations
@@ -44,12 +45,11 @@ export async function GET(req: NextRequest) {
         id: true,
         cancellationReason: true,
         cancelledAt: true,
-        cancelledBy: true,
+        cancelledById: true,
         createdAt: true,
         consultationPlan: {
           select: {
             pricePaise: true,
-            priceCurrency: true,
           },
         },
       },
@@ -68,12 +68,11 @@ export async function GET(req: NextRequest) {
         id: true,
         cancellationReason: true,
         cancelledAt: true,
-        cancelledBy: true,
+        cancelledById: true,
         createdAt: true,
         mentorshipPlan: {
           select: {
             pricePaise: true,
-            priceCurrency: true,
           },
         },
       },
@@ -85,13 +84,13 @@ export async function GET(req: NextRequest) {
         ...c,
         type: "CONSULTATION" as const,
         pricePaise: c.consultationPlan.pricePaise,
-        currency: c.consultationPlan.priceCurrency,
+        currency: SETTLEMENT_CURRENCY,
       })),
       ...cancelledSubscriptions.map((s) => ({
         ...s,
         type: "MENTORSHIP" as const,
         pricePaise: s.mentorshipPlan.pricePaise,
-        currency: s.mentorshipPlan.priceCurrency,
+        currency: SETTLEMENT_CURRENCY,
       })),
     ];
 

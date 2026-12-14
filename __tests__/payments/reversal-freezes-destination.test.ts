@@ -133,7 +133,7 @@ beforeEach(() => {
     expertProfileId: "cprof_1",
     isVerified: true,
     isDefault: id === "pa_other",
-    payoutsAllowedAfter: null,
+    payoutsAllowedFromAt: null,
     payoutsFrozenAt: null,
   }));
   mockPayout = {
@@ -142,8 +142,8 @@ beforeEach(() => {
     providerPayoutId: "pout_1",
     payoutAccountId: "pa_sent",
     status: "COMPLETED",
-    amount: 100_000,
-    tdsDeducted: 0,
+    amountPaise: 100_000,
+    tdsAmountPaise: 0,
     tdsCreditPaise: 0,
     tdsRateAppliedBps: null,
     tdsFinancialYear: null,

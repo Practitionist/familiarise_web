@@ -68,10 +68,10 @@ function PanCell({ row }: Readonly<{ row: TdsQuarterRow }>) {
   return (
     <div className="flex flex-col items-start gap-1">
       <span className="font-mono text-xs">{pan}</span>
-      {row.panVerified === true && (
+      {row.isPanVerified === true && (
         <StatusBadge label="Verified" tone="success" />
       )}
-      {row.panVerified === false && (
+      {row.isPanVerified === false && (
         <StatusBadge label="Not verified" tone="neutral" />
       )}
     </div>

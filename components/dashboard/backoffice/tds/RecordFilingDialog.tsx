@@ -37,7 +37,7 @@ export interface FilingPeriod {
 interface FilingPayload extends FilingPeriod {
   filingDate: string;
   ackNumber?: string;
-  reportedInForm26Q: boolean;
+  isReportedInForm26Q: boolean;
   reason: string;
 }
 
@@ -69,7 +69,7 @@ export function RecordFilingDialog({
   const [filingDate, setFilingDate] = useState(() => istDateKey(new Date()));
   const [ackNumber, setAckNumber] = useState("");
   const [reason, setReason] = useState("");
-  const [reportedInForm26Q, setReportedInForm26Q] = useState(true);
+  const [isReportedInForm26Q, setIsReportedInForm26Q] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const filingMutation = useMutation({
@@ -96,7 +96,7 @@ export function RecordFilingDialog({
       quarter: period.quarter,
       filingDate,
       ackNumber: ackNumber.trim() || undefined,
-      reportedInForm26Q,
+      isReportedInForm26Q,
       reason: reason.trim(),
     });
   };
@@ -135,8 +135,8 @@ export function RecordFilingDialog({
           <div className="space-y-1.5">
             <Label htmlFor="tds-reported-flag">Filing status</Label>
             <Select
-              value={reportedInForm26Q ? "FILED" : "PENDING"}
-              onValueChange={(v) => setReportedInForm26Q(v === "FILED")}
+              value={isReportedInForm26Q ? "FILED" : "PENDING"}
+              onValueChange={(v) => setIsReportedInForm26Q(v === "FILED")}
             >
               <SelectTrigger id="tds-reported-flag">
                 <SelectValue />

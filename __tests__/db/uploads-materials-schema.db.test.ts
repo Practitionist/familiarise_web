@@ -115,7 +115,6 @@ function material(data: Partial<Prisma.PlanMaterialUncheckedCreateInput>) {
       originalName: "notes.pdf",
       fileSize: 1024,
       mimeType: "application/pdf",
-      fileUrl: `plans/${id}.pdf`,
       storagePath: `plans/${id}.pdf`,
       ...data,
     },

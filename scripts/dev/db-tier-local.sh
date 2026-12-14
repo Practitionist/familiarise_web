@@ -39,7 +39,7 @@ die() {
 
 # The installed binaries only: npx could fetch and run a package on demand.
 BIN=node_modules/.bin
-for tool in prisma jest; do
+for tool in prisma jest tsx; do
   [[ -x "$BIN/$tool" ]] || die "missing $BIN/$tool: install or link node_modules in $ROOT first"
 done
 command -v docker >/dev/null || die "docker is not installed"
@@ -136,11 +136,6 @@ for url in "$DATABASE_URL" "$DIRECT_URL"; do
 done
 echo "target: host=localhost port=$PORT database=ci container=$NAME"
 
-psql_file() { # psql_file <sql-file>
-  local sql_file="$1"
-  docker exec -i "$NAME" psql -U postgres -d ci -v ON_ERROR_STOP=1 -q <"$sql_file" >/dev/null
-}
-
 # Every worktree shares one generated client, so it is generated inside the
 # lock. File identity and times show a rewrite that a content hash would miss.
 CLIENT=node_modules/.prisma/client
@@ -178,14 +173,16 @@ CLIENT_SCHEMA="$(client_schema_check prisma/schema.prisma)" ||
 [[ "$CLIENT_SCHEMA" == same ]] ||
   die "the generated client does not match prisma/schema.prisma: another generate replaced it; rerun"
 
-"$BIN/prisma" migrate diff --from-empty --to-schema prisma/schema.prisma --script \
-  >"$WORK/schema.sql" || die "prisma migrate diff failed"
-psql_file "$WORK/schema.sql" || die "schema load failed"
-echo "schema loaded"
-for sidecar in check-constraints ledger-triggers payment-legs-triggers analytics-views database-settings uuidv7; do
-  psql_file "prisma/sql/$sidecar.sql" || die "sidecar $sidecar.sql failed to load"
-  echo "sidecar loaded: $sidecar"
-done
+"$BIN/prisma" migrate deploy || die "prisma migrate deploy failed"
+docker exec "$NAME" psql -U postgres -d ci -v ON_ERROR_STOP=1 -q -c "ALTER DATABASE ci SET timezone TO 'UTC'" ||
+  die "could not set the database time zone"
+echo "migration history applied"
+
+# The diff wipes its shadow database. Without CI set, no base ref is needed here: CI compares with one.
+docker exec "$NAME" createdb -U postgres migrations_shadow ||
+  die "could not create the shadow database"
+env -u CI SHADOW_DATABASE_URL="${DATABASE_URL%/ci}/migrations_shadow" \
+  "$BIN/tsx" scripts/ci/check-migrations.ts || die "the migration gate failed"
 
 MARKER=fw-dbtier-jest-start
 if [[ "$LOG_STATEMENTS" == true ]]; then

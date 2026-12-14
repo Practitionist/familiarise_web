@@ -48,6 +48,7 @@ import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // Only reconcile payouts older than 48 hours (give webhooks time)
 const MIN_AGE_HOURS = 48;
@@ -268,7 +269,7 @@ async function reconcilePayoutStatusUnlocked(
         `   Consultant: ${payout.expertProfile.user.name || "Unknown"}`,
       );
       console.log(
-        `   Amount: ${payout.currency} ${(payout.amount / 100).toFixed(2)}`,
+        `   Amount: ${SETTLEMENT_CURRENCY} ${(payout.amountPaise / 100).toFixed(2)}`,
       );
       console.log(`   Last updated: ${payout.updatedAt.toISOString()}`);
 

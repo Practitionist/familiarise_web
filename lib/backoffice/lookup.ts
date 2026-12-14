@@ -12,14 +12,15 @@ import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import {
   detectLookupKind,
   LOOKUP_MAX_RESULTS,
+  searchPhone,
   type LookupQueryKind,
   type LookupResult,
 } from "@/lib/backoffice/lookup-query";
 import { userRoleLabel } from "@/lib/labels/personal-dashboard";
 import { caseKeyOf } from "@/lib/support/case-key";
 import { humanizeEnum } from "@/lib/ui/tone";
-import { callbackPhoneSchema } from "@/lib/validation/phone";
-import { searchId, searchUserId } from "@/schemas/common/id";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { searchId } from "@/schemas/common/id";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 /**
@@ -46,7 +47,6 @@ type PersonRow = Prisma.UserGetPayload<{ select: typeof PERSON_SELECT }>;
 const PAYMENT_SELECT = {
   id: true,
   amountPaise: true,
-  currency: true,
   paymentStatus: true,
   user: { select: { name: true, email: true } },
 } satisfies Prisma.PaymentSelect;
@@ -58,7 +58,6 @@ const REFUND_SELECT = {
   id: true,
   refundId: true,
   amountPaise: true,
-  currency: true,
   status: true,
   paymentId: true,
 } satisfies Prisma.RefundSelect;
@@ -71,7 +70,6 @@ const DISPUTE_SELECT = {
   disputeId: true,
   paymentId: true,
   amountPaise: true,
-  currency: true,
   status: true,
 } satisfies Prisma.DisputeSelect;
 type DisputeRow = WithPaise<
@@ -95,8 +93,8 @@ const ORG_SELECT = {
 } satisfies Prisma.OrganizationSelect;
 type OrgRow = Prisma.OrganizationGetPayload<{ select: typeof ORG_SELECT }>;
 
-const money = (paise: number, currency: string) =>
-  formatCurrencyAmount(paise, currency);
+const money = (paise: number) =>
+  formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
 
 /** What Trace follows for a record: its payment, its booking, or the person; nothing for a viewer who may not open Trace. */
 const traceOf = (
@@ -118,7 +116,7 @@ const person = (cap: Cap, u: PersonRow): LookupResult => ({
 const payment = (cap: Cap, p: PaymentRow): LookupResult => ({
   kind: "payment",
   id: p.id,
-  title: `Payment of ${money(p.amountPaise, p.currency)}`,
+  title: `Payment of ${money(p.amountPaise)}`,
   detail: `${humanizeEnum(p.paymentStatus)} · ${p.user.name || p.user.email}`,
   href: `${cap.basePath}/payments/${p.id}`,
   ...traceOf(cap, "payment", p.id),
@@ -128,7 +126,7 @@ const payment = (cap: Cap, p: PaymentRow): LookupResult => ({
 const refund = (cap: Cap, r: RefundRow): LookupResult => ({
   kind: "refund",
   id: r.id,
-  title: `Refund of ${money(r.amountPaise, r.currency)}`,
+  title: `Refund of ${money(r.amountPaise)}`,
   detail: `${humanizeEnum(r.status)} · ${r.refundId}`,
   href: `${cap.basePath}/payments/${r.paymentId}`,
   ...traceOf(cap, "payment", r.paymentId),
@@ -137,7 +135,7 @@ const refund = (cap: Cap, r: RefundRow): LookupResult => ({
 const dispute = (cap: Cap, d: DisputeRow): LookupResult => ({
   kind: "dispute",
   id: d.id,
-  title: `Dispute of ${money(d.amountPaise, d.currency)}`,
+  title: `Dispute of ${money(d.amountPaise)}`,
   detail: `${humanizeEnum(d.status)} · ${d.disputeId}`,
   href: `${cap.basePath}/disputes/${d.id}`,
   ...traceOf(cap, "payment", d.paymentId),
@@ -236,22 +234,14 @@ function readsFor(
     case "email":
       return [["users.read", people({ email: insensitive(q) })]];
     case "phone": {
-      const phone = callbackPhoneSchema.safeParse(q);
-      return phone.success
-        ? [["users.read", people({ phone: phone.data })]]
-        : [];
+      const phone = searchPhone(q);
+      return phone ? [["users.read", people({ phone })]] : [];
     }
     case "id": {
-      // A user id may be a shape no other table holds; only a row-shaped id
-      // is compared against the other id columns.
-      const userId = searchUserId(q);
       const id = searchId(q);
-      const userRead: Array<[BackofficeSurface, Read]> = userId
-        ? [["users.read", people({ id: userId })]]
-        : [];
-      if (!id) return userRead;
+      if (!id) return [];
       return [
-        ...userRead,
+        ["users.read", people({ id })],
         ["payments.read", paymentBy({ id })],
         ["refunds.read", refundBy({ id })],
         ["disputes.read", disputeBy({ id })],

@@ -5,6 +5,9 @@
 export interface AppliedDiscount {
   code: string;
   discountType: "PERCENTAGE" | "FIXED_AMOUNT";
-  discountValue: number;
+  /** PERCENTAGE: basis points (2100 = 21%); null otherwise. */
+  percentBps: number | null;
+  /** FIXED_AMOUNT: paise off; null otherwise. */
+  amountPaise: number | null;
   discountAmount?: number;
 }

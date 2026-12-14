@@ -32,7 +32,6 @@ export async function feeScheduleExample(
 ): Promise<FeeScheduleExample> {
   const priced = await deriveCheckoutAmount({
     basePaise: EXAMPLE_SESSION_PAISE,
-    buyerCountry: "IN",
     gstRegime,
   });
   const rail = (bps: number): ExampleRail => {

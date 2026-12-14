@@ -220,7 +220,7 @@ const mockDb = {
     findMany: jest.fn(async () => [{ expertProfileId: "cp-1" }]),
     findFirst: jest.fn(async () => ({ createdAt: new Date(0) })),
     aggregate: jest.fn(async () => ({
-      _sum: { expertSharePaise: 9e9, refundedShareAmount: 0 },
+      _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
     })),
   },
   // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
@@ -1252,10 +1252,10 @@ describe("retry-auto-refunds: the owed cohort", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           paymentId: "t1",
-          holdUntil: null,
+          holdUntilAt: null,
           expertProfileId: "cp-1",
         }),
-        data: { holdUntil: expect.any(Date) },
+        data: { holdUntilAt: expect.any(Date) },
       }),
     );
   });

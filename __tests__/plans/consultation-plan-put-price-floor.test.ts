@@ -30,7 +30,7 @@ jest.mock("../../lib/topics", () => ({
   findOrCreateTopics: jest.fn(async () => []),
   transformTopicsToStrings: (plan: unknown) => plan,
 }));
-// Every text passes: these cases are about price and length only.
+// Every text but a blank one passes.
 jest.mock("../../utils/contentValidation", () => {
   const pass = () => true;
   const fail = () => false;
@@ -40,7 +40,7 @@ jest.mock("../../utils/contentValidation", () => {
     containsGibberish: fail,
     containsProfanity: fail,
     hasDuplicates: fail,
-    isMeaningfulText: pass,
+    isMeaningfulText: (text: string) => text.trim().length > 0,
     isProfanityFree: pass,
     validateSensibleContent: pass,
   };
@@ -100,4 +100,12 @@ it("answers 409 when the price or length changed after this edit read them", asy
     data: { pricePaise: 120_000, durationInHours: 1 },
   });
   expect(plans.update).not.toHaveBeenCalled();
+});
+
+it("clears prerequisites on blank text and leaves an omitted field alone", async () => {
+  const res = await put({ prerequisites: "   " });
+  expect(res.status).toBe(200);
+  const { data } = plans.update.mock.calls[0][0];
+  expect(data.prerequisites).toBeNull();
+  expect(data.materialProvided).toBeUndefined();
 });

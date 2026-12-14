@@ -40,7 +40,7 @@ async function seedPayment(opts: {
     data: {
       amountPaise: BigInt(PRICE_PAISE),
       originalAmountPaise: BigInt(PRICE_PAISE),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: opts.status,

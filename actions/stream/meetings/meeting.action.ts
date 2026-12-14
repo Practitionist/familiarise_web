@@ -17,13 +17,10 @@ import {
   slotIdSchema,
   STREAM_SERVER_TRUSTED,
 } from "@/lib/meetings/call-provisioning";
-import {
-  endBlocksRejoin,
-  type MeetingEndReason,
-} from "@/lib/meetings/end-reasons";
+import { endBlocksRejoin } from "@/lib/meetings/end-reasons";
 import { getMaintenanceState } from "@/lib/maintenance";
 import { findOrCreateOccurrenceMeeting } from "@/lib/meetings/occurrence-meeting";
-import { Meeting } from "@prisma/client";
+import { Meeting, MeetingEndReason } from "@prisma/client";
 import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
 import { streamLogger } from "@/lib/stream-logger";
 import {
@@ -50,7 +47,7 @@ interface MeetingSlot {
 const streamCallIdSchema = z.string().min(1, "Stream Call ID is required");
 
 /** Stamped when the host closes a room before the scheduled slot ends. */
-const ENDED_EARLY_REASON: MeetingEndReason = "ended_early";
+const ENDED_EARLY_REASON = MeetingEndReason.ENDED_EARLY;
 
 class MeetingRefusal extends Error {}
 

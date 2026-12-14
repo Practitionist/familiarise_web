@@ -151,7 +151,7 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 - [ ] M2M `_AppointmentParticipant` connects BOTH consultant AND consultee
 - [ ] Cascading deletes: `ConsultantProfile` -> `AvailabilityWindowWeekly/Custom`
 - [ ] No orphaned slots after cancellation (cleanup or cascade)
-- [ ] The correctness backstops that are NOT in `schema.prisma` — the `occurrence_no_confirmed_overlap` GiST exclusion constraint, CHECK constraints, ledger triggers — are applied via `npm run db:sidecars` after every schema push; never assume they exist on a database that only saw a bare `prisma db push`
+- [ ] The correctness backstops that are NOT in `schema.prisma` — the `occurrence_no_confirmed_overlap` GiST exclusion constraint, CHECK constraints, ledger triggers — live in the migration history, so a database built by `prisma migrate deploy` has them; `scripts/ci/check-db-sidecars.ts` proves it, and a schema change that alters one is a migration
 - [ ] Migration safety: no destructive migrations without a data migration plan on prod
 - [ ] Seed data includes `_AppointmentParticipant` rows for test appointments
 
@@ -174,8 +174,8 @@ Every direct slot writer (checkout, request-for-approval, trial scheduling) lock
 3. Does the change touch a lock? Confirm it reuses an existing namespace from `utils/appointmentlock.ts` rather than minting a new key shape for an atom that already has one, and that a request-path caller uses a bounded retry budget (`REQUEST_PATH_RETRY_CONFIG` / `CHECKOUT_WAIT_RETRY_CONFIG`), not `DEFAULT_RETRY_CONFIG`.
 4. Does the change touch availability or occupancy? Confirm it reads the UNION of weekly/custom rows (`availabilityCoverage.ts`) and applies the hold-expiry rule (`isOccupiedByLiveAppointment` / `buildDeadHoldFilter`) rather than a bespoke first-match check.
 5. Is the org scoping explicit on every new list (`lib/api/scope/parse.ts`), including the org-funded arm (`payment: { some: { organizationId } }`) for sessions an org funded into another host's event?
-6. Have the sidecar SQL constraints (`npm run db:sidecars`) been applied to whatever database this was verified against?
-7. Was this verified against a running dev server with mock-payment checkouts, not just unit tests and not a `prisma db push` against the shared dev database?
+6. Was the database this was verified against built from the migration history (`prisma migrate deploy`), so it carries the constraints and triggers?
+7. Was this verified against a running dev server with mock-payment checkouts, not just unit tests and not a schema change applied by hand to the dev project?
 
 ## Quick Smoke Test After Changes
 

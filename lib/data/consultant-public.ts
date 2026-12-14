@@ -7,7 +7,7 @@ import { z } from "zod";
  * response, or another principal's payload). Mirrors the vetted field set in
  * `getConsultantDetail`.
  *
- * PRIMARY control: the statutory-PII scalars (PAN, bank/SWIFT, TDS, residency,
+ * PRIMARY control: the statutory-PII scalars (tax entity type, Udyam,
  * MSME, ...) are deliberately absent, so a query built on this NEVER fetches them
  * from Postgres — default-deny at the source, so PII never enters app memory, logs,
  * or Sentry breadcrumbs. Spread it into a `select` and add the relations a surface
@@ -47,11 +47,11 @@ export const consultantPublicScalars = {
   profileCompletionPercentage: true,
   isVerified: true,
   verificationStatus: true,
-  totalMenteesHelped: true,
+  learnersHelpedCount: true,
   scheduleType: true,
   // #1703 D1/D4 — how the consultant takes bookings; not PII.
   bookingMode: true,
-  acceptingRequests: true,
+  isAcceptingRequests: true,
   maxOpenRequests: true,
   isIndependent: true,
   createdAt: true,
@@ -94,7 +94,7 @@ export const publicProfileUserSelect = {
   workExperiences: {
     orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
   },
-  education: { orderBy: { endYear: "desc" } },
+  educations: { orderBy: { endYear: "desc" } },
   certifications: {
     orderBy: { issueDate: "desc" },
     select: publicCertificationSelect,
@@ -108,20 +108,7 @@ export const publicProfileUserSelect = {
  * `consultantPublicScalars`.
  */
 export const CONSULTANT_PII_FIELDS = [
-  "panNumber",
-  "ibanOrAccount",
-  "swiftBic",
-  "bankCurrency",
-  "residencyStatus",
   "taxEntityType",
-  "providerCountry",
-  "tdsRateBps",
-  "tdsSection",
-  "tdsLowerRateCert",
-  "tdsLowerRateCertRateBps",
-  "tdsLowerRateCertValidFrom",
-  "tdsLowerRateCertValidTo",
-  "rbiPurposeCode",
   "udyamNumber",
   "msmeStatus",
   "writtenAgreementWithFamiliarise",
@@ -192,10 +179,10 @@ export const consultantPublicApiSchema = z
     profileCompletionPercentage: z.number().nullish(),
     isVerified: z.boolean().nullish(),
     verificationStatus: z.string().nullish(),
-    totalMenteesHelped: z.number().nullish(),
+    learnersHelpedCount: z.number().nullish(),
     scheduleType: z.string().nullish(),
     bookingMode: z.string().nullish(),
-    acceptingRequests: z.boolean().nullish(),
+    isAcceptingRequests: z.boolean().nullish(),
     maxOpenRequests: z.number().int().nullish(),
     isIndependent: z.boolean().nullish(),
     createdAt: z.union([z.string(), z.date()]).optional(),

@@ -48,7 +48,7 @@ export async function reviewedRemovalCaseId(
   const appealed = await db.supportCaseDecision.findFirst({
     where: {
       id: supportCase.appealOfDecisionId,
-      supportCase: { category: CONDUCT_REMOVAL_CATEGORY },
+      case: { category: CONDUCT_REMOVAL_CATEGORY },
     },
     select: { caseId: true },
   });
@@ -71,7 +71,7 @@ async function removalOverturned(
       createdAt: { gte: since },
       OR: [
         { caseId: removalCaseId },
-        { supportCase: { appealOfDecision: { caseId: removalCaseId } } },
+        { case: { appealOfDecision: { caseId: removalCaseId } } },
       ],
     },
     select: { id: true },

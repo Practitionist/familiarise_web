@@ -149,7 +149,7 @@ describe("Open is a plain new-tab link to the viewer", () => {
           reviewStatus: "APPROVED",
         },
       ],
-      { viewerRole: "learner", writable: true },
+      { viewerRole: "learner", writable: true, withdrawable: true },
     );
 
     await render(

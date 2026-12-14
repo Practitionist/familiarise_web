@@ -42,7 +42,7 @@ async function seedStaleApproved() {
     })
   ).id;
   const age = new Date(Date.now() - 31 * DAY_MS);
-  await prisma.$executeRaw`UPDATE "Subscription" SET "requestStatus" = 'APPROVED', "updatedAt" = ${age} WHERE id = ${sub.mentorshipId}`;
+  await prisma.$executeRaw`UPDATE "Mentorship" SET "status" = 'APPROVED', "updatedAt" = ${age} WHERE id = ${sub.mentorshipId}`;
   return { host, subscriber, ...sub, paymentId };
 }
 
@@ -71,7 +71,7 @@ async function addRow(
 /** Re-ages the plan after a seed write bumped its row. */
 async function age(subscriptionId: string) {
   const at = new Date(Date.now() - 31 * DAY_MS);
-  await prisma.$executeRaw`UPDATE "Subscription" SET "updatedAt" = ${at} WHERE id = ${subscriptionId}`;
+  await prisma.$executeRaw`UPDATE "Mentorship" SET "updatedAt" = ${at} WHERE id = ${subscriptionId}`;
 }
 
 async function statusOf(subscriptionId: string) {

@@ -241,6 +241,22 @@ function OrgBuyerCell({
   );
 }
 
+/** The statuses in which the buyer owes the invoice: raised and not yet settled, voided or refunded. */
+const OWED_STATUSES: ReadonlySet<OrgInvoiceListItem["status"]> = new Set([
+  "ISSUED",
+  "OVERDUE",
+]);
+
+/** What the invoice still owes; a dash when nothing is owed or the invoice is not one a buyer owes. */
+function OutstandingCell({
+  invoice,
+}: Readonly<{ invoice: OrgInvoiceListItem }>) {
+  if (!OWED_STATUSES.has(invoice.status) || invoice.outstandingPaise <= 0) {
+    return <span className="text-muted-foreground">—</span>;
+  }
+  return formatCurrencyAmount(invoice.outstandingPaise, invoice.currency);
+}
+
 function OrgStatusCell({ invoice }: Readonly<{ invoice: OrgInvoiceListItem }>) {
   return (
     <div className="flex flex-col items-start gap-1">
@@ -282,6 +298,12 @@ export function orgInvoiceColumns(
       cell: (invoice) => <OrgBuyerCell invoice={invoice} {...input} />,
     },
     ...amountColumns<OrgInvoiceListItem>(),
+    {
+      key: "outstanding",
+      header: "Outstanding",
+      className: AMOUNT_CLASS,
+      cell: (invoice) => <OutstandingCell invoice={invoice} />,
+    },
     {
       key: "status",
       header: "Status",

@@ -11,7 +11,7 @@
 import "dotenv/config";
 
 import prisma from "../../lib/prisma";
-import { isOperatorRole } from "../../lib/auth/operator-session-policy";
+import { isBackofficeRole } from "../../lib/auth/operator-session-policy";
 import { QA_OPERATOR_DOMAIN } from "../../lib/auth/qa-accounts";
 import {
   seedOperatorEnrolmentUpdate,
@@ -51,7 +51,8 @@ async function main(): Promise<void> {
     orderBy: { email: "asc" },
   });
   const targets = candidates.filter(
-    (user) => isOperatorRole(user.role) && isSeedTotpOperatorEmail(user.email),
+    (user) =>
+      isBackofficeRole(user.role) && isSeedTotpOperatorEmail(user.email),
   );
 
   console.log(

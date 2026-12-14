@@ -162,7 +162,10 @@ export async function authorizeImageSubject(
           response: imageUploadError("FORBIDDEN", subject.target),
         };
       }
-      return { ok: true, owner: { target: subject.target, planType, planId } };
+      return {
+        ok: true,
+        owner: { target: subject.target, planType, planId, userId },
+      };
     }
     case "ORG_LOGO":
     case "ORG_BANNER": {
@@ -186,9 +189,7 @@ export async function authorizeImageSubject(
  * The shared front of both image routes: a session, the caller's rate limit,
  * a body that parses under `schema`, and the target's authoriser.
  */
-export async function readImageRequest<
-  S extends z.ZodType<ImageSubject, z.ZodTypeDef, unknown>,
->(
+export async function readImageRequest<S extends z.ZodType<ImageSubject>>(
   request: Request,
   schema: S,
   limiter: Ratelimit,

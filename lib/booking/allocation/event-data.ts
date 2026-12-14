@@ -403,7 +403,7 @@ export async function fetchEventData(
                   completionStatus: true,
                 },
               },
-              payment: {
+              payments: {
                 where: {
                   deletedAt: null,
                   paymentStatus: {
@@ -419,7 +419,7 @@ export async function fetchEventData(
       });
       if (!event) return null;
       expertProfile = event.consultationPlan?.expertProfile;
-      const payments = event.appointment?.payment ?? [];
+      const payments = event.appointment?.payments ?? [];
       // The same money predicate the approval CAS rides (SETTLED_CONSULTATION).
       settled =
         payments.some((p) => p.paymentStatus === PaymentStatus.SUCCEEDED) ||
@@ -485,7 +485,7 @@ export async function fetchEventData(
                   deletedAt: true,
                 },
               },
-              payment: {
+              payments: {
                 select: {
                   organizationId: true,
                   paymentStatus: true,
@@ -502,7 +502,7 @@ export async function fetchEventData(
       expertProfile = event.mentorshipPlan?.expertProfile;
       checkoutInProgress = isLiveCheckoutHold(
         event.bookingSource,
-        (event.appointment?.payment ?? []).filter((p) => !p.deletedAt),
+        (event.appointment?.payments ?? []).filter((p) => !p.deletedAt),
         new Date(),
       );
       // #1766 — one counter: the frozen entitlement and the current cycle
@@ -543,7 +543,7 @@ export async function fetchEventData(
       // New lazy-allocated occurrences inherit it.
       organizationId =
         event.appointment?.organizationId ??
-        event.appointment?.payment.find((p) => p?.organizationId)
+        event.appointment?.payments.find((p) => p?.organizationId)
           ?.organizationId ??
         null;
       break;

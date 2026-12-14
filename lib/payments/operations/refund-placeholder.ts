@@ -6,6 +6,7 @@ import {
   restoreOwedOnFailedRefund,
 } from "./owed-refund-failure";
 import { holdReleaseForRevivedRefundTx } from "./revived-refund-hold";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 function jsonObject(value: Prisma.JsonValue | null): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -110,7 +111,6 @@ export async function settleAdoptedLateSuccess(
     where: { id: winnerId },
     select: {
       amountPaise: true,
-      currency: true,
       payment: { select: { paymentIntent: true, gatewayPaymentId: true } },
     },
   });
@@ -119,7 +119,7 @@ export async function settleAdoptedLateSuccess(
     gatewayRefundId,
     winner.payment.paymentIntent,
     winner.amountPaise,
-    winner.currency,
+    SETTLEMENT_CURRENCY,
     "processed",
     winner.payment.gatewayPaymentId ?? undefined,
   );

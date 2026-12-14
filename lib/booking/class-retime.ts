@@ -5,7 +5,7 @@
  * attached) and is stamped `movedAt`; sessions inside 24 hours keep their
  * time. The host and ACCEPTED co-hosts must be free at every new time;
  * attendees busy then are flagged, never blocking; every seat may leave with
- * a full refund until `retimeBy`. A move is not a cancel, so it is never a
+ * a full refund until `retimeDeadlineAt`. A move is not a cancel, so it is never a
  * host miss and never counts toward a learner's exit right.
  *
  * Lock order: event checkout → appointment → host + co-host slot batch, then
@@ -69,7 +69,7 @@ const CHANGED_MEANWHILE =
 
 export type ClassSeriesRetimeResult = {
   moved: number;
-  retimeBy: Date;
+  retimeDeadlineAt: Date;
   attendeesWithClash: number;
 };
 
@@ -368,7 +368,7 @@ export async function retimeClassSeries(args: {
                   clashing.add(userId);
                 }
               }
-              const retimeBy = await extendRetimeLeave(
+              const retimeDeadlineAt = await extendRetimeLeave(
                 tx,
                 "class",
                 hosted.cls.id,
@@ -402,7 +402,7 @@ export async function retimeClassSeries(args: {
                       from: m.from.toISOString(),
                       to: m.to.toISOString(),
                     })),
-                    leaveBy: retimeBy.toISOString(),
+                    leaveBy: retimeDeadlineAt.toISOString(),
                     clash: group.clash,
                   },
                   {
@@ -436,7 +436,7 @@ export async function retimeClassSeries(args: {
                 groups,
                 bells,
                 attendeesWithClash: clashing.size,
-                retimeBy,
+                retimeDeadlineAt,
               };
             }, RETIME_TX_OPTIONS),
         ),
@@ -453,7 +453,7 @@ export async function retimeClassSeries(args: {
         oldStartsAt: firstOld,
         newStartsAt: firstNew,
         moves,
-        leaveBy: result.retimeBy,
+        leaveBy: result.retimeDeadlineAt,
         clash: group.clash,
         proposedBy: plan.expertProfile?.user.name ?? undefined,
         requiredFor: group.userIds,
@@ -471,7 +471,7 @@ export async function retimeClassSeries(args: {
 
   return {
     moved: windows.length,
-    retimeBy: result.retimeBy,
+    retimeDeadlineAt: result.retimeDeadlineAt,
     attendeesWithClash: result.attendeesWithClash,
   };
 }

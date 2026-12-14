@@ -18,8 +18,6 @@ import { formatStatusLabel } from "./session-labels";
 export const PAYMENT_GATEWAY_LABEL: Record<PaymentGateway, string> = {
   STRIPE: "Stripe",
   RAZORPAY: "Razorpay",
-  DODO_PAYMENTS: "Dodo Payments",
-  CARD: "Card",
 };
 
 /** How one part of a payment was paid. */

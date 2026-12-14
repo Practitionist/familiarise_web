@@ -13,6 +13,10 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { openFilterSchema, readPageParams } from "@/lib/backoffice/list-paging";
+import {
+  describeOwedSteps,
+  OWED_STEPS_INCLUDE,
+} from "@/lib/compliance/erasure/request-completion";
 import { OPEN_ERASURE_WHERE } from "@/lib/backoffice/queue-predicates";
 
 const statusFilterSchema = z.nativeEnum(ErasureStatus).nullable();
@@ -44,9 +48,30 @@ export async function GET(req: NextRequest) {
       take: limit,
       include: {
         user: { select: { id: true, name: true, email: true, erasedAt: true } },
+        _count: {
+          select: { vendorErasureRetries: { where: { vendor: "ACCOUNT" } } },
+        },
+        ...OWED_STEPS_INCLUDE,
       },
     }),
     prisma.erasureRequest.count({ where }),
   ]);
-  return NextResponse.json({ data: requests, total, page, pageSize: limit });
+  const data = requests.map(
+    ({
+      vendorErasureRetries,
+      streamRevocationRetries,
+      _count,
+      ...request
+    }) => ({
+      ...request,
+      // Only a deletion the account holder made stages the removal of the account row.
+      selfService: _count.vendorErasureRetries > 0,
+      // Why an open request is still open.
+      owedSteps: describeOwedSteps(
+        vendorErasureRetries,
+        streamRevocationRetries,
+      ),
+    }),
+  );
+  return NextResponse.json({ data, total, page, pageSize: limit });
 }

@@ -5,6 +5,7 @@
  * answers with its own outcome, and a refusal or a failure never stops the rest.
  */
 
+const ASSIGNEE_ID = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 const mockGate = jest.fn();
 jest.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
@@ -82,7 +83,7 @@ it("reports each case's own refusal and carries on past a failure", async () => 
 
   const response = await post({
     ids: [id(1), id(2), id(3), id(4)],
-    action: { type: "assign", assignedToId: "op-1" },
+    action: { type: "assign", assignedToId: ASSIGNEE_ID },
   });
 
   expect(response.status).toBe(200);
@@ -159,7 +160,7 @@ it("maps assign and priority onto the fields the case update takes", async () =>
 
 it("refuses more than 25 cases, a malformed id and a close without a reason", async () => {
   const many = Array.from({ length: 26 }, (_, n) => id(n));
-  const assign = { type: "assign", assignedToId: "op-1" };
+  const assign = { type: "assign", assignedToId: ASSIGNEE_ID };
   expect((await post({ ids: many, action: assign })).status).toBe(400);
   expect((await post({ ids: ["not an id"], action: assign })).status).toBe(400);
   expect((await post({ ids: [], action: assign })).status).toBe(400);
@@ -177,7 +178,7 @@ it("is gated on the surface the single-case update uses", async () => {
   });
   const response = await post({
     ids: [id(1)],
-    action: { type: "assign", assignedToId: "op-1" },
+    action: { type: "assign", assignedToId: ASSIGNEE_ID },
   });
   expect(response.status).toBe(403);
   expect(mockGate).toHaveBeenCalledWith("tickets.manage");

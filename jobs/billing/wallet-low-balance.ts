@@ -22,6 +22,7 @@ import {
 import { sendOrgWalletLowEmail } from "@/lib/email";
 import { getAppUrl } from "@/lib/url";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
@@ -63,7 +64,6 @@ async function walletLowBalance(opts: {
       ownerOrgId: true,
       walletBalancePaise: true,
       minBalancePaise: true,
-      currency: true,
       autoTopUpLastFiredAt: true,
       organization: { select: { name: true } },
     },
@@ -90,7 +90,7 @@ async function walletLowBalance(opts: {
       orgName: ba.organization?.name ?? "",
       balancePaise: balance,
       minimumPaise: minimum,
-      currency: ba.currency,
+      currency: SETTLEMENT_CURRENCY,
       topUpUrl: `${getAppUrl()}/dashboard/organization/${ba.ownerOrgId}/billing`,
     }).catch((err) =>
       console.error("[wallet-low-balance] notify failed:", err),
@@ -109,7 +109,7 @@ async function walletLowBalance(opts: {
       orgName: ba.organization?.name ?? "",
       balancePaise: balance,
       minimumPaise: minimum,
-      currency: ba.currency,
+      currency: SETTLEMENT_CURRENCY,
       topUpUrl: `${getAppUrl()}/dashboard/organization/${ba.ownerOrgId}/billing`,
     });
   }

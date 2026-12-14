@@ -6,11 +6,9 @@ import { sessionRole } from "@/lib/auth/session-role";
 import { canCorrespondOnCase } from "@/lib/support/case-access";
 import { CaseActionError, quoteCaseRefund } from "@/lib/support/case-actions";
 import { staffRefundRoomPaise } from "@/lib/support/money-policy";
+import { idSchema } from "@/schemas/common/id";
 
-const Params = z.object({
-  caseId: z.string().min(1).max(64),
-  recommendationId: z.string().min(1).max(128),
-});
+const Params = z.object({ caseId: idSchema, recommendationId: idSchema });
 
 /** The side-effect-free quote a reviewer confirms; approval re-checks the same figures. */
 export async function GET(

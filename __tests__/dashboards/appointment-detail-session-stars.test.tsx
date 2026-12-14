@@ -136,7 +136,7 @@ function detail() {
           user: { id: "u-patrick", name: "Patrick", image: null },
         },
       },
-      payment: [],
+      payments: [],
       rescheduleRequests: [],
       occurrences: [
         session("occ-parked", 3, { outcome: "NOBODY_JOINED", parked: true }),

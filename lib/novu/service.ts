@@ -98,7 +98,7 @@ import {
 // ============================================================================
 
 export interface TriggerOptions {
-  tx?: Pick<Tx, "notificationOutbox" | "membership" | "user">;
+  tx?: Pick<Tx, "notificationOutbox" | "orgMembership" | "user">;
   entityRef?: string;
   dedupeKey?: string;
   /** Stage the outbox row and return without attempting inline delivery. */

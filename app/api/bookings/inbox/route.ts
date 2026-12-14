@@ -103,7 +103,7 @@ async function resolveInboxScope(
   if (!rawOrgScope || rawOrgScope === "mine" || rawOrgScope === "personal") {
     return { scope: undefined, response: null };
   }
-  const memberships = await prisma.membership.findMany({
+  const memberships = await prisma.orgMembership.findMany({
     where: { userId: session.user.id, status: "ACTIVE" },
     select: {
       organizationId: true,

@@ -90,8 +90,7 @@ A collaborator who loses the standing above after joining is taken off every tea
 | ----------------------------------------------------------- | ------------------------------------------------------------ | -------------------- |
 | A permanent ban                                             | `lib/moderation/side-effects.ts` (`USER_BANNED`)             | The staff member     |
 | A profile un-verified by moderation                         | `lib/moderation/side-effects.ts` (`PROFILE_UNVERIFIED`)      | The staff member     |
-| Erasure                                                     | `lib/compliance/erasure/scrub-user.ts`                       | null                 |
-| Account deletion                                            | `app/api/user/[id]/route.ts`                                 | null                 |
+| Erasure, admin-processed or self-service                    | `lib/compliance/erasure/scrub-user.ts`                       | null                 |
 | The expert deactivates or deletes their own profile         | `app/api/user/consultants/[id]/route.ts`                     | The expert           |
 | Removal from an organisation, for that organisation's plans | `endOrgCollaborations` in `lib/enterprise/member-removal.ts` | Whoever removed them |
 

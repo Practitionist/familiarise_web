@@ -1,19 +1,11 @@
 /**
- * Lazy-create a `LearnerProfile` for the given user and link it via
- * `user.learnerProfileId`. Idempotent: safe to call on every booking /
- * invite-accept / onboarding step — if the profile already exists, this
- * returns the existing id without writing.
+ * Lazy-create a `LearnerProfile` for the given user. Idempotent: safe to call
+ * on every booking, invite-accept or onboarding step; an existing profile is
+ * returned without a write. A STAFF or ADMIN account is refused before the
+ * write (`refuseBackofficePersona`).
  *
- * Before this helper, the BetterAuth `user.create.after` hook force-
- * created a LearnerProfile for every signup (see lib/auth.ts). That
- * meant pure org-operators (PlatformRole.ORG_WORKSPACE) and consultants dragged
- * around a dangling consumer profile they never used. We now create on
- * first consumer action instead.
- *
- * The helper is transaction-aware — callers must pass `tx` when already
- * inside a `prisma.$transaction` so the profile creation participates in
- * the same atomic unit (booking + profile creation either both commit
- * or neither do).
+ * Callers inside a `prisma.$transaction` pass `tx`, so the profile creation
+ * commits or rolls back with the booking that needed it.
  *
  * A racing create is safe: the non-empty `update` makes Prisma compile one
  * `INSERT ... ON CONFLICT ("userId") DO UPDATE`, so the loser gets the same id
@@ -22,6 +14,7 @@
 
 import type { Prisma } from "@prisma/client";
 import type { PrismaLike } from "@/lib/prisma";
+import { refuseBackofficePersona } from "@/lib/profiles/backoffice-persona";
 
 /** The create-or-join of a user's learner profile; its `update` must stay non-empty. */
 export function learnerProfileUpsertArgs(userId: string) {
@@ -37,29 +30,15 @@ export async function ensureConsulteeProfile(
   db: PrismaLike,
   userId: string,
 ): Promise<string> {
-  // The common case, a linked profile, is one joined read and no write.
   const existing = await db.learnerProfile.findUnique({
     where: { userId },
-    relationLoadStrategy: "join",
-    select: { id: true, user: { select: { learnerProfileId: true } } },
+    select: { id: true },
   });
-  if (existing && existing.user.learnerProfileId !== null) {
-    return existing.id;
-  }
+  if (existing) return existing.id;
 
+  await refuseBackofficePersona(db, userId);
   const profile = await db.learnerProfile.upsert(
     learnerProfileUpsertArgs(userId),
   );
-
-  // Only write user.learnerProfileId if it's currently null/stale. We
-  // cannot do a blind user.update because it would trigger a row-level
-  // update on every call, inflating write traffic. A conditional update
-  // via `where: { id, learnerProfileId: null }` avoids that for the
-  // common case where the link was already set.
-  await db.user.updateMany({
-    where: { id: userId, learnerProfileId: null },
-    data: { learnerProfileId: profile.id },
-  });
-
   return profile.id;
 }

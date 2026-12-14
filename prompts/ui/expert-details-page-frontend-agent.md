@@ -317,7 +317,7 @@ model Webinar {
   id          String
   startsAt    DateTime
   endsAt      DateTime
-  status      WebinarStatus
+  status      ScheduledEventStatus
   webinarPlan WebinarPlan
 }
 
@@ -326,7 +326,7 @@ model Class {
   id        String
   startsAt  DateTime
   endsAt    DateTime
-  status    ClassStatus
+  status    ScheduledEventStatus
   classPlan ClassPlan
 }
 ```

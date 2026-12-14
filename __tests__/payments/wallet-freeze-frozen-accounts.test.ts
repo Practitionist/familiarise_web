@@ -49,23 +49,25 @@ it("reads the freeze and unfreeze events of every account, newest first, in one 
 it("lists an account whose latest event is a freeze, and not one since unfrozen", async () => {
   // Newest first, as the read orders them.
   mockEvents.findMany.mockResolvedValue([
-    event("ba-refrozen", "WALLET_FREEZE"),
-    event("ba-released", "WALLET_UNFREEZE"),
-    event("ba-frozen", "WALLET_FREEZE"),
-    event("ba-refrozen", "WALLET_UNFREEZE"),
-    event("ba-released", "WALLET_FREEZE"),
-    event("ba-refrozen", "WALLET_FREEZE"),
+    event("0193a8b2-0000-7000-8000-000000000ba1", "WALLET_FREEZE"),
+    event("0193a8b2-0000-7000-8000-000000000ba2", "WALLET_UNFREEZE"),
+    event("0193a8b2-0000-7000-8000-000000000ba3", "WALLET_FREEZE"),
+    event("0193a8b2-0000-7000-8000-000000000ba1", "WALLET_UNFREEZE"),
+    event("0193a8b2-0000-7000-8000-000000000ba2", "WALLET_FREEZE"),
+    event("0193a8b2-0000-7000-8000-000000000ba1", "WALLET_FREEZE"),
   ]);
   await expect(frozenWalletAccountIds(prisma)).resolves.toEqual([
-    "ba-refrozen",
-    "ba-frozen",
+    "0193a8b2-0000-7000-8000-000000000ba1",
+    "0193a8b2-0000-7000-8000-000000000ba3",
   ]);
 });
 
 it("skips an event with no freeze key", async () => {
   mockEvents.findMany.mockResolvedValue([
     { correlationId: null, category: "WALLET_FREEZE" },
-    event("ba-1", "WALLET_FREEZE"),
+    event("0193a8b2-0000-7000-8000-000000000ba4", "WALLET_FREEZE"),
   ]);
-  await expect(frozenWalletAccountIds(prisma)).resolves.toEqual(["ba-1"]);
+  await expect(frozenWalletAccountIds(prisma)).resolves.toEqual([
+    "0193a8b2-0000-7000-8000-000000000ba4",
+  ]);
 });

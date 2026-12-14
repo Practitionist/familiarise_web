@@ -69,13 +69,13 @@ export async function readSessionTimeZone(
   };
 }
 
-const FIX =
-  "Fix: run `npm run db:sidecars` against this database (prisma/sql/database-settings.sql " +
-  "runs ALTER DATABASE … SET timezone TO 'UTC'), then reconnect: the setting applies to new sessions only.";
+/** The database setting is the owner's statement, not a migration; it reaches new sessions only. */
+const fix = (database: string) =>
+  `Fix: as the database owner, run ALTER DATABASE "${database}" SET timezone TO 'UTC', then reconnect: the setting applies to new sessions only.`;
 
 /**
  * A role's zone overrides the database setting; its setting for this database also
- * overrides its every-database one here. db:sidecars clears neither, so both are reported.
+ * overrides its every-database one here. The database setting clears neither, so both are reported.
  */
 function roleProblems(tz: SessionTimeZone): string[] {
   const problems: string[] = [];
@@ -101,7 +101,7 @@ function roleProblems(tz: SessionTimeZone): string[] {
 }
 
 /** What set the session's zone, from `pg_settings.source`, and its fix. */
-function sessionCause(source: string): string {
+function sessionCause(source: string, database: string): string {
   switch (source) {
     case "user":
     case "database user":
@@ -114,7 +114,7 @@ function sessionCause(source: string): string {
     case "session":
       return "A SET on this connection sets it; nothing may set the zone per session.";
     default:
-      return FIX;
+      return fix(database);
   }
 }
 
@@ -126,13 +126,13 @@ export function sessionTimeZoneProblems(tz: SessionTimeZone): string[] {
     problems.push(
       `this session's time zone is "${tz.sessionZone}", not UTC: the Prisma pg adapter drops the ` +
         `offset of every timestamp, so each instant read or written on it is off by that zone's offset. ` +
-        sessionCause(tz.sessionZoneSource),
+        sessionCause(tz.sessionZoneSource, tz.database),
     );
   }
   if (!isUtcZone(tz.databaseZone)) {
     problems.push(
       `database "${tz.database}" has ${tz.databaseZone === null ? "no time zone setting" : `time zone setting "${tz.databaseZone}"`}, ` +
-        `so a session that does not set its own zone (every one behind the transaction pooler) gets the server default. ${FIX}`,
+        `so a session that does not set its own zone (every one behind the transaction pooler) gets the server default. ${fix(tz.database)}`,
     );
   }
   return [...problems, ...roles];

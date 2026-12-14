@@ -17,7 +17,7 @@ import type { OfferingPlanType } from "./stats";
 /** An event appointment with a payment or a consultee seat, ever. */
 const APPOINTMENT_HAS_HISTORY = {
   OR: [
-    { payment: { some: {} } },
+    { payments: { some: {} } },
     { participants: { some: { role: "LEARNER" } } },
   ],
 } satisfies Prisma.AppointmentWhereInput;

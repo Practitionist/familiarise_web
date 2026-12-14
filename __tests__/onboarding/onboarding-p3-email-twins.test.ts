@@ -43,9 +43,12 @@ describe("memberRoleLabel", () => {
     expect(memberRoleLabel("MAINTAINER")).toBe("Maintainer");
     expect(memberRoleLabel("BILLING_ADMIN")).toBe("Billing admin");
     expect(memberRoleLabel("MANAGER")).toBe("Manager");
-    expect(memberRoleLabel("EXPERT")).toBe("Expert");
-    expect(memberRoleLabel("LEARNER")).toBe("Learner");
     expect(memberRoleLabel("SUPPORT")).toBe("Support");
+    expect(memberRoleLabel("MEMBER")).toBe("Member");
+  });
+
+  it("passes a role-and-persona label through unchanged", () => {
+    expect(memberRoleLabel("Owner · Expert")).toBe("Owner · Expert");
   });
 
   it("passes unknown strings through instead of blanking", () => {

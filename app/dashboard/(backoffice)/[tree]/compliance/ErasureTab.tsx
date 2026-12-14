@@ -41,11 +41,18 @@ export const erasureSchema = z.object({
   status: z.nativeEnum(ErasureStatus),
   requestedAt: z.string(),
   reason: z.string().nullable(),
-  user: z.object({
-    id: z.string(),
-    name: z.string().nullable(),
-    email: z.string(),
-  }),
+  /** Why an open request is still open, one line per step. */
+  owedSteps: z.array(z.string()),
+  /** The account holder deleted their own account; nothing waits on an admin. */
+  selfService: z.boolean(),
+  /** Null once the account row has been removed. */
+  user: z
+    .object({
+      id: z.string(),
+      name: z.string().nullable(),
+      email: z.string(),
+    })
+    .nullable(),
 });
 type Erasure = z.infer<typeof erasureSchema>;
 
@@ -79,14 +86,47 @@ function listUrl(view: ErasureView): string {
 const isOpen = (erasure: Erasure) =>
   erasure.status === "PENDING" || erasure.status === "IN_PROGRESS";
 
+/** A step that has stopped retrying on its own. */
+const gaveUp = (erasure: Erasure) =>
+  erasure.owedSteps.some((step) => step.includes("(DEAD_LETTER)"));
+
 function ErasurePerson({ erasure }: Readonly<{ erasure: Erasure }>) {
   const { basePath, can } = useBackofficeCapability();
+  if (!erasure.user) {
+    return <span className="text-muted-foreground">Account removed</span>;
+  }
   return (
     <PersonLink
       person={erasure.user}
       basePath={basePath}
       canOpenUsers={can("users.read")}
     />
+  );
+}
+
+/** The status, whether the account holder asked, and what an open request still waits on. */
+function ErasureStatusCell({ erasure }: Readonly<{ erasure: Erasure }>) {
+  const open = isOpen(erasure);
+  return (
+    <div>
+      <StatusBadge {...ERASURE_BADGE[erasure.status]} />
+      {erasure.selfService && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Deleted by the account holder
+          {open &&
+            (gaveUp(erasure)
+              ? "; a step stopped retrying"
+              : "; finishing on its own")}
+        </p>
+      )}
+      {open && erasure.owedSteps.length > 0 && (
+        <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+          {erasure.owedSteps.map((step) => (
+            <li key={step}>Waiting on {step}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -125,50 +165,70 @@ const COLUMNS: ResponsiveColumn<Erasure>[] = [
   {
     key: "status",
     header: "Status",
-    cell: (erasure) => <StatusBadge {...ERASURE_BADGE[erasure.status]} />,
+    cell: (erasure) => <ErasureStatusCell erasure={erasure} />,
   },
 ];
 
-/** Process and Reject, offered while a request is open. */
+/**
+ * Process while a request is open and its account row exists; a deletion the
+ * account holder made is already scrubbed, so it offers a retry instead.
+ * Reject only while an admin's request is still pending.
+ */
 function ErasureActions({
   erasure,
   onDone,
 }: Readonly<{ erasure: Erasure; onDone: () => void }>) {
-  if (!isOpen(erasure)) return null;
+  const { user } = erasure;
+  if (!isOpen(erasure) || !user) return null;
+  const runErasure = async () => {
+    await postJson(`${ERASURE_ROUTE}/${erasure.id}/process`);
+    onDone();
+  };
   return (
     <div className="flex gap-2">
-      <ConfirmDialog
-        trigger={<Button size="sm">Process</Button>}
-        title={`Erase ${erasure.user.email}?`}
-        description="Their personal data is scrubbed for good. Refused while money is still moving for them or they still hold a live booking."
-        confirmLabel="Erase"
-        tone="destructive"
-        requireTyped="ERASE"
-        onConfirm={async () => {
-          await postJson(`${ERASURE_ROUTE}/${erasure.id}/process`);
-          onDone();
-        }}
-      />
-      <ConfirmDialog
-        trigger={
-          <Button size="sm" variant="outline">
-            Reject
-          </Button>
-        }
-        title="Reject this erasure request?"
-        description="The reason is stored on the request; the law allows a refusal only on a lawful ground."
-        confirmLabel="Reject"
-        requireReason={{ label: "Lawful ground for refusing" }}
-        onConfirm={async ({ reason }) => {
-          await postJson(`${ERASURE_ROUTE}/${erasure.id}/reject`, { reason });
-          onDone();
-        }}
-      />
+      {erasure.selfService ? (
+        <ConfirmDialog
+          trigger={<Button size="sm">Retry now</Button>}
+          title="Retry what is still owed?"
+          description="Their personal data is already scrubbed. This asks each service again and restarts any step that stopped retrying."
+          confirmLabel="Retry"
+          onConfirm={runErasure}
+        />
+      ) : (
+        <ConfirmDialog
+          trigger={<Button size="sm">Process</Button>}
+          title={`Erase ${user.email}?`}
+          description="Their personal data is scrubbed for good. Refused while money is still moving for them or they still hold a live booking."
+          confirmLabel="Erase"
+          tone="destructive"
+          requireTyped="ERASE"
+          onConfirm={runErasure}
+        />
+      )}
+      {!erasure.selfService && erasure.status === "PENDING" && (
+        <ConfirmDialog
+          trigger={
+            <Button size="sm" variant="outline">
+              Reject
+            </Button>
+          }
+          title="Reject this erasure request?"
+          description="The reason is stored on the request; the law allows a refusal only on a lawful ground."
+          confirmLabel="Reject"
+          requireReason={{ label: "Lawful ground for refusing" }}
+          onConfirm={async ({ reason }) => {
+            await postJson(`${ERASURE_ROUTE}/${erasure.id}/reject`, {
+              reason,
+            });
+            onDone();
+          }}
+        />
+      )}
     </div>
   );
 }
 
-/** The table's renderer for a request's Process and Reject. */
+/** The table's renderer for a request's actions. */
 function erasureRowActions(onDone: () => void) {
   return (erasure: Erasure) => (
     <ErasureActions erasure={erasure} onDone={onDone} />

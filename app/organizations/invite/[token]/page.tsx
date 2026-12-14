@@ -28,6 +28,7 @@ import {
 } from "@/lib/compliance/purpose-codes";
 import { LegalLink } from "@/components/compliance/LegalLink";
 import { safeSameOriginPath } from "@/lib/navigation/safe-path";
+import { invitationAcceptBody } from "@/schemas/organizations";
 
 interface AcceptResponse {
   organization: { id: string; name: string };
@@ -264,10 +265,7 @@ export default function InviteAcceptPage({
         res = await fetch("/api/organizations/invitations/accept", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            invitationId: token,
-            ...(grantConsent && { grantConsent: true }),
-          }),
+          body: JSON.stringify(invitationAcceptBody(token, grantConsent)),
         });
       } catch {
         // Never completed, so nothing was written — say that rather than
@@ -426,7 +424,7 @@ export default function InviteAcceptPage({
                     // The wizard's add mode creates the expert profile on this
                     // (already onboarded) account and returns here to accept.
                     <Link
-                      href={`/form/onboarding?add=CONSULTANT&callbackUrl=${encodeURIComponent(`/organizations/invite/${token}`)}`}
+                      href={`/form/onboarding?add=EXPERT&callbackUrl=${encodeURIComponent(`/organizations/invite/${token}`)}`}
                     >
                       <Button size="sm">Set up your expert profile</Button>
                     </Link>

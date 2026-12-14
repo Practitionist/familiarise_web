@@ -39,7 +39,7 @@ export function resolveDashboardLanding(
   }
   const memberships = user.organizationMemberships ?? [];
 
-  if (user.role === "ORG_WORKSPACE") {
+  if (user.role === "ORG_OPERATOR") {
     // The workspace's default org wins, but only while the user is still an
     // ACTIVE member of it — a stale setting must not strand them on a 403.
     const preferred = options.workspaceLandingOrgId;
@@ -66,13 +66,13 @@ export function resolveDashboardLanding(
 }
 
 /**
- * The workspace's `defaultLandingOrganizationId` — one read, ORG_WORKSPACE
+ * The workspace's `defaultLandingOrganizationId` — one read, ORG_OPERATOR
  * only. Prisma is imported lazily so the pure resolver stays test-importable.
  */
 export async function readWorkspaceLandingOrgId(
   user: LandingUser,
 ): Promise<string | null> {
-  if (user.role !== "ORG_WORKSPACE" || !user.orgWorkspaceProfileId) return null;
+  if (user.role !== "ORG_OPERATOR" || !user.orgWorkspaceProfileId) return null;
   const { default: prisma } = await import("@/lib/prisma");
   const profile = await prisma.orgWorkspaceProfile.findUnique({
     where: { id: user.orgWorkspaceProfileId },

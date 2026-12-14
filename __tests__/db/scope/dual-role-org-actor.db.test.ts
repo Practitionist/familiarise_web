@@ -22,10 +22,6 @@ import { seedWebinar } from "../booking/harness-seats";
 
 it("lists an expert's own client bookings on their Home, read-only, linked to the learner facet", async () => {
   const dual = await seedDualRole();
-  await prisma.user.update({
-    where: { id: dual.userId },
-    data: { learnerProfileId: dual.learnerProfileId },
-  });
   const other = await seedHost();
   const startsAt = futureAt(3, 11);
   const booked = await seedOneToOne(
@@ -65,7 +61,7 @@ describe("related-party bookings", () => {
         status: "ACTIVE",
       },
     });
-    const owner = await prisma.membership.create({
+    const owner = await prisma.orgMembership.create({
       data: {
         userId: ownerUserId,
         organizationId: org.id,
@@ -120,7 +116,7 @@ describe("related-party bookings", () => {
       where: { organizationId: org.id, action: "RELATED_PARTY_BOOKING" },
     });
     expect(rows).toHaveLength(1);
-    expect(rows[0].targetMembershipId).toBe(owner.id);
+    expect(rows[0].targetOrgMembershipId).toBe(owner.id);
     expect(rows[0].details).toMatchObject({
       relatedParty: true,
       paymentId: "pay-related",
@@ -150,7 +146,7 @@ describe("related-party bookings", () => {
           data: {
             amountPaise: BigInt(100_000),
             originalAmountPaise: BigInt(100_000),
-            paymentMethod: "WALLET",
+            paymentMethod: "NONE",
             paymentIntent: `org_dbtier_${randomUUID()}`,
             paymentGateway: "RAZORPAY",
             paymentStatus: "SUCCEEDED",
@@ -216,6 +212,6 @@ describe("related-party bookings", () => {
     const rows = await prisma.orgAuditLog.findMany({
       where: { organizationId: org.id, action: "RELATED_PARTY_BOOKING" },
     });
-    expect(rows.map((r) => r.targetMembershipId)).toEqual([owner.id]);
+    expect(rows.map((r) => r.targetOrgMembershipId)).toEqual([owner.id]);
   });
 });

@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 async function email(days: number, status: "SENT" | "DEAD_LETTER" = "SENT") {
-  const id = `retention-${randomUUID()}`;
+  const id = randomUUID();
   rows.push(id);
   const age = new Date(NOW.getTime() - days * DAY);
   return prisma.emailOutbox.create({
@@ -43,7 +43,7 @@ it("preserves a dead letter requeued while retention waits for its row lock", as
   try {
     await operator.query("BEGIN");
     await operator.query(
-      'SELECT "id" FROM "FailedEmail" WHERE "id" = $1 FOR UPDATE',
+      'SELECT "id" FROM "EmailOutbox" WHERE "id" = $1 FOR UPDATE',
       [row.id],
     );
     sweep = pruneMessagingRetentionTables(NOW, { limit: 1 });
@@ -65,7 +65,7 @@ it("preserves a dead letter requeued while retention waits for its row lock", as
     }
     expect(blocked).toBe(true);
     await operator.query(
-      'UPDATE "FailedEmail" SET "status" = \'PENDING\', "updatedAt" = $2 WHERE "id" = $1',
+      'UPDATE "EmailOutbox" SET "status" = \'PENDING\', "updatedAt" = $2 WHERE "id" = $1',
       [row.id, NOW],
     );
     await operator.query("COMMIT");
@@ -82,7 +82,7 @@ it("preserves a dead letter requeued while retention waits for its row lock", as
 
 it("scrubs legacy payloads without changing the timestamp used by 30-day retention", async () => {
   const mail = await email(8);
-  const id = `retention-batch-${randomUUID()}`;
+  const id = randomUUID();
   rows.push(id);
   const batch = await prisma.emailBatchOutbox.create({
     data: {
@@ -123,7 +123,7 @@ it("resumes bounded pages and retains active or younger rows", async () => {
   const active = await email(91, "DEAD_LETTER");
   await prisma.emailOutbox.updateMany({
     where: { id: active.id },
-    data: { status: "RETRY" },
+    data: { status: "RETRY", nextRetryAt: NOW },
   });
   expect(await pruneMessagingRetentionTables(NOW, { limit: 2 })).toMatchObject({
     failedEmailsPruned: 2,

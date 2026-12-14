@@ -121,7 +121,7 @@ function supportCase(id: string, fields: Partial<FixtureCase>): FixtureCase {
     resolutionDueAt: null,
     statutoryDueAt: null,
     reopenedAt: null,
-    awaitingUserSince: null,
+    awaitingUserSinceAt: null,
     pausedSeconds: 0,
     assignedToId: null,
     ...fields,

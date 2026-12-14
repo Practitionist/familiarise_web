@@ -94,7 +94,6 @@ export interface SecondaryRetentionPruneResult {
   cookiePreferencesPruned: number;
   unconfirmedNewsletterPruned: number;
   meetingPresencePruned: number;
-  meetingAttendancePruned: number;
   streamRevocationRetriesPruned: number;
   hasMore: boolean;
 }
@@ -200,7 +199,7 @@ async function pruneMessagingRetentionPages(
     async (ids) => ({
       // Preserve the retention clock on legacy rows without sentAt.
       count: await prisma.$executeRaw(Prisma.sql`
-        UPDATE "FailedEmail" SET "htmlBody" = '', "textBody" = NULL
+        UPDATE "EmailOutbox" SET "htmlBody" = '', "textBody" = NULL
         WHERE "id" IN (${Prisma.join(ids)}) AND "status" = 'SENT'
           AND COALESCE("sentAt", "updatedAt") < ${scrubBefore}
           AND ("htmlBody" <> '' OR "textBody" IS NOT NULL)
@@ -219,7 +218,7 @@ async function pruneMessagingRetentionPages(
       }),
     async (ids) => ({
       count: await prisma.$executeRaw(Prisma.sql`
-        UPDATE "FailedEmailBatch" SET "payload" = '[]'::jsonb
+        UPDATE "EmailBatchOutbox" SET "payload" = '[]'::jsonb
         WHERE "id" IN (${Prisma.join(ids)}) AND "status" = 'SENT'
           AND COALESCE("sentAt", "updatedAt") < ${scrubBefore}
           AND "payload" <> '[]'::jsonb
@@ -332,7 +331,7 @@ async function pruneSecondaryRetentionPages(
   // Erasure rows stay with their request; an owed row is never a candidate.
   const settledRevocationWhere: Prisma.StreamRevocationOutboxWhereInput = {
     erasureRequestId: null,
-    status: "SUCCEEDED",
+    status: "SENT",
     completedAt: { lt: sentOutboxRetentionCutoff(now) },
   };
   const exportJobs = await mutateRetentionPage(
@@ -395,21 +394,6 @@ async function pruneSecondaryRetentionPages(
         where: { ...occurrenceEnded, id: { in: ids } },
       }),
   );
-  const attendance = await mutateRetentionPage(
-    limit,
-    deadline,
-    (take) =>
-      prisma.meetingAttendance.findMany({
-        where: occurrenceEnded,
-        select: { id: true },
-        orderBy: [{ firstJoinedAt: "asc" }, { id: "asc" }],
-        take,
-      }),
-    (ids) =>
-      prisma.meetingAttendance.deleteMany({
-        where: { ...occurrenceEnded, id: { in: ids } },
-      }),
-  );
   const revocations = await mutateRetentionPage(
     limit,
     deadline,
@@ -430,16 +414,10 @@ async function pruneSecondaryRetentionPages(
     cookiePreferencesPruned: cookies.count,
     unconfirmedNewsletterPruned: unconfirmed.count,
     meetingPresencePruned: presence.count,
-    meetingAttendancePruned: attendance.count,
     streamRevocationRetriesPruned: revocations.count,
-    hasMore: [
-      exportJobs,
-      cookies,
-      unconfirmed,
-      presence,
-      attendance,
-      revocations,
-    ].some((p) => p.hasMore),
+    hasMore: [exportJobs, cookies, unconfirmed, presence, revocations].some(
+      (p) => p.hasMore,
+    ),
   };
 }
 
@@ -455,7 +433,7 @@ function noOpRunBatch(cutoff: Date): Prisma.Sql {
         AND COALESCE(s."itemsProcessed", 0) = 0
         AND COALESCE(s."errorCount", 0) = 0
         AND s."errorLog" IS NULL
-        AND COALESCE(s."triggeredBy", '') NOT LIKE 'admin:%'
+        AND s."trigger" <> 'ADMIN'
         AND NOT COALESCE(jsonb_exists(s."result", 'checkpoint'), false)
         AND COALESCE(jsonb_array_length(CASE
           WHEN jsonb_typeof(s."result"->(${IDLE_RESULT_KEY}::text)) = 'array'
@@ -520,7 +498,12 @@ export async function pruneSystemJobExecutions(
               status: "RUNNING",
               startedAt: { lt: stranded },
             },
-            data: { status: "FAILED", endedAt: now, errorLog: STRANDED_ERROR },
+            data: {
+              status: "FAILED",
+              outcome: "FAILED",
+              endedAt: now,
+              errorLog: STRANDED_ERROR,
+            },
           }),
       );
       const settledBefore = adminRunRequestRetentionCutoff(now);

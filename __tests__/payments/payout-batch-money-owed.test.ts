@@ -42,7 +42,7 @@ jest.mock("../../lib/prisma", () => {
     aggregate: jest.fn(async ({ where }: { where: Where }) => ({
       _sum: {
         expertSharePaise: sum(hits(where), "expertSharePaise"),
-        refundedShareAmount: sum(hits(where), "refundedShareAmount"),
+        refundedSharePaise: sum(hits(where), "refundedSharePaise"),
       },
     })),
   };
@@ -151,7 +151,7 @@ beforeEach(() => {
       status: "READY",
       payoutId: null,
       expertSharePaise: 40_000,
-      refundedShareAmount: 0,
+      refundedSharePaise: 0,
       payment,
     })),
   );
@@ -178,7 +178,7 @@ it("the consultant batch pays the clean earning and leaves each money-owed one R
   const run = await createPayoutBatch();
 
   expect(run).toMatchObject({ minted: 1, failed: 0 });
-  expect(consultantPayoutCreate.mock.calls[0][0].data.amount).toBe(40_000);
+  expect(consultantPayoutCreate.mock.calls[0][0].data.amountPaise).toBe(40_000);
   const byId = Object.fromEntries(consultantRows.map((r) => [r.id, r]));
   expect(byId.ce_ok).toMatchObject({ status: "BATCHED", payoutId: "po_1" });
   for (const key of GATED) {

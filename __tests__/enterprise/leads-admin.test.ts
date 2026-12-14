@@ -20,7 +20,7 @@ jest.mock("../../lib/observability/report", () => ({
 }));
 jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
 
-const mockViewer: { role: "ADMIN" | "STAFF" | "CONSULTANT" } = {
+const mockViewer: { role: "ADMIN" | "STAFF" | "USER" } = {
   role: "ADMIN",
 };
 const mockGate = jest.fn();
@@ -76,12 +76,17 @@ import { leadPageSchema } from "../../lib/backoffice/people-list-schemas";
 import { PATCH } from "../../app/api/admin/leads/[leadId]/route";
 
 function drive(body: Record<string, unknown>) {
-  const req = new NextRequest("http://localhost/api/admin/leads/lead_1", {
-    method: "PATCH",
-    body: JSON.stringify(body),
-    headers: { "Content-Type": "application/json" },
+  const req = new NextRequest(
+    "http://localhost/api/admin/leads/0193a8b2-0000-7000-8000-0000000000e1",
+    {
+      method: "PATCH",
+      body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json" },
+    },
+  );
+  return PATCH(req, {
+    params: Promise.resolve({ leadId: "0193a8b2-0000-7000-8000-0000000000e1" }),
   });
-  return PATCH(req, { params: Promise.resolve({ leadId: "lead_1" }) });
 }
 const reason = "Called the buyer back";
 
@@ -94,7 +99,7 @@ beforeEach(() => {
   mockLead.findUnique.mockResolvedValue({ status: "NEW" });
   mockLead.updateMany.mockResolvedValue({ count: 1 });
   mockLead.findUniqueOrThrow.mockResolvedValue({
-    id: "lead_1",
+    id: "0193a8b2-0000-7000-8000-0000000000e1",
     status: "CONTACTED",
   });
 });
@@ -103,7 +108,7 @@ describe("leads routes on leads.manage", () => {
   it.each([
     ["ADMIN", 200],
     ["STAFF", 403],
-    ["CONSULTANT", 403],
+    ["USER", 403],
   ] as const)("GET as %s answers %i", async (role, status) => {
     mockViewer.role = role;
     const res = await GET(new NextRequest("http://localhost/api/admin/leads"));
@@ -130,8 +135,8 @@ describe("GET /api/admin/leads", () => {
   });
   const AT = new Date("2026-04-01T00:00:00.000Z");
   const row = {
-    id: "lead_1",
-    sourceCategory: "enterprise",
+    id: "0193a8b2-0000-7000-8000-0000000000e1",
+    sourceCategory: "ENTERPRISE",
     companyName: "Acme",
     contactName: "Asha Rao",
     contactEmail: "buyer@example.test",
@@ -216,7 +221,7 @@ describe("the transition door on leads.manage", () => {
   it.each([
     ["ADMIN", 200],
     ["STAFF", 403],
-    ["CONSULTANT", 403],
+    ["USER", 403],
   ] as const)("PATCH as %s answers %i", async (role, status) => {
     mockViewer.role = role;
     const res = await drive({ from: "NEW", status: "CONTACTED", reason });
@@ -250,7 +255,7 @@ describe("PATCH /api/admin/leads/[leadId]", () => {
 
     it("marks a lead lost with the reason, kept as typed in the audit row", async () => {
       mockLead.findUniqueOrThrow.mockResolvedValue({
-        id: "lead_1",
+        id: "0193a8b2-0000-7000-8000-0000000000e1",
         status: "CLOSED_LOST",
       });
       const res = await drive({
@@ -260,7 +265,7 @@ describe("PATCH /api/admin/leads/[leadId]", () => {
       });
       expect(res.status).toBe(200);
       expect(mockLead.updateMany).toHaveBeenCalledWith({
-        where: { id: "lead_1", status: "NEW" },
+        where: { id: "0193a8b2-0000-7000-8000-0000000000e1", status: "NEW" },
         data: { status: "CLOSED_LOST" },
       });
       expect(mockOpsLog.create).toHaveBeenCalledTimes(1);
@@ -278,7 +283,7 @@ describe("PATCH /api/admin/leads/[leadId]", () => {
         const res = await drive({ from, status: to });
         expect(res.status).toBe(200);
         expect(mockLead.updateMany).toHaveBeenCalledWith({
-          where: { id: "lead_1", status: from },
+          where: { id: "0193a8b2-0000-7000-8000-0000000000e1", status: from },
           data: { status: to },
         });
         // The row is the one written today, with the constant where the reason goes.
@@ -291,7 +296,7 @@ describe("PATCH /api/admin/leads/[leadId]", () => {
               surface: "leads.manage",
               action: "lead.transition",
               targetKind: "Lead",
-              targetId: "lead_1",
+              targetId: "0193a8b2-0000-7000-8000-0000000000e1",
               reason: NO_REASON_GIVEN,
               before: { status: from },
               after: { status: to },
@@ -335,11 +340,11 @@ describe("PATCH /api/admin/leads/[leadId]", () => {
     const res = await drive({ from: "NEW", status: "CONTACTED", reason });
     expect(res.status).toBe(200);
     expect((await res.json()).lead).toEqual({
-      id: "lead_1",
+      id: "0193a8b2-0000-7000-8000-0000000000e1",
       status: "CONTACTED",
     });
     expect(mockLead.updateMany).toHaveBeenCalledWith({
-      where: { id: "lead_1", status: "NEW" },
+      where: { id: "0193a8b2-0000-7000-8000-0000000000e1", status: "NEW" },
       data: { status: "CONTACTED" },
     });
     expect(mockOpsLog.create).toHaveBeenCalledTimes(1);
@@ -351,7 +356,7 @@ describe("PATCH /api/admin/leads/[leadId]", () => {
           surface: "leads.manage",
           action: "lead.transition",
           targetKind: "Lead",
-          targetId: "lead_1",
+          targetId: "0193a8b2-0000-7000-8000-0000000000e1",
           reason,
           before: { status: "NEW" },
           after: { status: "CONTACTED" },

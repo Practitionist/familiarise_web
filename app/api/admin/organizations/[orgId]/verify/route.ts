@@ -116,7 +116,7 @@ export const POST = withOpsAction(
         await tx.orgAuditLog.create({
           data: {
             organizationId: orgId,
-            actorMembershipId: null,
+            actorOrgMembershipId: null,
             category: "SYSTEM",
             action: actionKey,
             description: `Admin rejected the verification: stays ${ORG_STATUS_LABEL[current.status]}`,
@@ -150,7 +150,7 @@ export const POST = withOpsAction(
               : undefined,
           audit: {
             organizationId: orgId,
-            actorMembershipId: null,
+            actorOrgMembershipId: null,
             category: "SYSTEM",
             action: actionKey,
             description: `Admin ${ACTION_PAST[body.action]} the organization: ${ORG_STATUS_LABEL[current.status]} → ${ORG_STATUS_LABEL[nextStatus]}`,

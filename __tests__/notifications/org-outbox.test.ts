@@ -29,7 +29,7 @@ jest.mock("../../lib/prisma", () => ({
       upsert: (...args: unknown[]) => mockUpsert(...args),
       updateMany: (...args: unknown[]) => mockUpdateMany(...args),
     },
-    membership: {
+    orgMembership: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
     },
     user: {
@@ -107,7 +107,7 @@ describe("org helpers ride the outbox (#691)", () => {
     const txFindMany = jest.fn().mockResolvedValue(roster);
     const tx = {
       notificationOutbox: { upsert: txUpsert },
-      membership: { findMany: txFindMany },
+      orgMembership: { findMany: txFindMany },
     };
 
     const staged = await notifyOrgWalletLow("org-1", payload, {

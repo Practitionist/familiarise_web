@@ -204,7 +204,7 @@ it("a webinar whose first session's joins no webhook ever saw, and whose second 
       streamCallId,
       appointmentOccurrenceId: occurrence.id,
       endedAt: new Date(webinar.startsAt.getTime() + 20 * MIN),
-      endedReason: "session_timeout",
+      endedReason: "SESSION_TIMEOUT",
     },
   });
   const s = webinar.startsAt;
@@ -849,7 +849,7 @@ it("a pre-start end's reserved replacement call, never created at Stream, does n
     room.streamCallId,
     new Date(room.startsAt.getTime() - 5 * MIN),
   );
-  expect(ended).toMatchObject({ kind: "recorded", endedReason: "ended_early" });
+  expect(ended).toMatchObject({ kind: "recorded", endedReason: "ENDED_EARLY" });
 
   expect(
     await decideSlotOutcome(await loadSlot(room.occurrenceId), {

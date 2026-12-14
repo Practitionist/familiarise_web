@@ -29,7 +29,10 @@ import { disputeStateBadge } from "@/lib/backoffice/dispute-states";
 import { traceHref } from "@/lib/backoffice/entity-trace-types";
 import { razorpayDisputeUrl } from "@/lib/backoffice/razorpay-links";
 import { disputeReasonText } from "@/lib/labels/money-labels";
-import { evidenceRefusal } from "@/lib/payments/dispute-status";
+import {
+  evidenceRefusal,
+  isRazorpayEvidenceDraft,
+} from "@/lib/payments/dispute-status";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -162,7 +165,7 @@ function EvidenceBody({
   if (evidence) {
     return (
       <div className="space-y-3">
-        {evidence.draft && !dispute.evidenceSubmittedAt && (
+        {isRazorpayEvidenceDraft(dispute) && (
           <p className="text-sm font-medium text-destructive">
             A draft is saved at the gateway but not sent. Send it before the
             deadline.
@@ -248,7 +251,7 @@ export function DisputeDetailPage({
       {
         status: dispute.status,
         paymentGateway: dispute.paymentGateway,
-        dueBy: dispute.dueBy ? new Date(dispute.dueBy) : null,
+        dueAt: dispute.dueAt ? new Date(dispute.dueAt) : null,
       },
       now,
     ) === null;
@@ -368,7 +371,7 @@ export function DisputeDetailPage({
       {showEvidenceForm && canSubmitEvidence && (
         <RazorpayEvidenceForm
           disputeId={dispute.id}
-          dueBy={dispute.dueBy}
+          dueAt={dispute.dueAt}
           queryKey={[queryKeyPrefix, disputeId]}
         />
       )}

@@ -19,7 +19,9 @@ import {
   type PayoutStatusGroup,
 } from "@/lib/backoffice/payout-status-groups";
 import { PARKED_PAYOUT_WHERE } from "@/lib/payments/payouts/shared-lifecycle";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import prisma from "@/lib/prisma";
+import { NO_ROW_ID, searchId } from "@/schemas/common/id";
 
 export type OperatorPayoutFilters = {
   status?: PayoutStatus | null;
@@ -45,13 +47,13 @@ export type OperatorPayout = {
   consultantUserId: string;
   consultantName: string;
   consultantEmail: string;
-  amount: number;
+  amountPaise: number;
   currency: string;
   status: PayoutStatus;
   method: PayoutMethod;
   provider: PaymentGateway;
   batchId: string | null;
-  kind: string | null;
+  isInstant: boolean;
   earningsCount: number;
   approvedAt: Date | null;
   approvedBy: string | null;
@@ -61,7 +63,7 @@ export type OperatorPayout = {
   gatewayUtr: string | null;
   createdAt: Date;
   /** The MSME statutory pay-by date; null for a vendor that is not MSME. */
-  mustPayByDate: Date | null;
+  mustPayByAt: Date | null;
 };
 
 export type OperatorPayoutResult = {
@@ -110,11 +112,18 @@ export function payoutListWhere(
       to: filters.to,
     }),
     ...(filters.needsReconciliation ? PARKED_PAYOUT_WHERE : {}),
-    ...(filters.kind ? { kind: filters.kind } : {}),
+    ...(filters.kind ? { isInstant: true } : {}),
     ...(filters.orgId
       ? {
           earnings: {
-            some: { payment: { is: { organizationId: filters.orgId } } },
+            some: {
+              payment: {
+                is: {
+                  // Text that is not an id names the id no row holds.
+                  organizationId: searchId(filters.orgId.trim()) ?? NO_ROW_ID,
+                },
+              },
+            },
           },
         }
       : {}),
@@ -143,7 +152,7 @@ const readPayouts = (
     },
     // The soonest MSME pay-by date first (payouts with none last), then newest.
     orderBy: [
-      { mustPayByDate: { sort: "asc", nulls: "last" } },
+      { mustPayByAt: { sort: "asc", nulls: "last" } },
       { createdAt: "desc" },
       { id: "asc" },
     ],
@@ -161,13 +170,13 @@ function toOperatorPayout(p: PayoutRow): OperatorPayout {
     consultantName: p.expertProfile.user.name || "Unknown",
     consultantEmail: p.expertProfile.user.email,
     // Paise arrive as numbers; the payload type still says bigint.
-    amount: Number(p.amount),
-    currency: p.currency,
+    amountPaise: Number(p.amountPaise),
+    currency: SETTLEMENT_CURRENCY,
     status: p.status,
     method: p.method,
     provider: p.provider,
     batchId: p.batchId,
-    kind: p.kind,
+    isInstant: p.isInstant,
     earningsCount: p._count.earnings,
     approvedAt: p.approvedAt,
     approvedBy: p.approvedBy,
@@ -175,7 +184,7 @@ function toOperatorPayout(p: PayoutRow): OperatorPayout {
     failureReason: p.failureReason,
     gatewayUtr: p.gatewayUtr,
     createdAt: p.createdAt,
-    mustPayByDate: p.mustPayByDate,
+    mustPayByAt: p.mustPayByAt,
   };
 }
 

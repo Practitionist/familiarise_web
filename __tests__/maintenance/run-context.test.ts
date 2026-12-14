@@ -32,19 +32,21 @@ describe("run context", () => {
   });
 
   it("keeps counters and run ids per run, across awaits and timers, and isolates concurrent runs", async () => {
-    const run = (triggeredBy: string, misses: number) =>
-      withRunContext({ triggeredBy, tickId: "tick-1" }, async () => {
-        for (let i = 0; i < misses; i++) {
-          await new Promise((resolve) => setTimeout(resolve, 1));
-          casMiss();
-        }
-        noteRunId(`exec-${triggeredBy}`);
-        return currentRun();
-      });
-    const [cron, admin] = await Promise.all([
-      run("cron", 2),
-      run("admin:user-7", 1),
-    ]);
+    const run = (label: string, misses: number) =>
+      withRunContext(
+        label === "cron"
+          ? { trigger: "CRON", tickId: "tick-1" }
+          : { trigger: "ADMIN", triggeredByUserId: "user-7", tickId: "tick-1" },
+        async () => {
+          for (let i = 0; i < misses; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 1));
+            casMiss();
+          }
+          noteRunId(`exec-${label}`);
+          return currentRun();
+        },
+      );
+    const [cron, admin] = await Promise.all([run("cron", 2), run("admin", 1)]);
     expect(cron?.counters.casMiss).toBe(2);
     expect(cron?.runIds).toEqual(["exec-cron"]);
     expect(admin?.counters).toMatchObject({ casMiss: 1, poolTimeout: 0 });
@@ -53,10 +55,13 @@ describe("run context", () => {
   });
 
   it("names the admin actor only for admin triggers", async () => {
-    await withRunContext({ triggeredBy: "admin:user-9" }, async () => {
-      expect(adminActorId()).toBe("user-9");
-    });
-    await withRunContext({ triggeredBy: "cron" }, async () => {
+    await withRunContext(
+      { trigger: "ADMIN", triggeredByUserId: "user-9" },
+      async () => {
+        expect(adminActorId()).toBe("user-9");
+      },
+    );
+    await withRunContext({ trigger: "CRON" }, async () => {
       expect(adminActorId()).toBeUndefined();
     });
   });
@@ -70,7 +75,7 @@ describe("run context", () => {
     global.fetch = jest.fn(async () => ({
       status: statuses.shift() ?? 403,
     })) as never;
-    const result = await withRunContext({ triggeredBy: "cron" }, async () => {
+    const result = await withRunContext({ trigger: "CRON" }, async () => {
       for (let i = 0; i < 4; i++) {
         void emitTelemetryLog({ level: "warn", message: "x" });
       }

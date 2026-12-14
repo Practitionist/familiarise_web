@@ -17,7 +17,7 @@ export function suspendedMemberAttendeeWhere(
   orgId: string,
 ): Prisma.AppointmentWhereInput {
   const suspendedHere = {
-    memberships: { some: { organizationId: orgId, status: "SUSPENDED" } },
+    orgMemberships: { some: { organizationId: orgId, status: "SUSPENDED" } },
   } satisfies Prisma.UserWhereInput;
   return {
     OR: [
@@ -75,7 +75,7 @@ export async function isSuspendedInFundingOrg(
   organizationId: string | null | undefined,
 ): Promise<boolean> {
   if (!organizationId) return false;
-  const membership = await prisma.membership.findUnique({
+  const membership = await prisma.orgMembership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
     select: { status: true },
   });

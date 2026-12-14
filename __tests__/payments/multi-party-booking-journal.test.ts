@@ -131,7 +131,7 @@ import { reportSentryMessage } from "@/lib/observability/report";
 const mockedTx = (
   prisma as unknown as {
     __mockTx: {
-      membership: { findFirst: jest.Mock };
+      orgMembership: { findFirst: jest.Mock };
       expertEarnings: { findFirst: jest.Mock; create: jest.Mock };
       ledgerTransaction: { findUnique: jest.Mock; create: jest.Mock };
       paymentLeg: { findMany: jest.Mock };
@@ -176,7 +176,7 @@ function setMembershipMap(
     { orgId: string; payoutRecipient?: "SELF" | "ORGANIZATION" } | null
   >,
 ) {
-  mockedTx.membership.findFirst.mockImplementation(
+  mockedTx.orgMembership.findFirst.mockImplementation(
     async (args: { where: { expertProfileId: string } }) => {
       const cfg = map[args.where.expertProfileId];
       if (!cfg) return null;
@@ -289,23 +289,15 @@ describe("#773 multi-party booking journal", () => {
     // Single fee per slice: 5_000 (owner) + 3_000 (hosted collab) + 4_000 (indep collab) = 12_000.
     expect(legAmount(txn, "CREDIT", "PLATFORM_FEE|_|_|INR")).toBe(12_000);
     expect(
-      legAmount(txn, "CREDIT", `CONSULTANT_PAYABLE|_|${PRIMARY_PROFILE}|INR`),
+      legAmount(txn, "CREDIT", `EXPERT_PAYABLE|_|${PRIMARY_PROFILE}|INR`),
     ).toBe(42_500);
     // Hosted collaborator: NET of ORG_ANOTHER's rate card cut + fee.
     expect(
-      legAmount(
-        txn,
-        "CREDIT",
-        `CONSULTANT_PAYABLE|_|${COLLAB_HOST_PROFILE}|INR`,
-      ),
+      legAmount(txn, "CREDIT", `EXPERT_PAYABLE|_|${COLLAB_HOST_PROFILE}|INR`),
     ).toBe(25_500);
     // Independent collaborator: single 20% B2C fee deducted from gross slice.
     expect(
-      legAmount(
-        txn,
-        "CREDIT",
-        `CONSULTANT_PAYABLE|_|${COLLAB_INDEP_PROFILE}|INR`,
-      ),
+      legAmount(txn, "CREDIT", `EXPERT_PAYABLE|_|${COLLAB_INDEP_PROFILE}|INR`),
     ).toBe(16_000);
     expect(legAmount(txn, "CREDIT", `ORG_PAYABLE|${ORG_LEARNPRO}|_|INR`)).toBe(
       2_500,
@@ -375,14 +367,10 @@ describe("#773 multi-party booking journal", () => {
     const txn = capturedLedgerTxns[0];
     expect(legAmount(txn, "CREDIT", "PLATFORM_FEE|_|_|INR")).toBe(19_999);
     expect(
-      legAmount(txn, "CREDIT", `CONSULTANT_PAYABLE|_|${PRIMARY_PROFILE}|INR`),
+      legAmount(txn, "CREDIT", `EXPERT_PAYABLE|_|${PRIMARY_PROFILE}|INR`),
     ).toBe(60_000);
     expect(
-      legAmount(
-        txn,
-        "CREDIT",
-        `CONSULTANT_PAYABLE|_|${COLLAB_INDEP_PROFILE}|INR`,
-      ),
+      legAmount(txn, "CREDIT", `EXPERT_PAYABLE|_|${COLLAB_INDEP_PROFILE}|INR`),
     ).toBe(20_000);
     const legs = legsOf(txn);
     const debit = legs
@@ -557,7 +545,7 @@ describe("#1458 org-overage rails keep the booking journal balanced", () => {
     // consultant pool stays on the nominal price alone.
     expect(legAmount(txn, "CREDIT", "PLATFORM_FEE|_|_|INR")).toBe(45_000);
     expect(
-      legAmount(txn, "CREDIT", `CONSULTANT_PAYABLE|_|${PRIMARY_PROFILE}|INR`),
+      legAmount(txn, "CREDIT", `EXPERT_PAYABLE|_|${PRIMARY_PROFILE}|INR`),
     ).toBe(80_000);
   });
 });

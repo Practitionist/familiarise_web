@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { APIError, getSessionFromCtx } from "better-auth/api";
 import type { GenericEndpointContext } from "better-auth";
 import { z } from "zod";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { authUserFields } from "@/lib/auth/step-up";
 
 const withRole = z.object({ role: z.string().nullish() });
@@ -22,7 +22,7 @@ export async function assertOperatorMayEnableTwoFactor(
 ): Promise<void> {
   if (ctx.path !== "/two-factor/enable") return;
   const current = await getSessionFromCtx(ctx);
-  if (!isOperatorRole(roleOf(current?.user))) {
+  if (!isBackofficeRole(roleOf(current?.user))) {
     throw new APIError("FORBIDDEN", {
       message: "Two-factor authentication is only available for staff.",
       code: "TWO_FACTOR_OPERATORS_ONLY",
@@ -71,7 +71,7 @@ export async function assertTwoFactorRequestPolicy(
   }
   if (ctx.path !== "/two-factor/disable") return;
   const current = await getSessionFromCtx(ctx);
-  if (isOperatorRole(roleOf(current?.user))) {
+  if (isBackofficeRole(roleOf(current?.user))) {
     throw new APIError("FORBIDDEN", {
       message: "Two-factor authentication is required for staff.",
       code: "TWO_FACTOR_REQUIRED",

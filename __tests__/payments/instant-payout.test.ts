@@ -11,7 +11,7 @@ type Earning = {
   status: string;
   payoutId: string | null;
   expertSharePaise: number;
-  refundedShareAmount: number;
+  refundedSharePaise: number;
 };
 type Payout = { id: string; idempotencyKey: string; status: string };
 
@@ -30,7 +30,7 @@ const earning = (id: string, share: number): Earning => ({
   status: "READY",
   payoutId: null,
   expertSharePaise: share,
-  refundedShareAmount: 0,
+  refundedSharePaise: 0,
 });
 
 function makeTx() {
@@ -86,7 +86,7 @@ jest.mock("../../lib/prisma", () => ({
       aggregate: async () => ({
         _sum: {
           expertSharePaise: ready().reduce((s, e) => s + e.expertSharePaise, 0),
-          refundedShareAmount: 0,
+          refundedSharePaise: 0,
         },
       }),
       groupBy: async () => {
@@ -169,7 +169,7 @@ it("above the cap the payout waits in the approval queue", async () => {
   expect(outcome.awaitingApproval).toBe(true);
   expect(store.payouts[0]).toMatchObject({
     status: "PENDING",
-    kind: "INSTANT",
+    isInstant: true,
   });
 });
 

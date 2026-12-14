@@ -53,7 +53,7 @@ export default async function AppointmentDetailPage({
     appointment.participants.some((seat) => seat.userId === profile.userId) ||
     // A payer whose seat was released (e.g. after a refund) still opens the
     // booking their payment links to; the rows are scoped to their own below.
-    appointment.payment.some((p) => p.userId === profile.userId);
+    appointment.payments.some((p) => p.userId === profile.userId);
   if (!owns) notFound();
   // A released seat renders its own plain state, never the event it left.
   if (viewerSeatReleased(detail, profile.userId)) {

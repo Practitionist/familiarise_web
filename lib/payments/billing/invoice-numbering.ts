@@ -5,7 +5,7 @@ import { PLATFORM_INVOICE_PREFIX } from "@/lib/company";
  *
  * Allocations are atomic per (organizationId, fiscalYear): an
  * INSERT … ON CONFLICT DO UPDATE … RETURNING pattern against the
- * `org_invoice_counters` table reserves the next `nextSeq` even under
+ * `OrgInvoiceCounter` table reserves the next `nextSeq` even under
  * concurrent invoice creation. The @@unique on (organizationId,
  * invoiceNumber) is the belt; this counter is the suspenders so the
  * belt never has to retry.

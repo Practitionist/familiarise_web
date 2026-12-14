@@ -92,12 +92,12 @@ async function seedRefundedPlan() {
       data: {
         expertProfileId: host.expertProfileId,
         paymentId: payment.id,
-        grossAmount: BigInt(PRICE / 3),
+        grossAmountPaise: BigInt(PRICE / 3),
         platformFeePaise: BigInt(8_000),
         expertSharePaise: BigInt(32_000),
         cycleOrdinal,
         status: "PENDING",
-        holdUntil: null,
+        holdUntilAt: null,
       },
     });
   }
@@ -116,8 +116,8 @@ it("completion stamps every tranche once the sessions the buyer kept are deliver
   const tranches = await prisma.expertEarnings.findMany({
     where: { paymentId: plan.paymentId },
     orderBy: { cycleOrdinal: "asc" },
-    select: { cycleOrdinal: true, holdUntil: true },
+    select: { cycleOrdinal: true, holdUntilAt: true },
   });
   expect(tranches.map((t) => t.cycleOrdinal)).toEqual([0, 1, 2]);
-  for (const t of tranches) expect(t.holdUntil).toBeInstanceOf(Date);
+  for (const t of tranches) expect(t.holdUntilAt).toBeInstanceOf(Date);
 });

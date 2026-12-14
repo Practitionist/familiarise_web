@@ -17,6 +17,7 @@ import {
   RazorpayXHttpError,
   resolveRazorpayXCredentials,
 } from "@/lib/payments/payouts/razorpay-payouts";
+import { gatewayCurrencySchema } from "@/schemas/webhooks/razorpay";
 
 /** What a gateway read about one payout needs: the debit account its first send recorded. */
 export interface PayoutReadScope {
@@ -117,7 +118,7 @@ export async function getRazorpayPayoutStatus(
       amountPaise: Number.isSafeInteger(raw.amount)
         ? (raw.amount as number)
         : undefined,
-      currency: text(raw.currency),
+      currency: gatewayCurrencySchema.nullish().parse(raw.currency),
       referenceId: text(raw.reference_id),
       fundAccountId: text(raw.fund_account_id),
       failureReason:

@@ -199,7 +199,7 @@ describe("make-up × the attendee's free leave", () => {
       data: {
         amountPaise: price,
         originalAmountPaise: price,
-        paymentMethod: "card",
+        paymentMethod: "CARD",
         paymentIntent: `order_dbtier_makeup_${appointmentId}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",

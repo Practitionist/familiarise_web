@@ -71,7 +71,7 @@ type StoredReport = {
   id: string;
   runAt: Date;
   scope: string;
-  ok: boolean;
+  isBalanced: boolean;
   durationMs: number;
   summary: unknown;
   findings: unknown;
@@ -547,7 +547,7 @@ test("an exception expiring during a multi-day audit cannot excuse its final ver
       unbaselinedCount: 1,
       baselineExpiredCount: 1,
     });
-    expect(final.ok).toBe(false);
+    expect(final.isBalanced).toBe(false);
   } finally {
     LEDGER_FINDINGS_BASELINE.splice(
       0,

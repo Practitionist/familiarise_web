@@ -20,10 +20,10 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import { DM_ORG_PREFIX } from "@/lib/stream-channel-ids";
 import { streamLogger } from "@/lib/stream-logger";
-import { isSupportStreamUser } from "@/lib/stream/support-user";
 import { resolveViewerZone } from "@/lib/time/viewer-zone";
 import { getAppUrl } from "@/lib/url";
 import type { StreamUnreadMessageReminderEvent } from "@/schemas/webhooks/stream";
+import { isId } from "@/schemas/common/id";
 
 /** Equal to the app's `reminders_interval` in the control-plane contract. */
 export const CHAT_DIGEST_WINDOW_MS = 30 * 60 * 1000;
@@ -78,7 +78,7 @@ function candidateThreads(
     if (entry.channel.type !== "messaging") return [];
     const counterpartIds = [
       ...new Set(entry.channel.members.map((m) => m.user_id)),
-    ].filter((id) => id !== recipientId && !isSupportStreamUser(id));
+    ].filter((id) => id !== recipientId && isId(id));
     const { count, capped } = countNewMessages(entry.messages, recipientId);
     if (counterpartIds.length === 0 || count === 0) return [];
     return [
@@ -190,9 +190,8 @@ export async function handleUnreadMessageReminder(
 ): Promise<void> {
   const recipientId = event.user.id;
   const createdAt = new Date(event.created_at);
-  if (isSupportStreamUser(recipientId) || Number.isNaN(createdAt.getTime())) {
-    return;
-  }
+  // Only our users have a uuid; Stream's own and the support user get no digest.
+  if (!isId(recipientId) || Number.isNaN(createdAt.getTime())) return;
 
   const recipient = await prisma.user.findUnique({
     where: { id: recipientId },

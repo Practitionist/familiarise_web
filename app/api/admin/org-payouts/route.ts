@@ -14,6 +14,8 @@ import { reportSentryError } from "@/lib/observability/report";
 import { PARKED_PAYOUT_WHERE } from "@/lib/payments/payouts/shared-lifecycle";
 import { searchId } from "@/schemas/common/id";
 import { adminOrgPayoutsQuerySchema } from "@/schemas/payouts";
+import { isId } from "@/schemas/common/id";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(req: NextRequest) {
   try {
@@ -53,7 +55,6 @@ export async function GET(req: NextRequest) {
           amountPaise: true,
           netPayoutPaise: true,
           tdsAmountPaise: true,
-          currency: true,
           status: true,
           periodStart: true,
           periodEnd: true,
@@ -83,7 +84,9 @@ export async function GET(req: NextRequest) {
       ...new Set(
         rows.flatMap((r) => [r.createdBy, r.orgApprovedBy, r.approvedBy]),
       ),
-    ].filter((id): id is string => Boolean(id));
+    ]
+      // A payout the cron drafted names a label, not a user.
+      .filter((id): id is string => id !== null && isId(id));
     const users = userIds.length
       ? await prisma.user.findMany({
           where: { id: { in: userIds } },
@@ -95,7 +98,7 @@ export async function GET(req: NextRequest) {
     const person = (id: string | null) =>
       id ? (byId.get(id) ?? { id, name: null, email: null }) : null;
     const payouts = rows.map((r) => ({
-      ...r,
+      ...withSettlementCurrency(r),
       createdByUser: person(r.createdBy),
       orgApprovedByUser: person(r.orgApprovedBy),
       approvedByUser: person(r.approvedBy),

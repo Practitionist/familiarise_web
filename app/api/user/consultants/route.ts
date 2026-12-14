@@ -184,9 +184,9 @@ export async function GET(request: NextRequest) {
     // org whose badge link would 404 on /explore/enterprise/organisations/{slug}.
     if (orgSlug) {
       conditions.push({
-        memberships: {
+        orgMemberships: {
           some: {
-            role: "EXPERT",
+            persona: "EXPERT",
             status: "ACTIVE",
             organization: {
               slug: orgSlug,

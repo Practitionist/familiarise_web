@@ -53,7 +53,7 @@ beforeEach(() => {
   });
   db.referralProgramConfig.findUnique.mockResolvedValue({
     isActive: true,
-    paused: false,
+    isPaused: false,
     monthlyBudgetPaise: 100_000,
     currentMonthSpentPaise: 0,
     discountBps: 2000,

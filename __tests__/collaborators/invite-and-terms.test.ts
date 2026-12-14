@@ -51,7 +51,6 @@ const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
 const eligible = () => ({
   deletedAt: null as Date | null,
   verificationStatus: "VERIFIED",
-  residencyStatus: "RESIDENT",
   taxInfo: { isIndianResident: true } as { isIndianResident: boolean } | null,
   user: {
     id: "u-guest",
@@ -334,10 +333,6 @@ describe("inviting a collaborator", () => {
         world.invitee!.user.banned = true;
         world.invitee!.user.banExpires = new Date(Date.now() + DAY_MS);
       },
-    ],
-    [
-      "is non-resident on their profile",
-      () => (world.invitee!.residencyStatus = "NON_RESIDENT"),
     ],
     [
       "is non-resident on their tax record",

@@ -25,7 +25,7 @@ jest.mock("../../lib/prisma", () => {
       .map(([id]) => ({
         id,
         expertSharePaise: 100_000,
-        refundedShareAmount: 0,
+        refundedSharePaise: 0,
       }));
   const tx = {
     expertEarnings: {

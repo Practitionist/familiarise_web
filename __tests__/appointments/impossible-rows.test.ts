@@ -184,7 +184,7 @@ function detailOf(appointment: Record<string, unknown>): TAppointmentDetail {
       webinar: null,
       class: null,
       trial: null,
-      payment: [],
+      payments: [],
       participants: [],
       statusHistory: [],
       rescheduleRequests: [],

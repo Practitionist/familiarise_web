@@ -1,3 +1,5 @@
+import type { PlatformRole } from "@prisma/client";
+
 import { PERSONA_LABEL, userRoleLabel } from "@/lib/labels/personal-dashboard";
 import { personasOf, type PersonaSource } from "@/lib/auth/personas";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
@@ -77,12 +79,12 @@ export function accountStatusBadge(status: AccountStatus): {
   };
 }
 
-/** The stored roles that are not a persona: named beside the personas. */
+/** The stored roles named beside the personas: every role but the plain user. */
 const STORED_ROLE_WORDS: ReadonlySet<string> = new Set([
   "STAFF",
   "ADMIN",
-  "ORG_WORKSPACE",
-]);
+  "ORG_OPERATOR",
+] satisfies PlatformRole[]);
 
 /**
  * An account's roles in words: each persona it holds, then an operator or

@@ -55,7 +55,7 @@ export async function readTodayMoney(
       prisma.expertPayout.aggregate({
         where: where.payoutsSent,
         _count: COUNT_ALL,
-        _sum: { amount: true },
+        _sum: { amountPaise: true },
       }),
     ]);
   return {
@@ -71,7 +71,7 @@ export async function readTodayMoney(
     disputesOpened,
     payoutsSent: {
       count: payoutsSent._count._all,
-      amountPaise: sumPaise(payoutsSent._sum.amount),
+      amountPaise: sumPaise(payoutsSent._sum.amountPaise),
     },
   };
 }

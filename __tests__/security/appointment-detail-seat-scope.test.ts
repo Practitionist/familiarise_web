@@ -16,7 +16,7 @@ const mockSeatScopeDb = {
   webinarPlan: { findUnique: jest.fn() },
   expertProfile: { findFirst: jest.fn() },
   collaborator: { findFirst: jest.fn() },
-  membership: { findUnique: jest.fn(), count: jest.fn() },
+  orgMembership: { findUnique: jest.fn(), count: jest.fn() },
 };
 const mockSeatScopeAuth = jest.fn();
 
@@ -76,13 +76,13 @@ function seedWebinar(organizationId: string | null = null) {
       TEAM[args.where.expertProfileId] ?? null,
   );
   // The named expert holds no active membership of the owning organisation.
-  mockSeatScopeDb.membership.count.mockResolvedValue(0);
-  mockSeatScopeDb.membership.findUnique.mockResolvedValue(null);
+  mockSeatScopeDb.orgMembership.count.mockResolvedValue(0);
+  mockSeatScopeDb.orgMembership.findUnique.mockResolvedValue(null);
   mockSeatScopeDb.appointment.findUnique.mockImplementation(
     async (args: {
       select?: { participants: { where: SeatWhere } };
       include?: {
-        payment?: { where?: SeatWhere };
+        payments?: { where?: SeatWhere };
         participants?: { where: SeatWhere };
       };
     }) => {
@@ -101,8 +101,8 @@ function seedWebinar(organizationId: string | null = null) {
       return {
         id: "appt-1",
         webinarId: "web-1",
-        ...(include.payment && {
-          payment: seats(include.payment.where)
+        ...(include.payments && {
+          payments: seats(include.payments.where)
             .filter((s) => s.role === "LEARNER")
             .map((s) => ({ userId: s.userId })),
         }),
@@ -125,7 +125,7 @@ async function readAs(id: string, role = "CONSULTANT") {
   });
   const body = (await res.json()) as {
     data?: {
-      payment?: { userId: string }[];
+      payments?: { userId: string; currency?: string }[];
       participants?: { userId: string }[];
     };
   };
@@ -139,11 +139,13 @@ describe("appointment detail seat scope", () => {
     seedWebinar();
     const { status, data } = await readAs("buyer-a", "LEARNER");
     expect(status).toBe(200);
-    expect(data?.payment?.map((p) => p.userId)).toEqual(["buyer-a"]);
+    expect(data?.payments?.map((p) => p.userId)).toEqual(["buyer-a"]);
     expect(data?.participants?.map((p) => p.userId)).toEqual(["buyer-a"]);
     const read = mockSeatScopeDb.appointment.findUnique.mock.calls[1][0];
-    expect(read.include.payment.where).toEqual({ userId: "buyer-a" });
-    expect(read.include.payment.select.user.select).not.toHaveProperty("email");
+    expect(read.include.payments.where).toEqual({ userId: "buyer-a" });
+    expect(read.include.payments.select.user.select).not.toHaveProperty(
+      "email",
+    );
     expect(read.include.participants.include.user.select).not.toHaveProperty(
       "email",
     );
@@ -153,7 +155,11 @@ describe("appointment detail seat scope", () => {
     seedWebinar();
     const { status, data } = await readAs("host-user");
     expect(status).toBe(200);
-    expect(data?.payment?.map((p) => p.userId)).toEqual(["buyer-a", "buyer-b"]);
+    expect(data?.payments?.map((p) => p.userId)).toEqual([
+      "buyer-a",
+      "buyer-b",
+    ]);
+    expect(data?.payments?.map((p) => p.currency)).toEqual(["INR", "INR"]);
     expect(data?.participants?.map((p) => p.userId)).toEqual([
       "buyer-a",
       "buyer-b",

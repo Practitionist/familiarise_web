@@ -9,7 +9,7 @@ import {
   type User360Section,
 } from "@/lib/backoffice/user-360-schemas";
 import { reportSentryError } from "@/lib/observability/report";
-import { searchUserId } from "@/schemas/common/id";
+import { searchId } from "@/schemas/common/id";
 
 const sectionSchema = z.enum(USER_360_SECTIONS);
 
@@ -38,7 +38,7 @@ export async function GET(
 
   const auth = await requireBackofficeSurface(SECTION_SURFACE[section.data]);
   if (auth.error) return auth.error;
-  const userId = searchUserId(raw.userId);
+  const userId = searchId(raw.userId);
   if (!userId) return notFound();
 
   try {

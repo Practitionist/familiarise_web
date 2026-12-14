@@ -30,7 +30,6 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
               "A focused one-hour session designed to address your immediate questions and provide actionable guidance. Ideal for first-time clients looking for expert advice on a specific topic.",
             durationInHours: 1,
             pricePaise: faker.number.int({ min: 200000, max: 500000 }), // ₹2000-₹5000 in paise
-            priceCurrency: "INR",
             language: "English",
             level: faker.helpers.arrayElement([
               PlanLevel.BEGINNER,
@@ -58,7 +57,6 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
               "An in-depth two-hour session for clients who need a thorough review of their goals and a detailed action plan. Includes follow-up notes and personalised recommendations.",
             durationInHours: 2,
             pricePaise: faker.number.int({ min: 400000, max: 1000000 }), // ₹4000-₹10000 in paise
-            priceCurrency: "INR",
             language: "English",
             level: faker.helpers.arrayElement([
               PlanLevel.BEGINNER,
@@ -87,7 +85,6 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
               "A half-day deep-dive session covering strategy, implementation, and review. Best suited for clients ready to commit to significant progress and needing hands-on expert guidance.",
             durationInHours: 4,
             pricePaise: faker.number.int({ min: 750000, max: 2000000 }), // ₹7500-₹20000 in paise
-            priceCurrency: "INR",
             language: "English",
             level: faker.helpers.arrayElement([
               PlanLevel.INTERMEDIATE,

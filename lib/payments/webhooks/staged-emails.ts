@@ -39,18 +39,17 @@ import { notificationHref } from "@/lib/novu/resolve-href";
 import { notificationScope } from "@/lib/novu/workflows";
 import { reportSentryError } from "@/lib/observability/report";
 import { getAppUrl } from "@/lib/url";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type MoneyAsNumber<T> = T extends bigint
   ? number
-  : T extends Prisma.Decimal
-    ? number
-    : T extends Date | Uint8Array
-      ? T
-      : T extends Array<infer U>
-        ? Array<MoneyAsNumber<U>>
-        : T extends object
-          ? { [K in keyof T]: MoneyAsNumber<T[K]> }
-          : T;
+  : T extends Date | Uint8Array
+    ? T
+    : T extends Array<infer U>
+      ? Array<MoneyAsNumber<U>>
+      : T extends object
+        ? { [K in keyof T]: MoneyAsNumber<T[K]> }
+        : T;
 
 export type PaymentWithUser = MoneyAsNumber<
   Prisma.PaymentGetPayload<{
@@ -67,6 +66,100 @@ export type StagedOutboxEmail = {
   message: RenderedEmail;
 };
 
+/** The booking with plan, host, organisation name and live occurrences (earliest first) that its notices name. */
+export const APPOINTMENT_FOR_EMAILS_INCLUDE = {
+  organization: { select: { name: true } },
+  occurrences: {
+    where: liveOccurrenceWhere,
+    orderBy: { startsAt: "asc" },
+    select: { startsAt: true, endsAt: true },
+  },
+  consultation: {
+    include: {
+      consultationPlan: {
+        include: {
+          expertProfile: {
+            include: {
+              user: true,
+            },
+          },
+        },
+      },
+    },
+  },
+  mentorship: {
+    include: {
+      mentorshipPlan: {
+        include: {
+          expertProfile: {
+            include: {
+              user: true,
+            },
+          },
+        },
+      },
+    },
+  },
+  webinar: {
+    include: {
+      webinarPlan: {
+        include: {
+          expertProfile: {
+            include: { user: { select: { id: true, name: true } } },
+          },
+          collaborators: {
+            where: {
+              status: "ACCEPTED",
+              tier: "PRESENTER",
+              expertProfile: { deletedAt: null },
+            },
+            select: {
+              expertProfile: {
+                select: { user: { select: { id: true } } },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  class: {
+    include: {
+      classPlan: {
+        include: {
+          expertProfile: {
+            include: { user: { select: { id: true, name: true } } },
+          },
+          collaborators: {
+            where: {
+              status: "ACCEPTED",
+              tier: "PRESENTER",
+              expertProfile: { deletedAt: null },
+            },
+            select: {
+              expertProfile: {
+                select: { user: { select: { id: true } } },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  trial: {
+    select: {
+      id: true,
+      mentorshipPlan: {
+        include: {
+          expertProfile: {
+            include: { user: { select: { id: true, name: true } } },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.AppointmentInclude;
+
 /**
  * Loads the appointment with plan, consultant user, organization name, and
  * live occurrences (earliest first) inside Phase 1 so both staged emails and
@@ -78,98 +171,7 @@ export async function loadAppointmentForEmails(
 ) {
   const appointment = await tx.appointment.findUnique({
     where: { id: appointmentId },
-    include: {
-      organization: { select: { name: true } },
-      occurrences: {
-        where: liveOccurrenceWhere,
-        orderBy: { startsAt: "asc" },
-        select: { startsAt: true, endsAt: true },
-      },
-      consultation: {
-        include: {
-          consultationPlan: {
-            include: {
-              expertProfile: {
-                include: {
-                  user: true,
-                },
-              },
-            },
-          },
-        },
-      },
-      mentorship: {
-        include: {
-          mentorshipPlan: {
-            include: {
-              expertProfile: {
-                include: {
-                  user: true,
-                },
-              },
-            },
-          },
-        },
-      },
-      webinar: {
-        include: {
-          webinarPlan: {
-            include: {
-              expertProfile: {
-                include: { user: { select: { id: true, name: true } } },
-              },
-              collaborators: {
-                where: {
-                  status: "ACCEPTED",
-                  tier: "PRESENTER",
-                  expertProfile: { deletedAt: null },
-                },
-                select: {
-                  expertProfile: {
-                    select: { user: { select: { id: true } } },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-      class: {
-        include: {
-          classPlan: {
-            include: {
-              expertProfile: {
-                include: { user: { select: { id: true, name: true } } },
-              },
-              collaborators: {
-                where: {
-                  status: "ACCEPTED",
-                  tier: "PRESENTER",
-                  expertProfile: { deletedAt: null },
-                },
-                select: {
-                  expertProfile: {
-                    select: { user: { select: { id: true } } },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-      trial: {
-        select: {
-          id: true,
-          mentorshipPlan: {
-            include: {
-              expertProfile: {
-                include: { user: { select: { id: true, name: true } } },
-              },
-            },
-          },
-        },
-      },
-    },
+    include: APPOINTMENT_FOR_EMAILS_INCLUDE,
   });
 
   if (!appointment) {
@@ -259,7 +261,7 @@ export async function preparePaymentSuccessEmail(
           : appointmentType.toLowerCase(),
       ),
       amount: payment.amountPaise,
-      currency: payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       dashboardUrl: `${getAppUrl()}${goHref("client", "appointments")}`,
       paymentReference: payment.id,
     });
@@ -384,17 +386,19 @@ export async function preparePaymentFailedEmail(
       },
     },
   } as const;
-  const appointment = await db.appointment.findUnique({
-    where: { id: payment.appointmentId || "" },
-    select: {
-      consultation: {
-        select: { id: true, consultationPlan: consultantUserSelect },
-      },
-      mentorship: {
-        select: { id: true, mentorshipPlan: consultantUserSelect },
-      },
-    },
-  });
+  const appointment = payment.appointmentId
+    ? await db.appointment.findUnique({
+        where: { id: payment.appointmentId },
+        select: {
+          consultation: {
+            select: { id: true, consultationPlan: consultantUserSelect },
+          },
+          mentorship: {
+            select: { id: true, mentorshipPlan: consultantUserSelect },
+          },
+        },
+      })
+    : null;
 
   if (!appointment) {
     reportSentryError(
@@ -492,7 +496,7 @@ export async function stagePaymentSuccessBells(
     {
       ...scope,
       amount: payment.amountPaise,
-      currency: payment.currency,
+      currency: SETTLEMENT_CURRENCY,
       consultantName,
       appointmentType,
       planTitle: resolvedPlanTitle,

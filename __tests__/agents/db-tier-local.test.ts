@@ -82,8 +82,16 @@ beforeAll(() => {
     ].join("\n"),
   );
   stub(
+    path.join(repo, "node_modules/.bin/tsx"),
+    [
+      'echo "$* CI=${CI-unset} shadow=$SHADOW_DATABASE_URL" > "$STUB_ENV_OUT.gate"',
+      '[[ -z "${STUB_GATE_FAIL:-}" ]]',
+    ].join("\n"),
+  );
+  stub(
     path.join(bin, "docker"),
     [
+      'echo "$*" >> "$STUB_ENV_OUT.docker"',
       'case "$1" in',
       "  port) echo 127.0.0.1:55432 ;;",
       "  run) echo stub-container ;;",
@@ -150,6 +158,20 @@ describe("db-tier-local.sh", () => {
         ["PROBE=", "PROBE2=", "PROBE_MULTI=", "PROBE_PLAIN="].sort(),
       );
     }
+  });
+
+  it("runs the migration gate on its own shadow database before jest", () => {
+    const r = runScript([]);
+    expect(r.status).toBe(0);
+    expect(fs.readFileSync(`${r.envOut}.docker`, "utf8")).toMatch(
+      /^exec \S+ createdb -U postgres migrations_shadow$/m,
+    );
+    expect(fs.readFileSync(`${r.envOut}.gate`, "utf8").trim()).toBe(
+      "scripts/ci/check-migrations.ts CI=unset shadow=postgresql://postgres:postgres@localhost:55432/migrations_shadow",
+    );
+    const failed = runScript([], { STUB_GATE_FAIL: "1" });
+    expect(failed.status).toBe(1);
+    expect(failed.stdout).toContain("ABORT: the migration gate failed");
   });
 
   it("counts the statements after the start marker", () => {

@@ -201,7 +201,7 @@ const NO_UNPLACED_SLOT = {
 function paidCapturedBefore(cutoff: Date): Prisma.MentorshipWhereInput {
   return {
     appointment: {
-      payment: {
+      payments: {
         some: {
           paymentStatus: PaymentStatus.SUCCEEDED,
           deletedAt: null,
@@ -217,7 +217,7 @@ function paidCapturedBefore(cutoff: Date): Prisma.MentorshipWhereInput {
 
 const HAS_SUCCEEDED_PAYMENT = {
   appointment: {
-    payment: {
+    payments: {
       some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
     },
   },
@@ -242,7 +242,7 @@ function stalePendingConsultationWhere(
       rescheduleRequests: {
         none: { status: { in: [...RESCHEDULE_OPEN_STATUSES] } },
       },
-      ...(payment ? { payment } : {}),
+      ...(payment ? { payments: payment } : {}),
     },
   } satisfies Prisma.ConsultationWhereInput;
 }
@@ -330,7 +330,7 @@ function unpaidLapsedConsultationWhere(expirationDate: Date) {
     status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
     updatedAt: { lt: expirationDate },
     appointment: {
-      payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+      payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
     },
   } satisfies Prisma.ConsultationWhereInput;
 }
@@ -344,7 +344,7 @@ function unpaidLapsedSubscriptionWhere(expirationDate: Date) {
       { appointment: null },
       {
         appointment: {
-          payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+          payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
         },
       },
     ],
@@ -512,7 +512,7 @@ async function refundPaymentsForExpired(
     where: { [rel]: { in: expiredIds } },
     select: {
       id: true,
-      payment: { select: { id: true, paymentStatus: true } },
+      payments: { select: { id: true, paymentStatus: true } },
     },
   });
 
@@ -520,7 +520,7 @@ async function refundPaymentsForExpired(
   let failures = 0;
   const failureMsgs: string[] = [];
   for (const appt of appointments) {
-    for (const pay of appt.payment ?? []) {
+    for (const pay of appt.payments ?? []) {
       if (pay.paymentStatus !== "SUCCEEDED") continue;
       try {
         await refundBookingPayment({
@@ -561,8 +561,7 @@ async function stageExpiredRefunds(
   entityId: string,
 ): Promise<RefundOwedMarker[]> {
   const kind = ARM_WRAPPER[arm];
-  const relation =
-    kind === "consultation" ? "consultationId" : "subscriptionId";
+  const relation = kind === "consultation" ? "consultationId" : "mentorshipId";
   const payments = await tx.$queryRaw<
     {
       id: string;
@@ -1225,7 +1224,7 @@ async function expireApprovedUnallocatedSubscriptions(
           {
             NOT: {
               appointment: {
-                payment: { some: PARTIAL_REFUND_MARKER_PAYMENT },
+                payments: { some: PARTIAL_REFUND_MARKER_PAYMENT },
               },
             },
           },
@@ -1244,7 +1243,7 @@ async function expireApprovedUnallocatedSubscriptions(
       where: {
         ...cohortWhere,
         appointment: {
-          payment: { some: PARTIAL_REFUND_MARKER_PAYMENT },
+          payments: { some: PARTIAL_REFUND_MARKER_PAYMENT },
         },
       },
       select: { id: true },
@@ -1439,7 +1438,7 @@ function unstampedUnallocatedRefundPredicate(): Prisma.Sql {
           AND returned.status IN ('SUCCEEDED', 'PENDING')
       ))
       OR (left(p."paymentIntent", 5) <> 'free_'
-        AND ${refundableBalancePaiseSql(Prisma.sql`p.id`, Prisma.sql`p.amount`)} > 0)
+        AND ${refundableBalancePaiseSql(Prisma.sql`p.id`, Prisma.sql`p."amountPaise"`)} > 0)
     )`;
 }
 
@@ -1465,7 +1464,7 @@ async function unallocatedObligationsRemain(
   const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT p.id FROM "Payment" p
     JOIN "Appointment" a ON a.id = p."appointmentId"
-    JOIN "Subscription" s ON s.id = a."subscriptionId"
+    JOIN "Mentorship" s ON s.id = a."mentorshipId"
     WHERE ${retainedUnallocatedObligationWhere(subscriptionId)}
     LIMIT ${1}
   `);
@@ -1474,12 +1473,12 @@ async function unallocatedObligationsRemain(
 
 // Shared by the backlog check and the ticker's idle probe.
 function retainedUnallocatedObligationWhere(subscriptionId?: string) {
-  return Prisma.sql`s."requestStatus" = 'EXPIRED' AND p."paymentStatus" = 'SUCCEEDED'
+  return Prisma.sql`s."status" = 'EXPIRED' AND p."paymentStatus" = 'SUCCEEDED'
       ${subscriptionId ? Prisma.sql`AND s.id = ${subscriptionId}` : Prisma.empty}
       AND p."deletedAt" IS NULL AND p."refundOwedKey" IS NOT NULL
       AND EXISTS (
         SELECT 1 FROM "BookingStatusHistory" h
-        WHERE h."entityId" = s.id AND h.entity = 'SUBSCRIPTION'
+        WHERE h."entityId" = s.id AND h.entity = 'MENTORSHIP'
           AND h.reason = 'UNALLOCATED_48H' AND h."toStatus" = 'EXPIRED'
       )`;
 }
@@ -1588,7 +1587,7 @@ async function expireOneUnallocated(
           const due = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
         SELECT p.id FROM "Payment" p
         JOIN "Appointment" a ON a.id = p."appointmentId"
-        WHERE a."subscriptionId" = ${subscription.id}
+        WHERE a."mentorshipId" = ${subscription.id}
           AND ${unstampedUnallocatedRefundPredicate()}
         ORDER BY p."createdAt" ASC, p.id ASC
         LIMIT ${paymentLimit + 1}
@@ -1910,7 +1909,7 @@ async function nudgeUnscheduledSubscriptions(
           select: {
             id: true,
             organizationId: true,
-            payment: {
+            payments: {
               where: {
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 deletedAt: null,
@@ -1927,7 +1926,7 @@ async function nudgeUnscheduledSubscriptions(
     });
 
     const candidates = waiting.flatMap((sub) => {
-      const paid = sub.appointment?.payment[0];
+      const paid = sub.appointment?.payments[0];
       if (!paid) return [];
       const capturedAt = paid.capturedAt ?? paid.createdAt;
       const stage = nudgeStageFor(Date.now() - capturedAt.getTime());

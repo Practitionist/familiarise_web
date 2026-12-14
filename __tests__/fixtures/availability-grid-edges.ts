@@ -9,7 +9,7 @@ jest.mock("../../lib/prisma", () => ({
     $queryRaw: jest.fn(),
     expertProfile: { findUnique: jest.fn(), count: jest.fn() },
     appointment: { findMany: jest.fn() },
-    membership: { findFirst: jest.fn() },
+    orgMembership: { findFirst: jest.fn() },
     mentorship: { findFirst: jest.fn() },
     appointmentOccurrence: { aggregate: jest.fn(), findMany: jest.fn() },
     class: { findFirst: jest.fn() },

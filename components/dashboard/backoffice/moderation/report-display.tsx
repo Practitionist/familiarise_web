@@ -1,3 +1,4 @@
+import type { ModerationActionType } from "@prisma/client";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { z } from "zod";
 
@@ -9,6 +10,7 @@ import {
   type ModerationReportDetail,
   type ModerationSideEffects,
 } from "@/lib/backoffice/moderation-schemas";
+import { isKeyOf } from "@/lib/labels/backoffice-labels";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 
 /** A decision route's answer: the side effects it reports, or the route's own refusal copy. */
@@ -29,7 +31,7 @@ export const formatDate = (dateString: string) =>
   formatOperatorInstant(dateString);
 
 /** Every `ModerationActionType` value, in plain words. */
-const ACTION_TYPE_LABELS: Record<string, string> = {
+const ACTION_TYPE_LABELS: Record<ModerationActionType, string> = {
   WARNING_ISSUED: "Warning issued",
   CONTENT_REMOVED: "Content removed",
   USER_SUSPENDED: "Suspended",
@@ -41,10 +43,15 @@ const ACTION_TYPE_LABELS: Record<string, string> = {
   REVIEW_REPLY_REMOVED: "Review reply removed",
   REVIEW_EXCLUDED_FROM_AGGREGATE: "Review excluded from rating",
   FEEDBACK_EXCLUDED_FROM_AGGREGATE: "Feedback excluded from rating",
+  REVIEW_RESTORED: "Review restored",
+  REVIEW_REPLY_RESTORED: "Review reply restored",
+  RATING_REINSTATED: "Rating counted again",
 };
 
 export const humaniseActionType = (actionType: string): string =>
-  ACTION_TYPE_LABELS[actionType] ?? "Moderation action";
+  isKeyOf(ACTION_TYPE_LABELS, actionType)
+    ? ACTION_TYPE_LABELS[actionType]
+    : "Moderation action";
 
 /** Statuses the decision route still accepts; anything else answers 409. */
 const OPEN_REPORT_STATUSES = new Set<string>([
@@ -174,7 +181,7 @@ function sideEffectLines(sideEffects: ModerationSideEffects | null): string[] {
 }
 
 /** What is still true about the account when the chat half of an action never applied. */
-const CHAT_GAP_BY_ACTION: Record<string, string> = {
+const CHAT_GAP_BY_ACTION: Partial<Record<ModerationActionType, string>> = {
   USER_BANNED:
     "the ban did not reach chat: the account's existing chat access still works and it has not been deactivated",
   USER_SUSPENDED:
@@ -186,8 +193,9 @@ const CHAT_GAP_BY_ACTION: Record<string, string> = {
 };
 
 export const describeChatGap = (actionType: string) =>
-  CHAT_GAP_BY_ACTION[actionType] ??
-  "the chat side of this action did not apply";
+  (isKeyOf(CHAT_GAP_BY_ACTION, actionType)
+    ? CHAT_GAP_BY_ACTION[actionType]
+    : undefined) ?? "the chat side of this action did not apply";
 
 export const enforcementIncomplete = (
   sideEffects: ModerationSideEffects | null | undefined,

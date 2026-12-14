@@ -36,25 +36,30 @@ const whereOf = () =>
 
 it("pins a staff viewer to their own rows", async () => {
   await readOpsLog({
-    viewer: { userId: "staff_1", role: "STAFF" },
-    filters: { actorUserId: "admin_1", surface: "refunds.manage" },
+    viewer: { userId: "0193a8b2-0000-7000-8000-000000000051", role: "STAFF" },
+    filters: {
+      actorUserId: "0193a8b2-0000-7000-8000-0000000000ad",
+      surface: "refunds.manage",
+    },
     page: 1,
   });
   expect(whereOf()).toEqual({
-    actorUserId: "staff_1",
+    actorUserId: "0193a8b2-0000-7000-8000-000000000051",
     surface: "refunds.manage",
   });
 });
 
 it("lets an admin filter by any actor, or read every row", async () => {
   await readOpsLog({
-    viewer: { userId: "admin_1", role: "ADMIN" },
-    filters: { actorUserId: "staff_1" },
+    viewer: { userId: "0193a8b2-0000-7000-8000-0000000000ad", role: "ADMIN" },
+    filters: { actorUserId: "0193a8b2-0000-7000-8000-000000000051" },
     page: 1,
   });
-  expect(whereOf()).toEqual({ actorUserId: "staff_1" });
+  expect(whereOf()).toEqual({
+    actorUserId: "0193a8b2-0000-7000-8000-000000000051",
+  });
   await readOpsLog({
-    viewer: { userId: "admin_1", role: "ADMIN" },
+    viewer: { userId: "0193a8b2-0000-7000-8000-0000000000ad", role: "ADMIN" },
     filters: {},
     page: 1,
   });
@@ -63,7 +68,7 @@ it("lets an admin filter by any actor, or read every row", async () => {
 
 it("filters by action, and starts a date-only since at IST midnight", async () => {
   await readOpsLog({
-    viewer: { userId: "admin_1", role: "ADMIN" },
+    viewer: { userId: "0193a8b2-0000-7000-8000-0000000000ad", role: "ADMIN" },
     filters: { action: "support.refund.review", since: "2026-10-01" },
     page: 1,
   });
@@ -75,7 +80,7 @@ it("filters by action, and starts a date-only since at IST midnight", async () =
 
 it("reads a since instant exactly, as the spend drill-through sends it", async () => {
   await readOpsLog({
-    viewer: { userId: "admin_1", role: "ADMIN" },
+    viewer: { userId: "0193a8b2-0000-7000-8000-0000000000ad", role: "ADMIN" },
     filters: { since: "2026-09-22T02:00:00.000Z" },
     page: 1,
   });
@@ -83,7 +88,7 @@ it("reads a since instant exactly, as the spend drill-through sends it", async (
     createdAt: { gte: new Date("2026-09-22T02:00:00.000Z") },
   });
   await readOpsLog({
-    viewer: { userId: "admin_1", role: "ADMIN" },
+    viewer: { userId: "0193a8b2-0000-7000-8000-0000000000ad", role: "ADMIN" },
     filters: { since: "2026-10-01T07:30:00+05:30" },
     page: 1,
   });
@@ -92,8 +97,8 @@ it("reads a since instant exactly, as the spend drill-through sends it", async (
   });
 });
 
-const ADMIN = { userId: "admin_1", role: "ADMIN" };
-const STAFF = { userId: "staff_1", role: "STAFF" };
+const ADMIN = { userId: "0193a8b2-0000-7000-8000-0000000000ad", role: "ADMIN" };
+const STAFF = { userId: "0193a8b2-0000-7000-8000-000000000051", role: "STAFF" };
 
 describe("until", () => {
   it("runs a date-only until to the end of that India day", () => {
@@ -133,11 +138,11 @@ describe("the staff-refunds preset", () => {
     expect(
       opsLogWhere(STAFF, {
         preset: "staff-refunds",
-        actorUserId: "admin_1",
+        actorUserId: "0193a8b2-0000-7000-8000-0000000000ad",
         since: "2026-10-01",
       }),
     ).toEqual({
-      actorUserId: "staff_1",
+      actorUserId: "0193a8b2-0000-7000-8000-000000000051",
       createdAt: { gte: new Date("2026-09-30T18:30:00.000Z") },
       AND: [PRESET],
     });
@@ -167,8 +172,13 @@ describe("export", () => {
   });
 
   it("pins a staff viewer's export to their own rows", async () => {
-    await exportOpsLog({ viewer: STAFF, filters: { actorUserId: "admin_1" } });
-    expect(whereOf()).toEqual({ actorUserId: "staff_1" });
+    await exportOpsLog({
+      viewer: STAFF,
+      filters: { actorUserId: "0193a8b2-0000-7000-8000-0000000000ad" },
+    });
+    expect(whereOf()).toEqual({
+      actorUserId: "0193a8b2-0000-7000-8000-000000000051",
+    });
   });
 });
 
@@ -179,7 +189,12 @@ describe("filter options", () => {
       { action: "payout.approve", targetKind: "ConsultantPayout" },
       { action: "refund.issue", targetKind: "Appointment" },
     ]);
-    expect(await readOpsLogFilterOptions("admin_1", "ADMIN")).toEqual({
+    expect(
+      await readOpsLogFilterOptions(
+        "0193a8b2-0000-7000-8000-0000000000ad",
+        "ADMIN",
+      ),
+    ).toEqual({
       actions: ["payout.approve", "refund.issue"],
       targetKinds: ["Appointment", "ConsultantPayout", "Payment"],
     });
@@ -191,10 +206,13 @@ describe("filter options", () => {
   });
 
   it("reads a staff viewer's options from their own rows", async () => {
-    await readOpsLogFilterOptions("staff_1", "STAFF");
+    await readOpsLogFilterOptions(
+      "0193a8b2-0000-7000-8000-000000000051",
+      "STAFF",
+    );
     expect(groupBy).toHaveBeenLastCalledWith({
       by: ["action", "targetKind"],
-      where: { actorUserId: "staff_1" },
+      where: { actorUserId: "0193a8b2-0000-7000-8000-000000000051" },
     });
   });
 });

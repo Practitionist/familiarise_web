@@ -43,13 +43,13 @@ function matches(row: Row | null | undefined, where: object): boolean {
 }
 
 const paid = [{ paymentStatus: "SUCCEEDED", deletedAt: null }];
-const slot = (outcome: string, payment: Row[]) => ({
+const slot = (outcome: string, payments: Row[]) => ({
   completionStatus: "UNVERIFIED",
   deletedAt: null,
   isTentative: false,
   outcome,
   meeting: outcome === "OFFLINE" ? null : { endedReason: "empty" },
-  appointment: { payment },
+  appointment: { payments },
 });
 
 describe.each(["NOBODY_JOINED", "OFFLINE"])("a paid %s session", (outcome) => {

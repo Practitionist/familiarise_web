@@ -126,7 +126,7 @@ async function collectRows(
           id: true,
           invoiceNumber: true,
           issuedAt: true,
-          supplyDate: true,
+          suppliedAt: true,
           placeOfSupply: true,
           taxableValuePaise: true,
           cgstPaise: true,
@@ -149,7 +149,7 @@ async function collectRows(
           invoiceNumber: true,
           issuedAt: true,
           placeOfSupply: true,
-          gstin: true,
+          buyerGstin: true,
           subtotalPaise: true,
           cgstPaise: true,
           sgstPaise: true,
@@ -177,7 +177,7 @@ async function collectRows(
           consumerInvoice: {
             select: {
               invoiceNumber: true,
-              supplyDate: true,
+              suppliedAt: true,
               placeOfSupply: true,
               sacCode: true,
               paymentId: true,
@@ -207,7 +207,7 @@ async function collectRows(
               invoiceNumber: true,
               issuedAt: true,
               placeOfSupply: true,
-              gstin: true,
+              buyerGstin: true,
               hsnCode: true,
               paymentId: true,
             },
@@ -224,7 +224,7 @@ async function collectRows(
       docType: "INVOICE",
       docNumber: inv.invoiceNumber,
       docDate: inv.issuedAt,
-      supplyDate: inv.supplyDate,
+      supplyDate: inv.suppliedAt,
       buyerType: "B2C",
       buyerGstin: null,
       placeOfSupply: inv.placeOfSupply,
@@ -249,7 +249,7 @@ async function collectRows(
       docDate: inv.issuedAt ?? new Date(0),
       supplyDate: inv.issuedAt,
       buyerType: "B2B",
-      buyerGstin: inv.gstin,
+      buyerGstin: inv.buyerGstin,
       placeOfSupply: inv.placeOfSupply,
       taxablePaise: inv.subtotalPaise,
       cgstPaise: inv.cgstPaise,
@@ -268,7 +268,7 @@ async function collectRows(
       docType: "CREDIT_NOTE",
       docNumber: note.creditNoteNumber,
       docDate: note.issuedAt,
-      supplyDate: note.consumerInvoice.supplyDate,
+      supplyDate: note.consumerInvoice.suppliedAt,
       buyerType: "B2C",
       buyerGstin: null,
       placeOfSupply: note.consumerInvoice.placeOfSupply,
@@ -291,7 +291,7 @@ async function collectRows(
       docDate: note.issuedAt ?? new Date(0),
       supplyDate: note.invoice?.issuedAt ?? null,
       buyerType: "B2B",
-      buyerGstin: note.invoice?.gstin ?? null,
+      buyerGstin: note.invoice?.buyerGstin ?? null,
       placeOfSupply: note.invoice?.placeOfSupply ?? null,
       taxablePaise: note.subtotalPaise,
       cgstPaise: note.cgstPaise,
@@ -402,7 +402,7 @@ export async function runGstOutwardRegisterExport(opts: {
         }));
       if (commercialNotes > 0) {
         console.warn(
-          `[gst-register] WARN ${commercialNotes} commercial credit note(s) issued past the s.34(2) cutoff were left out of the register`,
+          `[gst-register] WARN ${commercialNotes} commercial credit note(s), which reverse no tax, were left out of the register`,
         );
       }
 

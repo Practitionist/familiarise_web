@@ -54,7 +54,7 @@ it("records Stream's session with the end only while the room still holds the se
   expect(mockUpdateMany).toHaveBeenCalledTimes(1);
   expect(mockUpdateMany.mock.calls[0][0]).toMatchObject({
     where: { lastStreamSessionId: "A", lastJoinedAt },
-    data: { endedAt, endedReason: "call_ended", lastStreamSessionId: "B" },
+    data: { endedAt, endedReason: "CALL_ENDED", lastStreamSessionId: "B" },
   });
 });
 
@@ -72,7 +72,7 @@ it("stamps the end alone when a newer join recorded a session during the lookup"
     .find((arg) => arg.data.endedAt && !arg.data.lastStreamSessionId);
   expect(endOnly.data).toEqual({
     endedAt,
-    endedReason: "call_ended",
+    endedReason: "CALL_ENDED",
     isRecording: false,
   });
   expect(endOnly.where).not.toHaveProperty("lastStreamSessionId");

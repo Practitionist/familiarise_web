@@ -20,7 +20,7 @@ Each question an operator asks has exactly one owner. The table below gives the 
 | Is it alive? Who gets paged?     | Better Stack          | Uptime monitors, the ticker heartbeat, the status page, maintenance incidents, the tick summary and log events, the freshness and backlog alerts. |
 | Which code broke?                | Sentry                | Exceptions, grouped issues, escalations, the `job_run_id` tag, the `cron-tick` check-in, sampled traces.                                          |
 | What happened (the truth)?       | Postgres              | Run rows (`SystemJobExecution`, with ingest rejections and up to 50 failed ids each), owed markers, and the current state on each entity row.     |
-| What do I do about it?           | Back-office console   | System Jobs, the Run metrics card, the Entity trace, and the Backlog tab of System health.                                                        |
+| What do I do about it?           | Back-office console   | System health (job problems, the Backlog tab and each job's run figures) and the Entity trace.                                                    |
 | What did the function print?     | Netlify function logs | Raw stdout and stderr of each invocation.                                                                                                         |
 | What does the outside world say? | Vendor dashboards     | Razorpay, Stream, Resend and Supabase own their side of any reconciliation.                                                                       |
 
@@ -88,6 +88,7 @@ Sentry is escalation-only, as decided in [Sentry escalations only](../decisions/
 
 - A repeated failure class becomes one grouped issue. `createRunFailureReporter` (`lib/observability/run-failures.ts`) keeps up to ten sample contexts (`SAMPLE_SIZE = 10`) and flushes once per run, never once per row.
 - Every run that holds a lease tags the event with `job_run_id`, the id of the `SystemJobExecution` row. `withCronLock` (`lib/cron/with-cron-lock.ts`) sets the tag, so a Sentry issue links straight back to the run row in Postgres.
+- Every event of a job request carries the `job` tag (the registry job name), set at the top of `cleanupRoute` (`lib/cron/cleanup-route.ts`), so a failure before the lease, such as a maintenance check that times out, is still attributable to its job.
 - The ticker sends a Sentry cron check-in with the monitor slug `cron-tick` on each tick (`netlify/functions/cron-tick.mts`). A missed check-in is a second opinion alongside the Better Stack heartbeat.
 - Sentry Logs are enabled in `sentry.shared.config.ts` (`enableLogs: true`), but per-item events are not sent there; see the rejected options below.
 

@@ -19,6 +19,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     meeting: {
+      count: jest.fn(),
       findUnique: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
@@ -95,6 +96,8 @@ import { getEventAttendeeIds } from "../../lib/stream/recording-utils";
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 
 const mockMeetingFindUnique = prisma.meeting.findUnique as jest.Mock;
+/** Meetings of this id whose learner or expert has been erased. */
+const mockErasedPartyCount = prisma.meeting.count as jest.Mock;
 const mockMeetingUpdateMany = prisma.meeting.updateMany as jest.Mock;
 const mockRecordingFindFirst = prisma.recording.findFirst as jest.Mock;
 const mockRecordingFindUnique = prisma.recording.findUnique as jest.Mock;
@@ -116,6 +119,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
     mockGetEventAttendeeIds.mockResolvedValue([]);
     mockNotifyRecordingAvailable.mockResolvedValue([]);
     mockConsentCount.mockResolvedValue(0);
+    mockErasedPartyCount.mockResolvedValue(0);
     mockMeetingUpdateMany.mockResolvedValue({ count: 1 });
     mockRecordingUpdateMany.mockResolvedValue({ count: 1 });
     mockRecordingUpdateManyAndReturn.mockImplementation(
@@ -273,6 +277,45 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         streamRecordingId: "rec-1.mp4",
       }),
     );
+    expect(mockRecordingCreate).not.toHaveBeenCalled();
+    expect(mockNotifyRecordingAvailable).not.toHaveBeenCalled();
+  });
+
+  it("stores nothing and deletes Stream's copy when the session's learner or expert has been erased", async () => {
+    mockErasedPartyCount.mockResolvedValue(1);
+    mockRecordingUpdateManyAndReturn.mockResolvedValueOnce([]);
+    mockMeetingFindUnique.mockResolvedValue({
+      id: "m-1",
+      streamCallId: "slot-1",
+      isRecording: false,
+      occurrence: {
+        appointment: {
+          organizationId: null,
+          consultation: { consultationPlan: { expertProfile: null } },
+          mentorship: null,
+          trial: null,
+          webinar: null,
+          class: null,
+        },
+      },
+    });
+
+    await handleRecordingReady({
+      type: "call.recording_ready",
+      call_cid: "default:slot-1",
+      call_recording: {
+        filename: "late.mp4",
+        url: "https://us-east.stream-io-cdn.com/late.mp4",
+        start_time: "2026-10-03T10:00:00.000Z",
+        end_time: "2026-10-03T10:30:00.000Z",
+      },
+      created_at: "2026-10-03T10:31:00.000Z",
+    });
+
+    expect(mockDeleteStreamRecordingCopy).toHaveBeenCalledWith({
+      streamCallId: "slot-1",
+      streamRecordingId: "late.mp4",
+    });
     expect(mockRecordingCreate).not.toHaveBeenCalled();
     expect(mockNotifyRecordingAvailable).not.toHaveBeenCalled();
   });
@@ -484,7 +527,7 @@ describe("Stream recording webhook handlers & syncSessionRecordings", () => {
         }),
         data: expect.objectContaining({
           status: "EXPIRED",
-          recordingUrl: "",
+          recordingUrl: null,
           removalReason: "DECLINED",
         }),
       }),

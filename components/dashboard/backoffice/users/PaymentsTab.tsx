@@ -10,6 +10,7 @@ import { traceHref } from "@/lib/backoffice/entity-trace-types";
 import type { User360Payment } from "@/lib/backoffice/user-360-schemas";
 import { gatewayLabel } from "@/lib/labels/money-labels";
 import { paymentStatusBadge } from "@/lib/labels/session-labels";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
@@ -22,7 +23,7 @@ const COLUMNS: ResponsiveColumn<User360Payment>[] = [
     key: "amount",
     header: "Amount",
     primary: true,
-    cell: (p) => formatCurrencyAmount(p.amountPaise, p.currency),
+    cell: (p) => formatCurrencyAmount(p.amountPaise, SETTLEMENT_CURRENCY),
   },
   {
     key: "status",

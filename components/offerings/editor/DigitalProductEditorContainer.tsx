@@ -57,7 +57,6 @@ function formValuesOf(product: OwnedDigitalProduct): DigitalProductFormValues {
     description: product.description,
     category: product.category,
     price: product.pricePaise / 100,
-    priceCurrency: "INR",
     coverImagePath: product.coverImagePath,
   };
 }

@@ -60,7 +60,7 @@ jest.mock("../../lib/prisma", () => ({
     get expertReview() {
       return mockConsultantReview;
     },
-    get membership() {
+    get orgMembership() {
       return mockMembership;
     },
     get user() {
@@ -149,7 +149,7 @@ import { GET as getReviewableSessionsRoute } from "../../app/api/user/reviews/re
 
 /** A dispute row as the route's select returns it, for one booked session. */
 const disputeRow = (occurrence: Record<string, unknown>) => ({
-  id: "disp-1",
+  id: "0193a8b2-0000-7000-8000-0000000000f6",
   disputeId: "rzp_disp_1",
   amountPaise: 150000,
   currency: "INR",
@@ -157,7 +157,7 @@ const disputeRow = (occurrence: Record<string, unknown>) => ({
   reason: "Service not rendered",
   paymentGateway: "RAZORPAY",
   paymentId: "pay-1",
-  dueBy: new Date("2026-10-12T00:00:00Z"),
+  dueAt: new Date("2026-10-12T00:00:00Z"),
   isChargeRefundable: true,
   evidence: null,
   evidenceSubmittedAt: null,
@@ -195,9 +195,13 @@ const disputeRow = (occurrence: Record<string, unknown>) => ({
 /** GET the dispute detail route for that row. */
 async function getDispute(occurrence: Record<string, unknown>) {
   mockDispute.findUnique.mockResolvedValue(disputeRow(occurrence));
-  const req = new NextRequest("http://localhost/api/admin/disputes/disp-1");
+  const req = new NextRequest(
+    "http://localhost/api/admin/disputes/0193a8b2-0000-7000-8000-0000000000f6",
+  );
   return getAdminDisputeRoute(req, {
-    params: Promise.resolve({ disputeId: "disp-1" }),
+    params: Promise.resolve({
+      disputeId: "0193a8b2-0000-7000-8000-0000000000f6",
+    }),
   });
 }
 
@@ -279,7 +283,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     });
 
     const req = new NextRequest(
-      "http://localhost/api/staff/moderation/reports/rep-1",
+      "http://localhost/api/staff/moderation/reports/0193a8b2-0000-7000-8000-0000000000f2",
       {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -291,7 +295,9 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       },
     );
     const res = await patchReportRoute(req, {
-      params: Promise.resolve({ reportId: "rep-1" }),
+      params: Promise.resolve({
+        reportId: "0193a8b2-0000-7000-8000-0000000000f2",
+      }),
     });
     expect(res.status).toBe(400);
   });
@@ -476,19 +482,19 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         id: "disp-open-soon",
         paymentGateway: "RAZORPAY",
         status: "NEEDS_RESPONSE",
-        dueBy: new Date(nowMs + 2 * dayMs),
+        dueAt: new Date(nowMs + 2 * dayMs),
       },
       {
         id: "disp-warning-overdue",
         paymentGateway: "RAZORPAY",
         status: "WARNING_NEEDS_RESPONSE",
-        dueBy: new Date(nowMs - 2 * dayMs),
+        dueAt: new Date(nowMs - 2 * dayMs),
       },
       {
         id: "disp-review-overdue",
         paymentGateway: "RAZORPAY",
         status: "UNDER_REVIEW",
-        dueBy: new Date(nowMs - 2 * dayMs),
+        dueAt: new Date(nowMs - 2 * dayMs),
       },
     ];
 
@@ -508,13 +514,13 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         ) {
           return false;
         }
-        const dueByFilter = where.dueBy;
+        const dueByFilter = where.dueAt;
         if (
           dueByFilter &&
           typeof dueByFilter === "object" &&
           "lte" in dueByFilter &&
           dueByFilter.lte instanceof Date &&
-          item.dueBy.getTime() > dueByFilter.lte.getTime()
+          item.dueAt.getTime() > dueByFilter.lte.getTime()
         ) {
           return false;
         }
@@ -568,7 +574,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     const tx = {
       user: mockUser,
       supportCase: mockSupportCase,
-      membership: mockMembership,
+      orgMembership: mockMembership,
       notificationOutbox: { upsert: jest.fn() },
       emailSuppression: { findUnique: jest.fn().mockResolvedValue(null) },
       emailOutbox: {

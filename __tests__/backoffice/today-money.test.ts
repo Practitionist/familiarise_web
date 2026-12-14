@@ -39,7 +39,7 @@ beforeEach(() => {
     { _count: { _all: 9 }, _sum: { amountPaise: BigInt(1_230_000) } },
     { _count: { _all: 1 }, _sum: { amountPaise: 100_000 } },
     2,
-    { _count: { _all: 0 }, _sum: { amount: null } },
+    { _count: { _all: 0 }, _sum: { amountPaise: null } },
   ]);
 });
 
@@ -77,7 +77,7 @@ it("reads the four figures in one transaction, a count and its amount per statem
   expect(mockPrisma.expertPayout.aggregate).toHaveBeenCalledWith({
     where: where.payoutsSent,
     _count: { _all: true },
-    _sum: { amount: true },
+    _sum: { amountPaise: true },
   });
   expect(today).toEqual({
     since: IST_DAY_START.toISOString(),

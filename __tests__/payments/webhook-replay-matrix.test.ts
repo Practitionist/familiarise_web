@@ -20,6 +20,11 @@ import {
 } from "../fixtures/razorpay-webhook-world";
 
 const afterCallbacks: Array<() => unknown> = [];
+// The booking rail's read of a capture's refunds at Razorpay is pinned in the database tier; here nothing is refunded.
+jest.mock("../../lib/payments/webhooks/gateway-refunded-capture", () => ({
+  ...jest.requireActual("../../lib/payments/webhooks/gateway-refunded-capture"),
+  endIfRefundedAtGateway: jest.fn(async () => false),
+}));
 jest.mock("next/server", () => ({
   ...jest.requireActual("next/server"),
   after: (cb: () => unknown) => {
@@ -340,7 +345,7 @@ describe("duplicate delivery of the same x-razorpay-event-id", () => {
     expect(refundBookingPayment).toHaveBeenCalledTimes(1);
     expect(postGatewayFee).toHaveBeenCalledTimes(1);
     expect(eventRows("payment.captured")[0]).toMatchObject({
-      processed: true,
+      isProcessed: true,
       error: null,
     });
   });
@@ -412,7 +417,7 @@ describe("duplicate delivery of the same x-razorpay-event-id", () => {
     expect(await third.json()).toEqual({ status: "ok", duplicate: true });
 
     expect(eventRows("payment.captured")[0]).toMatchObject({
-      processed: true,
+      isProcessed: true,
       error: null,
     });
     expect(postUnappliedReceipt).toHaveBeenCalledTimes(1);
@@ -445,8 +450,10 @@ describe("out-of-order delivery", () => {
         ([a]) => (a.data as Row).paymentStatus === "SUCCEEDED",
       ),
     ).toHaveLength(1);
-    expect(eventRows("order.paid")[0]).toMatchObject({ processed: true });
-    expect(eventRows("payment.captured")[0]).toMatchObject({ processed: true });
+    expect(eventRows("order.paid")[0]).toMatchObject({ isProcessed: true });
+    expect(eventRows("payment.captured")[0]).toMatchObject({
+      isProcessed: true,
+    });
   });
 
   it("payment.captured after the client return already confirmed it: the gateway id is backfilled once, never re-confirmed", async () => {
@@ -480,7 +487,7 @@ describe("out-of-order delivery", () => {
     expect(world.refunds).toHaveLength(0);
     expect(applyRefundCascade).not.toHaveBeenCalled();
     expect(eventRows("refund.processed")[0]).toMatchObject({
-      processed: false,
+      isProcessed: false,
       error: null,
       deferCount: 1,
     });
@@ -506,7 +513,7 @@ describe("out-of-order delivery", () => {
     });
     expect(applyRefundCascade).toHaveBeenCalledTimes(1);
     expect(eventRows("refund.processed")[0]).toMatchObject({
-      processed: true,
+      isProcessed: true,
       error: null,
     });
 
@@ -534,7 +541,7 @@ describe("out-of-order delivery", () => {
     expect(world.disputes).toHaveLength(0);
     expect(holdStore.holds).toHaveLength(0);
     expect(eventRows("payment.dispute.won")[0]).toMatchObject({
-      processed: false,
+      isProcessed: false,
       error: null,
       deferCount: 1,
     });
@@ -633,7 +640,7 @@ describe("delayed delivery", () => {
     expect(paymentApi.updateMany).not.toHaveBeenCalled();
     expect(refundBookingPayment).not.toHaveBeenCalled();
     expect(eventRows("payment.captured")[0]).toMatchObject({
-      processed: true,
+      isProcessed: true,
       error: null,
     });
   });

@@ -12,7 +12,7 @@ import type {
 // Per-request memo so a layout and its page share one membership query.
 const hasActiveMembership = renderMemo(
   async (userId: string, organizationId: string): Promise<boolean> =>
-    (await prisma.membership.findFirst({
+    (await prisma.orgMembership.findFirst({
       where: { userId, organizationId, status: "ACTIVE" },
       select: { id: true },
     })) !== null,

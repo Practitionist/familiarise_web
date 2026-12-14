@@ -32,9 +32,11 @@ import {
 } from "@/lib/payments/ledger/gateway-fee";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { gatewayCurrencySchema } from "@/schemas/webhooks/razorpay";
 
 const RECONCILE_GATEWAY_SETTLEMENTS_JOB = "reconcile-gateway-settlements";
 
@@ -72,6 +74,8 @@ const reconRowSchema = z
     entity_id: z.string().min(1),
     type: z.string().min(1),
     amount: amountSchema,
+    /** Absent reads as INR. */
+    currency: gatewayCurrencySchema.nullish(),
     fee: amountSchema.nullable().optional(),
     tax: amountSchema.nullable().optional(),
     debit: amountSchema.nullable().optional(),
@@ -91,8 +95,16 @@ const reconPageSchema = z
   .object({ items: z.array(z.unknown()).default([]) })
   .passthrough();
 
+/** True when the gateway names no currency, or INR: only then are its figures paise. */
+const isInr = (row: { currency?: string | null }): boolean =>
+  (row.currency ?? SETTLEMENT_CURRENCY) === SETTLEMENT_CURRENCY;
+
 const settlementEntitySchema = z
-  .object({ id: z.string(), amount: z.number().int() })
+  .object({
+    id: z.string(),
+    amount: z.number().int(),
+    currency: gatewayCurrencySchema.nullish(),
+  })
   .passthrough();
 
 const dayKeySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -106,6 +118,9 @@ const dayKeySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
  * `reread` is the page a re-read of one of the last two days stopped at.
  * `settle.held` are held settlements kept in the cohort by id once their lines
  * are at or beyond the lookback's far edge, until they are posted.
+ * `settle.foreign` are unposted settlements with a line not in INR: their
+ * stored lines are never all of them, so no run posts one by itself. The list
+ * has no cap: an id dropped from it would let its settlement post.
  */
 const continuationSchema = z.object({
   read: dayKeySchema.nullable(),
@@ -118,6 +133,7 @@ const continuationSchema = z.object({
     after: z.string().nullable(),
     stale: z.boolean(),
     held: z.array(z.string()).max(MAX_HELD_RETRIES).default([]),
+    foreign: z.array(z.string()).default([]),
   }),
   failedDays: z.array(dayKeySchema).max(MAX_FAILED_DAYS).default([]),
   reread: z
@@ -133,7 +149,7 @@ const freshContinuation = (): Continuation => ({
   read: null,
   day: null,
   rematchAfter: null,
-  settle: { from: null, after: null, stale: false, held: [] },
+  settle: { from: null, after: null, stale: false, held: [], foreign: [] },
   failedDays: [],
   reread: [],
 });
@@ -178,6 +194,8 @@ interface SettlementReconResult {
   settlementsPosted: number;
   /** Report rows that failed validation and were not stored. */
   rejectedRows: number;
+  /** Report rows in a currency other than INR: none books a fee or is stored. */
+  foreignLines: number;
   /** Stored lines whose match changed on this pass. */
   rematched: number;
   /** Settlements not booked because their lines do not add up to the settlement amount. */
@@ -192,7 +210,7 @@ interface SettlementReconResult {
   stoppedShort: StoppedShort[];
   /** True when every day up to yesterday is read and no settlement was left unexamined. */
   done: boolean;
-  /** The continuation record as JSON; absent on a manual run of one date. */
+  /** The continuation record as JSON; a manual run of one date gives it only to record a new `settle.foreign` id. */
   checkpoint?: string;
   byStatus: Record<GatewaySettlementLineStatus, number>;
 }
@@ -219,13 +237,21 @@ interface ReportFailure {
   message: string;
 }
 
+/** A report row not in INR, and the settlement it belongs to. */
+interface ForeignLine {
+  entityId: string;
+  settlementId: string | null;
+}
+
 interface SettlementFindings {
+  foreignLines: ForeignLine[];
   held: HeldSettlement[];
   postedMismatches: PostedMismatch[];
   reportFailures: ReportFailure[];
 }
 
 const noFindings = (): SettlementFindings => ({
+  foreignLines: [],
   held: [],
   postedMismatches: [],
   reportFailures: [],
@@ -368,10 +394,10 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
     select: { id: true, gatewayPaymentId: true, amountPaise: true },
   });
   const topUps = await prisma.walletTopUp.findMany({
-    where: { providerPaymentId: { in: providerPaymentIds } },
+    where: { gatewayPaymentId: { in: providerPaymentIds } },
     select: {
       id: true,
-      providerPaymentId: true,
+      gatewayPaymentId: true,
       amountPaise: true,
       status: true,
     },
@@ -395,8 +421,8 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
   // Same order as the refund webhook: a CONFIRMED top-up wins over an invoice.
   const refundTopUps = new Map(
     topUps.flatMap((t) =>
-      t.providerPaymentId && t.status === "CONFIRMED"
-        ? [[t.providerPaymentId, { id: t.id }] as const]
+      t.gatewayPaymentId && t.status === "CONFIRMED"
+        ? [[t.gatewayPaymentId, { id: t.id }] as const]
         : [],
     ),
   );
@@ -421,10 +447,10 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
     ),
     topUps: new Map(
       topUps.flatMap((t) =>
-        t.providerPaymentId
+        t.gatewayPaymentId
           ? [
               [
-                t.providerPaymentId,
+                t.gatewayPaymentId,
                 { id: t.id, amountPaise: t.amountPaise },
               ] as const,
             ]
@@ -581,12 +607,17 @@ function lineData(
 
 type RazorpayClient = NonNullable<ReturnType<typeof getRazorpayClient>>;
 
-/** One page of a day's report: its valid rows, and how many rows came and were rejected. */
+/** One page of a day's report: its valid rows in INR and not, and how many rows came and were rejected. */
 async function fetchReconPage(
   client: RazorpayClient,
   day: IstDay,
   skip: number,
-): Promise<{ rows: ReconRow[]; fetched: number; rejected: number }> {
+): Promise<{
+  rows: ReconRow[];
+  foreign: ForeignLine[];
+  fetched: number;
+  rejected: number;
+}> {
   const raw: unknown = await withRazorpaySdkTimeout(
     "settlements.reports",
     () =>
@@ -601,11 +632,19 @@ async function fetchReconPage(
   );
   const items = reconPageSchema.parse(raw).items;
   const rows: ReconRow[] = [];
+  const foreign: ForeignLine[] = [];
   for (const item of items) {
     const row = reconRowSchema.safeParse(item);
-    if (row.success) rows.push(row.data);
+    if (!row.success) continue;
+    if (isInr(row.data)) {
+      rows.push(row.data);
+    } else {
+      const { entity_id: entityId, settlement_id } = row.data;
+      foreign.push({ entityId, settlementId: settlement_id ?? null });
+    }
   }
-  return { rows, fetched: items.length, rejected: items.length - rows.length };
+  const rejected = items.length - rows.length - foreign.length;
+  return { rows, foreign, fetched: items.length, rejected };
 }
 
 /** A payment line whose fee differs from the fee already booked for it. */
@@ -687,6 +726,7 @@ async function readDay(
   skip: number,
   isPastDeadline: () => boolean,
   result: SettlementReconResult,
+  findings: SettlementFindings,
 ): Promise<{ complete: boolean; nextSkip: number }> {
   let offset = skip;
   const cutBy = (bound: "report-pages" | "deadline") => {
@@ -700,13 +740,14 @@ async function readDay(
   };
   for (let page = 0; page < MAX_PAGES_PER_DAY; page++) {
     if (isPastDeadline()) return cutBy("deadline");
-    const { rows, fetched, rejected } = await fetchReconPage(
+    const { rows, foreign, fetched, rejected } = await fetchReconPage(
       client,
       day,
       offset,
     );
     result.fetched += fetched;
     result.rejectedRows += rejected;
+    findings.foreignLines.push(...foreign);
     if (rows.length > 0) {
       const stored = await storePage(rows, isPastDeadline, result);
       result.inserted += stored.inserted;
@@ -828,7 +869,9 @@ async function fetchSettlementAmount(
       client.settlements.fetch(settlementId),
     );
     const entity = settlementEntitySchema.safeParse(raw);
-    return entity.success && entity.data.id === settlementId
+    return entity.success &&
+      entity.data.id === settlementId &&
+      isInr(entity.data)
       ? entity.data.amount
       : null;
   } catch (error) {
@@ -840,16 +883,26 @@ async function fetchSettlementAmount(
   }
 }
 
+interface SettlementPass {
+  finished: boolean;
+  /** The settlement to go on after when the pass was cut. */
+  after: string | null;
+  /** The cohort's settlements still unposted. */
+  open: Set<string>;
+  /** The `foreignIds` whose journal an operator has posted. */
+  foreignPosted: string[];
+}
+
 /**
  * Posts one `settlement:<id>` journal for each settlement in the cohort whose
  * stored lines add up to the settlement entity's amount; any other settlement
- * is held, one whose lines net to zero included: it is resolved without a
- * journal only when the entity's amount is zero too. The cohort is the settlements with a line in the window, plus the
- * `retryIds` with all their lines. Unposted settlements are examined in id
- * order after `after`, a bounded number a run. A journal already posted is only
- * compared with its lines. Returns whether the end of the order was reached,
- * otherwise the settlement to go on after, and the cohort's settlements still
- * unposted; a pass cut short is noted on the result under `date`.
+ * is held, as is every one of `foreignIds`, which has a line not in INR. One whose
+ * lines net to zero is resolved without a journal only when the entity's amount
+ * is zero too. The cohort is the settlements with a line in the window, plus the
+ * `retryIds` and `foreignIds` with all their lines. Unposted settlements are
+ * examined in id order after `after`, a bounded number a run. A journal already
+ * posted is only compared with its lines. A pass cut short is noted on the
+ * result under `date`.
  */
 async function postSettlementJournals(
   client: RazorpayClient,
@@ -858,9 +911,14 @@ async function postSettlementJournals(
   isPastDeadline: () => boolean,
   result: SettlementReconResult,
   findings: SettlementFindings,
-  options: { date?: string; retryIds?: readonly string[] } = {},
-): Promise<{ finished: boolean; after: string | null; open: Set<string> }> {
-  const { date, retryIds = [] } = options;
+  options: {
+    date?: string;
+    retryIds?: readonly string[];
+    foreignIds?: readonly string[];
+  } = {},
+): Promise<SettlementPass> {
+  const { date, retryIds = [], foreignIds = [] } = options;
+  const cohortIds = [...retryIds, ...foreignIds];
   const groups = await prisma.gatewaySettlementLine.groupBy({
     by: ["settlementId"],
     where: {
@@ -868,9 +926,7 @@ async function postSettlementJournals(
       settlementId: { not: null },
       OR: [
         { settledAt: window },
-        ...(retryIds.length > 0
-          ? [{ settlementId: { in: [...retryIds] } }]
-          : []),
+        ...(cohortIds.length > 0 ? [{ settlementId: { in: cohortIds } }] : []),
       ],
     },
     _sum: { creditPaise: true, debitPaise: true },
@@ -895,13 +951,31 @@ async function postSettlementJournals(
         Number(a.settlementId < b.settlementId),
     );
   const open = new Set<string>();
-  if (nets.length === 0) return { finished: true, after: null, open };
   const posted = await cashMovementByKey(
-    nets.map((n) => `settlement:${n.settlementId}`),
+    [...nets.map((n) => n.settlementId), ...foreignIds].map(
+      (id) => `settlement:${id}`,
+    ),
   );
+  const passed = (finished: boolean, resumeAfter: string | null) => ({
+    finished,
+    after: resumeAfter,
+    open,
+    foreignPosted: foreignIds.filter((id) => posted.has(`settlement:${id}`)),
+  });
   // Unposted settlements stay open until posted, or until the gateway confirms a zero net.
   for (const { settlementId } of nets) {
     if (!posted.has(`settlement:${settlementId}`)) open.add(settlementId);
+  }
+  // One with no stored line of its own is in no group.
+  for (const settlementId of foreignIds) {
+    if (posted.has(`settlement:${settlementId}`)) continue;
+    if (nets.some((n) => n.settlementId === settlementId)) continue;
+    findings.held.push({
+      settlementId,
+      linesNetPaise: 0,
+      settlementAmountPaise: null,
+      oldestLineAt: null,
+    });
   }
   let fetched = 0;
   let last = after;
@@ -919,6 +993,15 @@ async function postSettlementJournals(
       }
       continue;
     }
+    if (foreignIds.includes(settlementId)) {
+      findings.held.push({
+        settlementId,
+        linesNetPaise: net,
+        settlementAmountPaise: null,
+        oldestLineAt,
+      });
+      continue;
+    }
     if (after !== null && settlementId <= after) continue;
     const capped = fetched >= MAX_SETTLEMENTS_PER_RUN;
     if (capped || isPastDeadline()) {
@@ -929,7 +1012,7 @@ async function postSettlementJournals(
         reached: fetched,
         after: last,
       });
-      return { finished: false, after: last, open };
+      return passed(false, last);
     }
     fetched += 1;
     last = settlementId;
@@ -972,7 +1055,7 @@ async function postSettlementJournals(
     result.settlementsPosted += 1;
     open.delete(settlementId);
   }
-  return { finished: true, after: null, open };
+  return passed(true, null);
 }
 
 function emptyResult(): SettlementReconResult {
@@ -983,6 +1066,7 @@ function emptyResult(): SettlementReconResult {
     feesPosted: 0,
     settlementsPosted: 0,
     rejectedRows: 0,
+    foreignLines: 0,
     rematched: 0,
     settlementsHeld: 0,
     postedMismatches: 0,
@@ -994,6 +1078,22 @@ function emptyResult(): SettlementReconResult {
   };
 }
 
+/** Each report row not in INR once, though a day may be read twice in a run. */
+const foreignEntityIds = (findings: SettlementFindings): string[] => [
+  ...new Set(findings.foreignLines.map((line) => line.entityId)),
+];
+
+/** The settlements on record with a line not in INR, and those of this run's rows. */
+const foreignSettlementIds = (
+  state: Continuation,
+  findings: SettlementFindings,
+): string[] => [
+  ...new Set([
+    ...state.settle.foreign,
+    ...findings.foreignLines.flatMap((line) => line.settlementId ?? []),
+  ]),
+];
+
 interface RunOutput {
   result: SettlementReconResult;
   findings: SettlementFindings;
@@ -1003,7 +1103,8 @@ interface RunOutput {
  * A manual run of one IST day: reads it from its first page and examines its
  * settlements from the first. It keeps no position, so a day past the page
  * bound or the settlement-read bound answers `done: false` with the bound and
- * how far it got, and repeating the run does not get further.
+ * how far it got, and repeating the run does not get further. It writes the
+ * continuation record only to add a settlement it found with a line not in INR.
  */
 async function reconcileOneDay(
   client: RazorpayClient,
@@ -1012,7 +1113,14 @@ async function reconcileOneDay(
 ): Promise<RunOutput> {
   const result = emptyResult();
   const findings = noFindings();
-  const read = await readDay(client, day, 0, isPastDeadline, result);
+  const state = await readContinuation();
+  const read = await readDay(client, day, 0, isPastDeadline, result, findings);
+  result.foreignLines = foreignEntityIds(findings).length;
+  const foreign = foreignSettlementIds(state, findings);
+  if (foreign.length > state.settle.foreign.length) {
+    state.settle.foreign = foreign;
+    result.checkpoint = JSON.stringify(state);
+  }
   if (read.complete && isPastDeadline()) {
     result.stoppedShort.push({
       bound: "deadline",
@@ -1031,7 +1139,7 @@ async function reconcileOneDay(
       isPastDeadline,
       result,
       findings,
-      { date: dayKey(day) },
+      { date: dayKey(day), foreignIds: foreign },
     );
     result.done = examined.finished;
   }
@@ -1064,7 +1172,7 @@ async function reconcileFromContinuation(
   // A date whose report throws is noted and never ends the run.
   const readSafely = async (day: IstDay, skip: number) => {
     try {
-      return await readDay(client, day, skip, isPastDeadline, result);
+      return await readDay(client, day, skip, isPastDeadline, result, findings);
     } catch (error) {
       findings.reportFailures.push({
         date: dayKey(day),
@@ -1169,6 +1277,10 @@ async function reconcileFromContinuation(
     if (state.settle.after !== null) state.settle.stale = true;
   }
 
+  result.foreignLines = foreignEntityIds(findings).length;
+  const foreign = foreignSettlementIds(state, findings);
+  state.settle.foreign = foreign;
+
   let examined = false;
   if (!isPastDeadline()) {
     state.rematchAfter = await rematchUnresolved(state.rematchAfter, result);
@@ -1186,14 +1298,19 @@ async function reconcileFromContinuation(
         isPastDeadline,
         result,
         findings,
-        { retryIds: state.settle.held },
+        { retryIds: state.settle.held, foreignIds: foreign },
       );
       state.settle.after = pass.after;
+      state.settle.foreign = state.settle.foreign.filter(
+        (id) => !pass.foreignPosted.includes(id),
+      );
       // A held settlement at or beyond the lookback's far edge stays in the
       // cohort by id until it is posted; one that resolved, or lost its lines, leaves.
       const kept = new Set(state.settle.held.filter((id) => pass.open.has(id)));
       const leavingBefore = lookbackStart + HELD_RETRY_MARGIN_DAYS * DAY_MS;
       for (const held of findings.held) {
+        // `settle.foreign` already keeps its own in the cohort.
+        if (foreign.includes(held.settlementId)) continue;
         if (kept.has(held.settlementId)) continue;
         if (held.oldestLineAt && held.oldestLineAt.getTime() >= leavingBefore) {
           continue;
@@ -1304,6 +1421,25 @@ async function reportSettlementFindings(
       },
     );
   }
+  if (findings.foreignLines.length > 0) {
+    const ids = foreignEntityIds(findings);
+    const message = `Razorpay settlement report: ${ids.length} line(s) not in INR, so no fee was booked and no line stored for them; their settlements stay open until a hand journal closes them`;
+    await reportStandingFinding(
+      {
+        key: `${RECONCILE_GATEWAY_SETTLEMENTS_JOB}:foreign-lines`,
+        ids,
+        message,
+      },
+      () =>
+        reportSentryMessage(message, {
+          subsystem: "payments",
+          op: RECONCILE_GATEWAY_SETTLEMENTS_JOB,
+          level: "error",
+          extra: { lines: findings.foreignLines.slice(0, 20) },
+          fingerprint: [RECONCILE_GATEWAY_SETTLEMENTS_JOB, "foreign-lines"],
+        }),
+    );
+  }
   if (findings.reportFailures.length > 0) {
     const message = `Razorpay settlement report could not be read for ${findings.reportFailures.length} date(s): ${findings.reportFailures
       .map((failure) => `${failure.date} (${failure.message})`)
@@ -1325,7 +1461,7 @@ async function reportSettlementFindings(
     );
   }
   if (findings.held.length > 0) {
-    const message = `${findings.held.length} Razorpay settlement(s) not booked: the stored lines do not add up to the settlement amount`;
+    const message = `${findings.held.length} Razorpay settlement(s) not booked: the stored lines do not add up to the settlement amount, or one of its lines is not in INR`;
     await reportStandingFinding(
       {
         key: `${RECONCILE_GATEWAY_SETTLEMENTS_JOB}:held`,
@@ -1371,7 +1507,7 @@ async function reportSettlementFindings(
 /**
  * `startedAt` is when the request reached the route, so the drain deadline
  * counts the cold boot. `date` (YYYY-MM-DD, an IST day before today) reads that
- * one day from its first page and leaves the continuation record alone.
+ * one day from its first page and keeps no position.
  */
 export async function runReconcileGatewaySettlements(
   startedAt: number = Date.now(),

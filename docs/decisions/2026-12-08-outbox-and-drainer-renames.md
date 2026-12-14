@@ -50,21 +50,24 @@ No Better Stack monitor, heartbeat, alert or exploration and no Sentry cron moni
 1. Search Sentry issues and saved searches for the culprit `POST /api/cleanup/dispatch-outbound-webhooks`, `…/retry-failed-emails` and `…/retry-moderation-enforcement`. Open issues keep the old culprit; new events carry the new one. Nothing needs to change, but a saved search or ignore rule on the old culprit stops matching.
 2. After the first tick, confirm in the back-office job console that the three jobs appear under their new names and that the old names show only history.
 
-## D2: the status enum unification (planned, not in this change)
+## D2: the status enum unification (implemented on the cutover baseline branch)
 
 The specification is [the outbox status unification record](2026-12-08-outbox-status-unification.md); where it differs from the table below (a revocation or vendor-erasure row that gave up becomes `DEAD_LETTER`, not `RETRY`), that record wins.
 
 D2 is `OutboxStatus { PENDING, IN_FLIGHT, RETRY, SENT, FAILED, DEAD_LETTER }` for every outbox, where `FAILED` means a terminal rejection and `DEAD_LETTER` means retries ran out. A `@map` cannot do it, because two old values (`RetryStatus.FAILED` and `DeliveryStatus.FAILED`) mean different things, so stored rows and code change together. It lands with the rebuild of the shared database, as the last schema change before the baseline is regenerated.
 
-| Table                                                   | Old enum              | Old value       | New value                                                   |
-| ------------------------------------------------------- | --------------------- | --------------- | ----------------------------------------------------------- |
-| `EmailOutbox`, `EmailBatchOutbox`, `NotificationOutbox` | `EmailDeliveryStatus` | all four values | unchanged (`PENDING`, `RETRY`, `SENT`, `DEAD_LETTER`)       |
-| `WebhookOutbox`                                         | `DeliveryStatus`      | `SUCCESS`       | `SENT`                                                      |
-| `WebhookOutbox`                                         | `DeliveryStatus`      | `FAILED`        | `FAILED` (receiver rejected it, terminal)                   |
-| `StreamRevocationOutbox`, `VendorErasureOutbox`         | `RetryStatus`         | `SUCCEEDED`     | `SENT`                                                      |
-| `StreamRevocationOutbox`, `VendorErasureOutbox`         | `RetryStatus`         | `FAILED`        | `RETRY` (the last attempt failed and the next is scheduled) |
+| Table                                                   | Old enum              | Old value         | New value                                                   |
+| ------------------------------------------------------- | --------------------- | ----------------- | ----------------------------------------------------------- |
+| `EmailOutbox`, `EmailBatchOutbox`, `NotificationOutbox` | `EmailDeliveryStatus` | all four values   | unchanged (`PENDING`, `RETRY`, `SENT`, `DEAD_LETTER`)       |
+| `WebhookOutbox`                                         | `DeliveryStatus`      | `SUCCESS`         | `SENT`                                                      |
+| `WebhookOutbox`                                         | `DeliveryStatus`      | `FAILED`          | `FAILED` (receiver rejected it, terminal)                   |
+| `StreamRevocationOutbox`, `VendorErasureOutbox`         | `RetryStatus`         | `SUCCEEDED`       | `SENT`                                                      |
+| `StreamRevocationOutbox`, `VendorErasureOutbox`         | `RetryStatus`         | `FAILED`          | `RETRY` (the last attempt failed and the next is scheduled) |
+| `StreamRevocationOutbox`, `VendorErasureOutbox`         | `RetryStatus`         | `FAILED`, gave up | `DEAD_LETTER` (no `nextRetryAt`; the drainer stopped)       |
 
 Work for D2: add the enum; point the six models at it; drop `EmailDeliveryStatus`, `DeliveryStatus` and `RetryStatus` once nothing uses them; change every reader and writer of `"SUCCESS"`, `"SUCCEEDED"` and the retry meaning of `"FAILED"`; update the sidecars whose predicates list statuses (`FailedEmail_active_outbox_idx`, `FailedEmailBatch_active_outbox_idx`, `NotificationOutbox_active_outbox_idx`, `FailedEmail_sent_unscrubbed_updatedAt_idx`, `stream_revocation_retry_open_key`); coordinate with the planned removal of `NotificationOutboxKind.BROADCAST`. Because an enum value rename rewrites stored rows, it is done on the rebuilt project, not with a map.
+
+The change is implemented on the cutover baseline branch and reaches `dev` with the database rebuild: the enum, the six models, the named status sets in `lib/outbox/status.ts`, the reader and writer changes, the `stream_revocation_retry_open_key` predicate and six `*_retry_has_due_time` CHECKs. The four email and notification partial indexes kept their text.
 
 ## Alternatives not chosen
 

@@ -18,6 +18,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { PlanDetailBody } from "../../../components/PlanDetailBody";
 import { FeatureItem } from "../../../components/FeatureItem";
 import { planLevelLabel } from "@/lib/labels/plan-labels";
+import { planTotalHours } from "@/lib/booking/entitlement";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import type { getSubscriptionPlanDetail } from "@/lib/data/plan-details";
 
@@ -110,8 +111,8 @@ export function SubscriptionDetails({
                   </p>
                   <p className="text-sm text-muted-foreground mt-1">
                     for {plan.durationInMonths} month
-                    {plan.durationInMonths !== 1 ? "s" : ""} · {plan.totalHours}
-                    h total
+                    {plan.durationInMonths !== 1 ? "s" : ""} ·{" "}
+                    {planTotalHours(plan)}h total
                   </p>
                 </div>
 

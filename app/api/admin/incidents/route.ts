@@ -1,6 +1,8 @@
+import { PlatformRole } from "@prisma/client";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
+import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { pageNumberSchema } from "@/lib/backoffice/list-paging";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
@@ -16,7 +18,19 @@ import {
   incidentWindowSchema,
 } from "@/lib/booking/platform-incidents";
 
-/** The Incidents tab: declared incidents with remedy counts, and the read-only suggestions. */
+/** Whether the viewer may act on an incident; a role the schema does not define may not. */
+function mayDeclare(role: unknown): boolean {
+  const parsed = z.nativeEnum(PlatformRole).safeParse(role);
+  return (
+    parsed.success && hasBackofficePermission(parsed.data, "incidents.declare")
+  );
+}
+
+/**
+ * The Incidents tab: declared incidents with remedy counts, and the read-only
+ * suggestions. Which remedies gave up, and why, goes only to a viewer who may
+ * act on an incident; anyone else is given the counts.
+ */
 export async function GET(req: NextRequest) {
   const auth = await requireBackofficeSurface("incidents.read");
   if (auth.error) return auth.error;
@@ -28,7 +42,9 @@ export async function GET(req: NextRequest) {
     .nullable()
     .catch(null)
     .parse(req.nextUrl.searchParams.get("state"));
-  const { rows, total } = await readIncidents(page, state);
+  const { rows, total } = await readIncidents(page, state, {
+    failedRemedyDetail: mayDeclare(auth.session.user.role),
+  });
   const suggestions = await readIncidentSuggestions();
   return NextResponse.json(
     {

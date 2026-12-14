@@ -19,7 +19,7 @@ SELECT 'bell' AS ch, "workflowId" AS kind, recipients::text AS who, payload->>'o
        status::text, "createdAt", "sentAt", "lastError" FROM "NotificationOutbox"
 WHERE "entityRef" LIKE '%' || :id || '%' AND "createdAt" > now() - interval '1 hour'
 UNION ALL
-SELECT 'email', "emailType", recipient, subject, status::text, "createdAt", "sentAt", "lastError" FROM "FailedEmail"
+SELECT 'email', "emailType", recipient, subject, status::text, "createdAt", "sentAt", "lastError" FROM "EmailOutbox"
 WHERE "entityRef" LIKE '%' || :id || '%' AND "createdAt" > now() - interval '1 hour'
 ORDER BY 6;
 ```

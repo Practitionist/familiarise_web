@@ -31,6 +31,7 @@ import {
 } from "@/lib/payments/ledger/unapplied-receipts";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { getAppUrl } from "@/lib/url";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const PAYABLE_STATUSES = ["ISSUED", "OVERDUE"] as const;
 
@@ -141,7 +142,6 @@ export async function settleOrgInvoicePaid(
       id: true,
       invoiceNumber: true,
       totalPaise: true,
-      displayCurrency: true,
       organizationId: true,
       organization: { select: { name: true } },
     },
@@ -160,6 +160,7 @@ export async function settleOrgInvoicePaid(
       invoiceId,
       invoiceNumber: invoice.invoiceNumber,
       paidPaise: sumPaise(received._sum.amountPaise),
+      currency: SETTLEMENT_CURRENCY,
       paymentId: args.paymentRef,
       settledAt: paidAt.toISOString(),
     },
@@ -174,13 +175,13 @@ export async function settleOrgInvoicePaid(
         invoiceNumber: invoice.invoiceNumber,
         orgName,
         totalPaise: invoice.totalPaise,
-        currency: invoice.displayCurrency,
+        currency: SETTLEMENT_CURRENCY,
         paidAt: paidAt.toISOString(),
         dashboardUrl,
       },
       { tx, entityRef: `orgInvoice:${invoiceId}` },
     )) ?? [];
-  const owners = await tx.membership.findMany({
+  const owners = await tx.orgMembership.findMany({
     where: { organizationId, status: "ACTIVE", role: "OWNER" },
     select: { userId: true },
   });
@@ -192,7 +193,7 @@ export async function settleOrgInvoicePaid(
           orgName,
           kind: "INVOICE_PAID",
           amountPaise: invoice.totalPaise,
-          currency: invoice.displayCurrency,
+          currency: SETTLEMENT_CURRENCY,
           invoiceId,
           invoiceNumber: invoice.invoiceNumber,
           dashboardUrl,
@@ -416,7 +417,7 @@ export async function recordBankTransferReceipt(
     amountPaise: number;
     receivedOn: Date;
     recordedById: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
   },
 ): Promise<RecordedBankTransfer> {
   const { organizationId, invoiceId, utr, amountPaise } = args;
@@ -506,7 +507,7 @@ export async function recordBankTransferReceipt(
   await tx.orgAuditLog.create({
     data: {
       organizationId,
-      actorMembershipId: args.actorMembershipId,
+      actorOrgMembershipId: args.actorOrgMembershipId,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_RECEIPT_RECORDED,
       description: `Bank transfer ${utr} of ${formatCurrencyAmount(amountPaise, "INR")} recorded against invoice ${invoice.invoiceNumber}`,
@@ -528,7 +529,7 @@ export async function recordBankTransferReceipt(
     await tx.orgAuditLog.create({
       data: {
         organizationId,
-        actorMembershipId: args.actorMembershipId,
+        actorOrgMembershipId: args.actorOrgMembershipId,
         category: "INVOICE",
         action: AUDIT_ACTIONS.INVOICE.INVOICE_PAID,
         description: `Invoice ${invoice.invoiceNumber} paid by bank transfer`,

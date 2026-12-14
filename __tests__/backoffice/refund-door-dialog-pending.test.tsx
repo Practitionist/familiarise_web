@@ -1,0 +1,61 @@
+/**
+ * The refund dialog's confirm stays disabled while its request is in flight, so a
+ * double-click sends one refund request, not two.
+ */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+jest.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: jest.fn() }),
+}));
+const mockFetchWithReauth = jest.fn();
+jest.mock("@/lib/auth/reauth-client", () => ({
+  fetchWithReauth: (...a: unknown[]) => mockFetchWithReauth(...a),
+}));
+
+import { RefundDoorDialog } from "@/components/dashboard/backoffice/money/RefundDoorDialog";
+
+// The real dialog picks its desktop shape from a media query, and its checkbox measures itself; jsdom has neither.
+beforeAll(() => {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: (query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }),
+  });
+});
+
+it("disables the refund button while the request is pending, so a second click sends nothing", async () => {
+  // The refund request never answers within the test.
+  mockFetchWithReauth.mockReturnValue(new Promise(() => undefined));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RefundDoorDialog
+        door="issue"
+        presetPaymentId="pay_1"
+        presetAmountRupees="100"
+        onClose={jest.fn()}
+      />
+    </QueryClientProvider>,
+  );
+
+  fireEvent.change(screen.getByLabelText("Reason"), {
+    target: { value: "learner asked for a refund" },
+  });
+  const confirm = screen.getByRole("button", { name: "Refund" });
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+
+  await waitFor(() => expect(confirm).toBeDisabled());
+  fireEvent.click(confirm);
+  expect(mockFetchWithReauth).toHaveBeenCalledTimes(1);
+  expect(mockFetchWithReauth.mock.calls[0][0]).toBe("/api/admin/refunds/issue");
+});

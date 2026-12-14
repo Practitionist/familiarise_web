@@ -113,7 +113,7 @@ async function seedEndedPlan() {
     data: {
       amountPaise: BigInt(PRICE),
       originalAmountPaise: BigInt(PRICE),
-      paymentMethod: "card",
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -128,12 +128,12 @@ async function seedEndedPlan() {
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: payment.id,
-      grossAmount: BigInt(PRICE),
+      grossAmountPaise: BigInt(PRICE),
       platformFeePaise: BigInt(20_000),
       expertSharePaise: BigInt(70_000),
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   const orgEarning = await prisma.organizationEarnings.create({
@@ -145,7 +145,7 @@ async function seedEndedPlan() {
       orgSharePaise: BigInt(10_000),
       expertSharePaise: BigInt(70_000),
       status: "PENDING",
-      holdUntil: null,
+      holdUntilAt: null,
     },
   });
   return {
@@ -162,11 +162,11 @@ const statuses = async (s: Seeded) => {
   const [consultant, org] = [
     await prisma.expertEarnings.findUniqueOrThrow({
       where: { id: s.consultantEarningId },
-      select: { status: true, holdUntil: true },
+      select: { status: true, holdUntilAt: true },
     }),
     await prisma.organizationEarnings.findUniqueOrThrow({
       where: { id: s.orgEarningId },
-      select: { status: true, holdUntil: true },
+      select: { status: true, holdUntilAt: true },
     }),
   ];
   return { consultant, org };
@@ -186,18 +186,18 @@ async function settleWithFailingGatewayAndLetHoldsLapse(s: Seeded) {
     refundOwedAttempts: 1,
   });
   const stamped = await statuses(s);
-  expect(stamped.consultant.holdUntil).not.toBeNull();
-  expect(stamped.org.holdUntil).not.toBeNull();
+  expect(stamped.consultant.holdUntilAt).not.toBeNull();
+  expect(stamped.org.holdUntilAt).not.toBeNull();
 
   // The 168 h subscription hold has passed.
   const lapsed = new Date(Date.now() - HOUR_MS);
   await prisma.expertEarnings.update({
     where: { id: s.consultantEarningId },
-    data: { holdUntil: lapsed },
+    data: { holdUntilAt: lapsed },
   });
   await prisma.organizationEarnings.update({
     where: { id: s.orgEarningId },
-    data: { holdUntil: lapsed },
+    data: { holdUntilAt: lapsed },
   });
 }
 

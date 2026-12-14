@@ -1520,7 +1520,6 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           cookiePreferencesPruned: r.cookiePreferencesPruned,
           unconfirmedNewsletterPruned: r.unconfirmedNewsletterPruned,
           meetingPresencePruned: r.meetingPresencePruned,
-          meetingAttendancePruned: r.meetingAttendancePruned,
           streamRevocationRetriesPruned: r.streamRevocationRetriesPruned,
           hasMore: r.hasMore,
         }),
@@ -1536,7 +1535,6 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.cookiePreferencesPruned +
             r.unconfirmedNewsletterPruned +
             r.meetingPresencePruned +
-            r.meetingAttendancePruned +
             r.streamRevocationRetriesPruned,
         }),
         failureMessage: "System job execution prune failed",
@@ -1752,6 +1750,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.byStatus.FEE_MISMATCH +
             r.byStatus.UNMATCHED +
             r.rejectedRows +
+            r.foreignLines +
             r.settlementsHeld +
             r.postedMismatches >
             0 ||
@@ -1816,7 +1815,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           // A reused same-day verdict already raised its drift response.
           if (
             report.summary.status !== "RUNNING" &&
-            !report.ok &&
+            !report.isBalanced &&
             !report.reused
           )
             await respondToLedgerDrift(report);
@@ -1835,7 +1834,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           runId: r.runId,
           status: r.status,
-          ok: r.report.ok,
+          ok: r.report.isBalanced,
           // Every finding the run raised, and the ones the checked-in baseline
           // does not excuse. A green night has a non-zero total and a zero
           // unbaselined count.
@@ -1843,7 +1842,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           unbaselinedCount: r.report.summary?.unbaselinedCount ?? 0,
           frozenWallets: r.frozenWallets.length,
         }),
-        needsAttention: (r) => r.status !== "RUNNING" && !r.report.ok,
+        needsAttention: (r) => r.status !== "RUNNING" && !r.report.isBalanced,
         items: (r) => ({
           processed: r.report.summary?.discrepanciesCount ?? 0,
           errors: r.report.summary?.unbaselinedCount ?? 0,
@@ -2061,10 +2060,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           failedCount: r.failedCount,
           unresolvableCount: r.unresolvableCount,
           retiredCount: r.retiredCount,
-          deadLettered: r.deadLettered,
           closedOrdersRead: r.closedOrdersRead,
           lateCaptures: r.lateCaptures,
           capturedOutsideWindow: r.capturedOutsideWindow,
+          heldForRefund: r.heldForRefund,
+          handRefunded: r.handRefunded,
           newFailures: r.newFailures,
           repeatFailures: r.repeatFailures,
           heldFailures: r.heldFailures,
@@ -2075,7 +2075,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           r.unresolvableCount > 0 ||
           r.retiredCount > 0 ||
           r.lateCaptures.length > 0 ||
-          r.capturedOutsideWindow.length > 0,
+          r.capturedOutsideWindow.length > 0 ||
+          r.heldForRefund.length > 0 ||
+          r.handRefunded.length > 0,
         failureMessage: "Failed to reconcile payment status",
       }),
   },
@@ -2939,9 +2941,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Orphaned top-up captures",
       description:
-        "Credit wallet top-ups whose capture never reached the wallet",
+        "Credit wallet top-ups whose capture never reached the wallet, only as Razorpay recorded it",
       operatorDescription:
-        "Credits wallet top-ups that were paid but never reached the wallet",
+        "Credits wallet top-ups that were paid but never reached the wallet, only when the payment gateway's record matches the top-up",
       category: "Billing",
       manualRun: "inline",
     },
@@ -2955,17 +2957,26 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "sweep-orphaned-topup-captures",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const { sweepOrphanedTopupCaptures } =
             await import("@/scripts/cleanup/sweep-orphaned-topup-captures");
-          return sweepOrphanedTopupCaptures({ limit: parseLimitParam(req) });
+          return sweepOrphanedTopupCaptures({
+            limit: parseLimitParam(req),
+            startedAt,
+          });
         },
         summarize: (r) => ({
           scanned: r.scanned,
           recredited: r.recredited,
           stillFailing: r.stillFailing,
+          mismatched: r.mismatched,
+          closed: r.closed,
+          cursorFailures: r.cursorFailures,
         }),
-        status: (r) => (r.stillFailing > 0 ? 207 : 200),
+        status: (r) =>
+          r.stillFailing > 0 || r.mismatched > 0 || r.cursorFailures > 0
+            ? 207
+            : 200,
         failureMessage: "Failed to sweep captured top-ups",
       }),
   },

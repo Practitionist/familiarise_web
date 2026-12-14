@@ -15,7 +15,7 @@ describe("Consultant group-event counterpart resolution", () => {
     const webinarAppointment = {
       id: "appt_webinar_1",
       appointmentType: "WEBINAR",
-      payment: [],
+      payments: [],
       participants: [],
       occurrences: [
         {
@@ -43,7 +43,7 @@ describe("Consultant group-event counterpart resolution", () => {
     const classAppointment = {
       id: "appt_class_1",
       appointmentType: "CLASS",
-      payment: [],
+      payments: [],
       participants: [],
       classId: "cls_1",
       occurrences: [
@@ -110,7 +110,7 @@ describe("Consultant group-event counterpart resolution", () => {
     const collabWebinar = {
       id: "appt_webinar_collab",
       appointmentType: "WEBINAR",
-      payment: [],
+      payments: [],
       participants: [],
       occurrences: [
         {
@@ -178,7 +178,7 @@ describe("Consultant group-event counterpart resolution", () => {
     const runningWebinar = {
       id: "appt_running_webinar",
       appointmentType: "WEBINAR",
-      payment: [],
+      payments: [],
       participants: [],
       occurrences: [
         {

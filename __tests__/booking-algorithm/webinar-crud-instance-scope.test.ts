@@ -33,7 +33,7 @@ jest.mock("../../lib/prisma", () => ({
     webinarPlan: { findUnique: jest.fn() },
     expertProfile: { findUnique: jest.fn() },
     webinar: { findFirst: jest.fn() },
-    membership: {
+    orgMembership: {
       count: jest.fn(
         async ({ where }: { where: Record<string, string> }) =>
           memberships.filter((m) =>
@@ -215,7 +215,7 @@ describe("webinar PATCH on an organisation's plan", () => {
   const member = (status: string) => ({
     organizationId: "org-1",
     expertProfileId: "cp-1",
-    role: "EXPERT",
+    persona: "EXPERT",
     status,
   });
 
@@ -252,6 +252,6 @@ describe("webinar PATCH on an organisation's plan", () => {
     base.webinarPlan.findUnique.mockResolvedValue(PLAN);
     const response = await PATCH(request({ id: "plan-1", title: "Renamed" }));
     expect(response.status).toBe(200);
-    expect(base.membership.count).not.toHaveBeenCalled();
+    expect(base.orgMembership.count).not.toHaveBeenCalled();
   });
 });

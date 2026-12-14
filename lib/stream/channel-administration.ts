@@ -1,7 +1,7 @@
 import type { ChannelFilters, StreamChat } from "stream-chat";
 import prisma from "@/lib/prisma";
 import type { RunFailureReporter } from "@/lib/observability/run-failures";
-import type { MeetingEndReason } from "@/lib/meetings/end-reasons";
+import type { MeetingEndReason } from "@prisma/client";
 import {
   getStreamVideoClient,
   isExpectedStreamError,

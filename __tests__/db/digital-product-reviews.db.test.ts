@@ -394,19 +394,17 @@ describe("a reviewer's erasure", () => {
   });
 });
 
-/** `count` reviews by distinct buyers, oldest last; every third pair shares one exact timestamp. */
+/** `count` reviews by distinct buyers, oldest last; each three in turn share one timestamp. */
 async function seedManyReviews(productId: string, count: number) {
   const buyers = await Promise.all(
     Array.from({ length: count }, () => seedConsultee()),
   );
   for (const [i, buyer] of buyers.entries()) {
-    // Two rows share each microsecond value; the third differs only below the millisecond.
-    const micros = i % 3 === 2 ? "123400" : "123456";
     await prisma.$executeRaw`
       INSERT INTO "DigitalProductReview"
         ("id", "productId", "buyerId", "rating", "body", "createdAt", "updatedAt")
       VALUES (${randomUUID()}, ${productId}, ${buyer.userId}, 4, ${`Review ${i}`},
-        ${`2026-12-01 10:00:00.${micros}+00`}::timestamptz - make_interval(secs => ${Math.floor(i / 3)}),
+        '2026-12-01 10:00:00.123+00'::timestamptz - make_interval(secs => ${Math.floor(i / 3)}),
         now())`;
   }
 }

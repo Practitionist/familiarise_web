@@ -331,7 +331,7 @@ describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
         streamCallId: "occurrence-occ-1",
         organizationId: "org-1",
         endedAt: endsAt,
-        endedReason: "stream_not_found",
+        endedReason: "STREAM_NOT_FOUND",
         attendanceSettledAt: expect.any(Date),
         platform: "STREAM",
       },
@@ -340,7 +340,7 @@ describe("POST /api/stream/recordings/uploads/[id]/verify", () => {
       data: expect.objectContaining({
         id: "r-1",
         title: expect.stringMatching(/^Class: Python - /),
-        recordingUrl: "",
+        recordingUrl: null,
         durationInMinutes: 2,
         recordedAt: startsAt,
         status: "AVAILABLE",

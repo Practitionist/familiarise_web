@@ -70,6 +70,7 @@ import { stageBell } from "@/lib/novu/stage-bell";
 import type { StagedEmailBundleEntry } from "@/lib/novu/stage-then-attempt";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { goHref } from "@/lib/dashboard/go";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 export interface ModerationReportRef {
   id: string;
@@ -472,10 +473,13 @@ async function holdBannedConsultantEarnings(
   tx: Tx,
   targetUserId: string,
 ): Promise<number | undefined> {
-  const target = await tx.user.findUnique({
-    where: { id: targetUserId },
-    select: { expertProfileId: true },
-  });
+  const target = await tx.user
+    .findUnique({
+      where: { id: targetUserId },
+      select: PERSONA_PROFILE_SELECT,
+      relationLoadStrategy: "join",
+    })
+    .then((row) => row && { ...row, ...personaProfileIds(row) });
   if (!target?.expertProfileId) return undefined;
 
   const holdable = await tx.expertEarnings.findMany({

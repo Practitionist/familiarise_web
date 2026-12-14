@@ -9,13 +9,6 @@ import {
 } from "react-hook-form";
 import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   FormItem,
   FormLabel,
   FormMessage,
@@ -24,15 +17,11 @@ import {
 } from "@/components/ui/form";
 import { cn } from "@/utils/tailwind";
 
-const DEFAULT_CURRENCIES = ["INR"];
-
 interface PriceFieldProps<T extends FieldValues = FieldValues> {
   control: Control<T>;
   priceName: string;
-  currencyName: string;
   label?: string;
   description?: string;
-  currencies?: string[];
   className?: string;
   /** Required to publish — appends `*` to the label. */
   required?: boolean;
@@ -45,10 +34,8 @@ interface PriceFieldProps<T extends FieldValues = FieldValues> {
 export function PriceField<T extends FieldValues = FieldValues>({
   control,
   priceName,
-  currencyName,
   label = "Price (₹)",
   description,
-  currencies = DEFAULT_CURRENCIES,
   className,
   required,
   feeSchedule,
@@ -65,18 +52,8 @@ export function PriceField<T extends FieldValues = FieldValues>({
     defaultValue: 0 as T[string],
   });
 
-  const {
-    field: currencyField,
-    fieldState: { error: currencyError },
-  } = useController({
-    name: currencyName as FieldPath<T>,
-    control,
-    defaultValue: "INR" as T[string],
-  });
-
-  const error = priceError || currencyError;
+  const error = priceError;
   const numericPrice = Number(priceField.value);
-  const currencyCode = String(currencyField.value || "INR");
 
   return (
     <FormItem className={className}>
@@ -86,22 +63,6 @@ export function PriceField<T extends FieldValues = FieldValues>({
       </FormLabel>
 
       <div className="flex gap-2">
-        <Select
-          value={currencyField.value}
-          onValueChange={currencyField.onChange}
-        >
-          <SelectTrigger className="w-[90px]" aria-label="Currency">
-            <SelectValue placeholder="Currency" />
-          </SelectTrigger>
-          <SelectContent>
-            {currencies.map((currency) => (
-              <SelectItem key={currency} value={currency}>
-                {currency}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
         <Input
           type="number"
           aria-label={label}
@@ -126,7 +87,7 @@ export function PriceField<T extends FieldValues = FieldValues>({
 
       {!isOrgCatalog && (
         <p className="text-xs text-muted-foreground">
-          {formatFeeHint(feeSchedule, numericPrice, currencyCode)}
+          {formatFeeHint(feeSchedule, numericPrice)}
         </p>
       )}
 
@@ -144,7 +105,6 @@ function formatFeeHint(
   feeSchedule:
     { marketplaceBps: number; ownLinkBps: number } | null | undefined,
   numericPrice: number,
-  currencyCode: string,
 ): string {
   if (!feeSchedule) {
     return "Platform fee follows the active schedule (reduced own-link rate when a buyer first discovers you via ?via=, before TDS).";
@@ -152,11 +112,9 @@ function formatFeeHint(
   if (numericPrice > 0) {
     const mktKeep = formatProceeds(
       (numericPrice * (10_000 - feeSchedule.marketplaceBps)) / 10_000,
-      currencyCode,
     );
     const ownKeep = formatProceeds(
       (numericPrice * (10_000 - feeSchedule.ownLinkBps)) / 10_000,
-      currencyCode,
     );
     return `You keep ${mktKeep} on Marketplace · ${ownKeep} via your personal link (?via=, before TDS)`;
   }
@@ -165,16 +123,10 @@ function formatFeeHint(
   return `Marketplace fee ${mktRate}% · Personal link (?via=) fee ${ownRate}% (before TDS)`;
 }
 
-function formatProceeds(amountMajor: number, currency: string): string {
-  const rounded = Math.round(amountMajor);
-  const code = currency || "INR";
-  try {
-    return new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency: code,
-      maximumFractionDigits: 0,
-    }).format(rounded);
-  } catch {
-    return `${code} ${rounded.toLocaleString("en-IN")}`;
-  }
+function formatProceeds(amountMajor: number): string {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0,
+  }).format(Math.round(amountMajor));
 }

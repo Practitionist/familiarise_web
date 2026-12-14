@@ -53,6 +53,7 @@ import {
 } from "@/lib/appointments/seat-leave-requote";
 import { SeatRefundLine } from "@/components/appointments/consultee/CancelConfirmationDialog";
 import { useSeatLeavePreview } from "@/components/appointments/consultee/useSeatLeavePreview";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /** The consultant's answer to a request, wired to the Requests page's mutations. */
 export interface RequestDecision {
@@ -94,7 +95,6 @@ export interface NeedsYouCalloutProps {
   pending: {
     amountPaise: number | string;
     taxAmountPaise: number | string | null;
-    currency: string;
   } | null;
   onPay?: () => void;
   /** Leave the class with a full refund of the remaining sessions, bound to the quote shown. */
@@ -210,7 +210,7 @@ function gstSplit(
   const base = Number(pending.amountPaise) - tax;
   if (tax <= 0 || base <= 0) return "";
   const pct = Math.round((tax / base) * 100);
-  return ` (${formatCurrencyAmount(base, pending.currency)} + ${pct}% GST)`;
+  return ` (${formatCurrencyAmount(base, SETTLEMENT_CURRENCY)} + ${pct}% GST)`;
 }
 
 const APPROVE_FAILED_TITLE = "Couldn't approve this request";
@@ -791,7 +791,7 @@ function CalloutBody(props: Omit<NeedsYouCalloutProps, "embedded">) {
       );
     case "PAY": {
       const amount = pending
-        ? `${formatCurrencyAmount(Number(pending.amountPaise), pending.currency)}${gstSplit(pending)}`
+        ? `${formatCurrencyAmount(Number(pending.amountPaise), SETTLEMENT_CURRENCY)}${gstSplit(pending)}`
         : "";
       const by = deadline ? format(deadline, "EEE d MMM HH:mm") : null;
       let line: string;

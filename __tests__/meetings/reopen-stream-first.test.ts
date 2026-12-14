@@ -47,14 +47,14 @@ jest.mock("../../lib/meetings/call-provisioning", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    user: { findUnique: async () => ({ expertProfileId: "cp-host" }) },
+    expertProfile: { findUnique: async () => ({ id: "cp-host" }) },
     collaborator: { findFirst: async () => null },
     meeting: {
       findUnique: async () => ({
         id: "ms-1",
         streamCallId: "occurrence-slot-1",
         endedAt: new Date(Date.now() - 2 * 60_000),
-        endedReason: "call_ended",
+        endedReason: "CALL_ENDED",
         extendedSeconds: 900,
         extensionsUsed: 1,
         occurrence: {

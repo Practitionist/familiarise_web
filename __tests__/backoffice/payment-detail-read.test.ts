@@ -38,11 +38,11 @@ beforeEach(() => {
 
 it("reads the payment and everything it left behind in one joined statement", async () => {
   mockFindUnique.mockResolvedValue(null);
-  const res = await read("pay-row-1");
+  const res = await read("0193a8b2-0000-7000-8000-0000000000b1");
   expect(res.status).toBe(404);
   expect(mockFindUnique).toHaveBeenCalledTimes(1);
   const args = mockFindUnique.mock.calls[0][0];
-  expect(args.where).toEqual({ id: "pay-row-1" });
+  expect(args.where).toEqual({ id: "0193a8b2-0000-7000-8000-0000000000b1" });
   expect(args.relationLoadStrategy).toBe("join");
   expect(Object.keys(args.select)).toEqual(
     expect.arrayContaining([
@@ -84,8 +84,10 @@ it("reads the payment and everything it left behind in one joined statement", as
 
 it("names each earning's expert and keeps the booking's title", async () => {
   mockFindUnique.mockResolvedValue({
-    id: "pay-row-1",
+    id: "0193a8b2-0000-7000-8000-0000000000b1",
     amountPaise: 118_000,
+    refunds: [],
+    disputes: [],
     appointment: {
       id: "appt-1",
       appointmentType: "CONSULTATION",
@@ -109,7 +111,9 @@ it("names each earning's expert and keeps the booking's title", async () => {
       },
     ],
   });
-  const body = await (await read("pay-row-1")).json();
+  const body = await (
+    await read("0193a8b2-0000-7000-8000-0000000000b1")
+  ).json();
   expect(body.booking).toEqual({
     id: "appt-1",
     type: "CONSULTATION",

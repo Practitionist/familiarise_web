@@ -54,7 +54,7 @@ describe("support case link", () => {
 
   it("sends a workspace account to its workspace before any persona", async () => {
     signedIn({
-      role: "ORG_WORKSPACE",
+      role: "ORG_OPERATOR",
       orgWorkspaceProfileId: "ow-1",
       expertProfileId: "cp-1",
     });

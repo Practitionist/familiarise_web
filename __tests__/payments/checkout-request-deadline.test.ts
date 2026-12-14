@@ -79,8 +79,8 @@ jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
   }),
   resolveCheckoutCancellationPolicyId: jest.fn(),
 }));
-jest.mock("../../lib/payments/checkout/free-seat-notice", () => ({
-  prepareFreeSeatNotice: jest.fn(async () => {
+jest.mock("../../lib/payments/checkout/booked-notice", () => ({
+  prepareSeatNotice: jest.fn(async () => {
     clock.now += delays.notice;
     return null;
   }),
@@ -140,6 +140,11 @@ jest.mock("../../lib/payments/checkout/commit", () => ({
   commitCheckout: (input: Parameters<typeof commitCheckout>[0]) =>
     commitCheckout(input),
 }));
+const flushNotificationsAfter = jest.fn(async (..._a: unknown[]) => {});
+jest.mock("../../lib/novu/stage-then-attempt", () => ({
+  ...jest.requireActual("../../lib/novu/stage-then-attempt"),
+  flushNotificationsAfter: (...a: unknown[]) => flushNotificationsAfter(...a),
+}));
 jest.mock("../../hooks/use-toast", () => ({
   __esModule: true,
   useToast: jest.fn(),
@@ -197,7 +202,7 @@ function stages(
   priced: typeof PRICED = PRICED,
 ) {
   calculateAmountAndValidate.mockImplementation((...a: unknown[]) =>
-    stageTaking(ms.pricing ?? 50, priced, a[5] as TxOptions | undefined),
+    stageTaking(ms.pricing ?? 50, priced, a[4] as TxOptions | undefined),
   );
   revalidateInsideLock.mockImplementation((...a: unknown[]) =>
     stageTaking(ms.revalidate ?? 50, null, a[4] as TxOptions | undefined),
@@ -302,7 +307,7 @@ it("a slow pricing stage alone keeps its full limits, and the lock wait ends at 
   const res = await POST(consultationCheckout());
 
   expect(res.status).toBe(200);
-  expect(calculateAmountAndValidate.mock.calls[0][5]).toEqual(
+  expect(calculateAmountAndValidate.mock.calls[0][4]).toEqual(
     CHECKOUT_PRE_COMMIT_TX_OPTIONS,
   );
   const lockBudget = (acquireCheckoutLock.mock.calls[0] as unknown[])[3] as {
@@ -603,4 +608,47 @@ describe("after the checks: the gateway order and the commit share the 22 s", ()
     );
     expect(clock.now - T0).toBeLessThan(22_000);
   });
+});
+
+describe("a booking confirmed at checkout", () => {
+  it.each([
+    ["₹0", null],
+    ["WALLET", "WALLET" as const],
+  ])(
+    "a %s consultation sends the booked notice its commit staged",
+    async (_rail, fundingSource) => {
+      if (fundingSource) {
+        jest
+          .mocked(resolveOrgFunding)
+          .mockImplementationOnce(async (validatedData) => ({
+            validatedData,
+            organizationId: "org-1",
+            programAssignmentId: "pa-1",
+            fundingProgramId: "prog-1",
+            callerMembershipId: "mem-1",
+            referralCreditsDropped: false,
+            billingAccountId: "ba-1",
+            fundingSource,
+            creditEffectiveLimit: null,
+          }));
+      }
+      stages({}, FREE);
+      const committed = {
+        paymentId: "pay-new",
+        appointmentId: "appt-new",
+        holdExpiresAt: null,
+        creditNotices: { bells: [], emails: [] },
+        bookedNotice: { bells: [{ id: "bell-booked" }] },
+      };
+      commitCheckout.mockResolvedValueOnce(committed);
+
+      const res = await POST(consultationCheckout());
+
+      expect(res.status).toBe(200);
+      expect(flushNotificationsAfter).toHaveBeenCalledWith(
+        committed.bookedNotice,
+        "checkout.booked",
+      );
+    },
+  );
 });

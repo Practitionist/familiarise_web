@@ -164,7 +164,7 @@ own (it carries `source = CARD`), so the org tag lives on the
 
 When `canHost = true` and the org has ACTIVE experts, the org's name appears as
 a badge on each expert's marketplace card. The explore query resolves the badge
-by joining `Membership(status = ACTIVE, role = EXPERT)` ordered by
+by joining `OrgMembership(status = ACTIVE, role = EXPERT)` ordered by
 `createdAt ASC` so a multi-org expert surfaces a deterministic primary org. The
 `ConsultantProfile.isIndependent` flag (true when a profile has no active EXPERT
 membership) decides whether the "hosted by &lt;org&gt;" badge renders at all.

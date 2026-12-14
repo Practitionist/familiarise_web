@@ -67,7 +67,7 @@ export function listStatusFacts(
   appointment:
     | {
         id: string;
-        payment?: ReadonlyArray<{
+        payments?: ReadonlyArray<{
           paymentStatus: string;
           expiresAt?: Date | string | null;
           amountPaise?: number | string | bigint;
@@ -102,7 +102,7 @@ export function listStatusFacts(
   | "history"
   | "parkedSessions"
 > {
-  const payments = appointment?.payment ?? [];
+  const payments = appointment?.payments ?? [];
   const charged = payments.filter(
     (p) => p.paymentStatus === "SUCCEEDED" && Number(p.amountPaise ?? 0) > 0,
   );
@@ -137,7 +137,7 @@ export function listStatusFacts(
         : null,
     paid: payments.some((p) => p.paymentStatus === "SUCCEEDED"),
     // A read without payments says nothing: an unknown deadline is never a lapse.
-    payDeadline: open[0] ?? (appointment?.payment ? null : undefined),
+    payDeadline: open[0] ?? (appointment?.payments ? null : undefined),
     payLapsed: paymentsLapsed(payments),
     unpaidLinkSeen: unpaidLinkSeen(payments),
     parkedSessions: appointment?.parkedSessions,

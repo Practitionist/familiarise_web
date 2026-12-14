@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -31,6 +31,7 @@ import { OUTCOME_UNKNOWN_MESSAGE } from "@/lib/fetch-helpers";
 import type { LapsedPayLink } from "@/lib/dashboard/lapsed-pay-links";
 import type { ConsulteeFailedRefund } from "@/lib/data/consultee-payments";
 import { deriveBookingPresentation } from "@/lib/dashboard/money-state";
+import { payPromptRefresh } from "@/lib/dashboard/pay-prompt-refresh";
 import { useZoneClock } from "@/lib/time/use-zone-clock";
 import { LapsedPayLinkRow } from "./LapsedPayLinkRow";
 import {
@@ -89,6 +90,18 @@ export async function fetchPendingPayments(
   };
 }
 
+/** The one pending-payments read Home, the widget and Billing share. */
+export function pendingPaymentsQuery(consulteeId: string) {
+  return queryOptions({
+    queryKey: ["pending-payments", consulteeId],
+    queryFn: () => fetchPendingPayments(consulteeId),
+    staleTime: 30_000,
+    ...payPromptRefresh<PendingPaymentsPayload>(
+      (d) => (d?.pendingPayments.length ?? 0) > 0,
+    ),
+  });
+}
+
 /**
  * #1675 — the row's words come from the one derivation the detail page uses:
  * an approved, unpaid request is AWAITING_PAYMENT and its action is "Pay ₹X".
@@ -114,6 +127,8 @@ function rowPresentation(payment: PendingPayment, viewerZone: string) {
           paymentGateway: "RAZORPAY",
           receiptUrl: null,
           consumerInvoice: null,
+          // A pay-link the learner pays by card; no org leg.
+          legs: [],
           amountPaise: payment.amountPaise,
           currency: payment.currency || "INR",
           createdAt: payment.approvedAt,
@@ -236,25 +251,13 @@ export function PendingPaymentsWidget({
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [cancelNotice, setCancelNotice] = useState<string | null>(null);
 
-  // Refreshes on focus only — no timer.
-  //
-  // This was a manual setInterval, then a React Query refetchInterval, and is
-  // now neither: someone waiting on a payment returns to the tab, and that is
-  // when the refetch should fire. The global refetchOnWindowFocus is false, so
-  // this query opts back in explicitly.
+  // While a payment is due it polls and refetches on every return, so a capture made elsewhere clears it.
   const {
     data: payload,
     isLoading: loading,
     isFetching,
     error: queryError,
-  } = useQuery({
-    queryKey: ["pending-payments", consulteeId],
-    queryFn: () => fetchPendingPayments(consulteeId),
-    // No interval: focus alone covers this. Someone waiting on a payment
-    // comes back to the tab, which is exactly when the refetch fires.
-    refetchOnWindowFocus: true,
-    staleTime: 30 * 1000,
-  });
+  } = useQuery(pendingPaymentsQuery(consulteeId));
   const pendingPayments = payload?.pendingPayments ?? [];
   const lapsedPayLinks = payload?.lapsedPayLinks ?? [];
   const error = queryError

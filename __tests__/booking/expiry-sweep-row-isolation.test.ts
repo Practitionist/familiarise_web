@@ -64,7 +64,7 @@ type CohortRead = {
 /** The unanswered-PENDING cohort read: its where names "no partial refund marker". */
 const isStalePendingRead = (args: CohortRead) =>
   args.where?.status === AppointmentStatus.PENDING &&
-  JSON.stringify(args.where.appointment?.payment ?? null).includes('"none"');
+  JSON.stringify(args.where.appointment?.payments ?? null).includes('"none"');
 /** The awaiting-payment cohort read: oldest `updatedAt` first. */
 const isPaymentPendingRead = (args: CohortRead) =>
   args.orderBy?.updatedAt === "asc";

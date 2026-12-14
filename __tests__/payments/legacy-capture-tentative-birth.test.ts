@@ -88,6 +88,8 @@ const txStub = {
   },
   // The capture recheck reads whether the payer is an expert too.
   expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  // A gateway capture's own card leg: the seat is the buyer's, not an org's.
+  paymentLeg: { findMany: jest.fn().mockResolvedValue([{ source: "CARD" }]) },
   // #1319 A9 — the creators shadow-write participant rows in the same tx.
   appointmentParticipant: {
     createMany: participantCreateMany,

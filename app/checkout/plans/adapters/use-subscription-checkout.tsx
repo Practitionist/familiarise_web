@@ -34,7 +34,7 @@ import {
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
-import { firstCycleWindow } from "@/lib/booking/entitlement";
+import { firstCycleWindow, planTotalHours } from "@/lib/booking/entitlement";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
 import { reportPaymentsError } from "../utils";
 import { firstCycleLines } from "./first-cycle-lines";
@@ -149,13 +149,21 @@ export function useSubscriptionCheckout(
       "plan-feasibility",
       planId,
       effectiveSearchParams?.schedulingPeriodStartsAt ?? null,
+      effectiveSearchParams?.renewsSubscriptionId ?? null,
     ],
     enabled: Boolean(planId && effectiveSearchParams?.schedulingPeriodStartsAt),
     staleTime: 60_000,
     retry: false,
     queryFn: async () => {
+      const query = new URLSearchParams();
       const startsAt = effectiveSearchParams?.schedulingPeriodStartsAt;
-      const qs = startsAt ? `?startsAt=${encodeURIComponent(startsAt)}` : "";
+      if (startsAt) query.set("startsAt", startsAt);
+      const renewsSubscriptionId = effectiveSearchParams?.renewsSubscriptionId;
+      if (renewsSubscriptionId) {
+        query.set("renewsSubscriptionId", renewsSubscriptionId);
+      }
+      const params = query.toString();
+      const qs = params ? `?${params}` : "";
       const response = await fetch(
         `/api/plans/subscriptions/${planId}/feasibility${qs}`,
       );
@@ -172,13 +180,17 @@ export function useSubscriptionCheckout(
   // zone, from the feasibility read), so the buyer reads the dates it stores.
   const cycleZone = feasibility?.zone ?? null;
   const startIso = effectiveSearchParams?.schedulingPeriodStartsAt;
+  // A renewal shows the start the server stores (the renewed plan's end), never the sent one.
+  const shownStartIso = isRenewal
+    ? (feasibility?.renewalStartsAt ?? null)
+    : (startIso ?? null);
   const sessionsPerWeekTerm = plan?.sessionsPerWeek ?? 1;
   const durationInMonthsTerm = plan?.durationInMonths ?? 1;
   const firstCycle = useMemo(
     () =>
-      cycleZone && plan && startIso
+      cycleZone && plan && shownStartIso
         ? firstCycleLines(
-            startIso,
+            shownStartIso,
             {
               sessionsPerWeek: sessionsPerWeekTerm,
               durationInMonths: durationInMonthsTerm,
@@ -186,7 +198,7 @@ export function useSubscriptionCheckout(
             cycleZone,
           )
         : null,
-    [cycleZone, plan, startIso, sessionsPerWeekTerm, durationInMonthsTerm],
+    [cycleZone, plan, shownStartIso, sessionsPerWeekTerm, durationInMonthsTerm],
   );
 
   // The elapsed-start check must not wait on feasibility, so it falls back to
@@ -252,6 +264,7 @@ export function useSubscriptionCheckout(
   const durationInMonths = plan?.durationInMonths || 1;
   const sessionDurationInHours = plan?.sessionDurationInHours || 1;
   const computedSessions = sessionsPerWeek * durationInMonths * 4;
+  const totalSessions = plan?.totalSessions || computedSessions;
 
   return {
     appointmentType: "MENTORSHIP",
@@ -305,16 +318,11 @@ export function useSubscriptionCheckout(
       <>
         {/* Start + first cycle: the buyer picked a start; the consultant
             schedules one cycle at a time from it. */}
-        {typeof effectiveSearchParams?.schedulingPeriodStartsAt ===
-          "string" && (
+        {shownStartIso !== null && (
           <>
             <CheckoutDetailRow label="Starts" className="text-right text-sm">
               {firstCycle?.starts ??
-                formatInViewerZone(
-                  effectiveSearchParams.schedulingPeriodStartsAt,
-                  viewer.zone,
-                  DATE_PATTERN,
-                )}
+                formatInViewerZone(shownStartIso, viewer.zone, DATE_PATTERN)}
             </CheckoutDetailRow>
             {firstCycle && (
               <CheckoutDetailRow
@@ -339,10 +347,10 @@ export function useSubscriptionCheckout(
           {sessionDurationInHours} hour(s)
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Total Sessions">
-          {plan?.totalSessions || computedSessions} sessions
+          {totalSessions} sessions
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Total Hours">
-          {plan?.totalHours || computedSessions * sessionDurationInHours} hours
+          {planTotalHours({ totalSessions, sessionDurationInHours })} hours
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Email Support">
           {PLAN_EMAIL_SUPPORT_LABEL[plan?.emailSupport ?? "GENERAL"]}
@@ -366,7 +374,7 @@ export function useSubscriptionCheckout(
     pricingTitle: "Subscription Pricing",
     feeLabel: planPriceLabel(plan ?? {}),
     includes: planIncludes(plan?.whatsIncluded, [
-      `${plan?.totalSessions || computedSessions} total sessions (${plan?.totalHours || computedSessions * sessionDurationInHours} hours)`,
+      `${totalSessions} total sessions (${planTotalHours({ totalSessions, sessionDurationInHours })} hours)`,
       `${sessionsPerWeek} sessions per week`,
       `${sessionDurationInHours} hour sessions`,
       `${PLAN_EMAIL_SUPPORT_LABEL[plan?.emailSupport ?? "GENERAL"]} email support`,

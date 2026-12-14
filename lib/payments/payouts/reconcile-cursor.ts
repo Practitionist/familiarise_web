@@ -34,7 +34,7 @@ export async function stampConsultantPayoutsReconciled(
   ids: string[],
 ): Promise<void> {
   if (ids.length === 0) return;
-  await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "lastReconciledAt" = now() WHERE "id" = ANY(${ids})`;
+  await prisma.$executeRaw`UPDATE "ExpertPayout" SET "lastReconciledAt" = now() WHERE "id" = ANY(${ids})`;
 }
 
 export async function stampOrgPayoutsReconciled(ids: string[]): Promise<void> {

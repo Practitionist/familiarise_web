@@ -27,6 +27,7 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { newId } from "@/lib/ids/new-id";
 import { normalizeDiscountCode } from "@/lib/payments/pricing/discount-code";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const stateParam = z.enum(DISCOUNT_CODE_STATES).nullable().catch(null);
 
@@ -35,8 +36,8 @@ const LIST_SELECT = {
   code: true,
   description: true,
   discountType: true,
-  discountValue: true,
-  currency: true,
+  percentBps: true,
+  amountPaise: true,
   isActive: true,
   expiresAt: true,
   maxUses: true,
@@ -44,14 +45,14 @@ const LIST_SELECT = {
   maxDiscountPaise: true,
   createdAt: true,
   // One payment is enough to know the code was priced into an order.
-  Payment: { select: { id: true }, take: 1 },
+  payments: { select: { id: true }, take: 1 },
 } satisfies Prisma.DiscountCodeSelect;
 
 /** The client returns BigInt paise as `number` (lib/prisma.ts); Prisma's payload type still says bigint. */
 type ListRow = Omit<
   Prisma.DiscountCodeGetPayload<{ select: typeof LIST_SELECT }>,
-  "maxDiscountPaise"
-> & { maxDiscountPaise: number | null };
+  "amountPaise" | "maxDiscountPaise"
+> & { amountPaise: number | null; maxDiscountPaise: number | null };
 
 function toRow(row: ListRow): DiscountCodeRow {
   return {
@@ -59,14 +60,15 @@ function toRow(row: ListRow): DiscountCodeRow {
     code: row.code,
     description: row.description,
     discountType: row.discountType,
-    discountValue: row.discountValue,
-    currency: row.currency,
+    percentBps: row.percentBps,
+    amountPaise: row.amountPaise,
+    currency: SETTLEMENT_CURRENCY,
     isActive: row.isActive,
     expiresAt: row.expiresAt?.toISOString() ?? null,
     maxUses: row.maxUses,
     currentUses: row.currentUses,
     maxDiscountPaise: row.maxDiscountPaise,
-    referencedByPayment: row.Payment.length > 0,
+    referencedByPayment: row.payments.length > 0,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -118,9 +120,9 @@ export const POST = withOpsAction(
     code: discountCodeTextSchema,
     description: z.string().trim().max(200).default(""),
     discountType: z.enum(DISCOUNT_TYPES),
-    discountValue: z.number().int().positive(),
-    // Checkout prices INR only, so a code in another currency could never apply.
-    currency: z.literal("INR").default("INR"),
+    // The one the type reads; the other is absent or null.
+    percentBps: z.number().int().positive().nullish(),
+    amountPaise: z.number().int().positive().safe().nullish(),
     maxUses: z.number().int().positive().max(INT_COLUMN_MAX).nullish(),
     expiresAt: z.string().datetime({ offset: true }).nullish(),
     maxDiscountPaise: z.number().int().positive().safe().nullish(),
@@ -130,7 +132,8 @@ export const POST = withOpsAction(
     run: async (tx, { body }) => {
       const terms = {
         discountType: body.discountType,
-        discountValue: body.discountValue,
+        percentBps: body.percentBps ?? null,
+        amountPaise: body.amountPaise ?? null,
         maxDiscountPaise: body.maxDiscountPaise ?? null,
       };
       const refusal = discountTermsRefusal(terms);
@@ -147,7 +150,6 @@ export const POST = withOpsAction(
         code: body.code,
         description: body.description,
         ...terms,
-        currency: body.currency,
         maxUses: body.maxUses ?? null,
         expiresAt,
       };
@@ -172,4 +174,6 @@ export const POST = withOpsAction(
       };
     },
   },
+  // A code is always in the settlement currency: a body that names one is refused, not ignored.
+  { strictBody: true },
 );

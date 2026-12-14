@@ -102,7 +102,7 @@ function organisation(over: Partial<OrgDetail> = {}): OrgDetail {
       id: "u-1",
       name: "Rhea Mehta",
       email: "rhea@acme.test",
-      role: "LEARNER",
+      role: "USER",
     },
     billingAccount: {
       id: "ba-1",

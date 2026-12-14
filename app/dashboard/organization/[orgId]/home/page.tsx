@@ -35,7 +35,7 @@ export default async function OrgHomePage({
     readOnly: true,
     permission: "operations.read",
   });
-  if (!access.error && hasOrgPermission(access.member.role, "activity.read")) {
+  if (!access.error && hasOrgPermission(access.member, "activity.read")) {
     await Promise.allSettled([
       queryClient.prefetchQuery({
         queryKey: ["org-analytics", orgId],

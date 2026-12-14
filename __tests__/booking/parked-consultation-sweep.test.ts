@@ -118,7 +118,7 @@ describe("the aged-park predicate", () => {
     const where = agedParkedConsultationWhere(NOW);
     expect(where.status).toEqual({ in: ["APPROVED"] });
     expect(where.appointment).toMatchObject({
-      payment: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
+      payments: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
       rescheduleRequests: { none: { status: { in: ["PENDING_REVIEW"] } } },
     });
     const json = JSON.stringify(where);

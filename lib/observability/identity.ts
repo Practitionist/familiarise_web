@@ -124,8 +124,8 @@ export interface SentryOrgContext {
   orgId: string;
   /** The caller's role *in this org* — distinct from the platform role. */
   orgRole?: string | null;
-  /** The `Membership.id`, for org-scoped audit joins. */
-  membershipId?: string | null;
+  /** The `OrgMembership.id`, for org-scoped audit joins. */
+  orgMembershipId?: string | null;
 }
 
 const VIRTUAL_TOKEN_PREFIX = "ust_";
@@ -540,7 +540,9 @@ export function setSentryOrgContext(context: SentryOrgContext): void {
     {
       org_id: context.orgId,
       ...(context.orgRole ? { org_role: context.orgRole } : {}),
-      ...(context.membershipId ? { membership_id: context.membershipId } : {}),
+      ...(context.orgMembershipId
+        ? { membership_id: context.orgMembershipId }
+        : {}),
     },
     ORG_KEYS,
   );
@@ -558,12 +560,12 @@ export function setSentryOrgContext(context: SentryOrgContext): void {
     );
   }
   if (!context.orgRole) removeScopeAttributes(["org.role"]);
-  if (!context.membershipId) removeScopeAttributes(["org.membership_id"]);
+  if (!context.orgMembershipId) removeScopeAttributes(["org.membership_id"]);
   setScopeAttributes({
     "org.id": context.orgId,
     ...(context.orgRole ? { "org.role": context.orgRole } : {}),
-    ...(context.membershipId
-      ? { "org.membership_id": context.membershipId }
+    ...(context.orgMembershipId
+      ? { "org.membership_id": context.orgMembershipId }
       : {}),
   });
 }

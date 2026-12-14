@@ -394,7 +394,7 @@ async function claimBudget(
       id: REFERRAL_CONFIG_ID,
       version: cfg.version,
       isActive: true,
-      paused: false,
+      isPaused: false,
       currentPeriod: period,
       currentMonthSpentPaise: { lte: cfg.monthlyBudgetPaise - amount },
     },
@@ -501,7 +501,7 @@ async function vestConsumerReferral(
 
   const vested = await tx.referral.updateMany({
     where: vestableWhere(r.id, ready.occurrenceId, ready.deliveredBefore),
-    data: { status: "VESTED", vestedAt: now, referrerRewardPaidAt: now },
+    data: { status: "VESTED", vestedAt: now },
   });
   if (vested.count === 0) throw new VestRaced("referral");
   const creditMoved = await tx.referralCredit.updateMany({
@@ -581,7 +581,7 @@ async function vestExpertReferral(
 
   const vested = await tx.referral.updateMany({
     where: vestableWhere(r.id, ready.occurrenceId, ready.deliveredBefore),
-    data: { status: "VESTED", vestedAt: now, referrerRewardPaidAt: now },
+    data: { status: "VESTED", vestedAt: now },
   });
   if (vested.count === 0) throw new VestRaced("referral");
 

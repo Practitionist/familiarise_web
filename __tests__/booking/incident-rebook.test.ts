@@ -395,9 +395,9 @@ describe("a committed rebook", () => {
       where: {
         paymentId: "pay-1",
         status: "PENDING",
-        holdUntil: { not: null },
+        holdUntilAt: { not: null },
       },
-      data: { holdUntil: null },
+      data: { holdUntilAt: null },
     });
   });
 });

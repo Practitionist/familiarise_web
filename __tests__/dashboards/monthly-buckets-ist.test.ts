@@ -61,7 +61,7 @@ describe("org analytics", () => {
     priceAtBookingPaise: 1_000,
     wasOverage: false,
     overageEvents: [],
-    programAssignment: { membershipId: "m-1", programId: "p-1" },
+    programAssignment: { orgMembershipId: "m-1", programId: "p-1" },
   };
   const model = (name: string) => ({
     findUnique: jest.fn(async () =>

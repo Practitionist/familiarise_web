@@ -44,9 +44,9 @@ export const PAYOUT_ACCOUNT_SAFE_SELECT = {
 /** Mirrors the shape `GET /api/consultant/tax-info` answers with. */
 const TAX_INFO_SELECT = {
   panLast4: true,
-  panVerified: true,
+  isPanVerified: true,
   gstin: true,
-  gstinVerified: true,
+  isGstinVerified: true,
   country: true,
   isIndianResident: true,
   taxEntityType: true,
@@ -70,7 +70,7 @@ async function readRequirementInputs(
     where: { expertProfileId: consultantProfileId, isDefault: true },
     select: {
       isVerified: true,
-      payoutsAllowedAfter: true,
+      payoutsAllowedFromAt: true,
       payoutsFrozenAt: true,
     },
   });
@@ -115,14 +115,14 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
       status: EarningStatus.READY,
       payoutId: null,
     },
-    _sum: { expertSharePaise: true, refundedShareAmount: true },
+    _sum: { expertSharePaise: true, refundedSharePaise: true },
   });
 
   const { taxInfo, defaultAccount, earningsCount } = inputs;
   const isIndianResident = taxInfo?.isIndianResident ?? true;
   const readyAmount =
     sumPaise(readyAgg._sum.expertSharePaise) -
-    sumPaise(readyAgg._sum.refundedShareAmount);
+    sumPaise(readyAgg._sum.refundedSharePaise);
   const outstandingClawback = await outstandingClawbackPaise(prisma, {
     rail: "CONSULTANT",
     expertProfileId: consultantProfileId,
@@ -143,9 +143,9 @@ export async function readConsultantPayoutSetup(consultantProfileId: string) {
     taxInfo: {
       hasTaxInfo: taxInfo !== null,
       panMasked: taxInfo?.panLast4 ? `XXXXXX${taxInfo.panLast4}` : null,
-      panVerified: taxInfo?.panVerified ?? false,
+      isPanVerified: taxInfo?.isPanVerified ?? false,
       gstin: taxInfo?.gstin ?? null,
-      gstinVerified: taxInfo?.gstinVerified ?? false,
+      isGstinVerified: taxInfo?.isGstinVerified ?? false,
       country: taxInfo?.country ?? "IN",
       isIndianResident,
       taxEntityType: taxInfo?.taxEntityType ?? null,

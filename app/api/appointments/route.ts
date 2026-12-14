@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
   const session = auth.session;
 
   // Resolve scope against the caller's active memberships.
-  const memberships = await prisma.membership.findMany({
+  const memberships = await prisma.orgMembership.findMany({
     where: { userId: session.user.id, status: "ACTIVE" },
     select: {
       organizationId: true,

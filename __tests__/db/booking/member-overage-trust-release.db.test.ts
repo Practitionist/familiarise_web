@@ -49,7 +49,7 @@ async function seedTrustParkedParent() {
     data: {
       amountPaise: BigInt(PRICE),
       originalAmountPaise: BigInt(PRICE),
-      paymentMethod: "invoice",
+      paymentMethod: "NONE",
       paymentIntent: `invoice_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -69,11 +69,11 @@ async function seedTrustParkedParent() {
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: parent.id,
-      grossAmount: BigInt(PRICE),
+      grossAmountPaise: BigInt(PRICE),
       platformFeePaise: BigInt(20_000),
       expertSharePaise: BigInt(70_000),
       status: "PENDING_TRUST",
-      holdUntil: matured,
+      holdUntilAt: matured,
     },
     select: { id: true },
   });
@@ -86,7 +86,7 @@ async function seedTrustParkedParent() {
       orgSharePaise: BigInt(10_000),
       expertSharePaise: BigInt(70_000),
       status: "PENDING_TRUST",
-      holdUntil: matured,
+      holdUntilAt: matured,
     },
     select: { id: true },
   });
@@ -148,7 +148,6 @@ it("an unpaid member overage keeps both rails' trust-parked earnings out of READ
     data: {
       organizationId: s.hostOrgId,
       accountHolderName: "Host org",
-      accountNumberEncrypted: "encrypted",
       accountNumberLast4: "1234",
       bankName: "Database tier bank",
       status: "VERIFIED",

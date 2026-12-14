@@ -61,13 +61,13 @@ const mockDisputes = [
     id: "d-late",
     paymentId: "p1",
     status: "NEEDS_RESPONSE",
-    dueBy: new Date(mockNow.getTime() - 42 * 24 * HOUR),
+    dueAt: new Date(mockNow.getTime() - 42 * 24 * HOUR),
   },
   {
     id: "d-soon",
     paymentId: "p2",
     status: "NEEDS_RESPONSE",
-    dueBy: new Date(mockNow.getTime() + 5 * HOUR),
+    dueAt: new Date(mockNow.getTime() + 5 * HOUR),
   },
 ];
 const mockWebhooks = [
@@ -106,13 +106,28 @@ const mockEmpty = () => ({
   findMany: jest.fn(async () => []),
   count: jest.fn(async () => 0),
 });
-const mockFull = () => ({
+/** A captured top-up the wallet never received. */
+const mockTopUp = {
+  id: "topup-1",
+  clientIdempotencyKey: "we_5f3a",
+  gatewayOrderId: "order_TopUp000001",
+  gatewayPaymentId: "pay_TopUp00000001",
+  amountPaise: 500_000,
+  status: "PENDING",
+  capturedAt: new Date(mockNow.getTime() - 3 * HOUR),
+  createdAt: new Date(mockNow.getTime() - 4 * HOUR),
+  billingAccount: {
+    ownerOrgId: "org-1",
+    organization: { name: "Acme Learning" },
+  },
+};
+const mockFull = (topUps: Array<Record<string, unknown>> = []) => ({
   payment: mockEmpty(),
   expertPayout: mockEmpty(),
   organizationPayout: mockEmpty(),
   organizationInvoice: mockEmpty(),
   dispute: {
-    findMany: mockRows(mockDisputes, "dueBy"),
+    findMany: mockRows(mockDisputes, "dueAt"),
     count: jest.fn(async () => 2),
   },
   webhookEvent: {
@@ -128,6 +143,10 @@ const mockFull = () => ({
     findMany: mockRows(mockParked, "createdAt"),
     count: jest.fn(async () => 1),
   },
+  walletTopUp: {
+    findMany: mockRows(topUps, "capturedAt"),
+    count: jest.fn(async () => topUps.length),
+  },
 });
 const mockNothing = () => ({
   payment: mockEmpty(),
@@ -139,6 +158,7 @@ const mockNothing = () => ({
   emailOutbox: mockEmpty(),
   notificationOutbox: mockEmpty(),
   parkedCapture: mockEmpty(),
+  walletTopUp: mockEmpty(),
 });
 let mockDb: ReturnType<typeof mockFull> | ReturnType<typeof mockNothing> =
   mockFull();
@@ -193,6 +213,7 @@ import {
   isAttentionQueueKey,
   readNeedsAttention,
 } from "@/lib/backoffice/needs-attention";
+import { uncreditedTopUpWhere } from "@/lib/backoffice/queue-predicates";
 import {
   EMAIL_REPLAY_EXPLANATIONS,
   EMAIL_REPLAY_MAX,
@@ -317,8 +338,8 @@ describe("the reader", () => {
     expect(emails?.rows.map((e) => e.id)).toEqual(
       mockEmails.slice(0, 25).map((e) => e.id),
     );
-    // Twelve tables read once each, and one count for the queue that overflows its page.
-    expect(statements()).toBe(13);
+    // Thirteen tables read once each, and one count for the queue that overflows its page.
+    expect(statements()).toBe(14);
     // Two queues under one page are their own totals.
     expect(queues.find((q) => q.key === "disputesDue")?.items?.total).toBe(2);
   });
@@ -383,9 +404,43 @@ describe("the reader", () => {
     }
   });
 
+  it("lists a captured top-up the wallet never received, by the shared predicate, with its organisation, amount and order", async () => {
+    const db = mockFull([mockTopUp]);
+    mockDb = db;
+    const queues = await readNeedsAttention(mockNow);
+    const queue = queues.find((q) => q.key === "uncreditedTopUps");
+    expect(queue).toMatchObject({
+      label: "Top-ups captured but never credited",
+      deadline: false,
+    });
+    expect(queue?.runbookUrl).toMatch(
+      /#2-a-wallet-top-up-was-paid-but-not-credited$/,
+    );
+    expect(queue?.items).toEqual({
+      total: 1,
+      page: 1,
+      rows: [
+        {
+          id: "pay_TopUp00000001",
+          state: "Acme Learning: ₹5,000.00 authorised, pending",
+          ageMs: 3 * HOUR,
+          attempts: null,
+          lastError: "Top-up we_5f3a, order order_TopUp000001",
+          links: [{ label: "Organisation", path: "organizations/org-1" }],
+        },
+      ],
+    });
+    expect(db.walletTopUp.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: uncreditedTopUpWhere(mockNow),
+        orderBy: [{ capturedAt: "asc" }, { id: "asc" }],
+      }),
+    );
+  });
+
   it("says what to do for every queue in one phrase, with no internal vocabulary", async () => {
     const queues = await readNeedsAttention(mockNow);
-    expect(queues).toHaveLength(11);
+    expect(queues).toHaveLength(12);
     for (const queue of queues) {
       expect(queue.todo.length).toBeGreaterThan(0);
       expect(queue.todo.length).toBeLessThan(90);
@@ -636,7 +691,7 @@ describe("the tab", () => {
     mockDb = mockNothing();
     renderBacklog();
     expect(
-      await screen.findByText("All caught up: 11 queues checked"),
+      await screen.findByText("All caught up: 12 queues checked"),
     ).toBeTruthy();
     expect(screen.queryAllByRole("heading", { level: 2 })).toHaveLength(0);
     expect(screen.queryByRole("table")).toBeNull();

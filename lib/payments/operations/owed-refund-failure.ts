@@ -8,6 +8,10 @@ import { PaymentStatus, Prisma, RefundStatus } from "@prisma/client";
 import { z } from "zod";
 
 import type { Tx } from "@/lib/prisma";
+import {
+  refundMetadataSchema,
+  type HandSettledOwed,
+} from "@/schemas/refund-metadata";
 import { recordSystemError } from "@/lib/enterprise/system-events";
 import {
   REFUNDABLE_BALANCE_SELECT,
@@ -51,30 +55,16 @@ export const MAX_REFUND_OWED_ATTEMPTS = 3;
  */
 export const REFUND_OWED_BACKOFF_MS = [60 * 60_000, 4 * 60 * 60_000] as const;
 
-/** What an operator's hand refund did to the owed refund, as its Refund row's metadata records it. */
-export const handSettledOwedSchema = z.object({
-  key: z.string(),
-  reason: z.string(),
-  /** The owed amount as stamped; null is the full remaining balance. */
-  owedPaise: z.number().nullable(),
-  settledPaise: z.number(),
-  /** Zero when the marker was cleared; otherwise what the marker still owes and retries. */
-  stillOwedPaise: z.number(),
-  /** The operator-facing summary. */
-  note: z.string(),
-});
-export type HandSettledOwed = z.infer<typeof handSettledOwedSchema>;
-
 /** A failed hand refund's metadata: what it settled, and whether that was given back. */
-export const FAILED_HAND_REFUND = z
-  .object({
-    settledOwed: handSettledOwedSchema,
-    settledOwedRestored: z.boolean().optional(),
-    settledOwedRestoredPaise: z.number().optional(),
-    settledOwedRestoredKey: z.string().optional(),
-    settledOwedResettled: z.boolean().optional(),
+export const FAILED_HAND_REFUND = refundMetadataSchema
+  .pick({
+    settledOwed: true,
+    settledOwedRestored: true,
+    settledOwedRestoredPaise: true,
+    settledOwedRestoredKey: true,
+    settledOwedResettled: true,
   })
-  .passthrough();
+  .required({ settledOwed: true });
 
 /** Re-reads a failed hand refund's restore takes against a marker other hand refunds keep moving. */
 const RESTORE_ATTEMPTS = 3;

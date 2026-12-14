@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
+import { searchId } from "@/schemas/common/id";
 
 import type { PersonRef } from "./money-list-schemas";
 
@@ -9,9 +10,11 @@ const initiator = z
   .object({ initiatedByUserId: z.string().nullish() })
   .passthrough();
 
+/** Stored metadata is free text: only a value shaped like an id is read as a user id. */
 function initiatorId(metadata: unknown): string | null {
   const parsed = initiator.safeParse(metadata);
-  return parsed.success ? (parsed.data.initiatedByUserId ?? null) : null;
+  const userId = parsed.success ? parsed.data.initiatedByUserId : null;
+  return userId ? searchId(userId) : null;
 }
 
 /**

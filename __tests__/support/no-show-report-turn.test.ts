@@ -90,7 +90,7 @@ function openCase(overrides: Row): Row {
     deletedAt: null,
     resolvedAt: null,
     assignedToId: null,
-    awaitingUserSince: null,
+    awaitingUserSinceAt: null,
     messageSeq: 1,
     createdAt: nextAt(),
     updatedAt: nextAt(),

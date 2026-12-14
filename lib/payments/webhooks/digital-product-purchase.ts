@@ -33,10 +33,11 @@ import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 import { lockDeliverableDigitalProduct } from "@/lib/digital-products/product-lock";
 import { recordExpertCustomerRelationship } from "@/lib/referrals/capture";
 import { DIGITAL_PRODUCT_SALE_PREFIX } from "@/lib/payments/webhooks/auto-refund-marker";
+import { CONSUMER_TAX_COUNTRY } from "@/lib/payments/tax/tax-engine";
+import { gatewayPaymentMethod } from "@/lib/payments/webhooks/gateway-instrument";
 import {
   AUTO_REFUND_MARKERS,
   cardLeg,
-  gatewayPaymentMethod,
   gstRegimeNote,
   paiseNote,
   refundStagedCapture,
@@ -47,6 +48,7 @@ import {
   type StageRefundInput,
   type StandaloneCharge,
 } from "@/lib/payments/webhooks/standalone-sale-capture";
+import { isId } from "@/schemas/common/id";
 
 const RAIL = "digital-product-purchase";
 const NOT_GRANTED = "Digital product NOT granted.";
@@ -58,7 +60,6 @@ export const digitalProductChargeNotesSchema = z.object({
   userId: z.string().min(1),
   originalAmountPaise: paiseNote,
   taxAmountPaise: paiseNote,
-  buyerCountry: z.string().length(2),
   gstRegime: gstRegimeNote,
 });
 const buyerNoteSchema = digitalProductChargeNotesSchema.pick({ userId: true });
@@ -166,6 +167,7 @@ async function refundOrphanCapture(
   const buyer = buyerNoteSchema.safeParse(input.notes ?? {});
   if (
     !buyer.success ||
+    !isId(buyer.data.userId) ||
     capturedPaise === undefined ||
     !Number.isSafeInteger(capturedPaise) ||
     capturedPaise <= 0
@@ -275,12 +277,6 @@ async function settleProductSale(
   const { charge } = input;
   const product = purchase.product;
   const description = `${DIGITAL_PRODUCT_SALE_PREFIX} product ${product.id}`;
-  const buyerCountry = charge.buyerCountry
-    ? {
-        buyerCountry: charge.buyerCountry,
-        isInternational: charge.buyerCountry !== "IN",
-      }
-    : {};
   // The source the order was minted under picks the fee rate; a row without one stamps nothing.
   const attribution = purchase.attributionSource
     ? { attributionSource: purchase.attributionSource }
@@ -306,7 +302,7 @@ async function settleProductSale(
       originalAmountPaise: charge.originalAmount,
       taxAmountPaise: charge.taxAmount,
       gstRegime: charge.gstRegime,
-      ...buyerCountry,
+      buyerCountry: CONSUMER_TAX_COUNTRY,
       ...attribution,
       paymentMethod,
       capturedAt: new Date(),
@@ -322,9 +318,8 @@ async function settleProductSale(
         originalAmountPaise: charge.originalAmount,
         taxAmountPaise: charge.taxAmount,
         gstRegime: charge.gstRegime,
-        ...buyerCountry,
+        buyerCountry: CONSUMER_TAX_COUNTRY,
         ...attribution,
-        currency: "INR",
         paymentMethod,
         paymentIntent: orderId,
         paymentGateway: "RAZORPAY",

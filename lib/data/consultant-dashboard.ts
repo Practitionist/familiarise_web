@@ -423,7 +423,7 @@ export async function getConsultantDashboard(
       user: {
         select: {
           timezone: true,
-          learnerProfileId: true,
+          learnerProfile: { select: { id: true } },
           ...FIRST_RUN_USER_SELECT,
         },
       },
@@ -489,7 +489,7 @@ export async function getConsultantDashboard(
             expertProfileId: consultantProfileId,
             status: { in: ["READY", "BATCHED"] },
           },
-          _sum: { expertSharePaise: true, refundedShareAmount: true },
+          _sum: { expertSharePaise: true, refundedSharePaise: true },
         }),
       // Sessions this consultant booked as a client with another expert: the
       // same seat arm the public grid paints busy, shown read-only on Home.
@@ -527,7 +527,7 @@ export async function getConsultantDashboard(
   const homeAppointmentIds = [
     ...new Set(soonestSlots.map((s) => s.appointmentId)),
   ].slice(0, HOME_APPOINTMENTS_TAKE);
-  const learnerId = profile?.user.learnerProfileId ?? null;
+  const learnerId = profile?.user.learnerProfile?.id ?? null;
   const clientBookings = clientRows.map((row) => ({
     occurrenceId: row.id,
     appointmentId: row.appointmentId,
@@ -704,7 +704,7 @@ export async function getConsultantDashboard(
     (sum, group) =>
       sum +
       sumPaise(group._sum.expertSharePaise) -
-      sumPaise(group._sum.refundedShareAmount),
+      sumPaise(group._sum.refundedSharePaise),
     0,
   );
 

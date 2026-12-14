@@ -239,7 +239,6 @@ export function OfferingField<T extends FieldValues = FieldValues>({
         <PriceField
           control={control}
           priceName={spec.name}
-          currencyName={spec.currencyName ?? "priceCurrency"}
           label={spec.label}
           description={spec.description}
           required={spec.required}

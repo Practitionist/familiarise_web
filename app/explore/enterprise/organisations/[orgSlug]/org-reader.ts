@@ -13,7 +13,6 @@ const PUBLIC_PLAN_CARD_SELECT = {
   subtitle: true,
   description: true,
   pricePaise: true,
-  priceCurrency: true,
 } as const;
 
 // The page shows the first six plans and twelve experts, so each list is read in a
@@ -81,9 +80,9 @@ export const fetchOrgBySlug = cache(async (slug: string) => {
         orderBy: ORG_CATALOG_ORDER,
         take: 6,
       },
-      memberships: {
+      orgMemberships: {
         where: {
-          role: "EXPERT",
+          persona: "EXPERT",
           status: "ACTIVE",
           expertProfile: {
             verificationStatus: "VERIFIED",

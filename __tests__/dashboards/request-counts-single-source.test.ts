@@ -18,7 +18,7 @@ jest.mock("../../lib/prisma", () => ({
     consultation: { count: jest.fn() },
     mentorship: { count: jest.fn() },
     trial: { count: jest.fn() },
-    membership: { findMany: jest.fn() },
+    orgMembership: { findMany: jest.fn() },
     rescheduleRequest: { findMany: jest.fn() },
     appointmentOccurrence: { findMany: jest.fn() },
     appointmentDocument: { count: jest.fn() },
@@ -46,7 +46,7 @@ beforeEach(() => {
   m.consultation.count.mockResolvedValue(2);
   m.mentorship.count.mockResolvedValue(3);
   m.trial.count.mockResolvedValue(1);
-  m.membership.findMany.mockResolvedValue([]);
+  m.orgMembership.findMany.mockResolvedValue([]);
   m.rescheduleRequest.findMany.mockResolvedValue([]);
   m.appointmentOccurrence.findMany.mockResolvedValue([]);
   m.appointmentDocument.count.mockResolvedValue(0);
@@ -102,7 +102,7 @@ describe("one requests-to-answer number", () => {
   });
 
   it("counts each delivering org in that org's scope", async () => {
-    m.membership.findMany.mockResolvedValue([
+    m.orgMembership.findMany.mockResolvedValue([
       { organizationId: "org-1", organization: { name: "Acme" } },
     ]);
     const summary = await getNeedsYouSummary("u-1", "cp-1");

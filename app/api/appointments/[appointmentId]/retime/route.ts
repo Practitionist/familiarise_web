@@ -23,7 +23,7 @@ const RetimeSchema = z.object({
  *
  * The host (or a host-org operator) moves a published webinar to a new date in
  * one step. Attendees are told, and those who bought before the move may leave
- * with a full refund until the event's `retimeBy`.
+ * with a full refund until the event's `retimeDeadlineAt`.
  */
 export async function POST(
   request: NextRequest,

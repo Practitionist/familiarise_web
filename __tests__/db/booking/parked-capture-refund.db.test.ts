@@ -269,7 +269,7 @@ describe("a refund of a payment that is not parked takes the path it always took
     await deliverSigned(refundEventOf(payment, refund));
 
     const [row] = await storedRefundRows(refund.id);
-    expect(row).toMatchObject({ processed: false, error: null });
+    expect(row).toMatchObject({ isProcessed: false, error: null });
     expect(
       await prisma.parkedCaptureRefund.count({
         where: { gatewayRefundId: refund.id },
@@ -284,7 +284,7 @@ describe("a refund of a payment that is not parked takes the path it always took
       data: {
         amountPaise: BigInt(SEAT_PRICE),
         originalAmountPaise: BigInt(SEAT_PRICE),
-        paymentMethod: "card",
+        paymentMethod: "CARD",
         paymentIntent: payment.order_id,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",
@@ -314,7 +314,7 @@ describe("a refund of a payment that is not parked takes the path it always took
 
 describe("the go-live backfill", () => {
   /** The one-off statement the owner runs before the deploy and again after it; safe to run any number of times. */
-  const BACKFILL = `INSERT INTO "ParkedCapture" ("id","gatewayPaymentId","gatewayOrderId","paymentId","reason","currency","amountMinor","createdAt","updatedAt") SELECT DISTINCT ON (e."correlationId") uuidv7(), substring(e."correlationId" FROM 19), COALESCE(e."context"->>'orderId',''), e."context"->>'paymentId', (e."context"->>'reason')::"ParkedCaptureReason", e."context"->>'currency', (e."context"->>'amount')::bigint, e."createdAt", now() FROM "system_events" e WHERE e."correlationId" LIKE 'unapplied-capture:%' AND e."context" ? 'reason' ORDER BY e."correlationId", e."createdAt" ON CONFLICT ("gatewayPaymentId") DO NOTHING`;
+  const BACKFILL = `INSERT INTO "ParkedCapture" ("id","gatewayPaymentId","gatewayOrderId","paymentId","reason","currency","amountMinor","createdAt","updatedAt") SELECT DISTINCT ON (e."correlationId") uuidv7(), substring(e."correlationId" FROM 19), COALESCE(e."context"->>'orderId',''), (e."context"->>'paymentId')::uuid, (e."context"->>'reason')::"ParkedCaptureReason", e."context"->>'currency', (e."context"->>'amount')::bigint, e."createdAt", now() FROM "SystemEvent" e WHERE e."correlationId" LIKE 'unapplied-capture:%' AND e."context" ? 'reason' ORDER BY e."correlationId", e."createdAt" ON CONFLICT ("gatewayPaymentId") DO NOTHING`;
 
   it("gives a capture parked by the old code, which wrote only its finding, one open row however often it runs, and leaves a parked capture's row as it is", async () => {
     const legacy = gatewayId("pay");

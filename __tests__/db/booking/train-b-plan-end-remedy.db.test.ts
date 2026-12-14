@@ -110,7 +110,7 @@ async function approveOneSession(caseId: string, paymentId: string) {
       paymentId,
       amountPaise: 25_000,
       reason: "The expert missed a session",
-      releaseSeat: false,
+      releasesSeat: false,
       sessions: 1,
     },
   );

@@ -130,7 +130,7 @@ function classWorld(
                 meeting: null,
                 _count: { incidentRemedies: 0 },
               })),
-            _count: { payment: paymentsOf(a.id).length },
+            _count: { payments: paymentsOf(a.id).length },
           })),
       findFirst: async ({ where }: { where: Where }) => {
         const hit = appointments.find((a) => matchesWhere(a, where));

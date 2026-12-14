@@ -6,7 +6,7 @@
 import { OrgInvoiceStatus, type Prisma } from "@prisma/client";
 import { z } from "zod";
 
-import { searchId, searchUserId } from "@/schemas/common/id";
+import { searchId } from "@/schemas/common/id";
 
 import { CONSUMER_INVOICE_STATUSES } from "./invoice-list-schemas";
 import {
@@ -52,15 +52,13 @@ export function consumerInvoiceWhere(
 ): Prisma.ConsumerInvoiceWhereInput {
   const and: Prisma.ConsumerInvoiceWhereInput[] = [];
   if (query.q) {
-    const paymentId = searchId(query.q);
-    const userId = searchUserId(query.q);
+    const id = searchId(query.q);
     and.push({
       OR: [
         { invoiceNumber: contains(query.q) },
         { buyerName: contains(query.q) },
         { buyerEmail: contains(query.q) },
-        ...(paymentId ? [{ paymentId }] : []),
-        ...(userId ? [{ userId }] : []),
+        ...(id ? [{ paymentId: id }, { userId: id }] : []),
       ],
     });
   }
@@ -94,7 +92,7 @@ export function orgInvoiceWhere(
       OR: [
         { invoiceNumber: contains(query.q) },
         ...(id ? [{ id }] : []),
-        { gstin: contains(query.q) },
+        { buyerGstin: contains(query.q) },
         { organization: { name: contains(query.q) } },
         { organization: { taxInfo: { legalName: contains(query.q) } } },
       ],

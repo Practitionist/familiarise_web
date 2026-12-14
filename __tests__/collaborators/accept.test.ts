@@ -70,7 +70,6 @@ const eligible = () => ({
   userId: "u-guest",
   deletedAt: null as Date | null,
   verificationStatus: "VERIFIED",
-  residencyStatus: "RESIDENT",
   taxInfo: null as { isIndianResident: boolean } | null,
   user: {
     id: "u-guest",
@@ -439,11 +438,6 @@ describe("accepting an invitation", () => {
   });
 
   it.each<[string, () => void, string]>([
-    [
-      "is non-resident on their profile",
-      () => (world.invitee.residencyStatus = "NON_RESIDENT"),
-      "NOT_PAYABLE",
-    ],
     [
       "is non-resident on their tax record",
       () => (world.invitee.taxInfo = { isIndianResident: false }),

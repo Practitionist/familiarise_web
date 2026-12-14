@@ -13,7 +13,7 @@ import { CSV_EXPORT_ROW_CAP } from "../../lib/backoffice/csv-export";
 
 const mockFindMany = jest.fn();
 const mockCount = jest.fn();
-let mockViewer = { id: "staff_1", role: "STAFF" };
+let mockViewer = { id: "0193a8b2-0000-7000-8000-000000000051", role: "STAFF" };
 
 jest.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({ session: { user: mockViewer } }),
@@ -24,6 +24,8 @@ jest.mock("../../lib/prisma", () => ({
     opsActionLog: {
       findMany: (...a: unknown[]) => mockFindMany(...a),
       count: (...a: unknown[]) => mockCount(...a),
+      // A CSV export writes its own audit row before it answers the file.
+      create: async () => ({ id: "export-audit" }),
     },
     // No row in these fixtures names a person or a booking.
     user: { findMany: async () => [] },
@@ -39,7 +41,7 @@ import { GET } from "../../app/api/admin/ops-actions/route";
 const row = (overrides: Record<string, unknown> = {}) => ({
   id: "log-1",
   createdAt: new Date("2026-12-09T04:00:00.000Z"),
-  actorUserId: "staff_1",
+  actorUserId: "0193a8b2-0000-7000-8000-000000000051",
   actor: { name: "Asha Rao" },
   actorRole: "STAFF",
   surface: "supportRefunds.executeBounded",
@@ -58,7 +60,7 @@ const get = (query: string) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockViewer = { id: "staff_1", role: "STAFF" };
+  mockViewer = { id: "0193a8b2-0000-7000-8000-000000000051", role: "STAFF" };
   mockFindMany.mockResolvedValue([]);
   mockCount.mockResolvedValue(0);
 });
@@ -66,7 +68,7 @@ beforeEach(() => {
 it("exports a staff member's own rows whatever actor the query names", async () => {
   mockFindMany.mockResolvedValue([row()]);
   const res = await get(
-    "?format=csv&actorUserId=admin_1&preset=staff-refunds&until=2026-12-09",
+    "?format=csv&actorUserId=0193a8b2-0000-7000-8000-0000000000ad&preset=staff-refunds&until=2026-12-09",
   );
   expect(res.status).toBe(200);
   expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
@@ -76,7 +78,7 @@ it("exports a staff member's own rows whatever actor the query names", async () 
   expect(mockCount).not.toHaveBeenCalled();
   const read = mockFindMany.mock.calls[0][0];
   expect(read.where).toEqual({
-    actorUserId: "staff_1",
+    actorUserId: "0193a8b2-0000-7000-8000-000000000051",
     createdAt: { lt: new Date("2026-12-09T18:30:00.000Z") },
     AND: [
       {
@@ -102,15 +104,15 @@ it("exports a staff member's own rows whatever actor the query names", async () 
 });
 
 it("lets an admin export another operator's rows", async () => {
-  mockViewer = { id: "admin_1", role: "ADMIN" };
-  await get("?format=csv&actorUserId=staff_1");
+  mockViewer = { id: "0193a8b2-0000-7000-8000-0000000000ad", role: "ADMIN" };
+  await get("?format=csv&actorUserId=0193a8b2-0000-7000-8000-000000000051");
   expect(mockFindMany.mock.calls[0][0].where).toEqual({
-    actorUserId: "staff_1",
+    actorUserId: "0193a8b2-0000-7000-8000-000000000051",
   });
 });
 
 it("pages the same where when no format is named, and counts it for the preset's header", async () => {
-  mockViewer = { id: "admin_1", role: "ADMIN" };
+  mockViewer = { id: "0193a8b2-0000-7000-8000-0000000000ad", role: "ADMIN" };
   mockCount.mockResolvedValue(12);
   const res = await get("?preset=staff-refunds&page=2");
   const body = await res.json();

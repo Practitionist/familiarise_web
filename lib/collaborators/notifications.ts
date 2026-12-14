@@ -134,7 +134,7 @@ async function hostSideUserIds(
 ): Promise<string[]> {
   if (plan?.expertProfile) return [plan.expertProfile.userId];
   if (!plan?.organizationId) return [];
-  const members = await tx.membership.findMany({
+  const members = await tx.orgMembership.findMany({
     where: {
       organizationId: plan.organizationId,
       status: "ACTIVE",

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { JobTrigger } from "@prisma/client";
 import {
   emptyRunCounters,
   setRunCounterSink,
@@ -17,8 +18,9 @@ import { setTelemetryOutcomeSink } from "@/lib/observability/betterstack-telemet
 export interface RunContext {
   /** Execution rows `withCronLock` opened inside this run. */
   runIds: string[];
-  /** `cron`, `github-actions` or `admin:<userId>`. */
-  triggeredBy: string;
+  trigger: JobTrigger;
+  /** The admin who started the run; set only when `trigger` is ADMIN. */
+  triggeredByUserId?: string;
   tickId?: string;
   opsActionLogId?: string;
   counters: RunCounters;
@@ -29,7 +31,8 @@ export interface RunContext {
 }
 
 export interface RunContextInit {
-  triggeredBy: string;
+  trigger: JobTrigger;
+  triggeredByUserId?: string;
   tickId?: string;
   opsActionLogId?: string;
 }
@@ -86,13 +89,12 @@ export function noteRunFinished(
 }
 
 /** The trigger a scheduler-driven run records when no admin context wraps it. */
-export function schedulerTrigger(): string {
-  return process.env.GITHUB_ACTIONS ? "github-actions" : "cron";
+export function schedulerTrigger(): JobTrigger {
+  return process.env.GITHUB_ACTIONS ? "GITHUB_ACTIONS" : "CRON";
 }
-
-const ADMIN_TRIGGER = /^admin:(.+)$/;
 
 /** The admin user who started the active run, for money writes that attribute a maker. */
 export function adminActorId(): string | undefined {
-  return ADMIN_TRIGGER.exec(currentRun()?.triggeredBy ?? "")?.[1];
+  const run = currentRun();
+  return run?.trigger === "ADMIN" ? run.triggeredByUserId : undefined;
 }

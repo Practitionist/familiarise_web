@@ -64,7 +64,11 @@ describe("occurrenceRefundsPaise", () => {
         hand(600_000, {
           settledOwed: {
             key: `admin-event-refund:cls-1:pay:${PAY}`,
+            reason: "ops",
+            owedPaise: null,
             settledPaise: 600_000,
+            stillOwedPaise: 0,
+            note: "settled by hand",
           },
         }),
       ]),
@@ -75,7 +79,14 @@ describe("occurrenceRefundsPaise", () => {
     expect(
       await read([
         hand(500_000, {
-          settledOwed: { key: `occ:o-3:pay:${PAY}`, settledPaise: 400_000 },
+          settledOwed: {
+            key: `occ:o-3:pay:${PAY}`,
+            reason: "ops",
+            owedPaise: null,
+            settledPaise: 400_000,
+            stillOwedPaise: 0,
+            note: "settled by hand",
+          },
         }),
       ]),
     ).toBe(400_000);
@@ -85,7 +96,14 @@ describe("occurrenceRefundsPaise", () => {
     expect(
       await read([
         hand(100_000, {
-          settledOwed: { key: `cancel:appt-1:${PAY}`, settledPaise: 100_000 },
+          settledOwed: {
+            key: `cancel:appt-1:${PAY}`,
+            reason: "ops",
+            owedPaise: null,
+            settledPaise: 100_000,
+            stillOwedPaise: 0,
+            note: "settled by hand",
+          },
         }),
         hand(200_000, null),
       ]),

@@ -68,7 +68,7 @@ const base = {
   webinar: null,
   class: null,
   trial: null,
-  payment: [],
+  payments: [],
   rescheduleRequests: [],
   occurrences: [heldOccurrence],
   statusHistory: [],
@@ -164,7 +164,7 @@ it("carries the refund a cancelled booking's own payment received, for the Resou
   const { vm } = await vmFor({
     ...row,
     consultation: { ...row.consultation, status: "CANCELLED" },
-    payment: [
+    payments: [
       {
         id: "pay_1",
         userId: "u_daniel",

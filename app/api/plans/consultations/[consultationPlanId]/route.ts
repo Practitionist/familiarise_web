@@ -8,6 +8,7 @@ import { readJsonBody } from "@/lib/api/parse";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
+import { patchOf } from "@/schemas/common/patch";
 import { ConsultationPlanBodySchema } from "@/schemas/plans";
 import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds";
 import {
@@ -16,7 +17,8 @@ import {
   planEditRefusal,
 } from "@/lib/api/plans/plan-edit-guard";
 import { faqReplaceNested } from "@/lib/api/plans/content";
-import { findOrCreateTopics, transformTopicsToStrings } from "@/lib/topics";
+import { findOrCreateTopics } from "@/lib/topics";
+import { planJson } from "@/lib/api/plans/plan-json";
 import {
   archivedAtForArchive,
   parsePlanArchiveBody,
@@ -69,7 +71,7 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { data: transformTopicsToStrings(consultationPlan) },
+      { data: planJson(consultationPlan) },
       { status: 200 },
     );
   } catch (error) {
@@ -110,8 +112,9 @@ export async function PUT(
     const body = read.body;
 
     // Validate input with Zod schema (partial for updates)
-    const validationResult =
-      ConsultationPlanBodySchema.partial().safeParse(body);
+    const validationResult = patchOf(ConsultationPlanBodySchema).safeParse(
+      body,
+    );
     if (!validationResult.success) {
       return NextResponse.json(
         { error: "Validation failed", details: validationResult.error.issues },
@@ -172,7 +175,6 @@ export async function PUT(
             validatedData.pricePaise !== undefined
               ? Math.round(validatedData.pricePaise)
               : undefined,
-          priceCurrency: validatedData.priceCurrency,
           language: validatedData.language,
           level: validatedData.level,
           prerequisites: validatedData.prerequisites,
@@ -198,7 +200,7 @@ export async function PUT(
 
     return NextResponse.json(
       {
-        data: transformTopicsToStrings(consultationPlan),
+        data: planJson(consultationPlan),
         feasibilityWarnings:
           await publishedConsultationWarnings(consultationPlan),
       },
@@ -320,7 +322,7 @@ export async function DELETE(
     }
 
     return NextResponse.json(
-      { data: transformTopicsToStrings(consultationPlan) },
+      { data: planJson(consultationPlan) },
       { status: 200 },
     );
   } catch (error) {

@@ -72,7 +72,7 @@ export async function updateOnboardingInformationAction(
 // #endregion
 
 /**
- * Add a consultant identity to an onboarded LEARNER / ORG_WORKSPACE account
+ * Add a consultant identity to an onboarded LEARNER / ORG_OPERATOR account
  * (the wizard's add mode). Same email and rate-limit checks as first-time onboarding.
  */
 export async function addConsultantIdentityAction(

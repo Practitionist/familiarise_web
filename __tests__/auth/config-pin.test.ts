@@ -70,6 +70,10 @@ describe("lib/auth.ts config pin", () => {
     expect(options.account?.encryptOAuthTokens).toBe(true);
   });
 
+  it("leaves every id to the uuid(7) schema default and formats reserved ids as uuids", () => {
+    expect(options.advanced?.database?.generateId).toBe("uuid");
+  });
+
   it("reads every session from the database", () => {
     expect(options.session?.cookieCache?.enabled).toBe(false);
   });

@@ -64,7 +64,7 @@ const createChannelSchema = z.object({
   channelName: z.string().optional(),
   members: membersSchema,
   createdById: memberIdSchema,
-  additionalData: z.record(z.unknown()).optional(),
+  additionalData: z.record(z.string(), z.unknown()).optional(),
   // #B2 Stream.io org tagging — pre-launch enterprise tag so admins can later
   // query Stream API by `custom.organization_id`. Optional so personal
   // (non-org) channels keep their existing shape (no stray null field).

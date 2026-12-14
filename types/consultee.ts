@@ -36,7 +36,7 @@ export type TConsulteeProfileWithBackground = Prisma.LearnerProfileGetPayload<{
     user: {
       include: {
         workExperiences: true;
-        education: true;
+        educations: true;
       };
     };
     consultationRequests: true;

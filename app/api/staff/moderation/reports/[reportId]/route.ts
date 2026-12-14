@@ -11,6 +11,7 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 
+import { malformedIdResponse } from "@/lib/api/parse";
 import { isPrivileged, requireBackofficeSurface } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import type { ModerationReportDetailInput } from "@/lib/backoffice/moderation-schemas";
@@ -22,6 +23,7 @@ import {
 } from "@/lib/moderation/review-context";
 import * as Sentry from "@sentry/nextjs";
 
+import { isId } from "@/schemas/common/id";
 import { PatchReportSchema } from "@/schemas/moderation";
 
 const patchReportShape = {
@@ -44,6 +46,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     if (auth.error) return auth.error;
 
     const { reportId } = await params;
+    const malformed = malformedIdResponse(reportId);
+    if (malformed) return malformed;
 
     const report = await prisma.moderationReport.findUnique({
       relationLoadStrategy: "join",
@@ -155,8 +159,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
 function buildReportPatchData(
   validatedData: z.infer<z.ZodObject<typeof patchReportShape>>,
-): Prisma.ModerationReportUpdateManyMutationInput {
-  const updateData: Prisma.ModerationReportUpdateManyMutationInput = {};
+): Prisma.ModerationReportUncheckedUpdateManyInput {
+  const updateData: Prisma.ModerationReportUncheckedUpdateManyInput = {};
   if (validatedData.status !== undefined) {
     updateData.status = validatedData.status;
     updateData.resolvedAt = null;
@@ -181,6 +185,9 @@ export const PATCH = withOpsAction(
     mode: "tx",
     run: async (tx, { body, params }) => {
       const reportId = params.reportId ?? "";
+      if (!isId(reportId)) {
+        throw new OpsRefusal("NOT_FOUND", "Report not found", 404);
+      }
       if (body.assignedToId) {
         const assignee = await tx.user.findUnique({
           where: { id: body.assignedToId },

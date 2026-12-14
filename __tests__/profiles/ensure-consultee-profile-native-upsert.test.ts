@@ -67,7 +67,7 @@ it("creates the learner profile with one INSERT ... ON CONFLICT on userId", asyn
   const db = new PrismaClient({ adapter });
   await db.learnerProfile.upsert(learnerProfileUpsertArgs("u-first"));
   const insert = statements.find((s) =>
-    /INSERT INTO "public"\."ConsulteeProfile"/.test(s),
+    /INSERT INTO "public"\."LearnerProfile"/.test(s),
   );
   expect(insert).toMatch(/ON CONFLICT \("userId"\) DO UPDATE/);
   await db.$disconnect();

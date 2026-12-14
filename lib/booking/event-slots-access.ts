@@ -1,5 +1,6 @@
 import { isActiveOrgExpert } from "@/lib/enterprise/membership-guards";
 import prisma from "@/lib/prisma";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 /**
  * Who may read `/api/scheduling/appointments` when the query does not name
@@ -111,10 +112,13 @@ export async function canReadEventSlots(params: {
   filter: EventSlotsFilter;
   eventIds: EventSlotsEventIds;
 }): Promise<boolean> {
-  const user = await prisma.user.findUnique({
-    where: { id: params.userId },
-    select: { expertProfileId: true, learnerProfileId: true },
-  });
+  const user = await prisma.user
+    .findUnique({
+      where: { id: params.userId },
+      select: PERSONA_PROFILE_SELECT,
+      relationLoadStrategy: "join",
+    })
+    .then((row) => row && { ...row, ...personaProfileIds(row) });
   if (!user) return false;
 
   const { expertProfileId: consultantProfileId, learnerProfileId } =

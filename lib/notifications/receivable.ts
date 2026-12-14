@@ -7,6 +7,7 @@
  * reach the viewer whatever the switches say.
  */
 
+import { PlatformRole } from "@prisma/client";
 import { z } from "zod";
 import { personasOf, type PersonaSource } from "@/lib/auth/personas";
 import { COMPLIANCE_ALERT_EMAIL } from "@/lib/company";
@@ -22,7 +23,7 @@ import {
 const PERSONAL = [
   "appointmentReminders",
   "paymentNotifications",
-  "subscriptionAlerts",
+  "mentorshipAlerts",
   "trialNotifications",
   "supportUpdates",
   "feedbackAlerts",
@@ -34,18 +35,13 @@ const ORGANISATION = [
   "orgProgramAlerts",
 ] as const satisfies readonly EmailCategoryColumn[];
 
-const ViewerRoleSchema = z
-  .enum(["LEARNER", "CONSULTANT", "ORG_WORKSPACE", "STAFF", "ADMIN"])
-  .catch("LEARNER");
+const ViewerRoleSchema = z.nativeEnum(PlatformRole).catch("USER");
 
-const ROLE_SWITCHES: Record<
-  z.infer<typeof ViewerRoleSchema>,
-  readonly EmailCategoryColumn[]
-> = {
-  LEARNER: PERSONAL,
-  CONSULTANT: PERSONAL,
-  // Operators file support cases and product feedback; they book nothing.
-  ORG_WORKSPACE: ["supportUpdates", "feedbackAlerts", ...ORGANISATION],
+const ROLE_SWITCHES: Record<PlatformRole, readonly EmailCategoryColumn[]> = {
+  USER: PERSONAL,
+  // An org operator files support cases and product feedback; the personal
+  // switches come from the personas the account holds.
+  ORG_OPERATOR: ["supportUpdates", "feedbackAlerts", ...ORGANISATION],
   STAFF: [...PERSONAL, ...ORGANISATION],
   ADMIN: [...PERSONAL, ...ORGANISATION],
 };
@@ -62,6 +58,9 @@ export function receivableSwitches(
   viewer: PreferenceViewer,
 ): ReadonlySet<EmailCategoryColumn> {
   const switches = new Set(ROLE_SWITCHES[ViewerRoleSchema.parse(viewer.role)]);
+  if (personasOf(viewer).length > 0) {
+    for (const key of PERSONAL) switches.add(key);
+  }
   if (viewer.hasOrgMembership) {
     for (const key of ORGANISATION) switches.add(key);
   }
@@ -83,7 +82,7 @@ function reaches(audience: NoticeAudience, viewer: PreferenceViewer): boolean {
     case "everyone":
       return true;
     case "booker":
-      return role !== "ORG_WORKSPACE";
+      return role === "USER" || personasOf(viewer).includes("LEARNER");
     case "expert":
       return isExpert(viewer);
     case "reviewer":

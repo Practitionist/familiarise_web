@@ -271,7 +271,8 @@ describe("Discount codes", () => {
     code: "WELCOME10",
     description: "Welcome offer",
     discountType: "PERCENTAGE",
-    discountValue: 10,
+    percentBps: 1000,
+    amountPaise: null,
     currency: "INR",
     isActive: true,
     expiresAt: null,
@@ -384,7 +385,8 @@ describe("Discount codes", () => {
             code: "FLAT200",
             description: "",
             discountType: "FIXED_AMOUNT",
-            discountValue: 20_000,
+            percentBps: null,
+            amountPaise: 20_000,
             maxDiscountPaise: null,
             maxUses: null,
             currentUses: 12,
@@ -546,7 +548,7 @@ describe("Referral tabs", () => {
   const config = {
     id: "singleton",
     isActive: true,
-    paused: false,
+    isPaused: false,
     monthlyBudgetPaise: 500_000,
     currentPeriod: "2026-12",
     currentMonthSpentPaise: 400_000,
@@ -574,7 +576,15 @@ describe("Referral tabs", () => {
     expect(document.body.textContent).not.toMatch(/singleton|optimistic/i);
   });
 
-  it("saves the programme with the body the route has always taken", async () => {
+  it("reads the programme's pause from the config's own key", async () => {
+    serve(() => ({ body: { config: { ...config, isPaused: true } } }));
+    renderWithQuery(<ProgramEconomicsTab />);
+    await screen.findByText("₹4,000 of ₹5,000 cap");
+    expect(screen.getAllByText("Paused").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Active")).toBeNull();
+  });
+
+  it("saves the programme with the body the route takes", async () => {
     serve((_url, init) =>
       init?.method === "PATCH" ? { body: { config } } : { body: { config } },
     );
@@ -594,7 +604,7 @@ describe("Referral tabs", () => {
       url: "/api/admin/referrals/config",
       body: {
         expectedVersion: 7,
-        paused: false,
+        isPaused: false,
         monthlyBudgetPaise: 500_000,
         referrerRewardPaise: 35_000,
         discountBps: 1000,

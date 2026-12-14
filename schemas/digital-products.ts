@@ -92,7 +92,7 @@ export const assetUploadResponseSchema = z.object({
       kind: z.literal("single"),
       assetId: z.string(),
       uploadUrl: z.string().url(),
-      headers: z.record(z.string()),
+      headers: z.record(z.string(), z.string()),
     }),
     z.object({
       kind: z.literal("multipart"),

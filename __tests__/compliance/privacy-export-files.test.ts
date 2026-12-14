@@ -41,7 +41,7 @@ const db = {
   supportCaseEvidenceRequest: { findMany: jest.fn(async () => []) },
   supportCaseAttachment: { findMany: jest.fn(async () => []) },
   supportCaseChatAccess: { findMany: jest.fn(async () => []) },
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
   appointmentParticipant: { findMany: jest.fn(async () => []) },
   sessionAccessLog: { findMany: jest.fn(async () => []) },
   collaborator: { findMany: jest.fn(async () => []) },
@@ -88,13 +88,13 @@ const accountRow = {
   adultConfirmedAt: null,
   razorpayCustomerId: null,
   workExperiences: [],
-  education: [],
+  educations: [],
   certifications: [],
   cookiePreferences: null,
   notificationPreferences: null,
   learnerProfile: null,
   expertProfile: null,
-  memberships: [],
+  orgMemberships: [],
 };
 
 /** Rows as the reads answer them; the stored paths and URLs ride along to prove the export drops them. */
@@ -128,7 +128,6 @@ function withEveryFile() {
       linkedAt: null,
       fileName: "k1.pdf",
       storagePath: `verification/${USER}/k1.pdf`,
-      fileUrl: `${STORAGE}/documents/verification/${USER}/k1.pdf`,
     },
   ]);
   db.appointmentDocument.findMany.mockResolvedValue([
@@ -143,7 +142,6 @@ function withEveryFile() {
       reviewedAt: at,
       appointmentId: "appt_1",
       storagePath: "appointments/appt_1/r.pdf",
-      fileUrl: `${STORAGE}/documents/appointments/appt_1/r.pdf`,
     },
   ]);
   db.planMaterial.findMany.mockResolvedValue([
@@ -160,7 +158,6 @@ function withEveryFile() {
       webinarPlan: null,
       classPlan: { id: "plan_1", title: "System design class" },
       storagePath: "plans/class-plans/plan_1/h.pdf",
-      fileUrl: `${STORAGE}/documents/plans/class-plans/plan_1/h.pdf`,
     },
   ]);
   db.recording.findMany.mockResolvedValue([

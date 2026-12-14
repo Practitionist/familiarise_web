@@ -71,7 +71,7 @@ const profileRow = (over: Record<string, unknown> = {}) => ({
   email: "ravi@example.test",
   phone: "+919876543210",
   image: null,
-  role: "CONSULTANT",
+  role: "USER",
   onboardingCompleted: true,
   createdAt: AT,
   city: null,
@@ -83,9 +83,9 @@ const profileRow = (over: Record<string, unknown> = {}) => ({
   expertProfile: { id: "ep-1", headline: null, verificationStatus: "VERIFIED" },
   learnerProfile: null,
   staffProfile: null,
-  memberships: [],
+  orgMemberships: [],
   erasureRequests: [],
-  Payment: [],
+  payments: [],
   _count: { supportCasesRequested: 0, appointmentParticipations: 0 },
   ...over,
 });
@@ -97,11 +97,10 @@ describe("readUser360", () => {
     mockDb.user.findUnique.mockResolvedValue(
       profileRow({
         erasureRequests: [{ id: "er-1" }],
-        Payment: [
+        payments: [
           {
             id: "pay-1",
             amountPaise: 120_000,
-            currency: "INR",
             paymentStatus: "SUCCEEDED",
             createdAt: AT,
           },
@@ -130,7 +129,7 @@ describe("readUser360", () => {
       query.select._count.select.appointmentParticipations.where.appointment
         .occurrences.some.startsAt,
     ).toEqual({ gt: NOW });
-    expect(query.select.Payment).toMatchObject({
+    expect(query.select.payments).toMatchObject({
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       take: 1,
     });
@@ -140,7 +139,7 @@ describe("readUser360", () => {
     expect(data?.overview).toMatchObject({
       openCases: 2,
       upcomingBookings: 3,
-      lastPayment: { id: "pay-1", amountPaise: 120_000 },
+      lastPayment: { id: "pay-1", amountPaise: 120_000, currency: "INR" },
     });
     expect(data?.profile).not.toHaveProperty("_count");
   });
@@ -159,7 +158,7 @@ describe("the Bookings tab", () => {
         id: "seat-1",
         role: "LEARNER",
         status: "CONFIRMED",
-        payment: { amountPaise: 150_000, currency: "INR" },
+        payment: { amountPaise: 150_000 },
         appointment: {
           id: "appt-1",
           appointmentType: "MENTORSHIP",
@@ -245,8 +244,7 @@ describe("the Expert tab", () => {
     mockDb.expertPayout.findMany.mockResolvedValue([
       {
         id: "po-1",
-        amount: 50_000,
-        currency: "INR",
+        amountPaise: 50_000,
         status: "COMPLETED",
         createdAt: AT,
         processedAt: AT,

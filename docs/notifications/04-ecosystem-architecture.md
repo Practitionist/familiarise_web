@@ -81,7 +81,7 @@ flowchart TB
     subgraph STUBS["DEFERRED — STUBS"]
         direction TB
         STUB_CK["ConvertKit / Kit\nNo code yet — deferred until\nthe list outgrows the Resend batch API"]
-        STUB_PUSH["Push Notifications\nSchema: pushEnabled field\nNo FCM integration"]
+        STUB_PUSH["Push Notifications\nNo schema field\nNo FCM integration"]
     end
 
     subgraph PROMO["PROMOTIONAL — NOT CONNECTED"]

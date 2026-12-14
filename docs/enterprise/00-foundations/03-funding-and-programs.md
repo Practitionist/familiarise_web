@@ -165,7 +165,7 @@ model LicensedSeatConfig {
 model CreditPoolConfig {
   programId               String          @id
   cycle                   BillingCycle    // when does the pool reset?
-  creditBudgetPerCycle         Int             // hard cap (1 credit = ₹1)
+  creditBudgetPaise            BigInt          // hard cap, in paise
   minimumCreditsPerPeriod Int?            // optional commitment minimum
   overageBehavior         OverageBehavior @default(BLOCK) // #775 parity with LicensedSeatConfig
   overageSurchargeBps     Int?            // #775 bps markup on the over-budget marginal
@@ -175,7 +175,7 @@ model CreditPoolConfig {
 
 `CreditPoolConfig` gained the same overage trio as `LicensedSeatConfig`
 (#775): `overageBehavior` + `overageSurchargeBps` + `maxOveragePerCyclePaise`.
-The pool's money cap is `creditBudgetPerCycle × 100` paise; bookings past it
+The pool's money cap is `creditBudgetPaise` paise; bookings past it
 route per `overageBehavior` (BLOCK / CHARGE_MEMBER / CHARGE_ORG), with the
 optional bps surcharge and a cumulative-overage ceiling that falls back to
 BLOCK once exceeded. The surcharge is applied to the real pass-through
@@ -197,7 +197,7 @@ the **first** `ProgramAssignment` (not at program-create, so a typo on a
 brand-new program is still fixable). Once non-null, the
 `LOCKED_PROGRAM_FIELDS` set in `lib/enterprise/config-lock.ts` —
 `type` (`subType`), `coveredPlanTypes`, `ratePerSeatPaise`,
-`coveredEngagementsPerCycle`, `creditBudgetPerCycle`, `overageBehavior`,
+`coveredEngagementsPerCycle`, `creditBudgetPaise`, `overageBehavior`,
 `overageSurchargeBps`, `priceCapPerEngagementPaise`,
 `maxOveragePerCyclePaise` — is read-only on that row. A retroactive money edit
 would rewrite bookings already settled at the old terms, so locked rows are
@@ -229,19 +229,19 @@ Disclosure model** (`RECOMMENDED`, `ADVANCED`, `DISCOURAGED`).
 
 | `FundingSource × ProgramType`               | Tier          | How it works in the engine                                                                                                                                                                                                                                                                                                            |
 | ------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `WALLET × CREDIT_POOL`                      | `RECOMMENDED` | Default prepaid motion. Pool budget is `creditBudgetPerCycle × 100` paise; each booking debits `BillingAccount.walletBalancePaise` (`Dr WALLET(org)`) and increments `ProgramAssignment.consumedPaise`.                                                                                                                               |
+| `WALLET × CREDIT_POOL`                      | `RECOMMENDED` | Default prepaid motion. Pool budget is `creditBudgetPaise` paise; each booking debits `BillingAccount.walletBalancePaise` (`Dr WALLET(org)`) and increments `ProgramAssignment.consumedPaise`.                                                                                                                                        |
 | `INVOICE × CREDIT_POOL`                     | `RECOMMENDED` | Postpaid credit budget. Bookings write an `INVOICE_ACCRUAL` leg (`Dr ORG_RECEIVABLE(org)`), increment `consumedPaise`, and roll into the monthly `OrganizationInvoice`.                                                                                                                                                               |
 | `INVOICE × LICENSED_SEAT`                   | `RECOMMENDED` | Postpaid seat-pack. Assignment meters `engagementsUsed` against `coveredEngagementsPerCycle`; each booking writes an `INVOICE_ACCRUAL` leg (`Dr ORG_RECEIVABLE(org)`).                                                                                                                                                                |
 | `LICENSE × LICENSED_SEAT`                   | `RECOMMENDED` | Flat-fee prepaid license (`BillingSubscription`). In-cap bookings write a `LICENSE` leg (`amountPaise = 0`) while incrementing `engagementsUsed` (or unmetered when `coveredEngagementsPerCycle = null`).                                                                                                                             |
 | `WALLET × LICENSED_SEAT`                    | `ADVANCED`    | Prepaid wallet paired with engagement-count seat caps. The learner's `ProgramAssignment` meters `engagementsUsed` against `coveredEngagementsPerCycle`, while checkout debits the session price (capped by `priceCapPerEngagementPaise`) from `BillingAccount.walletBalancePaise` (`Dr WALLET(org)`).                                 |
-| `LICENSE × CREDIT_POOL`                     | `DISCOURAGED` | Flat-fee annual/quarterly license paired with a per-learner rupee credit allowance (`creditBudgetPerCycle × 100` paise). In-cap bookings write a `LICENSE` (`amountPaise = 0`) leg while metering `ProgramAssignment.consumedPaise` against the learner's credit pool.                                                                |
+| `LICENSE × CREDIT_POOL`                     | `DISCOURAGED` | Flat-fee annual/quarterly license paired with a per-learner rupee credit allowance (`creditBudgetPaise` paise). In-cap bookings write a `LICENSE` (`amountPaise = 0`) leg while metering `ProgramAssignment.consumedPaise` against the learner's credit pool.                                                                         |
 | `PERSONAL × (CREDIT_POOL \| LICENSED_SEAT)` | `ADVANCED`    | Org-negotiated rate & allowance tracking on a learner-paid card. Checkout collects via a `CARD` leg (`Dr CASH`) while enforcing `priceCapPerEngagementPaise`, metering `ProgramAssignment` utilization (`consumedPaise` or `engagementsUsed`), and surfacing the booking in `/reimbursements` for off-platform payroll reimbursement. |
 
 ### `OverageBehavior` across all funding rails
 
 `OverageBehavior` drives what happens when a booking breaches a `ProgramAssignment`'s
 per-cycle cap (`coveredEngagementsPerCycle` for `LICENSED_SEAT` or
-`creditBudgetPerCycle × 100` for `CREDIT_POOL`). Each overage materialises an
+`creditBudgetPaise` for `CREDIT_POOL`). Each overage materialises an
 `OverageEvent` row carrying `basePaise` (the over-cap pass-through portion, where
 `coveredPaise + basePaise == booking price`), `surchargePaise`
 (`floor(basePaise × overageSurchargeBps / 10000)`), and `marginalPaise`
@@ -289,14 +289,14 @@ When a Program sits on a subscription billing cadence, a single
 - `cycle`: `MONTHLY | QUARTERLY | ANNUAL`
 - `ratePerSeatPaise` or `flatFeePaise` (mutually exclusive via `model`)
 - `activeSeatCount` (aggregated across programs)
-- `currentCycleStart`, `currentCycleEnd`, `nextInvoiceDate`
+- `currentCycleStart`, `currentCycleEnd`, `nextInvoiceAt`
 
 The job that walks active subscriptions and emits invoices is implemented
 and scheduled (`jobs/billing/generate-subscription-invoices.ts`, #681 —
 daily at 01:00 UTC / 06:30 IST via
 `.github/workflows/generate-subscription-invoices.yml`, amount =
 `flatFeePaise` for FLAT_FEE or `activeSeatCount × ratePerSeatPaise` for
-PER_SEAT, claimed via a conditional `nextInvoiceDate` advance). The
+PER_SEAT, claimed via a conditional `nextInvoiceAt` advance). The
 workflow carries a `concurrency` group (#813) so two overlapping runs
 queue rather than double-bill. The INVOICE-funding month-end roll-up is a
 separate cron — `jobs/billing/settle-invoice-accruals.ts` runs monthly on
@@ -350,7 +350,7 @@ flowchart LR
 
   subgraph Program["3. Program.type"]
     P_NONE["No Program (Attribution Only)"]
-    P_POOL["CREDIT_POOL (Metered by consumedPaise vs creditBudgetPerCycle x 100)"]
+    P_POOL["CREDIT_POOL (Metered by consumedPaise vs creditBudgetPaise)"]
     P_SEAT["LICENSED_SEAT (Metered by engagementsUsed vs coveredEngagementsPerCycle)"]
   end
 
@@ -376,13 +376,13 @@ flowchart LR
 |   #    | Capability           | `FundingSource`             | `ProgramType`   | `OverageBehavior`              | `overageSurchargeBps` | Status                                                     | Why / How It Works at Checkout & Settlement                                                                                                                                                                                                                                                                                                |
 | :----: | :------------------- | :-------------------------- | :-------------- | :----------------------------- | :-------------------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **1**  | `SPONSOR` / `HYBRID` | `PERSONAL` (`PERSONAL_TAG`) | `null` (None)   | N/A                            | N/A                   | ✅ **Valid**                                               | Learner pays via `CARD` (`Dr CASH`). `Payment.organizationId` is stamped for analytics only. Personal referral credits ARE allowed.                                                                                                                                                                                                        |
-| **2**  | `SPONSOR` / `HYBRID` | `WALLET`                    | `CREDIT_POOL`   | `BLOCK`                        | `0` / `null`          | ✅ **Valid** (Default for `WALLET`)                        | **IIT Madras seed shape**. `walletDebit()` atomically decrements `walletBalancePaise` (`Dr WALLET(org)`). Breaching `creditBudgetPerCycle` returns `402 ProgramAssignmentLimitError`.                                                                                                                                                      |
+| **2**  | `SPONSOR` / `HYBRID` | `WALLET`                    | `CREDIT_POOL`   | `BLOCK`                        | `0` / `null`          | ✅ **Valid** (Default for `WALLET`)                        | **IIT Madras seed shape**. `walletDebit()` atomically decrements `walletBalancePaise` (`Dr WALLET(org)`). Breaching `creditBudgetPaise` returns `402 ProgramAssignmentLimitError`.                                                                                                                                                         |
 | **3**  | `SPONSOR` / `HYBRID` | `WALLET`                    | `CREDIT_POOL`   | `CHARGE_ORG`                   | `0` / `null`          | ❌ **Refused at Config (`WALLET_CHARGE_ORG_RETIRED`)**     | A wallet programme stops bookings at its cap. Programmes saved before the refusal still settle: the wallet debit already took the full price, so their `OverageEvent` is born `CHARGED` and no extra leg is written.                                                                                                                       |
 | **4**  | Any                  | Any                         | Any             | Any                            | **`> 0`**             | ❌ **Refused at Config (`OVERAGE_SURCHARGE_UNSUPPORTED`)** | Interim: a surcharge is booked as platform fee but no invoice charges GST on it, so every new surcharge is refused until that tax is invoiced. Programmes saved with one keep settling.                                                                                                                                                    |
 | **5**  | `SPONSOR` / `HYBRID` | `WALLET`                    | `LICENSED_SEAT` | Any                            | Any                   | ❌ **Refused (`!isReachableOrgFundingPath`)**              | `WALLET` is already a money pool (`CREDIT_POOL`); per-seat licensing uses `INVOICE` or `LICENSE`.                                                                                                                                                                                                                                          |
 | **6**  | `SPONSOR` / `HYBRID` | `INVOICE`                   | `LICENSED_SEAT` | `CHARGE_ORG`                   | `0` / `null`          | ✅ **Valid** (Default for `INVOICE`)                       | **Wipro Limited seed shape**. Within cap: `INVOICE_ACCRUAL` leg (`Dr ORG_RECEIVABLE`). Past cap: carves `basePaise` out of `INVOICE_ACCRUAL` and writes `OVERAGE_INVOICE_ACCRUAL = base + surcharge` (`surcharge` credited to `PLATFORM_FEE`). Capped by `maxOveragePerCyclePaise` circuit breaker (`402 PROGRAM_CAP_EXHAUSTED`).          |
 | **7**  | `SPONSOR` / `HYBRID` | `INVOICE`                   | `LICENSED_SEAT` | `BLOCK`                        | N/A                   | ✅ **Valid**                                               | Within cap: `INVOICE_ACCRUAL`. At cap: `402 ProgramAssignmentLimitError`.                                                                                                                                                                                                                                                                  |
-| **8**  | `SPONSOR` / `HYBRID` | `INVOICE`                   | `CREDIT_POOL`   | `CHARGE_ORG`                   | `0` / `null`          | ✅ **Valid**                                               | **Acmeware shape**. Metered by `consumedPaise` against `creditBudgetPerCycle × 100`. Straddling booking splits into `INVOICE_ACCRUAL` (covered remainder) + `OVERAGE_INVOICE_ACCRUAL` (over-cap base + surcharge).                                                                                                                         |
+| **8**  | `SPONSOR` / `HYBRID` | `INVOICE`                   | `CREDIT_POOL`   | `CHARGE_ORG`                   | `0` / `null`          | ✅ **Valid**                                               | **Acmeware shape**. Metered by `consumedPaise` against `creditBudgetPaise`. Straddling booking splits into `INVOICE_ACCRUAL` (covered remainder) + `OVERAGE_INVOICE_ACCRUAL` (over-cap base + surcharge).                                                                                                                                  |
 | **9**  | `SPONSOR` / `HYBRID` | `INVOICE`                   | `CREDIT_POOL`   | `BLOCK`                        | N/A                   | ✅ **Valid**                                               | Within budget: `INVOICE_ACCRUAL`. Over budget: `402 ProgramAssignmentLimitError`.                                                                                                                                                                                                                                                          |
 | **10** | `SPONSOR` / `HYBRID` | `LICENSE`                   | `LICENSED_SEAT` | `BLOCK`                        | `null`                | ✅ **Valid**                                               | Flat-fee annual/quarterly contract (`BillingSubscription`). Writes `PaymentLeg(source=LICENSE, amountPaise=0)`. No `BOOKING` ledger posting needed (₹0 moved).                                                                                                                                                                             |
 | **11** | `SPONSOR` / `HYBRID` | `LICENSE`                   | `LICENSED_SEAT` | `CHARGE_ORG` / `CHARGE_MEMBER` | Any                   | ❌ **Refused at Config (`400 INVALID_OVERAGE_CONFIG`)**    | `LICENSE` leg is ₹0 and only exempt from `payment_legs_sum_to_amount` when it is the **sole** funding leg; adding an overage leg crashes COMMIT.                                                                                                                                                                                           |

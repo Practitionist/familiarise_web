@@ -25,7 +25,11 @@ import {
   csvRupees,
   type CsvColumn,
 } from "@/lib/backoffice/csv-export";
-import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import {
+  opsActorOf,
+  recordCsvExport,
+  withOpsAction,
+} from "@/lib/backoffice/ops-action-log";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import { gatewayLabel, payoutMethodLabel } from "@/lib/labels/money-labels";
 import { payoutStatusBadge } from "@/lib/labels/session-labels";
@@ -41,14 +45,14 @@ const PAYOUT_CSV_COLUMNS: CsvColumn<OperatorPayout>[] = [
   { header: "Paid (IST)", cell: (p) => csvOperatorTime(p.processedAt) },
   { header: "Expert name", cell: (p) => p.consultantName },
   { header: "Expert email", cell: (p) => p.consultantEmail },
-  { header: "Amount", cell: (p) => csvRupees(p.amount) },
+  { header: "Amount", cell: (p) => csvRupees(p.amountPaise) },
   { header: "Currency", cell: (p) => p.currency },
   { header: "Status", cell: (p) => payoutStatusBadge(p.status).label },
-  { header: "Instant", cell: (p) => (p.kind === "INSTANT" ? "Yes" : "No") },
+  { header: "Instant", cell: (p) => (p.isInstant ? "Yes" : "No") },
   { header: "Method", cell: (p) => payoutMethodLabel(p.method) },
   { header: "Gateway", cell: (p) => gatewayLabel(p.provider) },
   { header: "Earnings", cell: (p) => p.earningsCount },
-  { header: "Pay by (IST)", cell: (p) => csvOperatorTime(p.mustPayByDate) },
+  { header: "Pay by (IST)", cell: (p) => csvOperatorTime(p.mustPayByAt) },
   { header: "Failure reason", cell: (p) => p.failureReason },
   { header: "Bank reference (UTR)", cell: (p) => p.gatewayUtr },
   { header: "Payout ID", cell: (p) => p.id },
@@ -95,11 +99,24 @@ export async function GET(req: NextRequest) {
     };
 
     if (query.format === "csv") {
-      return csvExportResponse(
-        "payouts",
-        await exportOperatorPayouts(filters),
-        PAYOUT_CSV_COLUMNS,
-      );
+      const rows = await exportOperatorPayouts(filters);
+      await recordCsvExport({
+        actor: opsActorOf(auth.session),
+        surface: "payouts.read",
+        list: "payouts",
+        filters: {
+          status: filters.status ?? null,
+          group: filters.group ?? null,
+          kind: filters.kind ?? null,
+          orgId: filters.orgId ?? null,
+          needsReconciliation: filters.needsReconciliation ?? false,
+          from: filters.from ?? null,
+          to: filters.to ?? null,
+          searchApplied: Boolean(filters.search?.trim()),
+        },
+        rowsRead: rows.length,
+      });
+      return csvExportResponse("payouts", rows, PAYOUT_CSV_COLUMNS);
     }
 
     const result = await getOperatorPayouts({
@@ -150,7 +167,7 @@ export const POST = withOpsAction(
         after: {
           minted: run.minted,
           failed: run.failed,
-          totalPaise: payouts.reduce((s, p) => s + Number(p.amount), 0),
+          totalPaise: payouts.reduce((s, p) => s + Number(p.amountPaise), 0),
         },
         response: {
           success: true,
@@ -161,7 +178,7 @@ export const POST = withOpsAction(
           payouts: payouts.map((p) => ({
             id: p.id,
             consultantName: p.expertProfile.user.name,
-            amount: p.amount,
+            amountPaise: p.amountPaise,
             status: p.status,
           })),
         },

@@ -73,6 +73,8 @@ const orgInvoiceListItemSchema = z.object({
   /** The buyer's GSTIN as the invoice states it. */
   gstin: z.string().nullable(),
   ...statedAmounts,
+  /** The total less issued credit notes and receipts, never below zero. */
+  outstandingPaise: z.number().nonnegative(),
   /** Null for a draft, which has no document yet. */
   pdfUrl: z.string().nullable(),
 });

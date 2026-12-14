@@ -10,14 +10,17 @@ import {
 } from "@tanstack/react-query";
 import { Trash2, Pencil, Users } from "lucide-react";
 
-import type { OrgRole, MemberStatus } from "@prisma/client";
+import type { OrgRole, MemberStatus, Persona } from "@prisma/client";
 import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
 import {
   MEMBER_ROLE_LABEL,
   MEMBER_STATUS_LABEL,
   MEMBER_STATUS_TONE,
   expertVerificationLabel,
+  getInvitablePersonas,
   getInvitableRoles,
+  PERSONA_LABEL,
+  memberRoleLabel,
 } from "@/lib/labels/org-labels";
 import {
   MEMBER_LIST_STATUSES,
@@ -35,7 +38,7 @@ import {
   errorMessageFromBody,
 } from "@/lib/fetch-helpers";
 import { humanizeOrgError } from "@/lib/labels/org-errors";
-import { isBlockedRoleTransition } from "@/lib/enterprise/role-transitions";
+import { isBlockedPersonaTransition } from "@/lib/enterprise/role-transitions";
 import { useSession } from "@/lib/auth-client";
 import { useListParams } from "@/hooks/useListParams";
 import { displayedScore } from "@/lib/reviews-display";
@@ -73,19 +76,21 @@ import { fetchWithIdentity } from "@/lib/auth/identity-header";
 // so the dashboard and any other consumer (e.g. operator tools) share the
 // same runtime contract.
 
-// Capability-aware role list. EXPERT only appears on canHost orgs; LEARNER
-// only on canSponsor orgs. Server enforces the symmetric gates
-// (EXPERT_REQUIRES_CANHOST + LEARNER_REQUIRES_CANSPONSOR).
-function selectableRoles(
-  viewerRole: OrgRole,
-  canSponsor: boolean,
-  canHost: boolean,
-): Array<{ value: OrgRole; label: string }> {
-  return getInvitableRoles(viewerRole, canSponsor, canHost).map((value) => ({
+// The rungs the viewer can grant. Personas are capability-aware: EXPERT
+// only on canHost orgs, LEARNER only on canSponsor orgs, mirroring the
+// server gates (EXPERT_REQUIRES_CANHOST + LEARNER_REQUIRES_CANSPONSOR).
+function selectableRoles(viewer: {
+  role: OrgRole;
+  persona: Persona | null;
+}): Array<{ value: OrgRole; label: string }> {
+  return getInvitableRoles(viewer).map((value) => ({
     value,
     label: MEMBER_ROLE_LABEL[value],
   }));
 }
+
+/** The "no persona" option's value in the persona select. */
+const NO_PERSONA = "NONE";
 
 // #1527 — chip order; a role only gets a chip while it has members.
 /** #1851 decision 6 — roles only an OWNER grants or takes away. */
@@ -101,11 +106,10 @@ const ROLE_CHIPS: OrgRole[] = [
   "MANAGER",
   "SUPPORT",
   "BILLING_ADMIN",
-  "EXPERT",
-  "LEARNER",
+  "MEMBER",
 ];
 const ALL_ROLES = "ALL";
-const FILTER_KEYS = ["role", "status"] as const;
+const FILTER_KEYS = ["role", "persona", "status"] as const;
 const DEFAULT_SORT = { key: "name", dir: "asc" } as const;
 const STATUS_OPTIONS = MEMBER_LIST_STATUSES.map((value) => ({
   value,
@@ -114,7 +118,7 @@ const STATUS_OPTIONS = MEMBER_LIST_STATUSES.map((value) => ({
 
 const PAYOUT_LABEL = { SELF: "Paid to self", ORGANIZATION: "Paid to org" };
 
-/** #1527 — what the retired Experts tab showed, under an EXPERT's name. */
+/** What the retired Experts tab showed, under an expert member's name. */
 function ExpertLine({ member }: Readonly<{ member: MemberRow }>) {
   const profile = member.expertProfile;
   // The published 1:1 score or nothing; null means not enough rated sessions.
@@ -152,6 +156,7 @@ async function fetchMembers(
   });
   if (query.q) sp.set("q", query.q);
   if (query.role) sp.set("role", query.role.join(","));
+  if (query.persona) sp.set("persona", query.persona.join(","));
   if (query.status) sp.set("status", query.status.join(","));
   const res = await fetch(
     `/api/organizations/${orgId}/members?${sp.toString()}`,
@@ -165,6 +170,7 @@ async function fetchMembers(
     members: parsed.data,
     total: parsed.meta?.total ?? parsed.data.length,
     counts: parsed.counts ?? {},
+    personaCounts: parsed.personaCounts ?? {},
   };
 }
 
@@ -173,6 +179,7 @@ async function updateMember(
   memberId: string,
   payload: {
     role?: OrgRole;
+    persona?: Persona | null;
     status?: MemberStatus;
     payoutRecipient?: "SELF" | "ORGANIZATION";
   },
@@ -219,7 +226,13 @@ async function updateMember(
 export function MembersPageClient({ orgId }: { orgId: string }) {
   // canSponsor/canHost drive the capability-aware role options (LEARNER
   // requires canSponsor, EXPERT requires canHost — symmetric server gates).
-  const { role: viewerRole, can, canSponsor, canHost } = useOrgRole(orgId);
+  const {
+    role: viewerRole,
+    persona: viewerPersona,
+    can,
+    canSponsor,
+    canHost,
+  } = useOrgRole(orgId);
   const { data: session } = useSession();
   // Compare by email — BetterAuth's session.user.id can be the BetterAuth
   // internal id rather than the Familiarise `User.id` mirrored on
@@ -237,7 +250,11 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
     permission: "members.read",
   });
   const queryClient = useQueryClient();
-  const roleOptions = selectableRoles(viewerRole, canSponsor, canHost);
+  const roleOptions = selectableRoles({
+    role: viewerRole,
+    persona: viewerPersona,
+  });
+  const personaOptions = getInvitablePersonas(canSponsor, canHost);
   // #1527 — role, status, search, sort and page all live in the URL.
   const list = useListParams({
     filterKeys: FILTER_KEYS,
@@ -271,10 +288,20 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
     ),
   ];
   const isFiltered = Boolean(
-    query.q || query.role || list.filters.status !== null,
+    query.q || query.role || query.persona || list.filters.status !== null,
   );
   const clearFilters = () =>
-    list.setParams({ q: "", filters: { role: null, status: null } });
+    list.setParams({
+      q: "",
+      filters: { role: null, persona: null, status: null },
+    });
+  const personaFilterOptions = [
+    { value: ALL_ROLES, label: "Anyone" },
+    ...(["EXPERT", "LEARNER"] as const).map((p) => ({
+      value: p,
+      label: `${PERSONA_LABEL[p]} (${data?.personaCounts[p] ?? 0})`,
+    })),
+  ];
 
   // Destructive removals are gated through a confirm dialog rather than
   // the raw browser confirm() because (a) it matches the rest of the
@@ -288,7 +315,8 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
   // outbound payload — the schema would reject it but this catches it
   // at compile time.
   const [editMember, setEditMember] = useState<MemberRow | null>(null);
-  const [editRole, setEditRole] = useState<OrgRole>("LEARNER");
+  const [editRole, setEditRole] = useState<OrgRole>("MEMBER");
+  const [editPersona, setEditPersona] = useState<Persona | null>(null);
   const [editStatus, setEditStatus] = useState<MemberStatus>("ACTIVE");
   const [editPayoutRecipient, setEditPayoutRecipient] = useState<
     "SELF" | "ORGANIZATION"
@@ -298,6 +326,7 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
   const openEdit = (m: MemberRow) => {
     setEditMember(m);
     setEditRole(m.role);
+    setEditPersona(m.persona);
     setEditStatus(m.status as MemberStatus);
     setEditPayoutRecipient(m.payoutRecipient ?? "SELF");
     setEditError(null);
@@ -307,10 +336,11 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
     mutationFn: () =>
       updateMember(orgId, editMember!.id, {
         role: editRole,
+        persona: editPersona,
         status: editStatus,
-        // #729 — only an EXPERT's payout routing is meaningful; the server
-        // ignores it for other roles anyway. Never sent unless it was read.
-        ...(editRole === "EXPERT" &&
+        // Only an expert member's payout routing is meaningful; the server
+        // ignores it otherwise. Never sent unless it was read.
+        ...(editPersona === "EXPERT" &&
           canSetPayout && {
             payoutRecipient: editPayoutRecipient,
           }),
@@ -352,7 +382,7 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
             {m.user.name ?? "—"}
           </span>
           <span className="text-xs text-muted-foreground">{m.user.email}</span>
-          {m.role === "EXPERT" && <ExpertLine member={m} />}
+          {m.persona === "EXPERT" && <ExpertLine member={m} />}
         </div>
       ),
     },
@@ -360,7 +390,7 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
       key: "role",
       header: "Role",
       sortable: true,
-      cell: (m) => <StatusBadge label={MEMBER_ROLE_LABEL[m.role]} />,
+      cell: (m) => <StatusBadge label={memberRoleLabel(m.role, m.persona)} />,
     },
     {
       key: "status",
@@ -465,6 +495,14 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
             }}
             selects={[
               {
+                key: "persona",
+                label: "Takes part as",
+                value: query.persona?.[0] ?? ALL_ROLES,
+                options: personaFilterOptions,
+                onChange: (value) =>
+                  list.setFilter("persona", value === ALL_ROLES ? null : value),
+              },
+              {
                 key: "status",
                 label: "Status",
                 value: query.status?.[0] ?? "ACTIVE",
@@ -513,11 +551,12 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
             <ResponsiveModalTitle>Edit member</ResponsiveModalTitle>
             <ResponsiveModalDescription>
               {editMember?.user.name ?? editMember?.user.email}
-              {editMember?.role !== "LEARNER" && editRole === "LEARNER" && (
-                <span className="block mt-1 text-amber-600 text-xs">
-                  Changing to Learner will consume a seat.
-                </span>
-              )}
+              {editMember?.persona !== "LEARNER" &&
+                editPersona === "LEARNER" && (
+                  <span className="block mt-1 text-amber-600 text-xs">
+                    Changing to Learner will consume a seat.
+                  </span>
+                )}
             </ResponsiveModalDescription>
           </ResponsiveModalHeader>
           <div className="space-y-4">
@@ -557,6 +596,28 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
               )}
             </div>
             <div className="space-y-2">
+              <Label htmlFor="edit-persona">Takes part as</Label>
+              <Select
+                value={editPersona ?? NO_PERSONA}
+                onValueChange={(v) =>
+                  setEditPersona(personaOptions.find((p) => p === v) ?? null)
+                }
+                disabled={editMember !== null && isOwnRow(editMember)}
+              >
+                <SelectTrigger id="edit-persona">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_PERSONA}>Manages only</SelectItem>
+                  {personaOptions.map((p) => (
+                    <SelectItem key={p} value={p}>
+                      {PERSONA_LABEL[p]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
               <Label htmlFor="edit-status">Status</Label>
               {/* #1846 — nobody changes their own status either; the last
                   OWNER suspending themselves locked the org out. */}
@@ -574,8 +635,8 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
                 </SelectContent>
               </Select>
             </div>
-            {/* #729 — payout routing, only meaningful for an EXPERT. */}
-            {editRole === "EXPERT" && canSetPayout && (
+            {/* Payout routing, only meaningful for an expert member. */}
+            {editPersona === "EXPERT" && canSetPayout && (
               <div className="space-y-2">
                 <Label htmlFor="edit-payout">Payout recipient</Label>
                 <Select
@@ -603,12 +664,17 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
               </div>
             )}
             {editMember &&
-              isBlockedRoleTransition(editMember.role, editRole) && (
+              isBlockedPersonaTransition(editMember.persona, editPersona) && (
                 <p className="text-sm text-red-600">
-                  Members cannot switch between Learner and Expert roles. Remove
-                  the member and re-invite them with the new role instead.
+                  Members cannot switch between Learner and Expert. Remove the
+                  member and re-invite them with the new persona instead.
                 </p>
               )}
+            {editRole === "MEMBER" && editPersona === null && (
+              <p className="text-sm text-red-600">
+                A Member takes part as an Expert or a Learner. Choose one.
+              </p>
+            )}
             {editMember &&
               (ownerOnly(editMember.role) || ownerOnly(editRole)) && (
                 <p className="text-sm text-red-600">
@@ -627,7 +693,11 @@ export function MembersPageClient({ orgId }: { orgId: string }) {
               disabled={
                 editMutation.isPending ||
                 (editMember !== null &&
-                  (isBlockedRoleTransition(editMember.role, editRole) ||
+                  (isBlockedPersonaTransition(
+                    editMember.persona,
+                    editPersona,
+                  ) ||
+                    (editRole === "MEMBER" && editPersona === null) ||
                     ownerOnly(editMember.role) ||
                     ownerOnly(editRole)))
               }

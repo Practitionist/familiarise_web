@@ -7,6 +7,7 @@ import type { Prisma } from "@prisma/client";
 import { computeMsmePaymentDeadline } from "@/lib/compliance/msme";
 import { computeTdsForPayout } from "@/lib/compliance/tds";
 import type { Posting } from "@/lib/payments/ledger/post";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import type { Tx } from "@/lib/prisma";
 import {
   getFYDateRange,
@@ -42,7 +43,7 @@ export async function lockMemberOveragesForSend(
       chargeStatus: "FAILED",
       payment: { parentPayment: earningsPayment },
     },
-    data: { chargeAttemptCount: { increment: 0 } },
+    data: { basePaise: { increment: 0 } },
   });
 }
 
@@ -158,15 +159,7 @@ export function computeResidentPayoutTds(
 ) {
   return computeTdsForPayout({
     grossAmountPaise,
-    consultant: {
-      panNumber: null,
-      panOnFile,
-      residencyStatus: "RESIDENT",
-      tdsSection: null,
-      tdsRateBps: null,
-      tdsLowerRateCert: null,
-      providerCountry: null,
-    },
+    consultant: { panOnFile },
     resolvedRate,
   });
 }
@@ -248,14 +241,18 @@ export type PayoutStatusRead =
   | {
       kind: "HOLD";
       why:
-        "UNKNOWN_ID" | "READ_ERROR" | "UNKNOWN_STATUS" | "OTHER_DEBIT_ACCOUNT";
+        | "UNKNOWN_ID"
+        | "READ_ERROR"
+        | "UNKNOWN_STATUS"
+        | "OTHER_DEBIT_ACCOUNT"
+        | "NOT_INR";
       detail: string;
     };
 
 /**
  * Classifies the gateway's answer to a status read. Only a terminal state the
  * gateway reports for that payout id moves a payout; an unknown id, a failed
- * read and a status this code does not know all hold it.
+ * read, a status this code does not know and a payout not in INR all hold it.
  */
 export function classifyPayoutStatusRead(read: PayoutLookup): PayoutStatusRead {
   if (read.kind === "unknown_id") {
@@ -266,6 +263,13 @@ export function classifyPayoutStatusRead(read: PayoutLookup): PayoutStatusRead {
   }
   if (read.kind === "other_debit_account") {
     return { kind: "HOLD", why: "OTHER_DEBIT_ACCOUNT", detail: read.detail };
+  }
+  if ((read.currency ?? SETTLEMENT_CURRENCY) !== SETTLEMENT_CURRENCY) {
+    return {
+      kind: "HOLD",
+      why: "NOT_INR",
+      detail: `RazorpayX reports the payout in ${read.currency || "a blank currency"}, not INR`,
+    };
   }
   const gatewayStatus = read.status.toLowerCase();
   const gatewayReason = read.failureMessage || read.failureReason || undefined;
@@ -646,7 +650,8 @@ export function assertGatewayPayoutIsOurs(
 export function gatewayKnowsPayout(
   read: PayoutStatusRead,
 ): "KNOWN" | "UNKNOWN" | "UNREADABLE" {
-  if (read.kind !== "HOLD" || read.why === "UNKNOWN_STATUS") return "KNOWN";
+  if (read.kind !== "HOLD") return "KNOWN";
+  if (read.why === "UNKNOWN_STATUS" || read.why === "NOT_INR") return "KNOWN";
   return read.why === "UNKNOWN_ID" ? "UNKNOWN" : "UNREADABLE";
 }
 

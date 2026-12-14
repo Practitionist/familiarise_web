@@ -47,7 +47,7 @@ function row(index: number, completionStatus: string) {
 function wrapperWith(statuses: string[]) {
   return {
     organizationId: null,
-    payment: [{ id: "pay-1" }],
+    payments: [{ id: "pay-1" }],
     mentorship: {
       id: "sub-1",
       status: "APPROVED",
@@ -112,7 +112,7 @@ function makeTx(statuses: string[]) {
         findMany: jest.fn().mockResolvedValue([]),
       },
       notificationOutbox: { upsert },
-      membership: { findMany: jest.fn().mockResolvedValue([]) },
+      orgMembership: { findMany: jest.fn().mockResolvedValue([]) },
       user: { findUnique: jest.fn().mockResolvedValue(null) },
     },
     rows,

@@ -1,7 +1,7 @@
 /**
  * PATCH /api/admin/discount-codes/[codeId]: an audited edit (`discountCode.update`,
  * reason required), gated on `discounts.manage`. Once a code has been used its
- * code, type, value and currency are locked. The write is compare-and-set on
+ * code, type and value are locked. The write is compare-and-set on
  * the row it read, and an edit that changes nothing is a 409 with no audit row.
  */
 
@@ -24,8 +24,8 @@ const ROW_SELECT = {
   code: true,
   description: true,
   discountType: true,
-  discountValue: true,
-  currency: true,
+  percentBps: true,
+  amountPaise: true,
   isActive: true,
   expiresAt: true,
   maxUses: true,
@@ -36,8 +36,8 @@ const ROW_SELECT = {
 /** The client returns BigInt paise as `number` (lib/prisma.ts); Prisma's payload type still says bigint. */
 type CodeRow = Omit<
   Prisma.DiscountCodeGetPayload<{ select: typeof ROW_SELECT }>,
-  "maxDiscountPaise"
-> & { maxDiscountPaise: number | null };
+  "amountPaise" | "maxDiscountPaise"
+> & { amountPaise: number | null; maxDiscountPaise: number | null };
 
 /** What an edit may set; `currentUses` moves only with checkout. */
 type Editable = Omit<CodeRow, "currentUses">;
@@ -50,8 +50,8 @@ const EDITABLE_KEYS = [
   "code",
   "description",
   "discountType",
-  "discountValue",
-  "currency",
+  "percentBps",
+  "amountPaise",
   "isActive",
   "expiresAt",
   "maxUses",
@@ -62,8 +62,8 @@ const EDITABLE_KEYS = [
 const LOCKED_KEYS: ReadonlySet<keyof Editable> = new Set([
   "code",
   "discountType",
-  "discountValue",
-  "currency",
+  "percentBps",
+  "amountPaise",
 ]);
 
 const sameValue = (a: unknown, b: unknown): boolean =>
@@ -131,8 +131,8 @@ export const PATCH = withOpsAction(
     code: discountCodeTextSchema.optional(),
     description: z.string().trim().max(200).optional(),
     discountType: z.enum(DISCOUNT_TYPES).optional(),
-    discountValue: z.number().int().positive().optional(),
-    currency: z.literal("INR").optional(),
+    percentBps: z.number().int().positive().nullable().optional(),
+    amountPaise: z.number().int().positive().safe().nullable().optional(),
     isActive: z.boolean().optional(),
     expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
     maxUses: z
@@ -178,7 +178,7 @@ export const PATCH = withOpsAction(
       ) {
         throw new OpsRefusal(
           "CODE_IN_USE",
-          "This code has been used, so its code, type, value and currency can no longer change. Pause it and create a new code.",
+          "This code has been used, so its code, type and value can no longer change. Pause it and create a new code.",
           409,
         );
       }
@@ -193,7 +193,7 @@ export const PATCH = withOpsAction(
             id,
             currentUses,
             ...stored,
-            ...(touchesLocked ? { Payment: { none: {} } } : {}),
+            ...(touchesLocked ? { payments: { none: {} } } : {}),
           },
           data: next,
         })
@@ -222,4 +222,5 @@ export const PATCH = withOpsAction(
       };
     },
   },
+  { strictBody: true },
 );

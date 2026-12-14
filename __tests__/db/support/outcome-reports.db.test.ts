@@ -49,12 +49,12 @@ async function seedLiveConsultation() {
     data: {
       expertProfileId: host.expertProfileId,
       paymentId: booking.payment!.id,
-      grossAmount: BigInt(100_000),
+      grossAmountPaise: BigInt(100_000),
       platformFeePaise: BigInt(20_000),
       expertSharePaise: BigInt(80_000),
       cycleOrdinal: 0,
       status: "PENDING",
-      holdUntil: new Date(Date.now() - HOUR_MS),
+      holdUntilAt: new Date(Date.now() - HOUR_MS),
     },
   });
   return { host, learner, booking, earningId: earning.id };
@@ -83,7 +83,7 @@ async function endWithLearnerAbsent(
       streamCallId: `occurrence-${booking.occurrenceId}`,
       appointmentOccurrenceId: booking.occurrenceId,
       endedAt: endsAt,
-      endedReason: "session_timeout",
+      endedReason: "SESSION_TIMEOUT",
       attendanceSettledAt: new Date(Date.now() - 0.6 * HOUR_MS),
     },
   });

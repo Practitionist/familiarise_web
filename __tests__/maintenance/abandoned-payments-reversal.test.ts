@@ -121,7 +121,7 @@ const EXPIRE_WHAT_WAS_READ = {
 function abandonedConsultation() {
   return {
     id: "apt_1",
-    payment: [
+    payments: [
       {
         id: "pay_1",
         userId: "user_1",
@@ -214,7 +214,7 @@ describe("cleanupAbandonedPayments — soft-cancel + credit reversal (#1319)", (
     expect(tx.consultation.updateMany).toHaveBeenCalledWith({
       where: {
         id: "cons_1",
-        appointment: { payment: { none: { paymentStatus: "SUCCEEDED" } } },
+        appointment: { payments: { none: { paymentStatus: "SUCCEEDED" } } },
         status: { in: REQUEST_ALLOWED_FROM.EXPIRED },
       },
       data: { status: "EXPIRED" },
@@ -463,7 +463,7 @@ describe("cleanupAbandonedPayments — a failed gateway cancel (#1464)", () => {
 
   it("expires a legacy STRIPE row without a gateway call", async () => {
     const appointment = abandonedConsultation();
-    appointment.payment[0].paymentGateway = "STRIPE";
+    appointment.payments[0].paymentGateway = "STRIPE";
     db.appointment.findMany.mockResolvedValue([appointment]);
 
     const result = await cleanupAbandonedPayments();
@@ -483,7 +483,7 @@ describe("cleanupAbandonedPayments — a failed gateway cancel (#1464)", () => {
 describe("retireOrphanPendingPayment — multi-payment appointments (#1761)", () => {
   it("skips retirement when the appointment has more than one payment", async () => {
     const appointment = abandonedConsultation();
-    appointment.payment.push({
+    appointment.payments.push({
       id: "pay_2",
       userId: "user_1",
       paymentIntent: "order_def",
@@ -493,7 +493,7 @@ describe("retireOrphanPendingPayment — multi-payment appointments (#1761)", ()
     });
     db.appointment.findFirst.mockResolvedValue({
       ...appointment,
-      _count: { payment: 2 },
+      _count: { payments: 2 },
     });
 
     const result = await retireOrphanPendingPayment("pay_1", "order_abc");

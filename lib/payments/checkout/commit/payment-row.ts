@@ -6,7 +6,7 @@ import {
   linkParticipantsToPayment,
   transitionParticipant,
 } from "@/lib/booking/participants";
-import { PaymentStatus } from "@prisma/client";
+import { PaymentMethod, PaymentStatus } from "@prisma/client";
 import { ENABLE_HOST_ORGS } from "@/lib/feature-flags";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { markEventWaitlistBooked } from "@/lib/booking/event-waitlist";
@@ -19,6 +19,7 @@ import {
   type PriorSeatPayment,
 } from "@/lib/payments/checkout/seats";
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
+import { CONSUMER_TAX_COUNTRY } from "@/lib/payments/tax/tax-engine";
 import { checkoutRequestFingerprint } from "@/lib/payments/operations/checkout-replay";
 
 /** The checkout's payment; `rejoined` when a left free seat revived on its earlier payment. */
@@ -58,8 +59,6 @@ export async function writeCheckoutPayment(
     holdExpiresAt,
     organizationId,
     billingAccountId,
-    isOrgWalletPayment,
-    isOrgInvoicedPayment,
     isOrgLicensedPayment,
     isOrgSponsoredPayment,
     isZeroAmountPayment,
@@ -68,11 +67,8 @@ export async function writeCheckoutPayment(
     amount,
     originalAmount,
     taxAmount,
-    currency,
     discountCodeId,
     consulteeBillingStateCode,
-    buyerCountry: detectedBuyerCountry,
-    isInternational,
     attributionSource,
     attributionReferralId,
     platformFeeBps,
@@ -87,13 +83,13 @@ export async function writeCheckoutPayment(
     const planOwnerOrgId = bookedPlan?.organizationId ?? null;
     if (
       bookedPlan?.expertProfileId &&
-      typeof tx.membership?.findFirst === "function"
+      typeof tx.orgMembership?.findFirst === "function"
     ) {
       const ownerMembership = planOwnerOrgId
-        ? await tx.membership.findFirst({
+        ? await tx.orgMembership.findFirst({
             where: {
               expertProfileId: bookedPlan.expertProfileId,
-              role: "EXPERT",
+              persona: "EXPERT",
               status: "ACTIVE",
               organizationId: planOwnerOrgId,
               organization: { canHost: true, status: "ACTIVE" },
@@ -103,10 +99,10 @@ export async function writeCheckoutPayment(
         : null;
       const hostMembership =
         ownerMembership ??
-        (await tx.membership.findFirst({
+        (await tx.orgMembership.findFirst({
           where: {
             expertProfileId: bookedPlan.expertProfileId,
-            role: "EXPERT",
+            persona: "EXPERT",
             status: "ACTIVE",
             organization: { canHost: true, status: "ACTIVE" },
           },
@@ -124,16 +120,11 @@ export async function writeCheckoutPayment(
     originalAmountPaise: originalAmount,
     // The licence invoice books the GST; a licensed booking books none.
     taxAmountPaise: isOrgLicensedPayment ? 0 : taxAmount,
-    currency,
-    paymentMethod: isOrgWalletPayment
-      ? "WALLET"
-      : isOrgInvoicedPayment
-        ? "INVOICE"
-        : isOrgLicensedPayment
-          ? "LICENSE"
-          : isZeroAmountPayment
-            ? "CREDITS"
-            : "CARD",
+    // No instrument when the org or a credit pays; the rail is the payment's leg.
+    paymentMethod:
+      isOrgSponsoredPayment || isZeroAmountPayment
+        ? PaymentMethod.NONE
+        : PaymentMethod.CARD,
     paymentIntent: mintedOrder.id,
     // Random v4, not newId(): an idempotency key.
     clientIdempotencyKey:
@@ -147,8 +138,7 @@ export async function writeCheckoutPayment(
       isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment,
     discountCodeId,
     expiresAt: skipPayment ? null : holdExpiresAt,
-    buyerCountry: detectedBuyerCountry,
-    isInternational,
+    buyerCountry: CONSUMER_TAX_COUNTRY,
     consumerStateCode:
       validatedData.consumerStateCode ?? consulteeBillingStateCode ?? null,
     organizationId,

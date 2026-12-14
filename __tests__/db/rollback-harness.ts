@@ -23,11 +23,3 @@ export async function inRolledBackTransaction<T>(
   }
   throw new Error("unreachable: the transaction always throws");
 }
-
-/** Converts a plain timestamp column to the cutover's type, for this transaction only. */
-export const toTimestamptz = (table: string, column: string) =>
-  `ALTER TABLE "${table}" ALTER COLUMN "${column}" TYPE timestamptz(3) USING "${column}" AT TIME ZONE 'UTC'`;
-
-/** Converts a timestamp column to the cutover's calendar-day type, for this transaction only. */
-export const toDate = (table: string, column: string) =>
-  `ALTER TABLE "${table}" ALTER COLUMN "${column}" TYPE date USING "${column}"::date`;

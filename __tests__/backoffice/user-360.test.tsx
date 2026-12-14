@@ -76,7 +76,7 @@ function person(over: Partial<User360["profile"]> = {}): User360 {
       email: EMAIL,
       phone: "+919876543210",
       image: null,
-      role: "LEARNER",
+      role: "USER",
       onboardingCompleted: true,
       createdAt: AT,
       city: "Pune",
@@ -88,7 +88,7 @@ function person(over: Partial<User360["profile"]> = {}): User360 {
       expertProfile: null,
       learnerProfile: { id: "lp-1" },
       staffProfile: null,
-      memberships: [],
+      orgMemberships: [],
       ...over,
     },
     status: { state: "ACTIVE", until: null },
@@ -107,7 +107,6 @@ function person(over: Partial<User360["profile"]> = {}): User360 {
 }
 const expert = () =>
   person({
-    role: "CONSULTANT",
     expertProfile: {
       id: "ep-1",
       headline: null,
@@ -475,8 +474,8 @@ describe("tabs", () => {
     ]);
     first.unmount();
 
-    // The stored role says expert; without the profile there is no Expert tab.
-    renderPage(person({ role: "CONSULTANT" }));
+    // Without the profile there is no Expert tab.
+    renderPage(person());
     expect(tabNames()).toEqual([
       "Overview",
       "Bookings",

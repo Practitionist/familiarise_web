@@ -24,7 +24,7 @@ Five independent decision points — capability, funding source, program type, o
 | **Funding source** (sponsor side only) | PERSONAL · WALLET · INVOICE · LICENSE · _PROJECT (v2)_              | `BillingAccount`             | [funding-and-programs](../00-foundations/03-funding-and-programs.md)     |
 | **Program type** (the entitlement)     | LICENSED_SEAT · CREDIT_POOL · _PROJECT/RETAINER (v2)_               | `Program` (under `Contract`) | [programs](../30-programs-and-lifecycle/02-programs.md)                  |
 | **Overage behaviour** (cap exhaustion) | BLOCK · CHARGE_MEMBER · CHARGE_ORG                                  | `LicensedSeatConfig`         | [programs](../30-programs-and-lifecycle/02-programs.md)                  |
-| **Payout recipient** (host side)       | SELF · ORGANIZATION                                                 | `Membership`                 | [booking-to-earnings](../../finance/50-b2b/03-rate-cards-and-overage.md) |
+| **Payout recipient** (host side)       | SELF · ORGANIZATION                                                 | `OrgMembership`              | [booking-to-earnings](../../finance/50-b2b/03-rate-cards-and-overage.md) |
 
 ```mermaid
 flowchart TD
@@ -162,7 +162,7 @@ LearnPro's 10% → `OrganizationEarnings`; the expert's 80% → `ConsultantEarni
 
 ### 5.5 Acme Advisory — HOST · salaried consultants (consulting firm as provider)
 
-**Setup:** a boutique consulting firm. `canSponsor=false, canHost=true`. Custom `RateCard` **15/10/75** with each consultant's `Membership.payoutRecipient = ORGANIZATION` (salaried). The consultant-share leg is booked to the **org**, collapsing the three-way split into platform + org.
+**Setup:** a boutique consulting firm. `canSponsor=false, canHost=true`. Custom `RateCard` **15/10/75** with each consultant's `OrgMembership.payoutRecipient = ORGANIZATION` (salaried). The consultant-share leg is booked to the **org**, collapsing the three-way split into platform + org.
 
 **A booking** (₹10,000 senior-advisor session):
 
@@ -275,7 +275,7 @@ Integer division; any ±₹0.01 rounding remainder is absorbed in the platform l
 
 > **Hypothetical — not in the seed.** "Acmeware" is a fictional **product-based** software company (the seed's SPONSOR is the services enterprise Wipro, §5.2; the campus IIT, §5.6, is the only seeded CREDIT_POOL but it's WALLET-funded and never hits its cap). This scenario fills two gaps at once: the persona axis (a product company sponsoring its staff, distinct from a services firm / campus / provider / freelancer) **and** the only untold funding×program diagonal — **INVOICE · CREDIT_POOL** ([§3](#3-funding--program--what-the-program-adds) marks it valid; no worked example existed). Every field below maps to a real schema column; numbers are illustrative.
 
-**Setup.** Acmeware buys a coaching budget for its 60 product engineers, billed monthly in arrears (it has AP, not a prepaid float). `canSponsor=true, canHost=false`. `BillingAccount(fundingSource=INVOICE)`. A `CREDIT_POOL` program _"Acmeware IC Growth Pool"_ — `CreditPoolConfig`: **`creditBudgetPerCycle = 50_000`** (1 credit = ₹1, so a **₹50,000/month** budget — the cap is `creditBudgetPerCycle × 100 = 5_000_000` paise), `cycle = MONTHLY`, `overageBehavior = CHARGE_ORG`, `overageSurchargeBps = 1000` (10%), **`maxOveragePerCyclePaise = 1_000_000`** (₹10,000 breaker). Engineers are LEARNERs on one shared pool assignment; the meter is `ProgramAssignment.consumedPaise` against the ₹50,000 cap (CREDIT_POOL burns by **price**, not engagement count — contrast Wipro's `engagementsUsed`).
+**Setup.** Acmeware buys a coaching budget for its 60 product engineers, billed monthly in arrears (it has AP, not a prepaid float). `canSponsor=true, canHost=false`. `BillingAccount(fundingSource=INVOICE)`. A `CREDIT_POOL` program _"Acmeware IC Growth Pool"_ — `CreditPoolConfig`: **`creditBudgetPaise = 5_000_000`** (a **₹50,000/month** budget, stored as paise), `cycle = MONTHLY`, `overageBehavior = CHARGE_ORG`, `overageSurchargeBps = 1000` (10%), **`maxOveragePerCyclePaise = 1_000_000`** (₹10,000 breaker). Engineers are LEARNERs on one shared pool assignment; the meter is `ProgramAssignment.consumedPaise` against the ₹50,000 cap (CREDIT_POOL burns by **price**, not engagement count — contrast Wipro's `engagementsUsed`).
 
 **A covered booking (within budget).** With `consumedPaise = ₹46,000`, engineer Dev books a ₹3,000 session. `₹46,000 + ₹3,000 = ₹49,000 ≤ ₹50,000` — covered. Unlike a LICENSE seat (§5.3) or a covered LICENSED_SEAT (§5.2) which post **0**, an INVOICE-funded covered booking still **accrues** (the org owes for it at cycle close):
 
@@ -343,7 +343,7 @@ A **ROLL** (inside a per-row Serializable tx):
 3. Link `old.rolledToAssignmentId = successor.id` (the successor's `rolledFromAssignment` back-relation answers "where did this come from?").
 4. Emit `PROGRAM_ASSIGNMENT_ROLLED`.
 
-A **CLOSE** claims `ACTIVE → CLOSED` + `rolledAt`, mints **no** successor, emits the same audit action with `closed: true` + `reason`. There is **no money leg** — the cycle engine moves _entitlement state_, not money; any over-cap overage the member booked during the closing cycle settles on its own path (CHARGE_ORG → invoice rollup; CHARGE_MEMBER → instant/timeout). Idempotency is two-layered: the `rolledAt`/status claim gate plus `rolledToAssignmentId @unique` + the successor's `@@unique([programId, membershipId, periodStart])` — a double-mint trips `P2002`, caught and skipped. Reconcile asserts no gap/overlap between a chained pair's periods.
+A **CLOSE** claims `ACTIVE → CLOSED` + `rolledAt`, mints **no** successor, emits the same audit action with `closed: true` + `reason`. There is **no money leg** — the cycle engine moves _entitlement state_, not money; any over-cap overage the member booked during the closing cycle settles on its own path (CHARGE_ORG → invoice rollup; CHARGE_MEMBER → instant/timeout). Idempotency is two-layered: the `rolledAt`/status claim gate plus `rolledToAssignmentId @unique` + the successor's `@@unique([programId, orgMembershipId, periodStart])` — a double-mint trips `P2002`, caught and skipped. Reconcile asserts no gap/overlap between a chained pair's periods.
 
 ```mermaid
 sequenceDiagram

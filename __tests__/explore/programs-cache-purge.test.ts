@@ -54,7 +54,7 @@ jest.mock("../../lib/prisma", () => ({
       count: jest.fn().mockResolvedValue(0),
     },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    membership: { count: jest.fn().mockResolvedValue(0) },
+    orgMembership: { count: jest.fn().mockResolvedValue(0) },
     organization: { findMany: jest.fn() },
   },
 }));
@@ -410,7 +410,7 @@ describe("erasing a user clears the surfaces that showed them", () => {
       expertProfile: {
         findFirst: jest.fn().mockResolvedValue({ id: "cp-1" }),
       },
-      membership: {
+      orgMembership: {
         findMany: jest
           .fn()
           .mockResolvedValue([{ organization: { slug: "acme" } }]),
@@ -448,7 +448,7 @@ describe("erasing a user clears the surfaces that showed them", () => {
   it("purges nothing when a booking stops the scrub and it rolls back", async () => {
     const db = {
       user: { findUnique: jest.fn().mockResolvedValue(erasable) },
-      membership: { findMany: jest.fn().mockResolvedValue([]) },
+      orgMembership: { findMany: jest.fn().mockResolvedValue([]) },
       payoutAccount: { findMany: jest.fn().mockResolvedValue([]) },
       $transaction: jest.fn().mockRejectedValue(
         new ErasureBlockedByBookingsError({
@@ -481,20 +481,12 @@ describe("writes whose handlers need a whole checkout to run", () => {
     expect(read(rel)).toMatch(/\bpurge(Program|Plan)Surfaces\(/);
   });
 
-  it("the scrub purges after its transaction, and the hard delete reads before and purges after", () => {
+  it("the scrub purges after its transaction", () => {
     const scrub = read("lib/compliance/erasure/scrub-user.ts");
     expect(
       scrub.indexOf("purgePublicFootprint(await readPublicFootprint("),
     ).toBeGreaterThan(
       scrub.indexOf("await prisma.$transaction(async (tx) => {"),
-    );
-    const route = read("app/api/user/[id]/route.ts");
-    const at = (needle: string) => route.indexOf(needle);
-    expect(at("readPublicFootprint(prisma, id)")).toBeLessThan(
-      at("await prisma\n    .$transaction("),
-    );
-    expect(at("purgePublicFootprint(footprint)")).toBeGreaterThan(
-      at("ERASURE_BLOCKED_RETAINED_RECORDS"),
     );
   });
 

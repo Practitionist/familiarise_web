@@ -51,8 +51,8 @@ function ToggleSwitch({
   // Optimistic while in flight; server truth otherwise (a failure reverts
   // and the hook toasts why).
   const checked = save.isPending
-    ? (save.variables.set.acceptingRequests ?? true)
-    : (consultant.acceptingRequests ?? true);
+    ? (save.variables.set.isAcceptingRequests ?? true)
+    : (consultant.isAcceptingRequests ?? true);
   return (
     <div className="flex items-center gap-2">
       <Switch
@@ -62,9 +62,9 @@ function ToggleSwitch({
         onCheckedChange={(next) =>
           save.mutate(
             {
-              set: { acceptingRequests: next },
+              set: { isAcceptingRequests: next },
               expect: {
-                acceptingRequests: consultant.acceptingRequests ?? true,
+                isAcceptingRequests: consultant.isAcceptingRequests ?? true,
               },
             },
             // The paused banner is server-rendered from the profile.

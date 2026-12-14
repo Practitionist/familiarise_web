@@ -82,7 +82,7 @@ function chatDb(appointment: Record<string, unknown> | null) {
                   },
                 },
                 class: null,
-                payment: [{ hostOrganizationId: "org-host" }],
+                payments: [{ hostOrganizationId: "org-host" }],
               },
             ]
           : [],

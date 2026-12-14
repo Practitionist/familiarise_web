@@ -7,7 +7,7 @@
 import "../booking-algorithm/setup";
 
 import { ScheduleType } from "@prisma/client";
-import type { SafeParseReturnType } from "zod";
+import type { ZodSafeParseResult } from "zod";
 
 import { isSlotStillOffered } from "@/app/explore/experts/[consultantId]/hooks/useAvailabilityWindow";
 import { refusalCopyFor } from "@/lib/booking/allocation/refusal-copy";
@@ -55,7 +55,7 @@ describe("slotStartRefusal", () => {
 });
 
 describe("the buyer's doors", () => {
-  const issueCodes = (result: SafeParseReturnType<unknown, unknown>) =>
+  const issueCodes = (result: ZodSafeParseResult<unknown>) =>
     result.success
       ? []
       : result.error.issues.map((issue) =>

@@ -16,7 +16,7 @@ export async function listIndexableExpertIds(): Promise<string[]> {
 
 /** Every field that has at least one verified expert, for its category page. */
 export async function listIndexableDomainNames(): Promise<string[]> {
-  const rows = await prisma.domain.findMany({
+  const rows = await prisma.expertiseDomain.findMany({
     where: {
       expertProfiles: {
         some: { verificationStatus: "VERIFIED", deletedAt: null },

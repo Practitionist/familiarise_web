@@ -734,38 +734,51 @@ describe("recordings bucket orphan page", () => {
 
   it("keeps every named or young object, and deletes only old unnamed ones", async () => {
     listPage([
-      obj("recordings/a/attempt-1.mp4", OLD),
+      obj("recordings/0190a000-0000-7000-8000-000000000001/attempt-1.mp4", OLD),
       obj("recordings/b/upload-s.mp4", OLD),
-      obj("recordings/c/attempt-2.mp4", OLD),
-      obj("recordings/c/attempt-3.mp4", OLD),
-      obj("recordings/d/attempt-1.mp4", YOUNG),
-      obj("recordings/e/attempt-1.mp4", OLD),
+      obj("recordings/0190a000-0000-7000-8000-000000000002/attempt-2.mp4", OLD),
+      obj("recordings/0190a000-0000-7000-8000-000000000002/attempt-3.mp4", OLD),
+      obj(
+        "recordings/0190a000-0000-7000-8000-000000000003/attempt-1.mp4",
+        YOUNG,
+      ),
+      obj("recordings/0190a000-0000-7000-8000-000000000004/attempt-1.mp4", OLD),
       obj("recordings/f/attempt-1.mp4", null),
-      obj("recordings/g/attempt-4.mp4", OLD),
+      obj("recordings/0190a000-0000-7000-8000-000000000005/attempt-4.mp4", OLD),
     ]);
     store.recordingPaths = [
-      "recordings/a/attempt-1.mp4",
-      "recordings/g/attempt-4.mp4",
+      "recordings/0190a000-0000-7000-8000-000000000001/attempt-1.mp4",
+      "recordings/0190a000-0000-7000-8000-000000000005/attempt-4.mp4",
     ];
     store.liveKeys = ["recordings/b/upload-s.mp4"];
-    store.transferring = [{ id: "c", transferAttempts: 3 }];
+    store.transferring = [
+      { id: "0190a000-0000-7000-8000-000000000002", transferAttempts: 3 },
+    ];
 
     const result = await expireRecordings();
 
     expect(r2.list).toHaveBeenCalledWith(
       expect.objectContaining({ prefix: "recordings/", maxKeys: 200 }),
     );
-    // The TRANSFERRING lookup is by the ids the attempt keys carry.
+    // The TRANSFERRING lookup is by the ids the attempt keys carry; "f" is no id.
     expect(mockRecordings.findMany).toHaveBeenCalledWith({
       where: {
-        id: { in: ["a", "c", "d", "e", "f", "g"] },
+        id: {
+          in: [
+            "0190a000-0000-7000-8000-000000000001",
+            "0190a000-0000-7000-8000-000000000002",
+            "0190a000-0000-7000-8000-000000000003",
+            "0190a000-0000-7000-8000-000000000004",
+            "0190a000-0000-7000-8000-000000000005",
+          ],
+        },
         status: "TRANSFERRING",
       },
       select: { id: true, transferAttempts: true },
     });
     expect(deletedKeys()).toEqual([
-      "recordings/c/attempt-2.mp4",
-      "recordings/e/attempt-1.mp4",
+      "recordings/0190a000-0000-7000-8000-000000000002/attempt-2.mp4",
+      "recordings/0190a000-0000-7000-8000-000000000004/attempt-1.mp4",
     ]);
     expect(result).toMatchObject({
       orphanKeysListed: 8,

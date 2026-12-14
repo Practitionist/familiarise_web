@@ -35,7 +35,7 @@ export const TDS_QUARTER_CSV_COLUMNS: CsvColumn<TdsQuarterRow>[] = [
   { header: "PAN", cell: (row) => maskedPan(row.panLast4) },
   {
     header: "PAN verified",
-    cell: (row) => PAN_VERIFIED_CSV.get(row.panVerified),
+    cell: (row) => PAN_VERIFIED_CSV.get(row.isPanVerified),
   },
   { header: "Section", cell: (row) => joined(row.sections) },
   { header: "Gross credited", cell: (row) => csvRupees(row.creditedPaise) },

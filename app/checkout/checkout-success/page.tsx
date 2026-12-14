@@ -207,7 +207,7 @@ function CheckoutSuccessContent() {
       currency?: string;
     },
   ) => {
-    // A capture after its hold expired is refunded and never booked.
+    // A capture on a checkout that had already ended is refunded and never booked.
     if (
       late?.refundReason === "HOLD_EXPIRED" &&
       money &&
@@ -216,14 +216,17 @@ function CheckoutSuccessContent() {
       // Only an amount the server recorded is named; otherwise the sentence carries no figure.
       const paid =
         late.refundAmount !== undefined && late.currency
-          ? formatCurrencyAmount(late.refundAmount, late.currency)
-          : "the money";
+          ? `Your payment of ${formatCurrencyAmount(late.refundAmount, late.currency)}`
+          : "Your payment";
+      const isRefunded = money === "REFUNDED";
       return {
-        title: "Your reserved time ran out",
-        description: `Your reserved time ran out before the payment arrived. If your bank took ${paid}, we refund it in full automatically. It usually reaches your account in 5 to 7 working days. You have not been booked; you can book again.`,
+        title: isRefunded
+          ? "Payment received and refunded"
+          : "Payment received, refund started",
+        description: `${paid} arrived after this checkout had ended, so nothing was booked. ${isRefunded ? "We have refunded it in full." : "We are refunding it in full automatically."} It usually reaches your account in 5 to 7 working days. You can book again.`,
         nextSteps: "",
         statusIcon: pendingIcon,
-        statusText: money === "REFUNDED" ? "Refunded" : "Refund pending",
+        statusText: isRefunded ? "Refunded" : "Refund pending",
       };
     }
     // The whole charge coming back means the booking is gone, whatever the

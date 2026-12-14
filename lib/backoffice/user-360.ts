@@ -14,6 +14,10 @@ import { liveParticipant } from "@/lib/booking/participants";
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
 import { toPlain } from "@/lib/data/serialize";
 import { findUserIssues } from "@/lib/observability/sentry-issues";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 import prisma from "@/lib/prisma";
 import { CASE_OPEN_WHERE } from "@/lib/support/inbox-query";
 
@@ -66,7 +70,7 @@ export async function readUser360(userId: string, now: Date = new Date()) {
       },
       learnerProfile: { select: { id: true } },
       staffProfile: { select: { id: true, department: true, position: true } },
-      memberships: {
+      orgMemberships: {
         take: TAKE,
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         select: {
@@ -81,13 +85,12 @@ export async function readUser360(userId: string, now: Date = new Date()) {
         take: 1,
         select: { id: true },
       },
-      Payment: {
+      payments: {
         orderBy: newestFirst,
         take: 1,
         select: {
           id: true,
           amountPaise: true,
-          currency: true,
           paymentStatus: true,
           createdAt: true,
         },
@@ -101,7 +104,8 @@ export async function readUser360(userId: string, now: Date = new Date()) {
     },
   });
   if (!found) return null;
-  const { erasureRequests, Payment, _count, ...profile } = found;
+  const { erasureRequests, payments, _count, ...profile } = found;
+  const lastPayment = payments[0];
 
   // toPlain: the payment row carries the result extension's symbols, and the
   // page hands this to client components.
@@ -119,7 +123,7 @@ export async function readUser360(userId: string, now: Date = new Date()) {
     overview: {
       openCases: _count.supportCasesRequested,
       upcomingBookings: _count.appointmentParticipations,
-      lastPayment: Payment[0] ?? null,
+      lastPayment: lastPayment ? withSettlementCurrency(lastPayment) : null,
     },
   });
 }
@@ -136,7 +140,7 @@ async function readBookings(userId: string): Promise<SectionBody<"bookings">> {
       id: true,
       role: true,
       status: true,
-      payment: { select: { amountPaise: true, currency: true } },
+      payment: { select: { amountPaise: true } },
       appointment: {
         select: {
           ...BOOKING_TITLE_SELECT,
@@ -160,7 +164,7 @@ async function readBookings(userId: string): Promise<SectionBody<"bookings">> {
       status: row.status,
       sessionAt: row.appointment.occurrences[0]?.startsAt.toISOString() ?? null,
       amountPaise: row.payment ? Number(row.payment.amountPaise) : null,
-      currency: row.payment?.currency ?? null,
+      currency: row.payment ? SETTLEMENT_CURRENCY : null,
     })),
   };
 }
@@ -173,7 +177,6 @@ async function readPayments(userId: string): Promise<SectionBody<"payments">> {
     select: {
       id: true,
       amountPaise: true,
-      currency: true,
       paymentStatus: true,
       paymentGateway: true,
       createdAt: true,
@@ -183,7 +186,7 @@ async function readPayments(userId: string): Promise<SectionBody<"payments">> {
     rows: rows.map((row) => ({
       id: row.id,
       amountPaise: Number(row.amountPaise),
-      currency: row.currency,
+      currency: SETTLEMENT_CURRENCY,
       paymentStatus: row.paymentStatus,
       paymentGateway: row.paymentGateway,
       createdAt: row.createdAt.toISOString(),

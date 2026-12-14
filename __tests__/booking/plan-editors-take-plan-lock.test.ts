@@ -50,7 +50,7 @@ jest.mock("../../lib/prisma", () => ({
     appointmentOccurrence: { findMany: jest.fn(), count: jest.fn() },
     // The team as the editor reads it before it takes its batch: the host alone.
     collaborator: { findMany: jest.fn(async () => []) },
-    membership: { count: jest.fn(async () => 0) },
+    orgMembership: { count: jest.fn(async () => 0) },
   },
 }));
 jest.mock("../../lib/booking/host-slot-batch", () => ({

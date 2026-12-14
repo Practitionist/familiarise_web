@@ -43,13 +43,15 @@ jest.mock("@/lib/navigation/history", () => ({
 import { CompliancePageClient } from "@/app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
 import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 
-const USER_ID = "cm3k2j1x80000abcd1234efgh";
+const USER_ID = "0198c0de-0000-7000-8000-000000000001";
 
 const ERASURE = {
   id: "er-1",
   status: "PENDING",
   requestedAt: "2026-12-01T08:40:00.000Z",
   reason: "I no longer use the service",
+  owedSteps: [],
+  selfService: false,
   user: { id: USER_ID, name: "Olivia Rao", email: "olivia@example.test" },
 };
 
@@ -270,6 +272,9 @@ describe("breach intake", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Record breach" }));
 
   const UUID = "0198C0DE-7A1B-7C2D-8E3F-0123456789AB";
+  const UUID_B = "0198c0de-0000-7000-8000-00000000000b";
+  const UUID_C = "0198c0de-0000-7000-8000-00000000000c";
+  // Shapes that named a user before row ids were uuids: no longer ids.
   const CUID = "cm9pendpayout3344ccddeeff";
   const AUTH_ID = "AbCdEfGhIjKlMnOpQrStUvWxYz012345";
 
@@ -286,7 +291,7 @@ describe("breach intake", () => {
     const dialog = await openIntake();
     await pickOlivia(dialog);
     // One per line and comma-separated, with a uuid typed in capitals.
-    paste(dialog, `${UUID}\n${CUID}, ${AUTH_ID}`);
+    paste(dialog, `${UUID}\n${UUID_B}, ${UUID_C}`);
 
     expect(dialog.getByText("3 valid ids.")).toBeTruthy();
     expect(
@@ -305,22 +310,25 @@ describe("breach intake", () => {
     expect(body.affectedUserIds).toEqual([
       USER_ID,
       UUID.toLowerCase(),
-      CUID,
-      AUTH_ID,
+      UUID_B,
+      UUID_C,
     ]);
     expect(body.rootCause).toBe("A misconfigured export bucket");
   });
 
   it("names an entry that is not a user id and sends nothing until it is fixed", async () => {
     const dialog = await openIntake();
-    paste(dialog, `${CUID}\nnot-an-id\nolivia@example.test`);
+    paste(
+      dialog,
+      `${UUID_B}\nnot-an-id\nolivia@example.test\n${CUID}\n${AUTH_ID}`,
+    );
 
     expect(dialog.getByText("1 valid id.")).toBeTruthy();
     const problem = within(dialog.getByRole("alert"));
-    expect(problem.getByText(/2 entries are not a user id/)).toBeTruthy();
+    expect(problem.getByText(/4 entries are not a user id/)).toBeTruthy();
     expect(
       problem.getAllByRole("listitem").map((item) => item.textContent),
-    ).toEqual(["not-an-id", "olivia@example.test"]);
+    ).toEqual(["not-an-id", "olivia@example.test", CUID, AUTH_ID]);
 
     record(dialog);
     expect(
@@ -330,12 +338,12 @@ describe("breach intake", () => {
     ).toBeTruthy();
     expect(posts()).toEqual([]);
 
-    paste(dialog, `${CUID}\n${AUTH_ID}`);
+    paste(dialog, `${UUID_B}\n${UUID_C}`);
     expect(dialog.queryByText(/not a user id/)).toBeNull();
     record(dialog);
 
     await waitFor(() => expect(posts()).toHaveLength(1));
-    expect(posts()[0].body.affectedUserIds).toEqual([CUID, AUTH_ID]);
+    expect(posts()[0].body.affectedUserIds).toEqual([UUID_B, UUID_C]);
     expect(JSON.stringify(posts()[0].body)).not.toContain("not-an-id");
   });
 
@@ -344,7 +352,7 @@ describe("breach intake", () => {
     await pickOlivia(dialog);
     paste(
       dialog,
-      `${USER_ID}\n${CUID}\n${CUID}, ${UUID}, ${UUID.toLowerCase()}`,
+      `${USER_ID}\n${UUID_B}\n${UUID_B}, ${UUID}, ${UUID.toLowerCase()}`,
     );
 
     expect(
@@ -358,7 +366,7 @@ describe("breach intake", () => {
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0].body.affectedUserIds).toEqual([
       USER_ID,
-      CUID,
+      UUID_B,
       UUID.toLowerCase(),
     ]);
   });

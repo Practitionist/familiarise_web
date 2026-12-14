@@ -99,7 +99,7 @@ describe("jobHealth", () => {
         lastRun: {
           at: "2026-12-09T00:00:00.000Z",
           status: "COMPLETED",
-          outcome: "attention",
+          outcome: "ATTENTION",
         },
       }),
     );

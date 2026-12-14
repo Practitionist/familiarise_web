@@ -92,8 +92,8 @@ graph TB
 | -------------- | ---------------------------------- | -------------------------------------------------------------------------------- |
 | **Consultee**  | A client/learner seeking expertise | Browse experts, book sessions, join video calls, leave reviews, manage referrals |
 | **Consultant** | A professional offering expertise  | Create services, set availability, conduct sessions, earn money, manage payouts  |
-| **Staff**      | Operations team member             | Manage payments, refunds, disputes, moderation, support tickets, system jobs     |
-| **Admin**      | Platform owner/super admin         | Everything staff can do + configuration, maintenance mode, tax management        |
+| **Staff**      | Operations team member             | Manage payments, refunds, disputes, moderation, support tickets                  |
+| **Admin**      | Platform owner/super admin         | Everything staff can do + configuration, maintenance mode, tax, system jobs      |
 
 ## The 4 Service Types
 
@@ -1051,11 +1051,11 @@ graph TD
 - Track ticket priority (LOW, MEDIUM, HIGH, URGENT)
 - Resolve/close tickets
 
-### System Jobs (Cron/Maintenance)
+### System health (scheduled jobs)
 
-**Where:** `/dashboard/staff/[id]/system-jobs`
+**Where:** `/dashboard/admin/system-jobs` (`systemJobs.manage`, ADMIN only)
 
-The platform runs 25+ automated jobs. Staff can monitor them and trigger manual runs.
+The platform runs 25+ automated jobs. An admin monitors them on System health, which has four tabs: Problems, Backlog (stuck work), Incidents and All jobs. "Run now" on the All jobs tab triggers a manual run.
 
 | Category         | Jobs                                                                               | What They Do                                               |
 | ---------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -1129,7 +1129,7 @@ Admins have everything staff has, plus:
 
 ### Tax & TDS Management
 
-**Where:** `/dashboard/admin` → Tax section
+**Where:** `/dashboard/admin/invoices?tab=tds`, the TDS tab of Invoices & tax (shown while `ENABLE_TDS_ADMIN_VIEW` is on)
 
 - View TDS records
 - Manage tax configurations
@@ -1315,18 +1315,16 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Handle a support ticket
 - [ ] Add internal notes to a ticket
 - [ ] Respond to a support ticket
-- [ ] Run a system job manually
-- [ ] View system job execution history
 - [ ] Create an announcement
 - [ ] View all users
-- [ ] View subscription status
+- [ ] View a mentorship's status on the Mentorships tab of Payments
 - [ ] Open Metrics and see the platform totals and the support-queue figures
 - [ ] Check that a time on a back-office page shows IST and its tooltip shows UTC
 - [ ] On Appointments, page through "Sessions that need a decision", sort it by Lost and by Waiting since, and check that each row names the booking, the expert and the learner (or the attendee count) and opens that booking when clicked
 - [ ] Open a booking's drawer and check that "Scheduled At" and every session print the same IST time, with UTC on hover
 - [ ] Filter Appointments by Trial, and find a cancelled trial under Issues and a scheduled one under Scheduled
 - [ ] Check that a booking's timeline lists an answered reschedule once as "Proposed" and once as its answer, with no "approved → approved" row
-- [ ] On Money, check that Payments, Refunds, Disputes and Earnings name the buyer and the booking on every row, and that the names match the payment in the database
+- [ ] On Money, check that Payments, Refunds, Disputes and the Earnings tab of Payouts name the buyer and the booking on every row, and that the names match the payment in the database
 - [ ] Page each money list to its last page and check that the "1–20 of N" total matches a count in the database
 - [ ] As STAFF, open the payments and refunds API responses in the network panel and check that no `payerVpaHash`, `payerPhoneHash`, `metadata` or `failureReason` appears, and that the disputes list carries no buyer email
 - [ ] Check that the Audit log names the person and the booking a row points at, and falls back to the kind and id for anything else
@@ -1336,7 +1334,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Dismiss a report with a reason and find its `OpsActionLog` row (`moderation.action.NO_ACTION`) with your name, the reason and the status before and after
 - [ ] As STAFF, check that Suspend, Ban and Lift ban are not offered, and that an anonymous review names its author under "Anonymous to the public"
 - [ ] On Verification, page the expert queue, decide a request with a reason, and check the network panel shows no document `fileUrl` in the list
-- [ ] On Feedback and Announcements, page past the first page; on Leads, check that a failed load says so instead of "No leads in this view"
+- [ ] On Feedback and Announcements, page past the first page; on the Leads tab of Organizations, check that a failed load says so instead of "No leads in this view"
 - [ ] Open a support case and check that every message time reads IST with UTC on hover; sign in as a seed learner whose profile zone is not IST and check the same case reads in their zone with no IST label
 - [ ] Filter the support inbox by one day and check the cases created between 00:00 and 23:59 IST that day are the ones listed
 
@@ -1350,9 +1348,11 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Enable maintenance mode
 - [ ] Disable maintenance mode
 - [ ] Verify bypass secret works during maintenance
+- [ ] Run a system job manually (System health, All jobs tab)
+- [ ] View system job execution history (a job's row on the All jobs tab)
 - [ ] View TDS records
-- [ ] On TDS, check that the financial year selected on load is the one open in India, record a filing dated today and check that it is stored as that calendar day at 00:00 UTC
-- [ ] Check that Approvals pages, badges each proposal's status and names the person and the booking it points at
+- [ ] On the TDS tab of Invoices & tax, check that the financial year selected on load is the one open in India, record a filing dated today and check that it is stored as that calendar day at 00:00 UTC
+- [ ] Check that the Approvals tab of Payouts pages, badges each proposal's status and names the person and the booking it points at
 - [ ] On Organizations, check that dates read as IST dates (not `9/14/2026`) and that the SSO approvals and the verification queue page past their first page
 - [ ] On the Fee schedule tab of Pricing & referrals, propose a schedule as a percentage with an IST effective-from time and approve it with a second admin; check the worked example against a real ₹1,000 booking
 - [ ] Send a newsletter test with a reason and find its audit row (`newsletter.broadcast`)

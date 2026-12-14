@@ -33,11 +33,14 @@ import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { AppointmentsType, AppointmentStatus, Prisma } from "@prisma/client";
 import { toPlain } from "@/lib/data/serialize";
 import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
+import {
   markParked,
   PARKED_SESSIONS_COUNT,
   parkedSessionIds,
 } from "@/lib/booking/awaiting-decision";
-import { exactKeysetBand } from "@/lib/db/exact-keyset";
 import {
   bookingAnomalies,
   scheduleAnomalyReport,
@@ -112,18 +115,15 @@ const pastRowWhere = (now: Date): Prisma.AppointmentWhereInput => ({
 
 const NEWEST_FIRST = [{ createdAt: "desc" as const }, { id: "desc" as const }];
 
-/** Rows after the cursor row, newest-created first, at the column's microseconds. */
-async function olderThan(
+/** Rows after the cursor row in `(createdAt, id)` order, newest-created first. */
+const olderThan = (
   cursor: AppointmentsCursor,
-): Promise<Prisma.AppointmentWhereInput> {
-  const band = await exactKeysetBand("Appointment", "desc", {
-    id: cursor.id,
-    at: cursor.createdAt,
-  });
-  return {
-    OR: [{ createdAt: { lt: band.boundary } }, { id: { in: band.ids } }],
-  };
-}
+): Prisma.AppointmentWhereInput => ({
+  OR: [
+    { createdAt: { lt: cursor.createdAt } },
+    { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+  ],
+});
 
 /**
  * Read the appointment list (sorted by first slot start time). Returns the
@@ -319,7 +319,7 @@ export async function readConsultantAppointmentsPage(
             some: {
               ...liveParticipant(),
               ...NOT_COLLABORATOR_ROW,
-              user: { learnerProfileId },
+              user: { learnerProfile: { id: learnerProfileId } },
             },
           },
         },
@@ -374,12 +374,16 @@ export async function readConsultantAppointmentsPage(
   }
   if (statuses?.webinar) {
     statusFilters.push({
-      webinar: { status: statuses.webinar as Prisma.EnumWebinarStatusFilter },
+      webinar: {
+        status: statuses.webinar as Prisma.EnumScheduledEventStatusFilter,
+      },
     });
   }
   if (statuses?.class) {
     statusFilters.push({
-      class: { status: statuses.class as Prisma.EnumClassStatusFilter },
+      class: {
+        status: statuses.class as Prisma.EnumScheduledEventStatusFilter,
+      },
     });
   }
   if (statusFilters.length > 0) {
@@ -465,7 +469,7 @@ export async function readConsultantAppointmentsPage(
       },
     },
     // The newest payment rows, so a pay-first hold reads its own pay window.
-    payment: {
+    payments: {
       where: {
         deletedAt: null,
         OR: [
@@ -480,7 +484,6 @@ export async function readConsultantAppointmentsPage(
         paymentStatus: true,
         expiresAt: true,
         amountPaise: true,
-        currency: true,
         createdAt: true,
       },
     },
@@ -586,7 +589,7 @@ export async function readConsultantAppointmentsPage(
         AND: [
           whereClause,
           pastRowWhere(now),
-          ...(cursor ? [await olderThan(cursor)] : []),
+          ...(cursor ? [olderThan(cursor)] : []),
         ],
       },
       { take },
@@ -632,9 +635,10 @@ export async function readConsultantAppointmentsPage(
     appointments.filter((row) => row._count.occurrences > 0).map((r) => r.id),
   );
   const stamped = appointments.map((row) => ({
-    ...row,
+    ...withPlanCurrency(row),
     parkedSessions: row._count.occurrences,
     occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
+    payments: row.payments.map(withSettlementCurrency),
   }));
   const sorted = stamped.sort((a, b) => {
     const aTime = a.occurrences?.[0]?.startsAt;

@@ -214,8 +214,6 @@ export default async function PricingPage() {
                 never added to your total. Tax deducted at source, where the law
                 requires it, is a separate statutory deduction from the
                 expert&apos;s payout.
-                {gstRegistered &&
-                  " Buyers outside India see the tax that applies to them at checkout."}
               </p>
             </CardContent>
           </Card>

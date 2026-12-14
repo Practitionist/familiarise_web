@@ -4,7 +4,7 @@
 
 /**
  * #1607 — three rules for `Meeting.endedAt`:
- *  - a `call.ended` before the booked start is `ended_early`, and the slot stays SCHEDULED
+ *  - a `call.ended` before the booked start is `ENDED_EARLY`, and the slot stays SCHEDULED
  *  - #1569 D2 — an end webhook never completes the slot; the end + 1 h sweep decides
  *  - the last end wins; an older or replayed event never moves `endedAt` backwards
  *  - each end is a compare-and-set on the call id and the end (stamp and reason) it read
@@ -71,7 +71,7 @@ describe("call.ended before the booked start (#1607)", () => {
 
     expect(db.meeting.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ endedReason: "ended_early" }),
+        data: expect.objectContaining({ endedReason: "ENDED_EARLY" }),
       }),
     );
     expect(mockTransition).not.toHaveBeenCalled();
@@ -88,7 +88,7 @@ describe("call.ended before the booked start (#1607)", () => {
 
     expect(db.meeting.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ endedReason: "call_ended" }),
+        data: expect.objectContaining({ endedReason: "CALL_ENDED" }),
       }),
     );
     expect(mockTransition).not.toHaveBeenCalled();
@@ -98,7 +98,7 @@ describe("call.ended before the booked start (#1607)", () => {
 describe("the last end wins (#1607)", () => {
   it("lets a later session_ended overwrite an earlier timeout, CAS on the end it read", async () => {
     const read = new Date("2026-09-13T10:00:30.000Z");
-    db.meeting.findUnique.mockResolvedValue(session(read, "session_timeout"));
+    db.meeting.findUnique.mockResolvedValue(session(read, "SESSION_TIMEOUT"));
 
     await handleSessionEnded({
       call_cid: "default:slot_1",
@@ -113,7 +113,7 @@ describe("the last end wins (#1607)", () => {
           id: "ms_1",
           streamCallId: "slot_1",
           endedAt: read,
-          endedReason: "session_timeout",
+          endedReason: "SESSION_TIMEOUT",
           // A join newer than a non-deliberate end blocks it.
           OR: [
             { lastJoinedAt: null },
@@ -129,7 +129,7 @@ describe("the last end wins (#1607)", () => {
 
   it("never downgrades a deliberate end to a timeout", async () => {
     db.meeting.findUnique.mockResolvedValue(
-      session(new Date("2026-09-13T10:30:00.000Z"), "call_ended"),
+      session(new Date("2026-09-13T10:30:00.000Z"), "CALL_ENDED"),
     );
 
     await handleSessionEnded({
@@ -142,7 +142,7 @@ describe("the last end wins (#1607)", () => {
   });
 
   it("never lets a later call.ended overwrite a deliberate end", async () => {
-    for (const reason of ["call_ended", "maintenance", "org_deactivated"]) {
+    for (const reason of ["CALL_ENDED", "MAINTENANCE", "ORG_DEACTIVATED"]) {
       db.meeting.updateMany.mockClear();
       db.meeting.findUnique.mockResolvedValue(
         session(new Date("2026-09-13T10:30:00.000Z"), reason),
@@ -161,7 +161,7 @@ describe("the last end wins (#1607)", () => {
 
   it("keeps a Stream-sealed end when a later session_ended arrives", async () => {
     db.meeting.findUnique.mockResolvedValue(
-      session(new Date("2026-09-13T10:30:00.000Z"), "stream_ended"),
+      session(new Date("2026-09-13T10:30:00.000Z"), "STREAM_ENDED"),
     );
 
     await handleSessionEnded({
@@ -175,7 +175,7 @@ describe("the last end wins (#1607)", () => {
 
   it("lets a later Stream-sealed end overwrite a timeout", async () => {
     const read = new Date("2026-09-13T10:30:00.000Z");
-    db.meeting.findUnique.mockResolvedValue(session(read, "session_timeout"));
+    db.meeting.findUnique.mockResolvedValue(session(read, "SESSION_TIMEOUT"));
 
     await handleCallEnded({
       call_cid: "default:slot_1",
@@ -190,21 +190,21 @@ describe("the last end wins (#1607)", () => {
           id: "ms_1",
           streamCallId: "slot_1",
           endedAt: read,
-          endedReason: "session_timeout",
+          endedReason: "SESSION_TIMEOUT",
           // A join newer than a non-deliberate end blocks it.
           OR: [
             { lastJoinedAt: null },
             { lastJoinedAt: { lte: expect.any(Date) } },
           ],
         },
-        data: expect.objectContaining({ endedReason: "stream_ended" }),
+        data: expect.objectContaining({ endedReason: "STREAM_ENDED" }),
       }),
     );
   });
 
   it("ignores an older end once a later one is recorded", async () => {
     db.meeting.findUnique.mockResolvedValue(
-      session(new Date("2026-09-13T11:02:00.000Z"), "call_ended"),
+      session(new Date("2026-09-13T11:02:00.000Z"), "CALL_ENDED"),
     );
 
     await handleSessionEnded({

@@ -22,7 +22,7 @@ it("ends a lapsed move and returns the booking as it now stands", async () => {
     .mockResolvedValueOnce({
       id: "appt-1",
       occurrences: [],
-      payment: [],
+      payments: [],
       participants: [],
       statusHistory: [],
       _count: { occurrences: 0 },

@@ -205,13 +205,13 @@ describe("the join window spans the whole occurrence", () => {
 });
 
 describe("ending the call ends the occurrence", () => {
-  // #1270 — a DELIBERATE end (`call_ended`). The `session_timeout` counterpart
+  // A DELIBERATE end (`CALL_ENDED`). The `SESSION_TIMEOUT` counterpart
   // is asserted below, because the distinction between them is the whole point
   // of `isDeliberateEnd`.
   const ended = {
     id: "ms-1",
     endedAt: at("10:10"),
-    endedReason: "call_ended",
+    endedReason: "CALL_ENDED",
   };
 
   it("does not re-light Join later in the booked hour", () => {
@@ -238,7 +238,7 @@ describe("ending the call ends the occurrence", () => {
       meeting: {
         id: "ms-1",
         endedAt: at("10:10"),
-        endedReason: "session_timeout",
+        endedReason: "SESSION_TIMEOUT",
       },
     });
 
@@ -246,9 +246,9 @@ describe("ending the call ends the occurrence", () => {
   });
 
   it("treats a reconciler's guess as non-terminal too", () => {
-    // `reconciled_no_end` and `stream_not_found` are the orphan sweeper saying
+    // `RECONCILED_NO_END` and `STREAM_NOT_FOUND` are the orphan sweeper saying
     // "I could not tell", which is not the same as "the host closed it".
-    for (const reason of ["reconciled_no_end", "stream_not_found"]) {
+    for (const reason of ["RECONCILED_NO_END", "STREAM_NOT_FOUND"]) {
       const slot = row("A", "10:00", "11:00", {
         meeting: {
           id: "ms-1",

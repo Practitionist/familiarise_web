@@ -22,6 +22,7 @@ import {
   createRunFailureReporter,
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
+import { isId } from "@/schemas/common/id";
 export const retentionProgressSchema = z.object({
   due: z.string().nullable(),
   lapsed: z.string().nullable(),
@@ -494,7 +495,7 @@ async function expireLapsedCopies(
     where: { ...lapsedWhere, id: { in: absentIds } },
     data: {
       status: RecordingStatus.EXPIRED,
-      recordingUrl: "",
+      recordingUrl: null,
       removedAt: now,
       removalReason: "COPY_LAPSED",
     },
@@ -739,7 +740,7 @@ async function expireGroup(
   };
   const data = {
     status: RecordingStatus.EXPIRED,
-    recordingUrl: "",
+    recordingUrl: null,
     removedAt: new Date(),
     removalReason: "RETENTION" as const,
   };
@@ -882,7 +883,7 @@ async function deleteTransferredStreamCopies(
         },
         streamCallId: { not: null },
         streamRecordingId: { not: null },
-        recordingUrl: { not: "" },
+        recordingUrl: { not: null },
       },
       orderBy: { id: "asc" },
       take: Math.min(limit, STREAM_COPY_DELETE_LIMIT),
@@ -912,7 +913,7 @@ async function deleteTransferredStreamCopies(
             status: RecordingStatus.AVAILABLE,
             recordingUrl: row.recordingUrl,
           },
-          data: { recordingUrl: "" },
+          data: { recordingUrl: null },
         });
         return { marked: marked.count };
       } catch (error) {
@@ -1112,7 +1113,9 @@ async function deleteSettledUploads(run: StorageRun): Promise<void> {
  */
 export async function namedRecordingKeys(keys: string[]): Promise<Set<string>> {
   const attemptIds = [
-    ...new Set(keys.flatMap((key) => ATTEMPT_KEY.exec(key)?.[1] ?? [])),
+    ...new Set(
+      keys.flatMap((key) => ATTEMPT_KEY.exec(key)?.[1] ?? []).filter(isId),
+    ),
   ];
   const [recordings, uploads, transferring] = await prisma.$transaction(
     async (tx) => {

@@ -16,7 +16,7 @@ export async function readOwnSupportCase(
   caseId: string,
   userId: string,
 ): Promise<OwnTicketCase | null> {
-  const visible = await visibleCaseWhere({ userId, role: "LEARNER" });
+  const visible = await visibleCaseWhere({ userId, role: "USER" });
   const c = await prisma.supportCase.findFirst({
     where: { AND: [{ id: caseId }, visible] },
     include: {
@@ -25,7 +25,7 @@ export async function readOwnSupportCase(
     },
   });
   if (!c) return null;
-  const canReply = await canCorrespondOnCase(c, { userId, role: "LEARNER" });
+  const canReply = await canCorrespondOnCase(c, { userId, role: "USER" });
   const isPresenter = !canReply && (await isPresenterOnCase(c, userId));
   const canRead = canReply || isPresenter;
   if (!canRead && c.requesterUserId !== userId) return null;

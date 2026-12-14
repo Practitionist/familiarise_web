@@ -21,7 +21,7 @@ import { opsReasonSchema } from "../../lib/backoffice/ops-reason";
 // 20:00 UTC on 20 Nov 2026 is already 21 Nov in India; Net 30 lands on 21 Dec IST.
 const NOW = Date.parse("2026-11-20T20:00:00.000Z");
 const DEFAULT_DUE = new Date(NOW + 30 * 86_400_000).toISOString();
-const RouteBody = z.object(CreateOrgInvoiceSchema.shape).extend({
+const RouteBody = z.strictObject(CreateOrgInvoiceSchema.shape).extend({
   reason: opsReasonSchema,
 });
 

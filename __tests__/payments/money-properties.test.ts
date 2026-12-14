@@ -276,9 +276,9 @@ describe("allocateCycleClawback", () => {
         id: `r${i}`,
         cycleOrdinal: r.ordinal,
         expertSharePaise: r.share,
-        refundedShareAmount: Math.floor(r.share * r.refundedFrac),
+        refundedSharePaise: Math.floor(r.share * r.refundedFrac),
         status: r.status,
-        holdUntil: r.undelivered ? null : new Date("2026-01-01T00:00:00Z"),
+        holdUntilAt: r.undelivered ? null : new Date("2026-01-01T00:00:00Z"),
       })),
     );
 
@@ -294,7 +294,7 @@ describe("allocateCycleClawback", () => {
             rows
               .filter((r) => r.status !== "REFUNDED")
               .map((r) =>
-                Math.max(0, r.expertSharePaise - r.refundedShareAmount),
+                Math.max(0, r.expertSharePaise - r.refundedSharePaise),
               ),
           );
           expect(new Set(out.map((a) => a.id)).size).toBe(out.length);
@@ -304,7 +304,7 @@ describe("allocateCycleClawback", () => {
             expect(row?.status).not.toBe("REFUNDED");
             expect(a.absorbPaise).toBeGreaterThan(0);
             expect(a.absorbPaise).toBeLessThanOrEqual(
-              (row?.expertSharePaise ?? 0) - (row?.refundedShareAmount ?? 0),
+              (row?.expertSharePaise ?? 0) - (row?.refundedSharePaise ?? 0),
             );
           });
           expect(sum(out.map((a) => a.absorbPaise))).toBe(
@@ -333,7 +333,7 @@ describe("allocateCycleClawback", () => {
             .forEach((r) => {
               const cap = Math.max(
                 0,
-                r.expertSharePaise - r.refundedShareAmount,
+                r.expertSharePaise - r.refundedSharePaise,
               );
               expect(absorbed.get(r.id) ?? 0).toBe(cap);
             });

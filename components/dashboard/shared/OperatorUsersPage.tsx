@@ -51,6 +51,7 @@ import {
   type UserRoleFilter,
 } from "@/lib/backoffice/people-list-schemas";
 import { expertVerificationStatus } from "@/lib/labels/backoffice-labels";
+import { PERSONA_LABEL, userRoleLabel } from "@/lib/labels/personal-dashboard";
 import { OperatorTime } from "@/lib/time/operator-time";
 
 const PAGE_SIZE = 20; // the route's fixed page size
@@ -61,11 +62,13 @@ const roleParam = userRoleFilterSchema.nullable().catch(null);
 const statusParam = z.enum(ACCOUNT_STATES).nullable().catch(null);
 const verifiedParam = userVerifiedFilterSchema.nullable().catch(null);
 
+// A persona reads as the Roles column words it; a stored role reads as its one label.
 const ROLE_LABEL: Record<UserRoleFilter, string> = {
-  LEARNER: "Learner",
-  EXPERT: "Expert",
-  STAFF: "Staff",
-  ADMIN: "Admin",
+  LEARNER: PERSONA_LABEL.LEARNER,
+  EXPERT: PERSONA_LABEL.EXPERT,
+  ORG_OPERATOR: userRoleLabel("ORG_OPERATOR"),
+  STAFF: userRoleLabel("STAFF"),
+  ADMIN: userRoleLabel("ADMIN"),
 };
 const ROLE_OPTIONS = [
   { value: ANY, label: "Any role" },

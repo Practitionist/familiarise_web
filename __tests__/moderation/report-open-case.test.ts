@@ -30,7 +30,7 @@ jest.mock("../../lib/support/case-service", () => ({
 }));
 
 const REPORT = {
-  id: "0b1c2d3e-aaaa-bbbb-cccc-000000000001",
+  id: "0b1c2d3e-aaaa-4bbb-8ccc-000000000001",
   type: "MESSAGE",
   reason: "HARASSMENT_OR_ABUSE",
   description: "They kept messaging me after I asked them to stop.",

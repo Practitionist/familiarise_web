@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
 
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0].message },
+        { error: parsed.error.issues[0].message },
         { status: 400 },
       );
     }
@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
 
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0].message },
+        { error: parsed.error.issues[0].message },
         { status: 400 },
       );
     }
@@ -81,14 +81,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Verify domain exists before upserting
-    const domain = await prisma.domain.findUnique({
+    const domain = await prisma.expertiseDomain.findUnique({
       where: { id: domainId },
     });
     if (!domain) {
       return NextResponse.json({ error: "Domain not found" }, { status: 404 });
     }
 
-    const tag = await prisma.tag.upsert({
+    const tag = await prisma.expertiseTag.upsert({
       where: { name_domainId: { name, domainId } },
       update: {},
       create: { name, domainId },

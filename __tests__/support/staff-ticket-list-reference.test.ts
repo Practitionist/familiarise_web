@@ -39,7 +39,7 @@ const TICKET_ROW = {
   acknowledgedAt: null,
   resolutionDueAt: null,
   resolvedAt: null,
-  awaitingUserSince: null,
+  awaitingUserSinceAt: null,
   pausedSeconds: 0,
   requester: { id: "u1", name: "U", email: "u@x.test" },
   assignedTo: null,

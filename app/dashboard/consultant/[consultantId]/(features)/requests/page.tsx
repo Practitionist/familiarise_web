@@ -57,7 +57,7 @@ export default async function RequestsPage({
     getPersonalViewerZone("consultant", consultantId),
     prisma.expertProfile.findUnique({
       where: { id: consultantId },
-      select: { acceptingRequests: true },
+      select: { isAcceptingRequests: true },
     }),
   ]);
   // Swallow, don't rethrow: a read failure degrades to a client-side fetch.
@@ -108,7 +108,7 @@ export default async function RequestsPage({
         subtitle="Everything waiting on an answer, a payment or a next cycle"
         actions={<AcceptingRequestsToggle consultantId={consultantId} />}
       />
-      {profile?.acceptingRequests === false && (
+      {profile?.isAcceptingRequests === false && (
         <Alert className="mt-6">
           <PauseCircle className="h-4 w-4" />
           <AlertDescription>
@@ -125,7 +125,7 @@ export default async function RequestsPage({
           </AlertDescription>
         </Alert>
       )}
-      {profile?.acceptingRequests !== false && (
+      {profile?.isAcceptingRequests !== false && (
         <div className="mt-6 empty:hidden">
           <DemandBanner consultantId={consultantId} />
         </div>

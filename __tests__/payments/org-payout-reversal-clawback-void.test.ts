@@ -217,7 +217,7 @@ beforeEach(() => {
   account = {
     id: "opa_1",
     status: "VERIFIED",
-    payoutsAllowedAfter: null,
+    payoutsAllowedFromAt: null,
     payoutsFrozenAt: null,
   };
   // op_0 completed; a ₹400 refund on one of its earnings raised a clawback on it.

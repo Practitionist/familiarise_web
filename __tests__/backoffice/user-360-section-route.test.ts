@@ -43,7 +43,7 @@ jest.mock("../../lib/backoffice/user-360", () => ({
 import { GET } from "../../app/api/admin/users/[userId]/sections/[section]/route";
 import { USER_360_SECTIONS } from "../../lib/backoffice/user-360-schemas";
 
-const USER_ID = "cm3k2j1x80000abcd1234efgh";
+const USER_ID = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 
 const call = (section: string, userId = USER_ID) =>
   GET(

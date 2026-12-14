@@ -10,7 +10,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { ConsultationPlanBodySchema } from "@/schemas/plans";
 import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds";
 import { planEditRefusal } from "@/lib/api/plans/plan-edit-guard";
-import { findOrCreateTopics, transformTopicsToStrings } from "@/lib/topics";
+import { findOrCreateTopics } from "@/lib/topics";
+import { planJson } from "@/lib/api/plans/plan-json";
 
 import { faqCreateNested, planContentInclude } from "@/lib/api/plans/content";
 import * as Sentry from "@sentry/nextjs";
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest) {
     ]);
 
     // Transform topics from objects to strings
-    const transformedPlans = consultationPlans.map(transformTopicsToStrings);
+    const transformedPlans = consultationPlans.map(planJson);
 
     return oneOnOnePlanListResponse(transformedPlans, list, total);
   } catch (error) {
@@ -86,7 +87,6 @@ export async function POST(request: NextRequest) {
         description: validatedData.description,
         durationInHours: validatedData.durationInHours,
         pricePaise: Math.round(validatedData.pricePaise),
-        priceCurrency: validatedData.priceCurrency,
         language: validatedData.language,
         level: validatedData.level,
         prerequisites: validatedData.prerequisites,
@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
     // Transform topics to strings in response
     return NextResponse.json(
       {
-        data: transformTopicsToStrings(newConsultationPlan),
+        data: planJson(newConsultationPlan),
         feasibilityWarnings:
           await publishedConsultationWarnings(newConsultationPlan),
       },

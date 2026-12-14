@@ -19,11 +19,10 @@ jest.mock("../../lib/rate-limit", () => ({
 import { NextRequest, NextResponse } from "next/server";
 import { GET } from "@/app/api/invitations/preview/route";
 
+const TOKEN = "3f1c2b9a-8e4d-4f30-92ab-45cd6f1c2b9a";
 const preview = () =>
   GET(
-    new NextRequest(
-      "http://localhost/api/invitations/preview?token=ckinvitation0000000000001",
-    ),
+    new NextRequest(`http://localhost/api/invitations/preview?token=${TOKEN}`),
   );
 
 beforeEach(() => jest.clearAllMocks());
@@ -52,4 +51,8 @@ it("previews a pending invitation within the budget", async () => {
   const res = await preview();
   expect(res.status).toBe(200);
   expect(await res.json()).toMatchObject({ orgName: "Acme" });
+  // The link's token is its own column; the invitation id is never the lookup key.
+  expect(mockFind).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { token: TOKEN } }),
+  );
 });

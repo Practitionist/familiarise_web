@@ -69,7 +69,7 @@ const AWAITING_PLACEMENT = {
     },
     {
       appointment: {
-        payment: { some: { paymentStatus: "SUCCEEDED" as const } },
+        payments: { some: { paymentStatus: "SUCCEEDED" as const } },
       },
     },
   ],

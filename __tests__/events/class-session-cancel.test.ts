@@ -138,7 +138,7 @@ jest.mock("../../lib/prisma", () => {
     class: {
       updateMany: async () => ({ count: 1 }),
       // The free leave a make-up opens is read back after it is written.
-      findUnique: async () => ({ retimeBy: null }),
+      findUnique: async () => ({ retimeDeadlineAt: null }),
     },
     appointmentParticipant: { findMany: async () => [{ userId: "u-1" }] },
     systemEvent: { findFirst: async () => db.flagged },

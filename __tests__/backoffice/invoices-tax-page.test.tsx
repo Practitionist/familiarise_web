@@ -102,6 +102,7 @@ const orgInvoice = (overrides: Record<string, unknown> = {}) => ({
   sgstPaise: 0,
   igstPaise: 90_000,
   totalPaise: 590_000,
+  outstandingPaise: 240_000,
   currency: "INR",
   pdfUrl: "/api/organizations/org-1/billing-account/invoices/inv-o1/pdf",
   ...overrides,
@@ -115,7 +116,7 @@ const tdsRow = {
   userId: "user-a",
   organizationId: null,
   panLast4: "234F",
-  panVerified: true,
+  isPanVerified: true,
   sections: ["194O"],
   creditedPaise: 4_000_000,
   tdsPaise: 35_000,
@@ -246,6 +247,10 @@ const INVOICE_COLUMNS = [
   "Status",
   "PDF",
 ];
+/** The organisation table says what is still owed, beside the total. */
+const ORG_INVOICE_COLUMNS = INVOICE_COLUMNS.flatMap((header) =>
+  header === "Total" ? [header, "Outstanding"] : [header],
+);
 
 const originalFetch = global.fetch;
 beforeEach(() => {
@@ -478,7 +483,7 @@ describe("B2B tab", () => {
     });
     renderPage("?tab=b2b");
     const table = await screen.findByRole("table");
-    expect(headersOf(table)).toEqual(INVOICE_COLUMNS);
+    expect(headersOf(table)).toEqual(ORG_INVOICE_COLUMNS);
     const rows = within(table);
     expect(rows.getByText("29ABCDE1234F1Z5")).toBeTruthy();
     expect(rows.getByText("No GSTIN")).toBeTruthy();
@@ -494,6 +499,36 @@ describe("B2B tab", () => {
     expect(pageText()).not.toMatch(
       /Total B2B Invoices|Issued \(Pending\)|consultant/i,
     );
+  });
+
+  it("shows what each invoice still owes after its total, and a dash when nothing is owed", async () => {
+    serve({
+      org: [
+        orgInvoice(),
+        orgInvoice({
+          id: "inv-o2",
+          invoiceNumber: "ACME-2026-002",
+          status: "PAID",
+          paidAt: "2026-10-20T06:30:00.000Z",
+          outstandingPaise: 0,
+        }),
+        // A draft is not owed yet, whatever its total.
+        orgInvoice({
+          id: "inv-o3",
+          invoiceNumber: "ACME-2026-003",
+          status: "DRAFT",
+        }),
+      ],
+    });
+    renderPage("?tab=b2b");
+    const table = await screen.findByRole("table");
+    const at = ORG_INVOICE_COLUMNS.indexOf("Outstanding");
+    expect(ORG_INVOICE_COLUMNS[at - 1]).toBe("Total");
+    const owed = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[at].textContent);
+    expect(owed).toEqual(["₹2,400.00", "—", "—"]);
   });
 
   it("says how many invoices are overdue and links to the list filtered to them", async () => {
@@ -696,7 +731,7 @@ describe("TDS tab", () => {
       quarter: 2,
       filingDate: istDateKey(new Date()),
       ackNumber: "ACK-77",
-      reportedInForm26Q: true,
+      isReportedInForm26Q: true,
       reason: "Filed the return on TRACES",
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

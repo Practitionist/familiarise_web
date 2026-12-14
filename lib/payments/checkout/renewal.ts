@@ -58,7 +58,7 @@ export const RENEWABLE_SUBSCRIPTION_STATUSES: ReadonlySet<AppointmentStatus> =
 
 /** The renewable prior plan's end, or null when there is none to anchor to. */
 export async function resolvePriorPlanEnd(
-  tx: Tx,
+  tx: Pick<Tx, "mentorship">,
   renewsSubscriptionId: string | undefined,
   learnerProfileId: string,
   planId: string,
@@ -89,6 +89,19 @@ export async function resolvePriorPlanEnd(
     return null;
   }
   return subscriptionPlanEnd(priorSub);
+}
+
+/** A renewal that blocks another: not deleted, and not cancelled, rejected or expired. */
+export function isLiveRenewal(child: {
+  status: AppointmentStatus;
+  deletedAt: Date | null;
+}): boolean {
+  return (
+    child.deletedAt === null &&
+    child.status !== AppointmentStatus.CANCELLED &&
+    child.status !== AppointmentStatus.REJECTED &&
+    child.status !== AppointmentStatus.EXPIRED
+  );
 }
 
 export async function resolvePriorSubscriptionForRenewal(
@@ -131,19 +144,14 @@ export async function resolvePriorSubscriptionForRenewal(
 
   if (priorSubscription.renewal) {
     const child = priorSubscription.renewal;
-    const isChildDead =
-      child?.deletedAt !== null ||
-      child.status === AppointmentStatus.CANCELLED ||
-      child.status === AppointmentStatus.REJECTED ||
-      child.status === AppointmentStatus.EXPIRED;
-    if (!isChildDead) {
+    if (isLiveRenewal(child)) {
       throw Object.assign(
         new Error("This subscription has already been renewed."),
         { httpStatus: 409, code: "ALREADY_RENEWED" },
       );
     }
     // Clear unique FK on a dead/cancelled renewal attempt via CAS so a
-    // concurrent reactivation cannot lose its renewedFromSubscriptionId link.
+    // concurrent reactivation cannot lose its renewedFromMentorshipId link.
     const cleared = await tx.mentorship.updateMany({
       where: {
         id: child.id,

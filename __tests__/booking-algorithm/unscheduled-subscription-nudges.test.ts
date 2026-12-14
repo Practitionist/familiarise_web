@@ -88,7 +88,7 @@ function waitingSubscription(ageHours: number) {
     appointment: {
       id: "apt_1",
       organizationId: null,
-      payment: [{ capturedAt, createdAt: capturedAt }],
+      payments: [{ capturedAt, createdAt: capturedAt }],
     },
   };
 }

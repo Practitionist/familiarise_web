@@ -57,6 +57,7 @@ jest.mock(
 );
 
 import { OperatorUsersPage } from "../../components/dashboard/shared/OperatorUsersPage";
+import { userRoleLabel } from "../../lib/labels/personal-dashboard";
 
 // jsdom has no media queries; the shortcuts sheet reads one.
 beforeAll(() => {
@@ -73,7 +74,7 @@ const user = (id: string, overrides: Record<string, unknown> = {}) => ({
   name: "Priya Anderson",
   email: `${id}@example.test`,
   image: null,
-  role: "LEARNER",
+  role: "USER",
   expertProfileId: null,
   learnerProfileId: `lp-${id}`,
   status: { state: "ACTIVE", until: null },
@@ -162,6 +163,18 @@ describe("what it asks for", () => {
     expect(paramsOf(requests[0])).toEqual({ page: "1", role: "STAFF" });
   });
 
+  it("offers the organisation operator role under the Roles column's label, and sends the stored role", async () => {
+    mockSearch = new URLSearchParams("role=ORG_OPERATOR");
+    serve([]);
+    renderPage();
+    await waitFor(() => expect(requests.length).toBeGreaterThan(0));
+    expect(paramsOf(requests[0])).toEqual({ page: "1", role: "ORG_OPERATOR" });
+    await screen.findByText("Nothing matches these filters");
+    expect(screen.getAllByRole("combobox")[0].textContent).toBe(
+      userRoleLabel("ORG_OPERATOR"),
+    );
+  });
+
   it("shows each filter's value from the URL, and Clear takes them all out of it", async () => {
     mockSearch = new URLSearchParams(
       "q=priya&role=EXPERT&status=SUSPENDED&verified=no",
@@ -219,7 +232,7 @@ describe("what it shows", () => {
   it("names roles from the profiles the account holds, and the status and verification in words", async () => {
     serve([
       user("both", {
-        role: "LEARNER",
+        role: "USER",
         expertProfileId: "ep-1",
         verification: "VERIFIED",
         status: { state: "SUSPENDED", until: "2026-12-20T18:30:00.000Z" },
@@ -231,7 +244,7 @@ describe("what it shows", () => {
         lastActiveAt: null,
       }),
       user("new-expert", {
-        role: "CONSULTANT",
+        role: "USER",
         expertProfileId: "ep-2",
         learnerProfileId: null,
         verification: "PENDING_VERIFICATION",

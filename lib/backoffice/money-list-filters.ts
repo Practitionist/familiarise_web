@@ -12,7 +12,11 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 
-import { ORG_FUNDED_PAYMENT_METHODS } from "@/lib/payments/org-funded";
+import {
+  notOrgFundedLegsWhere,
+  orgFundedLegsWhere,
+} from "@/lib/payments/org-funded";
+import { NO_ROW_ID, searchId } from "@/schemas/common/id";
 
 import {
   DISPUTE_STATE_STATUSES,
@@ -104,16 +108,17 @@ export type PaymentListQuery = z.infer<typeof paymentListQuerySchema>;
 const MENTORSHIP_BOOKING = {
   appointment: { appointmentType: "MENTORSHIP" },
 } satisfies Prisma.PaymentWhereInput;
-const OWN_MONEY = {
-  paymentMethod: { notIn: ORG_FUNDED_PAYMENT_METHODS },
-} satisfies Prisma.PaymentWhereInput;
+const OWN_MONEY = notOrgFundedLegsWhere();
 
-/** The stored payment method says whose money paid; the booking's kind says whether it bought a mentorship. */
+/** The payment's legs say whose money paid; the booking's kind says whether it bought a mentorship. */
 const PAYMENT_TYPE_WHERE: Record<PaymentType, Prisma.PaymentWhereInput> = {
-  org_funded: { paymentMethod: { in: ORG_FUNDED_PAYMENT_METHODS } },
+  org_funded: orgFundedLegsWhere(),
   mentorship: { ...OWN_MONEY, ...MENTORSHIP_BOOKING },
   one_off: { ...OWN_MONEY, NOT: MENTORSHIP_BOOKING },
 };
+
+/** The organisation an `orgId` filter names; text that is not an id names the id no row holds. */
+const orgIdOf = (orgId: string): string => searchId(orgId) ?? NO_ROW_ID;
 
 export interface ListWhere<Where> {
   where: Where;
@@ -131,7 +136,7 @@ export function paymentListWhere(
       ...(query.status ? { paymentStatus: query.status } : {}),
       ...(query.type ? PAYMENT_TYPE_WHERE[query.type] : {}),
       // A support drill into one tenant's payments.
-      ...(query.orgId ? { organizationId: query.orgId } : {}),
+      ...(query.orgId ? { organizationId: orgIdOf(query.orgId) } : {}),
       ...(day ? paymentDayWhere(day) : {}),
       ...(found ? { AND: [found.where] } : {}),
     },
@@ -198,7 +203,7 @@ export function disputeListWhere(
     where: {
       ...(query.state ? disputeStateWhere(query.state) : {}),
       ...(query.orgId
-        ? { payment: { is: { organizationId: query.orgId } } }
+        ? { payment: { is: { organizationId: orgIdOf(query.orgId) } } }
         : {}),
       ...(day ? disputeDayWhere(day) : {}),
       ...(found ? { AND: [found.where] } : {}),
@@ -212,7 +217,7 @@ export function disputeListWhere(
 export function disputesDueThisWeekWhere(now: Date): Prisma.DisputeWhereInput {
   return {
     status: { in: RESPONSE_DUE_DISPUTE_STATUSES },
-    dueBy: {
+    dueAt: {
       lte: new Date(
         now.getTime() + RESPONSE_DUE_SOON_DAYS * 24 * 60 * 60 * 1000,
       ),

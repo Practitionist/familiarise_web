@@ -18,6 +18,7 @@ import { leadTransitionShape } from "@/lib/backoffice/lead-transition";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { applyRateLimit, adminMutationLimiter } from "@/lib/rate-limit";
+import { isId } from "@/schemas/common/id";
 
 const ALLOWED_FROM: Record<LeadStatus, LeadStatus[]> = {
   [LeadStatus.CONTACTED]: [LeadStatus.NEW],
@@ -45,12 +46,14 @@ const transition = withOpsAction(
   {
     mode: "tx",
     run: async (tx, { params, body }) => {
-      const leadId = params.leadId;
+      const leadId = params.leadId ?? "";
       const to = body.status;
-      const prior = await tx.lead.findUnique({
-        where: { id: leadId },
-        select: { status: true },
-      });
+      const prior = isId(leadId)
+        ? await tx.lead.findUnique({
+            where: { id: leadId },
+            select: { status: true },
+          })
+        : null;
       if (!prior) throw new OpsRefusal("NOT_FOUND", "Lead not found.", 404);
       // A confirmation made against a status another operator has since moved is stale.
       if (body.from !== prior.status) throw NOT_CLAIMABLE();

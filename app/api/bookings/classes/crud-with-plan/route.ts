@@ -1,3 +1,7 @@
+import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import * as Sentry from "@sentry/nextjs";
@@ -22,7 +26,7 @@ import { ClassPlanBodySchema, ClassContentSchema } from "@/schemas/plans";
 import { editorStatusOrRefusal } from "@/lib/api/plans/event-status";
 import { EventEditorStatusSchema } from "@/schemas/event-instance";
 import { refundWindowHoursSchema } from "@/lib/booking/refund-window";
-import { ClassStatus, Prisma } from "@prisma/client";
+import { ScheduledEventStatus, Prisma } from "@prisma/client";
 import {
   EVENT_PUBLISHABLE_FROM,
   transitionClassEvent,
@@ -77,6 +81,7 @@ import {
 } from "@/lib/events/schedule-lock";
 import { planTotalSessions } from "@/lib/booking/entitlement";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
+import { patchOf } from "@/schemas/common/patch";
 // Schema for class content input (without Prisma-managed fields like createdAt, updatedAt, classPlanId)
 const ClassContentInputSchema = ClassContentSchema.omit({
   createdAt: true,
@@ -116,30 +121,32 @@ const PostClassWithPlanBodySchema = ClassPlanBodySchema.omit({
   classContents: z
     .array(ClassContentInputSchema)
     .min(1, "At least one class content item is required")
-    .default([])
     .refine((contents) => {
       const titles = contents.map((c) => c.title.trim().toLowerCase());
       return new Set(titles).size === titles.length;
-    }, "Class contents must have unique titles"),
+    }, "Class contents must have unique titles")
+    // An absent list is read as empty, so it is refused like one.
+    .prefault([]),
 });
 
 // Schema for PATCH request body
-// Makes most fields optional, requires plan 'id', adds 'classId'
-const PatchClassWithPlanBodySchema =
-  PostClassWithPlanBodySchema.partial().extend({
-    id: z.string().min(1, "Class Plan ID is required for update"), // Plan ID is required
-    classId: z.string().optional().nullable(), // Class Instance ID is optional
-    status: z.unknown().optional(),
-    // topics is already optional via partial()
-    // Add endDate specific to PATCH updates
-    endDate: z
-      .string()
-      .optional()
-      .nullable()
-      .refine((val) => !val || !isNaN(Date.parse(val)), {
-        message: "Invalid date format for endDate",
-      }),
-  });
+// Makes most fields optional (an absent one is left alone), requires plan 'id', adds 'classId'
+const PatchClassWithPlanBodySchema = patchOf(
+  PostClassWithPlanBodySchema,
+).extend({
+  id: z.string().min(1, "Class Plan ID is required for update"), // Plan ID is required
+  classId: z.string().optional().nullable(), // Class Instance ID is optional
+  status: z.unknown().optional(),
+  // topics is already optional via partial()
+  // Add endDate specific to PATCH updates
+  endDate: z
+    .string()
+    .optional()
+    .nullable()
+    .refine((val) => !val || !isNaN(Date.parse(val)), {
+      message: "Invalid date format for endDate",
+    }),
+});
 
 /** #1819 — a cutoff past the last session is a 400, not a silent clamp. */
 function lateJoinCutoffRefusal(
@@ -208,7 +215,6 @@ export async function POST(request: NextRequest) {
       description,
       durationInMonths,
       pricePaise,
-      priceCurrency,
       maxParticipants,
       refundWindowHours,
       language,
@@ -264,7 +270,6 @@ export async function POST(request: NextRequest) {
       sessionsPerWeek,
       durationInMonths,
     });
-    const totalHours = totalSessions * sessionDurationInHours;
     const lateJoinRefusal = lateJoinCutoffRefusal(
       lateJoinUntilSession,
       totalSessions,
@@ -289,7 +294,8 @@ export async function POST(request: NextRequest) {
       start = undefined; // Treat invalid start date string as undefined
     }
     const classStatus =
-      status ?? (start ? ClassStatus.SCHEDULED : ClassStatus.DRAFT);
+      status ??
+      (start ? ScheduledEventStatus.SCHEDULED : ScheduledEventStatus.DRAFT);
 
     // #784 — the session start times, computed once so the AE-2 co-host guard
     // and the appointment create below cannot drift apart.
@@ -324,7 +330,7 @@ export async function POST(request: NextRequest) {
     // already committed on the outer client.
     // A scheduled class makes the host busy at every session: hold those atoms.
     const hostWindows =
-      classStatus === ClassStatus.SCHEDULED
+      classStatus === ScheduledEventStatus.SCHEDULED
         ? sessionStarts.map((startsAt) => ({
             startsAt,
             endsAt: new Date(
@@ -351,7 +357,6 @@ export async function POST(request: NextRequest) {
                   description,
                   durationInMonths,
                   pricePaise,
-                  priceCurrency,
                   maxParticipants,
                   refundWindowHours,
                   lateJoinUntilSession,
@@ -372,7 +377,6 @@ export async function POST(request: NextRequest) {
                   sessionsPerWeek,
                   sessionDurationInHours,
                   totalSessions,
-                  totalHours,
                   emailSupport,
                   expertProfile: { connect: { id: consultantProfileId } },
                   topics: topicIds // Use validated topics here
@@ -408,7 +412,7 @@ export async function POST(request: NextRequest) {
               // #2010 — also verify the host consultant has no overlapping live
               // hold, co-host commitment, or confirmed session when publishing.
               if (
-                classStatus === ClassStatus.SCHEDULED &&
+                classStatus === ScheduledEventStatus.SCHEDULED &&
                 sessionWindows.length > 0
               ) {
                 await assertConsultantAvailableForWindows(tx, {
@@ -443,7 +447,8 @@ export async function POST(request: NextRequest) {
                                   durationInHours: sessionDurationInHours,
                                   expertProfileId: consultantProfileId,
                                   isTentative:
-                                    classStatus !== ClassStatus.SCHEDULED,
+                                    classStatus !==
+                                    ScheduledEventStatus.SCHEDULED,
                                   ordinal: index + 1,
                                 }),
                               ),
@@ -497,7 +502,10 @@ export async function POST(request: NextRequest) {
       result.classEvent,
       "classPlan",
     );
-    return NextResponse.json({ data: transformedEvent }, { status: 201 });
+    return NextResponse.json(
+      { data: withPlanCurrency(transformedEvent) },
+      { status: 201 },
+    );
   } catch (error) {
     // --- Zod Error Handling ---
     if (error instanceof z.ZodError) {
@@ -631,7 +639,6 @@ export async function PATCH(request: NextRequest) {
       description,
       durationInMonths,
       pricePaise,
-      priceCurrency,
       certificateProvided,
       waitlistEnabled,
       waitlistMax,
@@ -874,8 +881,6 @@ export async function PATCH(request: NextRequest) {
                     updateData.durationInMonths = durationInMonths;
                   if (pricePaise !== undefined)
                     updateData.pricePaise = pricePaise;
-                  if (priceCurrency !== undefined)
-                    updateData.priceCurrency = priceCurrency;
                   if (certificateProvided !== undefined)
                     updateData.certificateProvided = certificateProvided;
                   if (waitlistEnabled !== undefined)
@@ -903,17 +908,10 @@ export async function PATCH(request: NextRequest) {
                       sessionsPerWeek ?? existingPlan.sessionsPerWeek;
                     const finalDurationInMonths =
                       durationInMonths ?? existingPlan.durationInMonths;
-                    const finalSessionDurationInHours =
-                      patchSessionDuration ??
-                      existingPlan.sessionDurationInHours ??
-                      1.0;
-
                     updateData.totalSessions = planTotalSessions({
                       sessionsPerWeek: finalMeetingsPerWeek,
                       durationInMonths: finalDurationInMonths,
                     });
-                    updateData.totalHours =
-                      updateData.totalSessions * finalSessionDurationInHours;
                   }
                   // The editor shows a batch's effective capacity, so an edit moves
                   // that batch's override; the plan's default moves only without one.
@@ -1006,7 +1004,7 @@ export async function PATCH(request: NextRequest) {
                   if (updatedClass) {
                     // Prepare update data for the Class instance, handling optional validated fields
                     const classUpdateData: {
-                      status?: ClassStatus;
+                      status?: ScheduledEventStatus;
                       schedulingPeriodStartsAt?: Date | null;
                       schedulingPeriodEndsAt?: Date | null;
                       maxParticipants?: number | null;
@@ -1323,10 +1321,12 @@ export async function PATCH(request: NextRequest) {
     // Transform topics to strings in response
     let responseData;
     if (result.class) {
-      responseData = transformNestedPlanTopics(result.class, "classPlan");
+      responseData = withPlanCurrency(
+        transformNestedPlanTopics(result.class, "classPlan"),
+      );
     } else {
       responseData = {
-        ...result.classPlan,
+        ...withSettlementCurrency(result.classPlan),
         topics: result.classPlan.topics.map((t) => t.name),
       };
     }

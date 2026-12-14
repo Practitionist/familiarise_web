@@ -77,7 +77,7 @@ function wrapperWith(occurrences: ReturnType<typeof confirmedOccurrence>[]) {
     id: WRAPPER_ID,
     organizationId: null,
     cancellationPolicyId: null,
-    payment: [],
+    payments: [],
     // #1554 — the roster the delete branches harvest for the re-seat.
     participants: [{ userId: "consultee-1" }],
     occurrences,

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 
 import { IncidentsTab } from "@/components/dashboard/backoffice/system-health/IncidentsTab";
 import { RunEnvironmentFilter } from "@/components/dashboard/backoffice/system-health/RunEnvironmentFilter";
@@ -17,13 +18,22 @@ import {
   defaultMetricsEnvironment,
   metricsEnvironmentSchema,
   readJobRunMetrics,
+  type JobRunMetrics,
   type MetricsEnvironment,
 } from "@/lib/backoffice/job-run-metrics";
+import {
+  opensSystemHealth,
+  showsJobTab,
+  SYSTEM_HEALTH_TAB_LABEL,
+  systemHealthTabs,
+  type SystemHealthTab,
+} from "@/lib/backoffice/system-health-tabs";
 import {
   fleetSwitchView,
   readFleetSwitchValue,
   type FleetSwitchView,
 } from "@/lib/cron/fleet-switch-read";
+import type { SystemJobRow } from "@/lib/cron/job-categories";
 import { systemJobRows } from "@/lib/cron/job-catalog";
 
 export const metadata: Metadata = { title: "System health — Familiarise" };
@@ -68,7 +78,88 @@ async function fleetSwitchOrNull(): Promise<FleetSwitchView | null> {
   }
 }
 
-/** Job problems, the stuck-work backlog, declared incidents and every job, one tab each. */
+/** What the job tabs, the banners and the Problems count read. */
+interface JobHealth {
+  ownEnvironment: MetricsEnvironment;
+  environment: MetricsEnvironment;
+  metrics: JobRunMetrics | null;
+  fleet: FleetSwitchView | null;
+  /** Paused or held: nothing runs on its own, so a job past its budget is not a problem. */
+  schedulePaused: boolean;
+  jobs: SystemJobRow[];
+  problems: number;
+}
+
+/** The run figures and the schedule switch, read together so the Problems count and its table agree. */
+async function readJobHealth(
+  env: string | string[] | undefined,
+): Promise<JobHealth> {
+  const ownEnvironment = defaultMetricsEnvironment();
+  const environment = metricsEnvironmentSchema.catch(ownEnvironment).parse(env);
+  const [metrics, fleet] = await Promise.all([
+    metricsOrNull(environment),
+    fleetSwitchOrNull(),
+  ]);
+  const schedulePaused = fleet !== null && !fleet.netlifyTickerRuns;
+  const jobs = systemJobRows();
+  const problems = problemLines(jobLines(jobs, metrics, schedulePaused)).length;
+  return {
+    ownEnvironment,
+    environment,
+    metrics,
+    fleet,
+    schedulePaused,
+    jobs,
+    problems,
+  };
+}
+
+function tabLabel(tab: SystemHealthTab, health: JobHealth | null): string {
+  const label = SYSTEM_HEALTH_TAB_LABEL[tab];
+  if (tab !== "problems" || !health || health.problems === 0) return label;
+  return `${label} (${health.problems})`;
+}
+
+/** One tab's body. A job tab is shown only to a viewer the job figures were read for. */
+function TabBody({
+  tab,
+  health,
+  canDeclare,
+}: Readonly<{
+  tab: SystemHealthTab;
+  health: JobHealth | null;
+  canDeclare: boolean;
+}>) {
+  if (tab === "incidents") return <IncidentsTab canDeclare={canDeclare} />;
+  if (!health) return null;
+  if (tab === "backlog") return <SystemBacklog />;
+  return (
+    <SystemJobsPanel
+      view={tab === "jobs" ? "all" : "problems"}
+      jobs={health.jobs}
+      metrics={health.metrics}
+      environment={health.environment}
+      schedulePaused={health.schedulePaused}
+    />
+  );
+}
+
+/** Production reads its own runs; another deploy may look at any. */
+function environmentLinks(health: JobHealth | null): ReactNode {
+  if (!health || health.ownEnvironment === "production") return null;
+  return (
+    <RunEnvironmentFilter
+      environment={health.environment}
+      environments={metricsEnvironmentSchema.options}
+    />
+  );
+}
+
+/**
+ * Job problems, the stuck-work backlog, declared incidents and every job, one
+ * tab each. A viewer is shown the tabs their role may read, and the job
+ * figures and the schedule switch are read only for a viewer shown a job tab.
+ */
 export default async function BackofficeSystemHealthPage({
   params,
   searchParams,
@@ -77,75 +168,27 @@ export default async function BackofficeSystemHealthPage({
   searchParams: Promise<{ env?: string | string[] }>;
 }>) {
   const { cap } = await requireBackofficePage(
-    "systemJobs.manage",
+    opensSystemHealth,
     (await params).tree,
   );
-  const ownEnvironment = defaultMetricsEnvironment();
-  const environment = metricsEnvironmentSchema
-    .catch(ownEnvironment)
-    .parse((await searchParams).env);
-  const [metrics, fleet] = await Promise.all([
-    metricsOrNull(environment),
-    fleetSwitchOrNull(),
-  ]);
-  // Paused or held: nothing runs on its own, so a job past its budget is not a problem.
-  const schedulePaused = fleet !== null && !fleet.netlifyTickerRuns;
-  const jobs = systemJobRows();
-  const problems = problemLines(jobLines(jobs, metrics, schedulePaused)).length;
+  const tabs = systemHealthTabs((surface) => can(cap, surface));
+  const health = showsJobTab(tabs)
+    ? await readJobHealth((await searchParams).env)
+    : null;
+  const canDeclare = can(cap, "incidents.declare");
   return (
     <>
-      <PageHeader
-        title="System health"
-        actions={
-          // Production reads its own runs; another deploy may look at any.
-          ownEnvironment !== "production" && (
-            <RunEnvironmentFilter
-              environment={environment}
-              environments={metricsEnvironmentSchema.options}
-            />
-          )
-        }
-      />
+      <PageHeader title="System health" actions={environmentLinks(health)} />
       <DashboardContent>
-        <SystemHealthBanners fleet={fleet} />
+        {health && <SystemHealthBanners fleet={health.fleet} />}
         <UrlTabs
-          defaultValue="problems"
-          tabs={[
-            {
-              value: "problems",
-              label: problems > 0 ? `Problems (${problems})` : "Problems",
-              content: (
-                <SystemJobsPanel
-                  view="problems"
-                  jobs={jobs}
-                  metrics={metrics}
-                  environment={environment}
-                  schedulePaused={schedulePaused}
-                />
-              ),
-            },
-            { value: "backlog", label: "Backlog", content: <SystemBacklog /> },
-            {
-              value: "incidents",
-              label: "Incidents",
-              content: (
-                <IncidentsTab canDeclare={can(cap, "incidents.declare")} />
-              ),
-            },
-            {
-              value: "jobs",
-              label: "All jobs",
-              content: (
-                <SystemJobsPanel
-                  view="all"
-                  jobs={jobs}
-                  metrics={metrics}
-                  environment={environment}
-                  schedulePaused={schedulePaused}
-                />
-              ),
-            },
-          ]}
+          tabs={tabs.map((tab) => ({
+            value: tab,
+            label: tabLabel(tab, health),
+            content: (
+              <TabBody tab={tab} health={health} canDeclare={canDeclare} />
+            ),
+          }))}
         />
       </DashboardContent>
     </>

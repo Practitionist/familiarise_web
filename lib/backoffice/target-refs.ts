@@ -7,6 +7,7 @@
 import prisma from "@/lib/prisma";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import type { TargetRef } from "./money-list-schemas";
+import { isId } from "@/schemas/common/id";
 
 export const targetKey = (kind: string, id: string) => `${kind}:${id}`;
 
@@ -24,7 +25,7 @@ async function resolvePeopleAndPayments(idsOf: Ids, refs: Refs) {
       OR: [
         ...(userIds.length ? [{ id: { in: userIds } }] : []),
         ...(paymentIds.length
-          ? [{ Payment: { some: { id: { in: paymentIds } } } }]
+          ? [{ payments: { some: { id: { in: paymentIds } } } }]
           : []),
       ],
     },
@@ -32,14 +33,14 @@ async function resolvePeopleAndPayments(idsOf: Ids, refs: Refs) {
       id: true,
       name: true,
       email: true,
-      Payment: {
+      payments: {
         where: { id: { in: paymentIds } },
         select: { id: true, appointment: { select: BOOKING_TITLE_SELECT } },
       },
     },
   });
   const wanted = new Set(userIds);
-  for (const { Payment: payments, ...person } of users) {
+  for (const { payments, ...person } of users) {
     if (wanted.has(person.id)) {
       refs.set(targetKey("User", person.id), { person, booking: null });
     }
@@ -133,7 +134,12 @@ export async function resolveTargets(
   targets: readonly { kind: string; id: string }[],
 ): Promise<Map<string, TargetRef>> {
   const idsOf: Ids = (kind) => [
-    ...new Set(targets.filter((t) => t.kind === kind).map((t) => t.id)),
+    ...new Set(
+      targets
+        // A target can be a label ("new", an email), which names no row.
+        .filter((t) => t.kind === kind && isId(t.id))
+        .map((t) => t.id),
+    ),
   ];
   const refs: Refs = new Map();
   // In sequence: the pool may hold one connection.

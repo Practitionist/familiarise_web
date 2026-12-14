@@ -1048,7 +1048,7 @@ export async function unlockSlotBooking(locks: ApprovalLock[]): Promise<void> {
 // Public API - Event Checkout, Appointment, Auto-Allocate & Consultee Locks
 // ============================================================================
 
-/** The stored key keeps the old spelling of MENTORSHIP, as the database keeps @map("SUBSCRIPTION"), so an old and a new build contend on one mutex. */
+/** The key keeps the old spelling of MENTORSHIP, so an old and a new build contend on one mutex. */
 export function eventCheckoutKey(
   appointmentType: string,
   eventOrPlanId: string,

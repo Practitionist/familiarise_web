@@ -15,8 +15,8 @@ import {
 } from "@/components/ui/select";
 import type { LeadRow } from "@/lib/backoffice/people-list-schemas";
 import {
+  LEAD_SOURCE_LABEL,
   LEAD_STATUS,
-  leadSourceLabel,
   leadStatus,
 } from "@/lib/labels/backoffice-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
@@ -158,7 +158,7 @@ export function leadColumns(
     {
       key: "source",
       header: "Source",
-      cell: (lead) => leadSourceLabel(lead.sourceCategory),
+      cell: (lead) => LEAD_SOURCE_LABEL[lead.sourceCategory],
     },
     {
       key: "status",

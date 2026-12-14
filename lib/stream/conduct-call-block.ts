@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { OUTBOX_OWED } from "@/lib/outbox/status";
 import {
   getStreamVideoClient,
   isExpectedStreamError,
@@ -98,7 +99,7 @@ function openIntent(
       kind: "CONDUCT_CALL_BLOCK",
       planId: appointmentId,
       userId,
-      status: { not: "SUCCEEDED" },
+      status: { in: [...OUTBOX_OWED] },
     },
     select: { id: true, resumeAfter: true, updatedAt: true },
   });

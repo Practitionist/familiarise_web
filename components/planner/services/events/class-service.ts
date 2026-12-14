@@ -212,7 +212,6 @@ export class ClassService {
       description: plan?.description ?? "",
       // The form edits rupees; the API takes paise.
       pricePaise: priceToPaise(plan?.price),
-      priceCurrency: plan?.priceCurrency,
       durationInMonths: plan?.durationInMonths ?? 1,
       sessionsPerWeek: plan?.sessionsPerWeek ?? 1,
       sessionDurationInHours: plan?.sessionDurationInHours,

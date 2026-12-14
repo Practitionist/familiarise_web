@@ -12,6 +12,7 @@ import {
   parseBody,
   productSlug,
 } from "@/lib/digital-products/creator";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET() {
   const auth = await requireApiAuth();
@@ -41,7 +42,7 @@ export async function GET() {
       },
     },
   });
-  return NextResponse.json({ data: products });
+  return NextResponse.json({ data: products.map(withSettlementCurrency) });
 }
 
 export async function POST(request: Request) {

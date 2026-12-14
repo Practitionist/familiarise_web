@@ -18,6 +18,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { activeOrgExpertWhere } from "@/lib/enterprise/membership-guards";
@@ -114,11 +115,11 @@ export async function GET(
   // the money convention the rest of the org surfaces use.
   return NextResponse.json({
     webinars: webinars.map((w) => ({
-      ...w,
+      ...withSettlementCurrency(w),
       pricePaise: w.pricePaise.toString(),
     })),
     classes: classes.map((c) => ({
-      ...c,
+      ...withSettlementCurrency(c),
       pricePaise: c.pricePaise.toString(),
     })),
   });
@@ -150,7 +151,7 @@ export async function POST(
   // The named deliverer must be an ACTIVE EXPERT of THIS org. Without this an
   // operator could point an org plan at any consultantProfileId on the
   // platform and commit a stranger to delivering it.
-  const expert = await prisma.membership.findFirst({
+  const expert = await prisma.orgMembership.findFirst({
     where: activeOrgExpertWhere(orgId, body.expertProfileId),
     // #1076 — the named deliverer's zone is what a class's caps bucket on.
     select: {
@@ -176,7 +177,6 @@ export async function POST(
         subtitle: body.subtitle ?? null,
         description: body.description,
         pricePaise: BigInt(body.pricePaise),
-        priceCurrency: "INR" as const,
         expertProfileId: body.expertProfileId,
         organizationId: orgId,
         visibility: body.visibility,
@@ -211,8 +211,6 @@ export async function POST(
                 sessionsPerWeek: body.sessionsPerWeek,
                 sessionDurationInHours: body.sessionDurationInHours,
                 totalSessions: planTotalSessions(body),
-                totalHours:
-                  planTotalSessions(body) * body.sessionDurationInHours,
                 maxParticipants: body.maxParticipants ?? 30,
               },
             });
@@ -243,7 +241,7 @@ export async function POST(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "CATALOG",
           action: AUDIT_ACTIONS.CATALOG.CATALOG_PLAN_CREATED,
           description: `${body.kind === "WEBINAR" ? "Webinar" : "Class"} plan "${plan.title}" added to the catalog`,
@@ -261,7 +259,12 @@ export async function POST(
 
     await purgePlanSurfaces(created);
     return NextResponse.json(
-      { plan: { ...created, pricePaise: created.pricePaise.toString() } },
+      {
+        plan: {
+          ...withSettlementCurrency(created),
+          pricePaise: created.pricePaise.toString(),
+        },
+      },
       { status: 201 },
     );
   } catch (err) {
@@ -339,7 +342,7 @@ export async function DELETE(
         await tx.orgAuditLog.create({
           data: {
             organizationId: orgId,
-            actorMembershipId: access.member.id,
+            actorOrgMembershipId: access.member.id,
             category: "CATALOG",
             action: restore
               ? AUDIT_ACTIONS.CATALOG.CATALOG_PLAN_RESTORED

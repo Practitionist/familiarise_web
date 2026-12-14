@@ -58,10 +58,10 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 it("covers sponsored checkout right after a 01:30 IST amendment", async () => {
-  const learner = await seedUser("LEARNER");
+  const learner = await seedUser("USER", "learner");
   const { orgId } = await seedWalletMember(learner.userId, 100_000);
-  const owner = await seedUser("LEARNER");
-  const ownerMembership = await prisma.membership.create({
+  const owner = await seedUser("USER", "learner");
+  const ownerMembership = await prisma.orgMembership.create({
     data: { userId: owner.userId, organizationId: orgId, role: "OWNER" },
   });
   const org = await prisma.organization.findUniqueOrThrow({
@@ -72,7 +72,7 @@ it("covers sponsored checkout right after a 01:30 IST amendment", async () => {
   const old = await prisma.contract.findFirstOrThrow({
     where: { organizationId: orgId, status: "ACTIVE" },
   });
-  const learnerMembership = await prisma.membership.findFirstOrThrow({
+  const learnerMembership = await prisma.orgMembership.findFirstOrThrow({
     where: { organizationId: orgId, userId: learner.userId },
   });
   expect(

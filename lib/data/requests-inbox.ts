@@ -79,8 +79,8 @@ import {
 } from "@/lib/data/needs-you";
 import { BUYER_PAYMENT_DISPLAY_SELECT } from "@/lib/data/payments-select";
 import { toPlain } from "@/lib/data/serialize";
-import { exactKeysetBand } from "@/lib/db/exact-keyset";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface ReadRequestsInboxArgs {
   expertProfileId: string;
@@ -121,7 +121,7 @@ const INBOX_APPOINTMENT_SELECT = {
     },
     deletedAt: true,
     // The order id is read only to say whether a gateway order ever existed.
-    payment: {
+    payments: {
       select: {
         ...BUYER_PAYMENT_DISPLAY_SELECT,
         deletedAt: true,
@@ -163,7 +163,6 @@ const CONSULTATION_SELECT = {
       title: true,
       durationInHours: true,
       pricePaise: true,
-      priceCurrency: true,
       expertProfile: PROFILE_WITH_USER_SELECT,
     },
   },
@@ -202,7 +201,6 @@ const SUBSCRIPTION_SELECT = {
       sessionDurationInHours: true,
       totalSessions: true,
       pricePaise: true,
-      priceCurrency: true,
       expertProfile: PROFILE_WITH_USER_SELECT,
     },
   },
@@ -223,7 +221,6 @@ const TRIAL_SELECT = {
       title: true,
       trialDurationMinutes: true,
       trialPricePaise: true,
-      priceCurrency: true,
       expertProfile: PROFILE_WITH_USER_SELECT,
     },
   },
@@ -240,24 +237,14 @@ interface ReadWindow {
 /** `(requestedAt, id)` in one direction: a total order, so paging is stable. */
 const orderOf = (dir: Prisma.SortOrder) => [{ requestedAt: dir }, { id: dir }];
 
-/** Rows past the cursor row in the window's direction, at the column's microseconds. */
-async function keysetWhere(
-  table: "Consultation" | "Subscription" | "Trial",
-  dir: Prisma.SortOrder,
-  after: InboxCursor | null,
-) {
+/** Rows past the cursor row in the window's direction, by `(requestedAt, id)`. */
+function keysetWhere(dir: Prisma.SortOrder, after: InboxCursor | null) {
   if (!after) return {};
-  const band = await exactKeysetBand(table, dir, {
-    id: after.id,
-    at: after.requestedAt,
-  });
+  const past = <T>(key: T) => (dir === "asc" ? { gt: key } : { lt: key });
   return {
     OR: [
-      {
-        requestedAt:
-          dir === "asc" ? { gte: band.boundary } : { lt: band.boundary },
-      },
-      { id: { in: band.ids } },
+      { requestedAt: past(after.requestedAt) },
+      { requestedAt: after.requestedAt, id: past(after.id) },
     ],
   };
 }
@@ -268,7 +255,7 @@ type ReminderRequest = Omit<
 > & {
   appointment: {
     deletedAt: Date | null;
-    payment: readonly {
+    payments: readonly {
       paymentStatus: string;
       createdAt: Date;
       expiresAt: Date | null;
@@ -280,16 +267,16 @@ type ReminderRequest = Omit<
 /** The Remind rule on live rows only, as the detail page and the remind route read it. */
 function liveInboxReminderExpiry(r: ReminderRequest, now: Date): Date | null {
   if (!r.appointment || r.appointment.deletedAt) return null;
-  const payment = r.appointment.payment.filter((p) => !p.deletedAt);
+  const payments = r.appointment.payments.filter((p) => !p.deletedAt);
   return (
-    liveReminderPayment({ ...r, appointment: { payment } }, now)?.expiresAt ??
+    liveReminderPayment({ ...r, appointment: { payments } }, now)?.expiresAt ??
     null
   );
 }
 
 // Typed off the calls, not GetPayload: the read-path `$extends` hands money
 // back as `number`, which GetPayload still spells `bigint`.
-const findConsultations = async (
+const findConsultations = (
   where: Prisma.ConsultationWhereInput,
   w: ReadWindow,
 ) =>
@@ -297,28 +284,25 @@ const findConsultations = async (
     // No `deletedAt`: a request is retired by `status` + `cancelledAt`, both
     // written by the transition that closed it. See the Consultation model.
     where: {
-      AND: [where, await keysetWhere("Consultation", w.dir, w.after)],
+      AND: [where, keysetWhere(w.dir, w.after)],
     },
     select: CONSULTATION_SELECT,
     orderBy: orderOf(w.dir),
     take: w.take,
   });
-const findSubscriptions = async (
-  where: Prisma.MentorshipWhereInput,
-  w: ReadWindow,
-) =>
+const findSubscriptions = (where: Prisma.MentorshipWhereInput, w: ReadWindow) =>
   prisma.mentorship.findMany({
     where: {
-      AND: [where, await keysetWhere("Subscription", w.dir, w.after)],
+      AND: [where, keysetWhere(w.dir, w.after)],
       deletedAt: null,
     },
     select: SUBSCRIPTION_SELECT,
     orderBy: orderOf(w.dir),
     take: w.take,
   });
-const findTrials = async (where: Prisma.TrialWhereInput, w: ReadWindow) =>
+const findTrials = (where: Prisma.TrialWhereInput, w: ReadWindow) =>
   prisma.trial.findMany({
-    where: { AND: [where, await keysetWhere("Trial", w.dir, w.after)] },
+    where: { AND: [where, keysetWhere(w.dir, w.after)] },
     select: TRIAL_SELECT,
     orderBy: orderOf(w.dir),
     take: w.take,
@@ -328,7 +312,7 @@ type ConsultationRow = Awaited<ReturnType<typeof findConsultations>>[number];
 type SubscriptionRow = Awaited<ReturnType<typeof findSubscriptions>>[number];
 type TrialRow = Awaited<ReturnType<typeof findTrials>>[number];
 type AppointmentRow = NonNullable<ConsultationRow["appointment"]>;
-type PaymentRow = AppointmentRow["payment"][number];
+type PaymentRow = AppointmentRow["payments"][number];
 
 function toPaymentInput(p: PaymentRow): PaymentInput {
   return {
@@ -342,7 +326,7 @@ function toPaymentInput(p: PaymentRow): PaymentInput {
     refunds: p.refunds,
     amountPaise: p.amountPaise,
     taxAmountPaise: p.taxAmountPaise,
-    currency: p.currency,
+    currency: SETTLEMENT_CURRENCY,
     createdAt: p.createdAt,
     expiresAt: p.expiresAt,
     gatewayOrderMinted: !isPreMintIntent(p.paymentIntent),
@@ -352,7 +336,7 @@ function toPaymentInput(p: PaymentRow): PaymentInput {
 /** The soonest live pay-link clock on the wrapper, if one is minted. */
 function pendingPayLinkDeadline(a: AppointmentRow | null): Date | null {
   return (
-    (a?.payment ?? [])
+    (a?.payments ?? [])
       .filter((p) => p.paymentStatus === "PENDING" && p.expiresAt)
       .map((p) => new Date(p.expiresAt as Date))
       .sort((x, y) => x.getTime() - y.getTime())[0] ?? null
@@ -367,7 +351,7 @@ function checkoutHoldOf(
   if (row.status !== "PENDING" || row.bookingSource !== "DIRECT_CHECKOUT") {
     return null;
   }
-  if ((a?.payment ?? []).some((p) => p.paymentStatus === "SUCCEEDED")) {
+  if ((a?.payments ?? []).some((p) => p.paymentStatus === "SUCCEEDED")) {
     return null;
   }
   const expiresAt = pendingPayLinkDeadline(a);
@@ -415,12 +399,12 @@ function wrapperFacts(a: AppointmentRow | null, appointmentType: string) {
   return {
     appointmentType,
     occurrences: slots,
-    payments: (a?.payment ?? []).map(toPaymentInput),
-    refunds: (a?.payment ?? []).flatMap((p) => p.refunds),
-    disputes: (a?.payment ?? []).flatMap((p) => p.disputes),
+    payments: (a?.payments ?? []).map(toPaymentInput),
+    refunds: (a?.payments ?? []).flatMap((p) => p.refunds),
+    disputes: (a?.payments ?? []).flatMap((p) => p.disputes),
     // The consultant is never the co-payer, so no child rows are theirs.
     childPayments: [] as PaymentInput[],
-    sponsorOrgName: (a?.payment ?? []).some(isSponsoredPayment)
+    sponsorOrgName: (a?.payments ?? []).some(isSponsoredPayment)
       ? (a?.organization?.name ?? null)
       : null,
     history: a?.statusHistory ?? [],
@@ -540,7 +524,7 @@ function consultationRow(
       requestedAt: c.requestedAt,
       deadline,
       amountPaise: money(c.consultationPlan.pricePaise),
-      currency: c.consultationPlan.priceCurrency,
+      currency: SETTLEMENT_CURRENCY,
       presentation,
       names: presentation.names,
       hrefs: hrefsFor(
@@ -690,7 +674,7 @@ function subscriptionRow(
       requestedAt: s.requestedAt,
       deadline,
       amountPaise: money(s.mentorshipPlan.pricePaise),
-      currency: s.mentorshipPlan.priceCurrency,
+      currency: SETTLEMENT_CURRENCY,
       presentation,
       names: presentation.names,
       hrefs: hrefsFor(
@@ -753,7 +737,7 @@ function trialRow(
       requestedAt: t.requestedAt,
       deadline,
       amountPaise: price && price > 0 ? price : null,
-      currency: t.mentorshipPlan.priceCurrency,
+      currency: SETTLEMENT_CURRENCY,
       presentation,
       names: presentation.names,
       hrefs: hrefsFor(
@@ -920,7 +904,7 @@ function nextCycleSource(cp: string, scope: Scope, now: Date): InboxSource {
       ) {
         const batch: EntitlementRow[] = await prisma.mentorship.findMany({
           where: {
-            AND: [where, await keysetWhere("Subscription", "asc", after)],
+            AND: [where, keysetWhere("asc", after)],
           },
           select: ENTITLEMENT_SELECT,
           orderBy: orderOf("asc"),
@@ -1140,7 +1124,7 @@ export async function readRequestsInbox(
   const total = args.chip ? extra : counts[args.type] + extra;
 
   if (cursorPaged) {
-    // Already in the source's SQL order; a JS re-sort would drop microseconds.
+    // Already in the source's `(requestedAt, id)` SQL order.
     const rows = listed.slice(0, limit);
     const last = rows[rows.length - 1];
     return toPlain({

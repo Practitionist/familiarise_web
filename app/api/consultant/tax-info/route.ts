@@ -27,7 +27,7 @@ const updateTaxInfoSchema = z.object({
     .optional(),
   // MSME declaration — #1230 intake writer. The payout deadline engine reads
   // msmeStatus/writtenAgreementWithFamiliarise on ConsultantProfile to stamp
-  // mustPayByDate (MSMED 15/45-day terms + §16 interest exposure); nothing
+  // mustPayByAt (MSMED 15/45-day terms + §16 interest exposure); nothing
   // wrote them before, so every consultant defaulted to NONE. Udyam format is
   // validated server-side (UDYAM-XX-00-0000000).
   msmeStatus: z.enum(["NONE", "MICRO", "SMALL", "MEDIUM"]).optional(),
@@ -100,9 +100,9 @@ export async function GET() {
     return NextResponse.json({
       hasTaxInfo: !!taxInfo,
       panMasked: taxInfo?.panLast4 ? `XXXXXX${taxInfo.panLast4}` : null,
-      panVerified: taxInfo?.panVerified ?? false,
+      isPanVerified: taxInfo?.isPanVerified ?? false,
       gstin: taxInfo?.gstin ?? null,
-      gstinVerified: taxInfo?.gstinVerified ?? false,
+      isGstinVerified: taxInfo?.isGstinVerified ?? false,
       country: taxInfo?.country ?? "IN",
       isIndianResident: taxInfo?.isIndianResident ?? true,
       taxEntityType: taxInfo?.taxEntityType ?? null,
@@ -174,11 +174,11 @@ export async function PUT(req: NextRequest) {
         ...(validated.panNumber !== undefined && {
           panEncrypted: panFields?.panEncrypted ?? null,
           panLast4: panFields?.panLast4 ?? null,
-          panVerified: false, // Reset verification on change
+          isPanVerified: false, // Reset verification on change
         }),
         ...(validated.gstin !== undefined && {
           gstin: validated.gstin,
-          gstinVerified: false,
+          isGstinVerified: false,
         }),
         ...(validated.country !== undefined && {
           country: validated.country,
@@ -209,9 +209,9 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({
       message: "Tax info updated",
       panMasked: taxInfo.panLast4 ? `XXXXXX${taxInfo.panLast4}` : null,
-      panVerified: taxInfo.panVerified,
+      isPanVerified: taxInfo.isPanVerified,
       gstin: taxInfo.gstin,
-      gstinVerified: taxInfo.gstinVerified,
+      isGstinVerified: taxInfo.isGstinVerified,
       country: taxInfo.country,
       taxEntityType: taxInfo.taxEntityType ?? null,
       msmeStatus: profileAfter?.msmeStatus ?? null,

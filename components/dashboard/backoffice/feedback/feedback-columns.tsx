@@ -11,8 +11,8 @@ import {
   type FeedbackState,
 } from "@/lib/backoffice/feedback-states";
 import type { PlatformFeedback } from "@/lib/backoffice/people-list-schemas";
+import { PLATFORM_FEEDBACK_CATEGORY_LABEL } from "@/lib/labels/session-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
-import { humanizeEnum } from "@/lib/ui/tone";
 
 export type FeedbackAction = "seen" | "done" | "reopen";
 
@@ -32,11 +32,6 @@ const ACTIONS_IN_STATE: Record<FeedbackState, readonly FeedbackAction[]> = {
   seen: ["done"],
   done: ["reopen"],
 };
-
-/** A category as stored, or in words when it is a code such as SUPPORT_FLOW. */
-export function feedbackCategoryLabel(category: string): string {
-  return /^[A-Z0-9_]+$/.test(category) ? humanizeEnum(category) : category;
-}
 
 export interface FeedbackColumnsInput {
   /** The tree's base path, for the link to the author's account. */
@@ -151,8 +146,7 @@ export function feedbackColumns(
     {
       key: "category",
       header: "Category",
-      cell: (feedback) =>
-        feedback.category ? feedbackCategoryLabel(feedback.category) : "—",
+      cell: (feedback) => PLATFORM_FEEDBACK_CATEGORY_LABEL[feedback.category],
     },
     {
       key: "rating",

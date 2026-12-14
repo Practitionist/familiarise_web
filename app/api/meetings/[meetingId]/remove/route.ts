@@ -5,6 +5,7 @@ import { handleConductRemoval } from "@/lib/api/participants/group-participants-
 import { meetingIdParamSchema } from "@/lib/meetings/route-guard";
 import prisma from "@/lib/prisma";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
+import { isId } from "@/schemas/common/id";
 
 /**
  * POST /api/meetings/[meetingId]/remove — the live room's door to a conduct
@@ -27,7 +28,12 @@ export async function POST(
     );
   }
   const meeting = await prisma.meeting.findFirst({
-    where: { OR: [{ streamCallId: meetingId.data }, { id: meetingId.data }] },
+    where: {
+      OR: [
+        { streamCallId: meetingId.data },
+        ...(isId(meetingId.data) ? [{ id: meetingId.data }] : []),
+      ],
+    },
     select: { occurrence: { select: { appointmentId: true } } },
   });
   if (!meeting) {

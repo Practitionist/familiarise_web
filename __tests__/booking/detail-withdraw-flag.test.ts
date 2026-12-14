@@ -66,7 +66,7 @@ function detailWith(
       mentorship: null,
       trial: null,
       participants: [],
-      payment: [],
+      payments: [],
       rescheduleRequests: open ? [{ id: "rr-1", ...open }] : [],
     },
   } as unknown as TAppointmentDetail;

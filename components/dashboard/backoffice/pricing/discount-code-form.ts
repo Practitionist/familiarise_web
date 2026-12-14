@@ -10,6 +10,7 @@ import {
   type DiscountCodeRow,
   type DiscountKind,
 } from "@/lib/backoffice/discount-codes";
+import { bpsAsPercentInput } from "@/lib/backoffice/fee-percent";
 import { paiseToRupees, rupeesToPaise } from "@/lib/backoffice/rupees";
 import {
   fromOperatorWallTime,
@@ -44,6 +45,14 @@ const EMPTY_VALUES: DiscountFormValues = {
   reason: "",
 };
 
+/** The value field's text for a stored code: its percent, or its rupees. */
+function storedValueText(row: DiscountCodeRow): string {
+  if (row.discountType === "PERCENTAGE") {
+    return row.percentBps === null ? "" : bpsAsPercentInput(row.percentBps);
+  }
+  return row.amountPaise === null ? "" : paiseToRupees(row.amountPaise);
+}
+
 /** The form as it opens: empty for a new code, the stored code for an edit. */
 export function discountFormValues(
   row: DiscountCodeRow | null,
@@ -53,10 +62,7 @@ export function discountFormValues(
     code: row.code,
     description: row.description,
     discountType: row.discountType,
-    value:
-      row.discountType === "PERCENTAGE"
-        ? String(row.discountValue)
-        : paiseToRupees(row.discountValue),
+    value: storedValueText(row),
     cap:
       row.maxDiscountPaise === null ? "" : paiseToRupees(row.maxDiscountPaise),
     maxUses: row.maxUses === null ? "" : String(row.maxUses),
@@ -91,11 +97,18 @@ function readCode(values: DiscountFormValues): Read<string> {
     : refused(parsed.error.issues[0]?.message ?? "Enter a code.");
 }
 
-interface Terms {
+/** What a code takes off: basis points for a percentage, paise for a fixed amount, the other null. */
+interface Value {
+  percentBps: number | null;
+  amountPaise: number | null;
+}
+
+interface Terms extends Value {
   discountType: DiscountKind;
-  discountValue: number;
   maxDiscountPaise: number | null;
 }
+
+const BPS_PER_PERCENT = 100;
 
 /** The cap a percentage code carries; a fixed amount takes none. */
 function readCap(
@@ -112,27 +125,36 @@ function readCap(
     : ok(paise);
 }
 
-function readTerms(values: DiscountFormValues): Read<Terms> {
-  const percentage = values.discountType === "PERCENTAGE";
-  const discountValue = percentage
-    ? positiveWhole(values.value.trim())
-    : positivePaise(values.value);
-  if (discountValue === null) {
-    return refused(
-      percentage
-        ? "A percentage is a whole number from 1 to 100."
-        : "Enter the amount in rupees, with at most two decimal places.",
-    );
+/** A whole percent from 1 to 100 as basis points, or rupees above zero as paise. */
+function readValue(values: DiscountFormValues): Read<Value> {
+  if (values.discountType === "PERCENTAGE") {
+    const percent = positiveWhole(values.value.trim());
+    return percent === null || percent > 100
+      ? refused("A percentage is a whole number from 1 to 100.")
+      : ok({ percentBps: percent * BPS_PER_PERCENT, amountPaise: null });
   }
+  const amountPaise = positivePaise(values.value);
+  return amountPaise === null
+    ? refused("Enter the amount in rupees, with at most two decimal places.")
+    : ok({ percentBps: null, amountPaise });
+}
+
+/** The type, `value` and the cap as terms checkout would price. */
+function termsOf(values: DiscountFormValues, value: Value): Read<Terms> {
   const cap = readCap(values, values.discountType);
   if (!cap.ok) return cap;
   const terms = {
     discountType: values.discountType,
-    discountValue,
+    ...value,
     maxDiscountPaise: cap.value,
   };
   const refusal = discountTermsRefusal(terms);
   return refusal ? refused(refusal) : ok(terms);
+}
+
+function readTerms(values: DiscountFormValues): Read<Terms> {
+  const value = readValue(values);
+  return value.ok ? termsOf(values, value.value) : value;
 }
 
 function readMaxUses(values: DiscountFormValues): Read<number | null> {
@@ -186,7 +208,6 @@ export function createDiscountBody(
     code: code.value,
     description: values.description.trim(),
     ...terms.value,
-    currency: "INR",
     maxUses: maxUses.value,
     expiresAt: expiresAt.value,
     reason: reason.value,
@@ -207,15 +228,27 @@ function changedTerms(
   }
   const code = readCode(values);
   if (!code.ok) return code;
-  const terms = readTerms(values);
+  // An untouched value is the stored one, so a stored percent the field cannot type is never re-read.
+  const untouched =
+    values.discountType === row.discountType &&
+    values.value.trim() === storedValueText(row);
+  const terms = untouched
+    ? termsOf(values, {
+        percentBps: row.percentBps,
+        amountPaise: row.amountPaise,
+      })
+    : readTerms(values);
   if (!terms.ok) return terms;
   const changes: Body = {};
   if (code.value !== row.code) changes.code = code.value;
   if (terms.value.discountType !== row.discountType) {
     changes.discountType = terms.value.discountType;
   }
-  if (terms.value.discountValue !== row.discountValue) {
-    changes.discountValue = terms.value.discountValue;
+  if (terms.value.percentBps !== row.percentBps) {
+    changes.percentBps = terms.value.percentBps;
+  }
+  if (terms.value.amountPaise !== row.amountPaise) {
+    changes.amountPaise = terms.value.amountPaise;
   }
   if (terms.value.maxDiscountPaise !== row.maxDiscountPaise) {
     changes.maxDiscountPaise = terms.value.maxDiscountPaise;

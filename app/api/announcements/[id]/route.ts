@@ -5,10 +5,14 @@ import prisma from "@/lib/prisma";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import type { PlatformRole } from "@prisma/client";
 
+import { malformedIdResponse } from "@/lib/api/parse";
 import { getSession } from "@/lib/auth-server";
 import { ANNOUNCEMENTS_TAG } from "@/lib/cache-tags";
 import { assertBodySize } from "@/lib/validation/limits";
-import { UpdateAnnouncementSchema } from "@/schemas/announcements";
+import {
+  END_BEFORE_START_MESSAGE,
+  UpdateAnnouncementSchema,
+} from "@/schemas/announcements";
 import { endsAfterStart } from "@/lib/announcements/announcement-state";
 
 interface RouteParams {
@@ -20,7 +24,7 @@ interface WindowEdit {
   endDate?: string | null;
 }
 
-/** An edit that moves one end of the window is checked against the stored other end. */
+/** announcement_date_order holds on the stored dates merged with the edit: a date the edit leaves out is the stored one. */
 function editedWindowEndsAfterStart(
   edit: WindowEdit,
   stored: { startDate: Date | null; endDate: Date | null },
@@ -76,6 +80,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const { id } = await params;
+    const malformed = malformedIdResponse(id);
+    if (malformed) return malformed;
     const tooLarge = assertBodySize(request);
     if (tooLarge) return tooLarge;
     const parsed = UpdateAnnouncementSchema.safeParse(
@@ -110,7 +116,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json(
         {
           success: false,
-          error: "The end time must be after the start time.",
+          error: END_BEFORE_START_MESSAGE,
+          details: [{ path: ["endDate"], message: END_BEFORE_START_MESSAGE }],
         },
         { status: 400 },
       );
@@ -171,6 +178,8 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     const { id } = await params;
+    const malformed = malformedIdResponse(id);
+    if (malformed) return malformed;
 
     const existingAnnouncement = await prisma.announcement.findUnique({
       where: { id },

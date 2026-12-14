@@ -107,14 +107,17 @@ it("session 3's ₹1,000 waits on its marker through a dispute, then the sweep s
 
   const [refund] = await prisma.refund.findMany({
     where: { paymentId: seat.paymentId },
-    select: { dedupeKey: true, amountPaise: true, metadata: true },
+    select: {
+      dedupeKey: true,
+      amountPaise: true,
+      metadata: true,
+      endsSeat: true,
+    },
   });
   expect(refund.dedupeKey).toBe(key);
   expect(Number(refund.amountPaise)).toBe(100_000);
-  expect(refund.metadata).toMatchObject({
-    seatIntent: { keepSeat: true },
-    endsSeat: false,
-  });
+  expect(refund.metadata).toMatchObject({ seatIntent: { keepSeat: true } });
+  expect(refund.endsSeat).toBe(false);
   expect(await refundedPaise(seat.paymentId)).toBe(100_000);
   expect(
     await prisma.appointmentParticipant.findFirstOrThrow({

@@ -25,7 +25,7 @@ describe("product review bells", () => {
     (event) => {
       expect(EVENT_FAMILY[event]).toBe("feedback");
       const template = templateFor(event);
-      expect(template?.category).toBe("feedback");
+      expect(template?.category).toBe("FEEDBACK");
       expect(template?.required).toBeUndefined();
       const text = `${template?.inApp.subject} ${template?.inApp.body}`;
       expect(text).not.toMatch(

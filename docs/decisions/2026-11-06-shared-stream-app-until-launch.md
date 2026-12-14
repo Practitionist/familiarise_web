@@ -1,6 +1,6 @@
 # ADR: One Stream app for every environment until launch
 
-- **Status:** accepted by the owner on 2026-11-06.
+- **Status:** accepted by the owner on 2026-11-06. The "When this changes" plan below was superseded on 2026-12-12: production gets a new Stream app at go-live and this app becomes the development app ([decision record](./2026-12-12-dev-and-production-use-separate-vendor-accounts.md)). Keeping one app until launch still stands.
 - **Supersedes:** the 2026-10-24 decision, in the Stream productionization train, to move dev and previews to a separate "Familiarise-dev" Stream app before launch.
 - **Related:** #2376 ("fix(stream): refuse the production Stream key outside production"), now parked as a draft; #2525 (member emails stored at Stream).
 

@@ -67,7 +67,7 @@ const VERIFICATION_ITEM_INCLUDE = {
             },
             orderBy: { issueDate: "desc" },
           },
-          education: {
+          educations: {
             select: {
               id: true,
               institution: true,
@@ -137,7 +137,7 @@ function toVerificationItem(v: VerificationRow): VerificationItem {
         endDate: w.endDate ? w.endDate.toISOString() : null,
         current: w.isCurrent,
       })),
-      education: v.expertProfile.user.education.map((e) => ({
+      education: v.expertProfile.user.educations.map((e) => ({
         id: e.id,
         institution: e.institution,
         degree: e.degree,

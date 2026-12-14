@@ -1,3 +1,4 @@
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -125,7 +126,7 @@ export async function GET(
           requestedBy: publicRequester(subscriptionData.requestedBy),
         }
       : subscriptionData;
-    return NextResponse.json({ data }, { status: 200 });
+    return NextResponse.json({ data: withPlanCurrency(data) }, { status: 200 });
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -473,7 +474,7 @@ export async function PATCH(
 
       if (result.duplicate) {
         return NextResponse.json({
-          data: result.data,
+          data: withPlanCurrency(result.data),
           message: result.message,
         });
       }
@@ -586,6 +587,7 @@ export async function PATCH(
       // Return success response (exclude emailData from response)
       return NextResponse.json({
         ...result,
+        data: withPlanCurrency(result.data),
         refund: rejectionRefund,
       });
     } catch (error) {

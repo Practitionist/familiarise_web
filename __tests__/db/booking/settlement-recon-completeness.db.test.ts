@@ -193,7 +193,7 @@ describe("the capture fee: the first booking stands and the report line flags a 
       data: {
         amountPaise: BigInt(CAPTURED_PAISE),
         originalAmountPaise: BigInt(CAPTURED_PAISE),
-        paymentMethod: "card",
+        paymentMethod: "CARD",
         paymentIntent: `order_dbtier_${randomUUID()}`,
         clientIdempotencyKey: randomUUID(),
         paymentGateway: "RAZORPAY",

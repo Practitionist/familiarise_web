@@ -158,3 +158,19 @@ if (!result.success) {
 Read `result.error`. Branching on a value you destructured _before_ validating
 means reading `undefined` on the failure path and reporting a nonsense error.
 Two of the onboarding review findings were exactly this shape.
+
+---
+
+## 7. An edit leaves the fields it does not mention alone
+
+A create schema often gives a field a default, such as `language` defaulting to
+English. The edit route wants the same rules with every field optional. Calling
+`.partial()` on the create schema looks right and is wrong: zod fills a
+default in even when the field is optional, so a request that only changes the
+price would also reset the language, the FAQ list and every switch.
+
+**How to apply:** build an edit schema with `patchOf(CreateSchema)` from
+`schemas/common/patch.ts`. It removes each default and makes the field optional,
+so an absent field stays absent. Put `.default()` last in a field's chain; a rule
+written after it would be lost with the default, and `patchOf` throws when the
+module loads if it finds one.

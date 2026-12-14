@@ -60,7 +60,7 @@ async function seatFreeBuyer(cls: { appointmentId: string }) {
     data: {
       amountPaise: BigInt(0),
       originalAmountPaise: BigInt(0),
-      paymentMethod: "free",
+      paymentMethod: "NONE",
       paymentIntent: `free_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",

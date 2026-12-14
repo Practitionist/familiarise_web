@@ -19,7 +19,7 @@ const MUTED = {
   inAppEnabled: false,
   appointmentReminders: false,
   paymentNotifications: false,
-  subscriptionAlerts: false,
+  mentorshipAlerts: false,
   trialNotifications: false,
   supportUpdates: false,
   feedbackAlerts: false,

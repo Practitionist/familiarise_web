@@ -76,7 +76,7 @@ export const ORG_SETTINGS_SECTIONS: readonly OrgSettingsSection[] = [
 
 /** The sections a role may open, in nav order. */
 export function orgSettingsSectionsFor(role: OrgRole): OrgSettingsSection[] {
-  const can = (surface: OrgSurface) => hasOrgPermission(role, surface);
+  const can = (surface: OrgSurface) => hasOrgPermission({ role }, surface);
   return ORG_SETTINGS_SECTIONS.filter((s) => s.show(can));
 }
 

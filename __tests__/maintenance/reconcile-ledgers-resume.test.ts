@@ -29,7 +29,7 @@ type Args = {
 const runReconcileLedgers = jest.fn(async (args: Args) => ({
   id: "rep_full",
   scope: args.scope,
-  ok: true,
+  isBalanced: true,
   summary: { discrepanciesCount: 0, status: "COMPLETED" },
   findings: [] as unknown[],
 }));
@@ -85,7 +85,7 @@ describe("POST /api/cleanup/reconcile-ledgers", () => {
       return {
         id: "rep_full",
         scope: args.scope,
-        ok: false,
+        isBalanced: false,
         summary: { discrepanciesCount: 1, status: "COMPLETED" },
         findings: [drift],
       };
@@ -106,7 +106,7 @@ describe("POST /api/cleanup/reconcile-ledgers", () => {
     expect(respondToLedgerDrift).toHaveBeenCalledTimes(1);
     expect(await res.json()).toMatchObject({
       status: "OK",
-      report: { id: "rep_full", scope: "full", ok: false },
+      report: { id: "rep_full", scope: "full", isBalanced: false },
       frozenWallets: [{ billingAccountId: "ba_1" }],
     });
   });
@@ -119,7 +119,7 @@ describe("POST /api/cleanup/reconcile-ledgers", () => {
       return {
         id: "rep_full",
         scope: args.scope,
-        ok: false,
+        isBalanced: false,
         summary: { discrepanciesCount: 1, status: "COMPLETED" },
         findings: [drift],
       };
@@ -155,7 +155,7 @@ describe("POST /api/cleanup/reconcile-ledgers", () => {
       return {
         id: "rep_full",
         scope: args.scope,
-        ok: false,
+        isBalanced: false,
         summary: { discrepanciesCount: 2, status: "RUNNING" },
         findings: [first, second],
       };

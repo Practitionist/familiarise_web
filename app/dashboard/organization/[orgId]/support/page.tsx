@@ -15,13 +15,13 @@ export default async function OrganizationSupportPage({
   const { orgId } = await params;
   const access = await requireOrgAccess(orgId, { readOnly: true });
   if (access.error) notFound();
-  const canRead = hasOrgPermission(access.member.role, "supportRequests.org");
+  const canRead = hasOrgPermission(access.member, "supportRequests.org");
   const canCreate =
     canRead &&
     access.session.user.role !== "ADMIN" &&
     access.session.user.role !== "STAFF";
   const ownershipScope = hasOrgPermission(
-    access.member.role,
+    access.member,
     "supportCases.operations.manage",
   )
     ? "ORG_OPERATIONS"

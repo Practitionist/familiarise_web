@@ -1,9 +1,9 @@
 import { APIError, getSessionFromCtx } from "better-auth/api";
 import type { GenericEndpointContext } from "better-auth";
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 import { z } from "zod";
 import { EXPECTED_USER_HEADER } from "@/lib/auth/identity-header";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 
 /** A session counts as freshly authenticated for this long. */
 export const STEP_UP_WINDOW_MS = 15 * 60 * 1000;
@@ -91,7 +91,7 @@ export async function assertSensitiveAuthAction(
   const user = authUserFields.parse(current.user);
   if (
     ENROLLED_OPERATOR_PATHS.has(path) &&
-    isOperatorRole(user.role) &&
+    isBackofficeRole(user.role) &&
     user.twoFactorEnabled !== true
   ) {
     throw new APIError("FORBIDDEN", {

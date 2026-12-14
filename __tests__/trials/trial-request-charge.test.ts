@@ -70,7 +70,7 @@ jest.mock("../../lib/trials/book-trial", () => ({
   },
 }));
 
-const plan = { trialPricePaise: 0, acceptingRequests: true };
+const plan = { trialPricePaise: 0, isAcceptingRequests: true };
 /** The buyer's ACTIVE learner membership in the tagged organisation, as each read finds it. */
 const sponsor = { learnerMembership: true };
 const membershipFindFirst = jest.fn(async (..._args: unknown[]) =>
@@ -81,7 +81,9 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     trial: { findFirst: jest.fn(async () => null) },
-    membership: { findFirst: (...a: unknown[]) => membershipFindFirst(...a) },
+    orgMembership: {
+      findFirst: (...a: unknown[]) => membershipFindFirst(...a),
+    },
     expertProfile: { findUnique: jest.fn(async () => null) },
     mentorshipPlan: {
       findUnique: jest.fn(async () => ({
@@ -95,7 +97,7 @@ jest.mock("../../lib/prisma", () => ({
         organizationId: null,
         archivedAt: null,
         expertProfile: {
-          acceptingRequests: plan.acceptingRequests,
+          isAcceptingRequests: plan.isAcceptingRequests,
           verificationStatus: "VERIFIED",
           deletedAt: null,
           maxOpenRequests: null,
@@ -113,7 +115,7 @@ jest.mock("../../lib/prisma", () => ({
       fn({
         $queryRaw: jest.fn(async () => []),
         $executeRaw: (...a: unknown[]) => executeRaw(...a),
-        membership: {
+        orgMembership: {
           findFirst: (...a: unknown[]) => membershipFindFirst(...a),
         },
       }),
@@ -174,12 +176,12 @@ const post = (body: Record<string, unknown> = {}) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
-  plan.acceptingRequests = true;
+  plan.isAcceptingRequests = true;
   sponsor.learnerMembership = true;
 });
 
 it("a paused expert takes no paid trial request: 409 NOT_ACCEPTING_BOOKINGS, nothing written", async () => {
-  plan.acceptingRequests = false;
+  plan.isAcceptingRequests = false;
   plan.trialPricePaise = 50_000;
   const res = await post();
   expect(res.status).toBe(409);

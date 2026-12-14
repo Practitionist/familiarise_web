@@ -219,7 +219,7 @@ describe("the staff lift door", () => {
         hasBackofficePermission(role, "appointments.liftSeatRemoval"),
       ).toBe(true);
     }
-    for (const role of ["CONSULTANT", "LEARNER"] as PlatformRole[]) {
+    for (const role of ["USER", "ORG_OPERATOR"] as PlatformRole[]) {
       expect(
         hasBackofficePermission(role, "appointments.liftSeatRemoval"),
       ).toBe(false);

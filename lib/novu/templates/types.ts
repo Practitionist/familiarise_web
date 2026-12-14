@@ -13,6 +13,8 @@
  * time and names a person only where every reader is the other party.
  */
 
+import type { NotificationCategory } from "@prisma/client";
+
 import type { NOVU_WORKFLOWS } from "../workflows";
 
 export type NovuWorkflowId =
@@ -22,16 +24,20 @@ export type NovuWorkflowId =
  * The `NotificationPreference` switch a workflow honours, checked by the
  * server before every trigger. `null` is a system notice with no category.
  */
-export type PreferenceCategory =
-  | "appointments"
-  | "payments"
-  | "subscriptions"
-  | "trials"
-  | "support"
-  | "feedback"
-  | "orgBilling"
-  | "orgMembership"
-  | "orgProgram";
+export type PreferenceCategory = NotificationCategory;
+
+/** The Novu tag each category's workflows carry; the tags predate the enum's upper-case values. */
+export const NOVU_CATEGORY: Readonly<Record<PreferenceCategory, string>> = {
+  APPOINTMENTS: "appointments",
+  PAYMENTS: "payments",
+  MENTORSHIPS: "mentorships",
+  TRIALS: "trials",
+  SUPPORT: "support",
+  FEEDBACK: "feedback",
+  ORG_BILLING: "orgBilling",
+  ORG_MEMBERSHIP: "orgMembership",
+  ORG_PROGRAM: "orgProgram",
+};
 
 export type InAppTemplate = {
   /** Bold heading above the body. Keep it to a few words. */

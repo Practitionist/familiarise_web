@@ -83,7 +83,7 @@ const tdsQuarterRowSchema = z.object({
   organizationId: z.string().nullable(),
   panLast4: z.string().nullable(),
   /** Null for an organisation, whose PAN carries no verified mark. */
-  panVerified: z.boolean().nullable(),
+  isPanVerified: z.boolean().nullable(),
   /** The sections the quarter's records were withheld under. */
   sections: z.array(z.string()),
   /** Paise credited in the quarter. */

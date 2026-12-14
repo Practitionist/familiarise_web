@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "lib/prisma";
-import { Prisma } from "@prisma/client";
+import { PlatformFeedbackCategory, Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
@@ -15,7 +15,7 @@ import * as Sentry from "@sentry/nextjs";
 
 const staffFeedbacksQuerySchema = z.object({
   state: z.enum(FEEDBACK_STATES).optional(),
-  category: z.string().trim().min(1).max(100).optional(),
+  category: z.nativeEnum(PlatformFeedbackCategory).optional(),
   rating: z.coerce.number().int().min(1).max(5).optional(),
   order: z.enum(["asc", "desc"]).default("desc"),
 });
@@ -95,9 +95,9 @@ export async function GET(req: NextRequest) {
     ]);
 
     const counts: Record<FeedbackState, number> = { new: 0, seen: 0, done: 0 };
-    const categories = new Set<string>();
+    const categories = new Set<PlatformFeedbackCategory>();
     for (const group of groups) {
-      if (group.category) categories.add(group.category);
+      categories.add(group.category);
       if (!category || group.category === category) {
         counts[feedbackStateOf(group.status)] += group._count._all;
       }

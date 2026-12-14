@@ -1,0 +1,63 @@
+import { z } from "zod";
+
+/** What the reserving request asked of the booking seat, recorded on its refund row. */
+export const seatIntentSchema = z.object({
+  keepSeat: z.boolean(),
+  keepSeatIfPartial: z.boolean(),
+});
+export type SeatIntent = z.infer<typeof seatIntentSchema>;
+
+/** What an operator's hand refund did to the owed refund. */
+export const handSettledOwedSchema = z.object({
+  key: z.string(),
+  reason: z.string(),
+  /** The owed amount as stamped; null is the full remaining balance. */
+  owedPaise: z.number().nullable(),
+  settledPaise: z.number(),
+  /** Zero when the marker was cleared; otherwise what the marker still owes and retries. */
+  stillOwedPaise: z.number(),
+  /** The operator-facing summary. */
+  note: z.string(),
+});
+export type HandSettledOwed = z.infer<typeof handSettledOwedSchema>;
+
+/** A held top-up a hand refund paid: its correlation ref and the paise it carried. */
+export const paidTopUpSchema = z.object({
+  ref: z.string().min(1),
+  paise: z.number().int().positive(),
+});
+export type PaidTopUp = z.infer<typeof paidTopUpSchema>;
+
+/**
+ * Every fact a `Refund.metadata` value carries. Each reader picks the keys it
+ * reads, so a malformed key never hides another; unknown keys (gateway notes)
+ * pass through. The seat decision is the `Refund.endsSeat` column, never a key.
+ */
+export const refundMetadataSchema = z
+  .object({
+    /** Who asked for the refund; null is the expert, ops or a sweep. */
+    initiatedByUserId: z.string().nullable(),
+    source: z.string(),
+    /** The reservation row id the gateway refund carries in its notes. */
+    reservationId: z.string(),
+    seatIntent: seatIntentSchema,
+    settledOwed: handSettledOwedSchema,
+    settledOwedRestored: z.boolean(),
+    settledOwedRestoredPaise: z.number(),
+    settledOwedRestoredKey: z.string(),
+    settledOwedResettled: z.boolean(),
+    paysTopUps: z.array(paidTopUpSchema),
+    /** Session credit a ₹0 credit return restored, in paise. */
+    restoredPaise: z.number(),
+  })
+  .partial()
+  .passthrough();
+export type RefundMetadata = z.infer<typeof refundMetadataSchema>;
+
+const jsonObjectSchema = z.record(z.string(), z.unknown());
+
+/** A stored metadata value as an object to merge into; anything that is not an object is empty. */
+export function refundMetadataObject(value: unknown): Record<string, unknown> {
+  const parsed = jsonObjectSchema.safeParse(value);
+  return parsed.success ? parsed.data : {};
+}

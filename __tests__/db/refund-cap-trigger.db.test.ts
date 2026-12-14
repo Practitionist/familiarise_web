@@ -37,7 +37,7 @@ async function capOn({ paidPaise, disputes, refundsPaise }: Case) {
         data: {
           amountPaise: BigInt(paidPaise),
           originalAmountPaise: BigInt(paidPaise),
-          paymentMethod: "card",
+          paymentMethod: "CARD",
           paymentIntent: `order_dbtier_${randomUUID()}`,
           paymentGateway: "RAZORPAY",
           paymentStatus: "SUCCEEDED",
@@ -104,14 +104,6 @@ const mixed: DisputeRow[] = [
 describe("payment_refunds_within_amount counts what the bank took on a dispute", () => {
   it.each<[string, Case]>([
     [
-      "a closure with no recorded figure, which the deployed runtime reads as won",
-      {
-        paidPaise: rupees(8_000),
-        disputes: [closedNoFigure],
-        refundsPaise: [rupees(500)],
-      },
-    ],
-    [
       "a closure with ₹3,000 taken leaves ₹5,000",
       {
         paidPaise: rupees(8_000),
@@ -147,14 +139,6 @@ describe("payment_refunds_within_amount counts what the bank took on a dispute",
           },
         ],
         refundsPaise: [rupees(7_500)],
-      },
-    ],
-    [
-      "a lost ₹4,000 and a closed ₹6,000, neither with a figure, leave ₹6,000",
-      {
-        paidPaise: rupees(10_000),
-        disputes: mixed,
-        refundsPaise: [rupees(6_000)],
       },
     ],
     [
@@ -205,19 +189,19 @@ describe("payment_refunds_within_amount counts what the bank took on a dispute",
       },
     ],
     [
-      "it exceeds the ₹6,000 two mixed disputes left",
-      {
-        paidPaise: rupees(10_000),
-        disputes: mixed,
-        refundsPaise: [rupees(6_000.01)],
-      },
-    ],
-    [
-      "refunds beside a closure with no figure exceed the ₹8,000 paid",
+      "a closed ₹8,000 with no recorded figure counts in full",
       {
         paidPaise: rupees(8_000),
         disputes: [closedNoFigure],
-        refundsPaise: [rupees(5_000), rupees(3_000.01)],
+        refundsPaise: [rupees(0.01)],
+      },
+    ],
+    [
+      "a lost ₹4,000 and a closed ₹6,000, neither with a figure, leave nothing",
+      {
+        paidPaise: rupees(10_000),
+        disputes: mixed,
+        refundsPaise: [rupees(0.01)],
       },
     ],
   ])("refuses the refund when %s", async (_name, c) => {

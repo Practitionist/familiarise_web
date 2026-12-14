@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { measureEventLoopStall, probeWithStallRetry } from "@/lib/health/probe";
 import { getMaintenanceState, type MaintenanceState } from "@/lib/maintenance";
+import { readMaintenancePhase } from "@/lib/maintenance-cron";
 import { MaintenancePhase } from "@prisma/client";
 import { getStreamStatus } from "@/lib/stream/health";
 import prisma from "@/lib/prisma";
@@ -331,6 +332,8 @@ export async function GET(request: Request) {
           reachable: null,
         }),
     checkCronHeartbeat(),
+    // A Node phase read on production rewrites a mirror Redis lost; past the cache, every poll reaches that repair.
+    readMaintenancePhase("health", { bypassCache: true }),
   ]);
   const { cron, redis: redisStatus } = heartbeat;
 

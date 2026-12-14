@@ -19,6 +19,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
     organizationPayoutAccount: { findUniqueOrThrow: jest.fn(async () => ({})) },
+    orgMembership: { findMany: jest.fn(async () => []) },
   },
 }));
 jest.mock("../../lib/auth-helpers", () => ({

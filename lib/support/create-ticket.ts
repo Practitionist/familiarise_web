@@ -146,7 +146,7 @@ export async function createOutboundStaffSupportTicket(
   if (!targetUser) return null;
   const [membership, payment] = await Promise.all([
     input.organizationId
-      ? prisma.membership.findFirst({
+      ? prisma.orgMembership.findFirst({
           where: {
             organizationId: input.organizationId,
             userId: targetUser.id,

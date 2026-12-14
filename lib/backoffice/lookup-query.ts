@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 import { TRACE_KINDS } from "@/lib/backoffice/entity-trace-types";
-import { callbackPhoneSchema } from "@/lib/validation/phone";
-import { searchUserId } from "@/schemas/common/id";
+import { searchId } from "@/schemas/common/id";
+import { e164PhoneSchema } from "@/schemas/phone";
 
 /**
  * What the console's record lookup accepts and answers with. Free of database
@@ -66,27 +66,13 @@ export function detectLookupKind(raw: string): LookupQueryKind | null {
   if (q.startsWith("rfnd_")) return "refund";
   if (q.startsWith("disp_")) return "dispute";
   if (CASE_REFERENCE.test(q)) return "case";
-  if (searchUserId(q)) return "id";
-  if (callbackPhoneSchema.safeParse(q).success) return "phone";
+  if (searchId(q)) return "id";
+  if (searchPhone(q)) return "phone";
   return q.length >= LOOKUP_MIN_TEXT ? "text" : null;
 }
 
-const INDIAN_E164 = /^\+91(\d{10})$/;
-
-/**
- * The ways a typed phone number may be stored. `User.phone` keeps what its
- * owner typed, so an Indian mobile is tried as E.164, as its ten digits and
- * with the 0 and 91 prefixes; a stored number with spaces is not matched.
- */
-export function storedPhoneForms(raw: string): string[] {
-  const parsed = callbackPhoneSchema.safeParse(raw);
-  if (!parsed.success) return [];
-  const forms = new Set([parsed.data, raw.trim().replace(/[\s()-]/g, "")]);
-  const national = INDIAN_E164.exec(parsed.data)?.[1];
-  if (national) {
-    forms.add(national);
-    forms.add(`0${national}`);
-    forms.add(`91${national}`);
-  }
-  return [...forms];
+/** The phone number a search term names, in its stored form (E.164), or null. */
+export function searchPhone(term: string): string | null {
+  const parsed = e164PhoneSchema.safeParse(term);
+  return parsed.success ? parsed.data : null;
 }

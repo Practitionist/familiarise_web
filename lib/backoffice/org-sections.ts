@@ -6,6 +6,7 @@ import {
   type OrgSection,
 } from "@/lib/backoffice/org-detail-schemas";
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import prisma from "@/lib/prisma";
 
 /**
@@ -22,7 +23,7 @@ type SectionBody<S extends OrgSection> = z.input<
 >;
 
 async function readMembers(orgId: string): Promise<SectionBody<"members">> {
-  const rows = await prisma.membership.findMany({
+  const rows = await prisma.orgMembership.findMany({
     relationLoadStrategy: "join",
     where: { organizationId: orgId },
     orderBy: newestFirst,
@@ -84,7 +85,6 @@ async function readInvoices(orgId: string): Promise<SectionBody<"invoices">> {
       invoiceNumber: true,
       status: true,
       totalPaise: true,
-      displayCurrency: true,
       issuedAt: true,
       dueDate: true,
     },
@@ -95,7 +95,7 @@ async function readInvoices(orgId: string): Promise<SectionBody<"invoices">> {
       invoiceNumber: row.invoiceNumber,
       status: row.status,
       totalPaise: Number(row.totalPaise),
-      currency: row.displayCurrency,
+      currency: SETTLEMENT_CURRENCY,
       issuedAt: row.issuedAt?.toISOString() ?? null,
       dueDate: row.dueDate.toISOString(),
     })),
@@ -111,7 +111,6 @@ async function readPayments(orgId: string): Promise<SectionBody<"payments">> {
     select: {
       id: true,
       amountPaise: true,
-      currency: true,
       paymentStatus: true,
       createdAt: true,
       user: PERSON,
@@ -121,7 +120,7 @@ async function readPayments(orgId: string): Promise<SectionBody<"payments">> {
     rows: rows.map((row) => ({
       id: row.id,
       amountPaise: Number(row.amountPaise),
-      currency: row.currency,
+      currency: SETTLEMENT_CURRENCY,
       paymentStatus: row.paymentStatus,
       createdAt: row.createdAt.toISOString(),
       payer: row.user,
@@ -137,7 +136,6 @@ async function readPayouts(orgId: string): Promise<SectionBody<"payouts">> {
     select: {
       id: true,
       amountPaise: true,
-      currency: true,
       status: true,
       periodStart: true,
       periodEnd: true,
@@ -149,7 +147,7 @@ async function readPayouts(orgId: string): Promise<SectionBody<"payouts">> {
     rows: rows.map((row) => ({
       id: row.id,
       amountPaise: Number(row.amountPaise),
-      currency: row.currency,
+      currency: SETTLEMENT_CURRENCY,
       status: row.status,
       periodStart: row.periodStart.toISOString(),
       periodEnd: row.periodEnd.toISOString(),

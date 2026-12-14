@@ -11,14 +11,14 @@ const SUCCEEDED = { paymentStatus: "SUCCEEDED" } as const;
 export const ANSWERABLE_CONSULTATION = {
   OR: [
     { bookingSource: { not: "DIRECT_CHECKOUT" } },
-    { appointment: { payment: { some: SUCCEEDED } } },
+    { appointment: { payments: { some: SUCCEEDED } } },
   ],
 } satisfies Prisma.ConsultationWhereInput;
 
 export const ANSWERABLE_SUBSCRIPTION = {
   OR: [
     { bookingSource: { not: "DIRECT_CHECKOUT" } },
-    { appointment: { payment: { some: SUCCEEDED } } },
+    { appointment: { payments: { some: SUCCEEDED } } },
   ],
 } satisfies Prisma.MentorshipWhereInput;
 
@@ -27,7 +27,7 @@ export function liveCheckoutHold(now: Date) {
   return {
     bookingSource: "DIRECT_CHECKOUT",
     appointment: {
-      payment: {
+      payments: {
         some: { paymentStatus: "PENDING", expiresAt: { gt: now } },
         none: SUCCEEDED,
       },

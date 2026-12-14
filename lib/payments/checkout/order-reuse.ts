@@ -60,7 +60,6 @@ export interface ReusableOrder {
   id: string;
   paymentIntent: string;
   amountPaise: number;
-  currency: string;
   isMockPayment: boolean;
   /** #1861 L1 — the hold's end, echoed so Checkout can time out before it. */
   expiresAt?: Date | null;
@@ -297,7 +296,6 @@ async function classifyOpenOrders(
       id: true,
       paymentIntent: true,
       amountPaise: true,
-      currency: true,
       isMockPayment: true,
       expiresAt: true,
       discountCodeId: true,

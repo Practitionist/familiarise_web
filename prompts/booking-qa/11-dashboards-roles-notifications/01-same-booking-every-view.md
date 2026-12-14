@@ -107,7 +107,7 @@
 
 **Steps:** as B1: Appointments, detail, Payments (refund row), payment detail. As H1: Appointments, detail, Earnings (reversal). As ST and AD: the payment, `/dashboard/staff/money/refunds`. R-04.
 
-**Expect:** "Cancelled" everywhere; B1's money line "… ₹375.00 refunded." or "… ₹375.00 refund on its way."; H1's earnings reduced in proportion (`refundedShareAmount`); one `Refund` row; the refunds queue lists it once.
+**Expect:** "Cancelled" everywhere; B1's money line "… ₹375.00 refunded." or "… ₹375.00 refund on its way."; H1's earnings reduced in proportion (`refundedSharePaise`); one `Refund` row; the refunds queue lists it once.
 
 **Probe further:** does B1 see why only half came back (the tier and the time they cancelled)? Does H1 see the buyer's cancel reason?
 

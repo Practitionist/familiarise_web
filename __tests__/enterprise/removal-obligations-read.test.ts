@@ -20,7 +20,8 @@ const member: GuardedMembership = {
   id: "m-olivia",
   organizationId: "org-wipro",
   userId: "u-olivia",
-  role: "LEARNER",
+  role: "MEMBER",
+  persona: "LEARNER",
   status: "ACTIVE",
   expertProfileId: null,
 };
@@ -43,7 +44,7 @@ const tx = {
   expertEarnings: zero,
   refund: zero,
   dispute: zero,
-  membership: zero,
+  orgMembership: zero,
 } as unknown as Parameters<typeof assertRemovable>[0];
 
 it("lists an upcoming org-funded session and blocks a non-forced removal", async () => {
@@ -55,7 +56,7 @@ it("lists an upcoming org-funded session and blocks a non-forced removal", async
   await expect(
     assertRemovable(tx, {
       membership: member,
-      actor: { kind: "member", membershipId: "m-maint", role: "MAINTAINER" },
+      actor: { kind: "member", orgMembershipId: "m-maint", role: "MAINTAINER" },
       force: false,
       now,
     }),

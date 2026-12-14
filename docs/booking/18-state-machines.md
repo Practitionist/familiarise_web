@@ -60,7 +60,7 @@ Special sets:
 
 ## Event lifecycle (Webinar, Class)
 
-`EVENT_ALLOWED_FROM` / `CLASS_EVENT_ALLOWED_FROM` (identical maps), via
+`EVENT_ALLOWED_FROM` (one map for the shared `ScheduledEventStatus` enum), via
 `transitionWebinarEvent` / `transitionClassEvent`:
 
 | To ↓ From →   | DRAFT                                                              | SCHEDULED                       | COMPLETED | CANCELLED |
@@ -131,8 +131,6 @@ For a learner absence the stamp gates the earning: `release-earnings` keeps the 
 `VOIDED` has three edges. The sweep reaches it from `SCHEDULED`, ops may reach it from `UNVERIFIED` or `COMPLETED`, and ops may overturn it to `COMPLETED` through `session.set-outcome` until the void is made up, settled or refunded. No cancel edge leaves `VOIDED`, so a void stays a miss until the make-up machine settles it, unless ops relabels its outcome first. The live-ordinal partial unique ignores `VOIDED` rows, so a make-up can take the voided session's ordinal.
 
 A void is remedied by shape. A class, webinar or consultation void rides the host-cancel make-up machine: a make-up within 14 days of `voidedAt` (of `outcomeConfirmedAt` for a void whose negative verdict waited for a confirmation), or `settle-cancelled-sessions` refunds each seat (one class unit, or a webinar or consultation seat's full refundable balance) under `occ:<occurrence>:pay:<payment>`. A subscription void returns to the plan's allowance, and a void still unused when the plan ends is paid back by plan-end settlement as part of the undelivered share, under the plan's own `plan-end:<subscriptionId>:pay:<paymentId>` marker (`settleVoidsOfEndedPlans` and `settleVoidsOfCompletedPlans` in `scripts/appointments/settle-cancelled-sessions.ts`); there is no per-void refund key. A free trial's void is a record only, and a paid trial's void waits on the ops queue. A booking with an unsettled miss neither completes nor releases its earnings. A void that a declared incident caused takes the incident remedy below instead, and a session whose incident refunds are all done is stamped `seatsSettledAt`, which takes it out of the day-14 sweep.
-
-Two columns on a missed group session's own row store choices whose doors are not built yet **(planned)**. `replacementRefundChosenAt` will record that the host side chose to refund the missed session now instead of scheduling a make-up, and `replacementMovedAt` that its make-up was moved; that stamp will be written once from null by compare-and-set, so a make-up moves at most once. Both sit on the voided or host-cancelled session, never on the make-up row. Today nothing reads or writes either column, and the one rule in force is the sidecar CHECK `occurrence_replacement_stamps_on_miss` (`prisma/sql/check-constraints.sql`): a row with neither `voidedAt` nor `hostCancelledAt` refuses either stamp with SQLSTATE `23514`.
 
 ### Platform incident voiding
 

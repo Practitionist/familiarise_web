@@ -54,6 +54,10 @@ jest.mock("../../lib/prisma", () => {
 import { GET, POST } from "../../app/api/admin/discount-codes/route";
 import { PATCH } from "../../app/api/admin/discount-codes/[codeId]/route";
 import { discountCodePageSchema } from "../../lib/backoffice/discount-codes";
+import {
+  computeDiscountPaise,
+  isWellFormedDiscount,
+} from "../../lib/payments/pricing/derive-checkout-amount";
 
 const CODE_ID = "0193a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b";
 const reason = "Launch campaign for December";
@@ -80,8 +84,8 @@ const stored = {
   code: "WELCOME10",
   description: "Welcome offer",
   discountType: "PERCENTAGE",
-  discountValue: 10,
-  currency: "INR",
+  percentBps: 1000,
+  amountPaise: null,
   isActive: true,
   expiresAt: null,
   maxUses: 100,
@@ -91,7 +95,13 @@ const stored = {
 const percentage = {
   code: "welcome10 ",
   discountType: "PERCENTAGE",
-  discountValue: 10,
+  percentBps: 1000,
+  reason,
+};
+const fixedAmount = {
+  code: "FLAT200",
+  discountType: "FIXED_AMOUNT",
+  amountPaise: 20_000,
   reason,
 };
 const auditRow = () => mockOpsLog.create.mock.calls[0][0].data;
@@ -121,8 +131,8 @@ describe("POST /api/admin/discount-codes", () => {
       code: "WELCOME10",
       description: "Welcome offer",
       discountType: "PERCENTAGE",
-      discountValue: 10,
-      currency: "INR",
+      percentBps: 1000,
+      amountPaise: null,
       maxUses: 100,
       maxDiscountPaise: 30_000,
       expiresAt: new Date(FUTURE),
@@ -143,21 +153,27 @@ describe("POST /api/admin/discount-codes", () => {
   });
 
   it("creates a fixed amount in paise with no cap, limit or expiry", async () => {
-    const res = await post({
-      code: "FLAT200",
-      discountType: "FIXED_AMOUNT",
-      discountValue: 20_000,
-      reason,
-    });
+    const res = await post(fixedAmount);
     expect(res.status).toBe(201);
     expect(mockCodes.create.mock.calls[0][0].data).toMatchObject({
       code: "FLAT200",
       discountType: "FIXED_AMOUNT",
-      discountValue: 20_000,
+      percentBps: null,
+      amountPaise: 20_000,
       maxDiscountPaise: null,
       maxUses: null,
       expiresAt: null,
     });
+  });
+
+  it.each([
+    ["a percentage", percentage],
+    ["a fixed amount", fixedAmount],
+  ])("stores %s as a row checkout prices", async (_name, body) => {
+    expect((await post(body)).status).toBe(201);
+    const { data } = mockCodes.create.mock.calls[0][0];
+    expect(isWellFormedDiscount(data)).toBe(true);
+    expect(() => computeDiscountPaise(100_000, data)).not.toThrow();
   });
 
   it("answers a duplicate code with a plain 409 from the unique index, and no audit row", async () => {
@@ -179,34 +195,34 @@ describe("POST /api/admin/discount-codes", () => {
     ["no reason", { ...percentage, reason: undefined }],
     ["a code with a space inside", { ...percentage, code: "WEL COME" }],
     ["a code of two characters", { ...percentage, code: "AB" }],
-    ["a percentage of 0", { ...percentage, discountValue: 0 }],
-    ["a percentage above 100", { ...percentage, discountValue: 101 }],
-    ["a fractional percentage", { ...percentage, discountValue: 12.5 }],
+    ["a percentage of 0", { ...percentage, percentBps: 0 }],
+    ["a percentage above 100", { ...percentage, percentBps: 10_100 }],
+    ["a fractional basis point", { ...percentage, percentBps: 12.5 }],
+    ["a percentage with no value", { ...percentage, percentBps: undefined }],
+    [
+      "a percentage with a fixed amount too",
+      { ...percentage, amountPaise: 500 },
+    ],
     [
       "a fixed amount of fractional paise",
-      { ...percentage, discountType: "FIXED_AMOUNT", discountValue: 100.5 },
+      { ...fixedAmount, amountPaise: 100.5 },
     ],
     [
-      "a fixed amount past the column",
-      {
-        ...percentage,
-        discountType: "FIXED_AMOUNT",
-        discountValue: 2_147_483_648,
-      },
+      "a fixed amount past what a number holds exactly",
+      { ...fixedAmount, amountPaise: Number.MAX_SAFE_INTEGER + 1 },
     ],
     [
-      "a cap on a fixed amount",
-      {
-        ...percentage,
-        discountType: "FIXED_AMOUNT",
-        discountValue: 20_000,
-        maxDiscountPaise: 10_000,
-      },
+      "a fixed amount with a percentage too",
+      { ...fixedAmount, percentBps: 1000 },
     ],
+    ["a cap on a fixed amount", { ...fixedAmount, maxDiscountPaise: 10_000 }],
     ["a cap of zero", { ...percentage, maxDiscountPaise: 0 }],
     ["a use limit of zero", { ...percentage, maxUses: 0 }],
     ["a fractional use limit", { ...percentage, maxUses: 1.5 }],
-    ["a currency other than INR", { ...percentage, currency: "USD" }],
+    [
+      "a currency, which a code never names",
+      { ...percentage, currency: "USD" },
+    ],
     [
       "an expiry in the past",
       { ...percentage, expiresAt: "2020-01-01T00:00:00.000Z" },
@@ -273,7 +289,7 @@ describe("PATCH /api/admin/discount-codes/[codeId]", () => {
   );
 
   it("changes the terms of a code no one has used, re-checking in the write that no payment holds it", async () => {
-    const res = await patch({ discountValue: 15, code: "welcome15", reason });
+    const res = await patch({ percentBps: 1500, code: "welcome15", reason });
     expect(res.status).toBe(200);
     expect(mockPayments.findFirst).toHaveBeenCalledWith({
       where: { discountCodeId: CODE_ID },
@@ -283,16 +299,24 @@ describe("PATCH /api/admin/discount-codes/[codeId]", () => {
     expect(where).toEqual({
       id: CODE_ID,
       ...stored,
-      Payment: { none: {} },
+      payments: { none: {} },
     });
-    expect(data).toMatchObject({ discountValue: 15, code: "WELCOME15" });
+    expect(data).toMatchObject({ percentBps: 1500, code: "WELCOME15" });
   });
 
   describe("once the code has been used", () => {
     const locked = [
       ["the code", { code: "OTHER10" }],
-      ["the type", { discountType: "FIXED_AMOUNT", maxDiscountPaise: null }],
-      ["the value", { discountValue: 20 }],
+      [
+        "the type",
+        {
+          discountType: "FIXED_AMOUNT",
+          percentBps: null,
+          amountPaise: 20_000,
+          maxDiscountPaise: null,
+        },
+      ],
+      ["the value", { percentBps: 2000 }],
     ] as const;
 
     it.each(locked)(
@@ -358,9 +382,16 @@ describe("PATCH /api/admin/discount-codes/[codeId]", () => {
 
   it.each([
     ["an expiry in the past", { expiresAt: "2020-01-01T00:00:00.000Z" }],
-    ["a percentage above 100", { discountValue: 101 }],
-    ["a fixed amount that keeps its cap", { discountType: "FIXED_AMOUNT" }],
-    ["a currency other than INR", { currency: "USD" }],
+    ["a percentage above 100", { percentBps: 10_100 }],
+    [
+      "a fixed amount that keeps its cap",
+      { discountType: "FIXED_AMOUNT", percentBps: null, amountPaise: 20_000 },
+    ],
+    [
+      "a fixed amount that keeps its percentage",
+      { discountType: "FIXED_AMOUNT" },
+    ],
+    ["a currency, which a code never names", { currency: "USD" }],
     ["no reason", { isActive: false, reason: undefined }],
   ])("refuses %s with a 400 and writes nothing", async (_name, body) => {
     const res = await patch({ reason, ...body });
@@ -405,9 +436,9 @@ describe("GET /api/admin/discount-codes", () => {
         ...stored,
         currentUses: 0,
         createdAt,
-        Payment: [{ id: "p" }],
+        payments: [{ id: "p" }],
       },
-      { id: "c-2", ...stored, code: "FRESH", createdAt, Payment: [] },
+      { id: "c-2", ...stored, code: "FRESH", createdAt, payments: [] },
     ]);
     mockCodes.count.mockResolvedValue(2);
     const res = await get();

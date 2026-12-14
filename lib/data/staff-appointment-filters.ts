@@ -127,7 +127,7 @@ export function buildStatusWhere(
  */
 export function searchWhere(search: string): BookingWhere {
   const gatewayId = gatewayIdWhere(search);
-  if (gatewayId) return { payment: { some: gatewayId } };
+  if (gatewayId) return { payments: { some: gatewayId } };
   const text = { contains: search, mode: "insensitive" } as const;
   const person = {
     OR: [{ name: text }, { email: text }],

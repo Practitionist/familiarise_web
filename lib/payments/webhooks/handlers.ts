@@ -28,6 +28,7 @@ import {
   OccurrenceCompletionStatus,
   TrialStatus,
 } from "@prisma/client";
+import { capturedInstrument } from "@/lib/payments/webhooks/gateway-instrument";
 import {
   buildCohostCommitmentFilter,
   buildDeadHoldFilter,
@@ -90,7 +91,6 @@ import {
 } from "@/lib/payments/ledger/unapplied-receipts";
 import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
 import {
-  captureCurrencyOf,
   isCaptureParked,
   isParkedNotInrCapture,
   materialiseParkedCaptures,
@@ -177,6 +177,8 @@ import {
   type RequestExpiredNotice,
   type StagedRequestExpiredNotice,
 } from "@/lib/booking/expiry-notices";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { gatewayCurrencyCode } from "@/lib/payments/validation/currency-guards";
 
 export {
   createAppointmentFromWebhook,
@@ -323,13 +325,13 @@ async function adoptPreMintRow(
 ): Promise<boolean> {
   const row = await tx.payment.findUnique({
     where: { id: adoption.paymentId },
-    select: { paymentIntent: true, amountPaise: true, currency: true },
+    select: { paymentIntent: true, amountPaise: true },
   });
   if (
     !row ||
     !isPreMintIntent(row.paymentIntent) ||
     row.amountPaise !== adoption.amount ||
-    row.currency !== adoption.currency.toUpperCase()
+    SETTLEMENT_CURRENCY !== adoption.currency.toUpperCase()
   ) {
     return false;
   }
@@ -411,13 +413,19 @@ export async function handlePaymentSuccess(
     captureTime?: CaptureTimeEvidence;
     /** The captured payment's currency as the gateway reported it; anything but INR is parked, never booked. */
     currency?: string;
+    /** Razorpay's `method` for the capture; absent, the row keeps the instrument checkout wrote. */
+    method?: string;
   },
 ): Promise<PaymentSuccessTxResult["outcome"] | null> {
   const recovering = options?.recover === true;
-  const captureCurrency = captureCurrencyOf(options?.currency);
+  const captureCurrency = gatewayCurrencyCode(options?.currency);
   const notInr = captureCurrency !== BOOKING_CAPTURE_CURRENCY;
   const metadata = { ...normalizeLegacySlotKeys(rawMetadata) };
-  const capturedGatewayId = gatewayPaymentId ? { gatewayPaymentId } : {};
+  // Every capture write stamps what the gateway named: its payment id and the instrument.
+  const capturedGatewayId = {
+    ...(gatewayPaymentId ? { gatewayPaymentId } : {}),
+    ...capturedInstrument(options?.method),
+  };
 
   let preMintAdoption: PreMintAdoption | null = null;
   if (!recovering && prisma.payment?.findUnique) {
@@ -450,7 +458,7 @@ export async function handlePaymentSuccess(
       if (gatewayPaymentId && !existing.gatewayPaymentId) {
         await prisma.payment.updateMany({
           where: { id: existing.id, gatewayPaymentId: null },
-          data: { gatewayPaymentId },
+          data: capturedGatewayId,
         });
       }
       return "confirmed";
@@ -822,7 +830,7 @@ export async function handlePaymentSuccess(
               if (recoverable) throw validationError;
               const errorMessage =
                 validationError instanceof ZodError
-                  ? validationError.errors
+                  ? validationError.issues
                       .map((e) => `${e.path.join(".")}: ${e.message}`)
                       .join("; ")
                   : validationError instanceof Error
@@ -908,7 +916,7 @@ export async function handlePaymentSuccess(
                 user_id: payment.userId,
                 user_email: payment.user.email,
                 amount: payment.amountPaise,
-                currency: payment.currency,
+                currency: SETTLEMENT_CURRENCY,
                 error: refusal.reason,
                 action_required: payment.appointmentId
                   ? "IMMEDIATE: confirm the existing booking by hand or refund in full"
@@ -1310,7 +1318,7 @@ export async function handlePaymentSuccess(
             userId: payment.userId,
             userName: payment.user.name,
             amount: payment.amountPaise,
-            currency: payment.currency,
+            currency: SETTLEMENT_CURRENCY,
             capturedAfterTerminal: confirmResult.capturedAfterTerminal,
             doubleBookingBlocked: confirmResult.doubleBookingBlocked ?? false,
             seatReleased: confirmResult.seatReleased ?? false,
@@ -1809,7 +1817,6 @@ export async function handlePaymentFailure(
         paymentStatus: true,
         appointmentId: true,
         amountPaise: true,
-        currency: true,
         expiresAt: true,
         user: { select: { email: true, name: true } },
       },
@@ -1821,7 +1828,7 @@ export async function handlePaymentFailure(
       prePayment.appointmentId
     ) {
       preRenderedFailedEmail = await preparePaymentFailedEmail(
-        { ...prePayment, failureReason },
+        { ...prePayment, failureReason, currency: SETTLEMENT_CURRENCY },
         prisma,
       );
     }
@@ -1845,7 +1852,6 @@ export async function handlePaymentFailure(
         userId: true,
         appointmentId: true,
         amountPaise: true,
-        currency: true,
         expiresAt: true,
         user: { select: { email: true, name: true } },
         appointment: {
@@ -1962,7 +1968,7 @@ export async function handlePaymentFailure(
 
     const failedEmail = await stagePaymentFailedEmail(
       tx,
-      { ...payment, failureReason },
+      { ...payment, failureReason, currency: SETTLEMENT_CURRENCY },
       preRenderedFailedEmail,
     );
 
@@ -1979,7 +1985,7 @@ export async function handlePaymentFailure(
       payment.userId,
       {
         amount: payment.amountPaise,
-        currency: payment.currency,
+        currency: SETTLEMENT_CURRENCY,
         consultantName,
         appointmentType,
         failureReason: failureReason ?? "",
@@ -2836,6 +2842,52 @@ export async function releaseBlockedBookingHold(
   await withSerializableRetry(() =>
     prisma.$transaction(
       (tx) => cleanupFailedPaymentAppointment(tx, appointmentId),
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        maxWait: 10_000,
+        timeout: 15_000,
+      },
+    ),
+  );
+}
+
+/**
+ * Expires a PENDING order whose capture was refunded at the gateway before any door confirmed it, giving back
+ * what checkout consumed and releasing the hold as a failed payment does. False when the row has moved on.
+ */
+export async function expireGatewayRefundedOrder(
+  paymentId: string,
+  orderId: string,
+): Promise<boolean> {
+  return withSerializableRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        const pending = {
+          id: paymentId,
+          paymentIntent: orderId,
+          paymentStatus: PaymentStatus.PENDING,
+        };
+        const row = await tx.payment.findFirst({
+          where: pending,
+          select: { appointmentId: true },
+        });
+        if (!row) return false;
+        const { count } = await tx.payment.updateMany({
+          where: pending,
+          data: { paymentStatus: PaymentStatus.EXPIRED },
+        });
+        if (count === 0) return false;
+        await reverseCreditsForPayment(paymentId, tx);
+        await returnDiscountUse(tx, paymentId);
+        await reverseBookingUtilization(tx, {
+          paymentId,
+          reason: "Capture refunded at the gateway before confirmation",
+        });
+        if (row.appointmentId) {
+          await cleanupFailedPaymentAppointment(tx, row.appointmentId);
+        }
+        return true;
+      },
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
         maxWait: 10_000,

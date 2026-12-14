@@ -5,7 +5,7 @@
  * importing from a dashboard route.
  *
  * The event union carries statuses from three enums (AppointmentStatus,
- * TrialStatus, Webinar/ClassStatus) plus legacy lowercase values,
+ * TrialStatus, ScheduledEventStatus) plus legacy lowercase values,
  * so guards normalize case rather than typing against one enum.
  */
 

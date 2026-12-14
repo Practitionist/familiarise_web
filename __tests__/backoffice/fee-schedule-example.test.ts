@@ -57,7 +57,6 @@ describe.each(["UNREGISTERED", "REGISTERED"] as const)(
       const example = await feeScheduleExample(RATES, gstRegime);
       const priced = await deriveCheckoutAmount({
         basePaise: EXAMPLE_SESSION_PAISE,
-        buyerCountry: "IN",
         gstRegime,
       });
       expect(example.sessionPaise).toBe(100_000);

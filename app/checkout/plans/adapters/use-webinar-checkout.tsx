@@ -23,9 +23,9 @@ import type {
   Appointment,
   AppointmentOccurrence,
   ExpertProfile,
-  Domain,
-  SubDomain,
-  Tag as PrismaTag,
+  ExpertiseDomain,
+  ExpertiseSubDomain,
+  ExpertiseTag as PrismaTag,
   Topic as PrismaTopic,
   User,
   Webinar as PrismaWebinar,
@@ -59,8 +59,8 @@ export type CheckoutWebinarPlanData = Omit<WebinarPlan, "pricePaise"> & {
             isCurrent: boolean;
           }>;
         };
-        domain: Domain | null;
-        subDomains: SubDomain[];
+        domain: ExpertiseDomain | null;
+        subDomains: ExpertiseSubDomain[];
         tags: PrismaTag[];
       })
     | null;

@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { MEMBER_ROLE_LABEL } from "@/lib/labels/org-labels";
+import { memberRoleLabel } from "@/lib/labels/org-labels";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { transitionMembership } from "@/lib/enterprise/transitions";
 import { revokeOrgManagedUserSessions } from "@/lib/sso/session-sweeps";
@@ -45,8 +45,12 @@ export interface RemoveMemberInput {
   orgId: string;
   memberId: string;
   actor:
-    | { membershipId: string; role: GuardedMembership["role"] }
-    | { kind: "self"; membershipId: string; role: GuardedMembership["role"] };
+    | { orgMembershipId: string; role: GuardedMembership["role"] }
+    | {
+        kind: "self";
+        orgMembershipId: string;
+        role: GuardedMembership["role"];
+      };
   actorUserId: string;
   force: boolean;
   releaseActiveSeats?: boolean;
@@ -71,7 +75,7 @@ async function validateSelfLeaveObligations(
   now: Date,
 ): Promise<RemovalObligations> {
   if (
-    input.actor.membershipId !== input.memberId ||
+    input.actor.orgMembershipId !== input.memberId ||
     current.userId !== input.actorUserId
   ) {
     throw Object.assign(new Error("Cannot leave on behalf of another member"), {
@@ -135,7 +139,7 @@ async function removeInTx(
   input: RemoveMemberInput,
 ): Promise<PostCommit & RemoveMemberResult> {
   const { orgId, memberId, actor, actorUserId, force } = input;
-  const current = await tx.membership.findFirst({
+  const current = await tx.orgMembership.findFirst({
     where: { id: memberId, organizationId: orgId },
   });
   if (!current) {
@@ -165,7 +169,7 @@ async function removeInTx(
       membership: current,
       actor: {
         kind: "member",
-        membershipId: actor.membershipId,
+        orgMembershipId: actor.orgMembershipId,
         role: actor.role,
       },
       force,
@@ -182,7 +186,7 @@ async function removeInTx(
   const endedSessions = isSelfLeave
     ? []
     : (await revokeOrgManagedUserSessions(tx, orgId, current.userId)).ended;
-  if (current.role === "EXPERT" && current.expertProfileId) {
+  if (current.persona === "EXPERT" && current.expertProfileId) {
     await recomputeConsultantIsIndependent(tx, current.expertProfileId);
   }
 
@@ -195,7 +199,7 @@ async function removeInTx(
 
   const terminated = await tx.programAssignment.updateMany({
     where: {
-      membershipId: memberId,
+      orgMembershipId: memberId,
       periodEnd: { gte: now },
       status: { in: ["ACTIVE", "PAUSED"] },
     },
@@ -206,15 +210,16 @@ async function removeInTx(
   await tx.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId: actor.membershipId,
-      targetMembershipId: memberId,
+      actorOrgMembershipId: actor.orgMembershipId,
+      targetOrgMembershipId: memberId,
       category: "MEMBER",
       action: AUDIT_ACTIONS.MEMBER.MEMBER_REMOVED,
       description: isSelfLeave
         ? "Member left the organization"
-        : `Removed a ${MEMBER_ROLE_LABEL[current.role]} from the organization`,
+        : `Removed a ${memberRoleLabel(current.role, current.persona)} from the organization`,
       details: {
         role: current.role,
+        persona: current.persona,
         previousStatus: current.status,
         assignmentsTerminated: terminated.count,
         ...(isSelfLeave && { selfLeave: true }),
@@ -228,9 +233,10 @@ async function removeInTx(
     organizationId: orgId,
     eventType: "member.removed",
     payload: {
-      membershipId: memberId,
+      orgMembershipId: memberId,
       userId: current.userId,
       role: current.role,
+      persona: current.persona,
       previousStatus: current.status,
     },
   });
@@ -256,23 +262,23 @@ async function removeInTx(
   }
   const actorName = actorUser?.name ?? actorUser?.email ?? "An operator";
   const dashboardUrl =
-    current.role === "EXPERT"
+    current.persona === "EXPERT"
       ? `${getAppUrl()}${goHref("expert")}`
       : "/dashboard";
   const email = await stageOrgMembershipChangedEmail(
     {
       userId: current.userId,
-      membershipId: memberId,
+      orgMembershipId: memberId,
       kind: "REMOVED",
       orgName: org.name,
-      roleBefore: current.role,
+      roleBefore: memberRoleLabel(current.role, current.persona),
       actorName,
       dashboardUrl,
     },
     tx,
   );
 
-  if (current.role === "EXPERT") {
+  if (current.persona === "EXPERT") {
     return {
       removed: true,
       removedUserId: current.userId,

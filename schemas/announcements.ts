@@ -15,8 +15,12 @@ const linkUrlSchema = z
     message: "Link must start with http:// or https://",
   });
 
+export const END_BEFORE_START_MESSAGE =
+  "The end time must be after the start time.";
+
+// Mirrors the announcement_date_order CHECK so a bad range is a 400.
 const END_BEFORE_START = {
-  message: "The end time must be after the start time.",
+  message: END_BEFORE_START_MESSAGE,
   path: ["endDate"],
 };
 

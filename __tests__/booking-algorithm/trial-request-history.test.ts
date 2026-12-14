@@ -73,7 +73,7 @@ jest.mock("../../lib/prisma", () => {
     mentorshipPlan: { findUnique: jest.fn() },
     expertProfile: { findUnique: jest.fn(async () => null) },
     learnerProfile: { findUnique: jest.fn() },
-    membership: { findFirst: jest.fn() },
+    orgMembership: { findFirst: jest.fn() },
   };
   // The create runs in the booking transaction.
   db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));

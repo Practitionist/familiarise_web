@@ -20,6 +20,7 @@ import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { parsePagination } from "@/lib/enterprise/validators";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const QuerySchema = z.object({
   from: z.string().datetime().optional(),
@@ -130,7 +131,6 @@ export async function GET(
       select: {
         id: true,
         amountPaise: true,
-        currency: true,
         description: true,
         createdAt: true,
         user: { select: { id: true, name: true, email: true } },
@@ -156,7 +156,7 @@ export async function GET(
   ]);
 
   const items = pageRows.map(({ refunds, ...p }) => ({
-    ...p,
+    ...withSettlementCurrency(p),
     ...netOf({ amountPaise: p.amountPaise, refunds }),
   }));
 

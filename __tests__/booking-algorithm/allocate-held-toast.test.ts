@@ -38,7 +38,7 @@ async function saveTwoSlots() {
     makeConsecutiveTimeSlots("2030-06-12T04:30:00Z", 2),
     {
       eventType: "consultation",
-      eventId: "cm1a2b3c4d5e6f7g8h9i0j1k2",
+      eventId: "0193b2c4-0847-78d4-8de0-d71a17b76edb",
       durationInHours: 1,
     },
   );

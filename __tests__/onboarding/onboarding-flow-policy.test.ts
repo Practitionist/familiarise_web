@@ -26,7 +26,7 @@ import {
 } from "../../utils/onboarding-shared";
 
 const MINIMAL_CONSULTEE_FORM = {
-  role: "LEARNER" as const,
+  path: "LEARNER" as const,
   name: "Ada Lovelace",
   email: "ada@example.com",
   dateOfBirth: "1990-06-15", // DateOfBirthSchema accepts YYYY-MM-DD strings
@@ -57,8 +57,8 @@ describe("reduced 2-screen consultee flow", () => {
     expect(validated.success).toBe(true);
     if (!validated.success) throw new Error(validated.error);
 
-    expect(validated.data.role).toBe("LEARNER");
-    if (validated.data.role !== "LEARNER") throw new Error("unreachable");
+    expect(validated.data.path).toBe("LEARNER");
+    if (validated.data.path !== "LEARNER") throw new Error("unreachable");
     // All enrichment fields optional → empty create object is legal.
     expect(validated.data.learnerProfile.create).toEqual({
       aboutMe: undefined,

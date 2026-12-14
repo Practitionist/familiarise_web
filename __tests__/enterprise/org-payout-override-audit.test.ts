@@ -41,7 +41,7 @@ jest.mock("../../lib/prisma", () => ({
         },
         organizationEarnings: { updateMany: async () => ({ count: 0 }) },
         organizationPayoutAccount: {
-          findUnique: async () => ({ payoutsAllowedAfter: null }),
+          findUnique: async () => ({ payoutsAllowedFromAt: null }),
         },
         // No PAYOUT_INITIATED actor: a cron-built batch has no human creator,
         // so the two-person rule (#1851 decision 4) does not apply.

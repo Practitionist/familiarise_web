@@ -131,7 +131,7 @@ export interface SlaClock {
   acknowledgedAt: Date | null;
   resolutionDueAt: Date | null;
   resolvedAt: Date | null;
-  awaitingUserSince: Date | null;
+  awaitingUserSinceAt: Date | null;
   pausedSeconds: number;
   statutoryDueAt?: Date | null;
   reopenedAt: Date | null;
@@ -145,7 +145,7 @@ export interface SlaClock {
  * nothing to be waiting for.
  */
 export function pausedSecondsAt(
-  clock: Pick<SlaClock, "awaitingUserSince" | "pausedSeconds">,
+  clock: Pick<SlaClock, "awaitingUserSinceAt" | "pausedSeconds">,
   now: Date = new Date(),
 ): number {
   return clock.pausedSeconds + openWaitSeconds(clock, now);
@@ -153,13 +153,13 @@ export function pausedSecondsAt(
 
 /** The wait that is still running, if any. Zero when the ball is with us. */
 export function openWaitSeconds(
-  clock: Pick<SlaClock, "awaitingUserSince">,
+  clock: Pick<SlaClock, "awaitingUserSinceAt">,
   now: Date,
 ): number {
-  if (!clock.awaitingUserSince) return 0;
+  if (!clock.awaitingUserSinceAt) return 0;
   return Math.max(
     0,
-    Math.floor((now.getTime() - clock.awaitingUserSince.getTime()) / 1000),
+    Math.floor((now.getTime() - clock.awaitingUserSinceAt.getTime()) / 1000),
   );
 }
 
@@ -217,7 +217,7 @@ export function slaStateOf(clock: SlaClock, now: Date = new Date()): SlaState {
       resolutionOutstanding &&
       !!resolutionDue &&
       now.getTime() > resolutionDue.getTime(),
-    paused: !settled && clock.awaitingUserSince !== null,
+    paused: !settled && clock.awaitingUserSinceAt !== null,
     msToAckDue:
       ackOutstanding && clock.ackDueAt
         ? clock.ackDueAt.getTime() - now.getTime()
@@ -235,12 +235,12 @@ export function slaStateOf(clock: SlaClock, now: Date = new Date()): SlaState {
  * three messages in a row cannot bank three pauses.
  */
 export function userRepliedPatch(
-  clock: Pick<SlaClock, "awaitingUserSince" | "pausedSeconds">,
+  clock: Pick<SlaClock, "awaitingUserSinceAt" | "pausedSeconds">,
   now: Date = new Date(),
 ) {
-  if (!clock.awaitingUserSince) return {};
+  if (!clock.awaitingUserSinceAt) return {};
   return {
     pausedSeconds: clock.pausedSeconds + openWaitSeconds(clock, now),
-    awaitingUserSince: null,
+    awaitingUserSinceAt: null,
   };
 }

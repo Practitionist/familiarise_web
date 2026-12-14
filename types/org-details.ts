@@ -3,6 +3,7 @@ import type {
   OrgRole,
   MemberStatus,
   OrgStatus,
+  Persona,
 } from "@prisma/client";
 
 /**
@@ -48,18 +49,18 @@ export interface OrgDetailsResponse {
   /**
    * The caller's membership in this org. Always present in a 200
    * response: `GET /api/organizations/[orgId]` runs through
-   * `requireOrgAccess`, which either returns a real Membership, a
+   * `requireOrgAccess`, which either returns a real OrgMembership, a
    * synthesized ADMIN stub, or a 403. A null membership would mean
    * the caller bypassed the access check — not representable here.
    */
   membership: {
     role: OrgRole;
+    /** The side of a session this member sits on here; null for a manager only. */
+    persona: Persona | null;
     status: MemberStatus;
     /**
-     * Set when this member also delivers sessions. Distinct from
-     * `role === "EXPERT"` — an OWNER or MANAGER can hold a consultant profile
-     * too, and the delivery surfaces (Requests) key off the profile, not the
-     * role.
+     * Set when this member also delivers sessions; the delivery surfaces
+     * (Requests) key off the profile, not the role.
      */
     expertProfileId: string | null;
   };

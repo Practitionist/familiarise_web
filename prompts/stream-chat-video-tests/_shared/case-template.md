@@ -66,7 +66,7 @@ When a QA subagent executes any workflow in `prompts/stream-chat-video-tests/` a
     "observedOutcome": "<exact observed error toast / HTTP response / DB state>"
   },
   "databaseEvidence": {
-    "sqlExecuted": "SELECT id, \"streamCallId\", platform, \"slotOfAppointmentId\" FROM \"Meeting\" WHERE \"slotOfAppointmentId\" = '<id>';",
+    "sqlExecuted": "SELECT id, \"streamCallId\", platform, \"appointmentOccurrenceId\" FROM \"Meeting\" WHERE \"appointmentOccurrenceId\" = '<id>';",
     "rowsReturned": []
   },
   "streamEvidence": {

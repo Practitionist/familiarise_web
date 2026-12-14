@@ -1,7 +1,5 @@
-import "server-only";
-
 import * as Sentry from "@sentry/nextjs";
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 import type { z } from "zod";
 
 import {

@@ -5,7 +5,8 @@
 /**
  * The Incidents list: newest first, filtered to open or resolved by whether
  * the incident has settled, and each remedy that gave up is listed with the
- * payment it was to refund.
+ * payment it was to refund, for a viewer who may act on an incident. Anyone
+ * else is given the counts alone.
  */
 
 const mockIncident = {
@@ -50,6 +51,9 @@ import {
   readIncidents,
 } from "@/lib/backoffice/incidents-read";
 
+const DETAIL = { failedRemedyDetail: true };
+const COUNTS_ONLY = { failedRemedyDetail: false };
+
 const at = (iso: string) => new Date(iso);
 const incident = (id: string, settledAt: Date | null) => ({
   id,
@@ -65,15 +69,33 @@ const incident = (id: string, settledAt: Date | null) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockSurface.mockResolvedValue({ session: { user: { id: "op-1" } } });
+  mockSurface.mockResolvedValue({
+    session: { user: { id: "op-1", role: "ADMIN" } },
+  });
   mockIncident.count.mockResolvedValue(1);
   mockIncident.findMany.mockResolvedValue([incident("inc-1", null)]);
   mockRemedy.groupBy.mockResolvedValue([]);
   mockRemedy.findMany.mockResolvedValue([]);
 });
 
+/** Fourteen remedies of the incident gave up; the two oldest are stored like this. */
+function serveFailedRemedies() {
+  const failedGroup = (args: { where: { lastError?: unknown } }) =>
+    args.where.lastError ? [{ incidentId: "inc-1", _count: { _all: 14 } }] : [];
+  mockRemedy.groupBy.mockImplementation(async (args) => failedGroup(args));
+  mockRemedy.findMany.mockResolvedValue([
+    {
+      id: "rem-1",
+      kind: "REFUND_NOW",
+      paymentId: "pay-1",
+      lastError: "dead-letter: gateway refused the refund",
+    },
+    { id: "rem-2", kind: "TRIAL_REOFFER", paymentId: null, lastError: null },
+  ]);
+}
+
 it("lists every incident newest first when no state is asked for", async () => {
-  await readIncidents(2);
+  await readIncidents(2, null, DETAIL);
   expect(mockIncident.count).toHaveBeenCalledWith({ where: {} });
   expect(mockIncident.findMany).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -91,29 +113,18 @@ it.each([
 ] as const)(
   "counts and lists the %s incidents by whether they have settled",
   async (state, where) => {
-    await readIncidents(1, state);
+    await readIncidents(1, state, DETAIL);
     expect(mockIncident.count).toHaveBeenCalledWith({ where });
     expect(mockIncident.findMany.mock.calls[0][0].where).toEqual(where);
   },
 );
 
 it("lists the remedies that gave up with their payment, without the stored marker, and reads them only when there are some", async () => {
-  await readIncidents(1);
+  await readIncidents(1, null, DETAIL);
   expect(mockRemedy.findMany).not.toHaveBeenCalled();
 
-  const failedGroup = (args: { where: { lastError?: unknown } }) =>
-    args.where.lastError ? [{ incidentId: "inc-1", _count: { _all: 14 } }] : [];
-  mockRemedy.groupBy.mockImplementation(async (args) => failedGroup(args));
-  mockRemedy.findMany.mockResolvedValue([
-    {
-      id: "rem-1",
-      kind: "REFUND_NOW",
-      paymentId: "pay-1",
-      lastError: "dead-letter: gateway refused the refund",
-    },
-    { id: "rem-2", kind: "TRIAL_REOFFER", paymentId: null, lastError: null },
-  ]);
-  const { rows } = await readIncidents(1);
+  serveFailedRemedies();
+  const { rows } = await readIncidents(1, null, DETAIL);
   expect(rows[0].remedies.failed).toBe(14);
   expect(rows[0].failedRemedies).toEqual([
     {
@@ -137,9 +148,52 @@ it("lists the remedies that gave up with their payment, without the stored marke
   );
 });
 
+it("gives the count of remedies that gave up without reading them when the detail is not asked for", async () => {
+  serveFailedRemedies();
+  const { rows } = await readIncidents(1, null, COUNTS_ONLY);
+  expect(rows[0].remedies.failed).toBe(14);
+  expect(rows[0].failedRemedies).toEqual([]);
+  expect(mockRemedy.findMany).not.toHaveBeenCalled();
+});
+
 describe("GET /api/admin/incidents", () => {
   const get = (query: string) =>
     GET(new NextRequest(`http://localhost/api/admin/incidents${query}`));
+  const firstIncident = async (role: string | undefined) => {
+    mockSurface.mockResolvedValue({ session: { user: { id: "op-1", role } } });
+    serveFailedRemedies();
+    const body = (await (await get("")).json()) as {
+      incidents: {
+        remedies: { failed: number };
+        failedRemedies: { error: string }[];
+      }[];
+    };
+    return body.incidents[0];
+  };
+
+  it("is gated on incidents.read, the surface staff hold", async () => {
+    await get("");
+    expect(mockSurface).toHaveBeenCalledWith("incidents.read");
+  });
+
+  it("sends an admin the remedies that gave up, with why", async () => {
+    const incident = await firstIncident("ADMIN");
+    expect(incident.remedies.failed).toBe(14);
+    expect(incident.failedRemedies.map((remedy) => remedy.error)).toEqual([
+      "gateway refused the refund",
+      "",
+    ]);
+  });
+
+  it.each(["STAFF", "SUPPORT_LEAD", undefined])(
+    "sends the role %p the counts alone, and reads no remedy for them",
+    async (role) => {
+      const incident = await firstIncident(role);
+      expect(incident.remedies.failed).toBe(14);
+      expect(incident.failedRemedies).toEqual([]);
+      expect(mockRemedy.findMany).not.toHaveBeenCalled();
+    },
+  );
 
   it("passes a known state to the list and ignores an unknown one", async () => {
     await get("?state=resolved&page=2");

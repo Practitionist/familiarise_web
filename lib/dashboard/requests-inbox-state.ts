@@ -44,8 +44,8 @@ export type InboxSort = (typeof INBOX_SORTS)[number];
 /**
  * Sorts on the request clock page through SQL keyset cursors over every row
  * when the view reads one source. The ranked sorts order by derived fields
- * (bucket, money, the effective deadline), and several sources cannot be
- * merged at the column's precision, so those page an in-memory window.
+ * (bucket, money, the effective deadline), and a view over several sources
+ * has no single SQL order, so those page an in-memory window.
  */
 export const INBOX_CURSOR_SORTS = ["new", "old"] as const;
 export type InboxCursorSort = (typeof INBOX_CURSOR_SORTS)[number];
@@ -188,7 +188,7 @@ const countsSchema = z.object({
 });
 
 const stampSchema = z.union([z.string(), z.date()]);
-const records = z.array(z.record(z.unknown()));
+const records = z.array(z.record(z.string(), z.unknown()));
 
 /** Every field Home's card and the Requests rows read, to the depth they read it. */
 const inboxRowShape = z.object({

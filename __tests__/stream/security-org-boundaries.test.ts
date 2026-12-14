@@ -21,7 +21,7 @@ const mockPrisma = {
     findMany: jest.fn(),
     update: jest.fn(),
   },
-  membership: {
+  orgMembership: {
     findMany: jest.fn(),
     update: jest.fn(),
   },
@@ -148,7 +148,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
     mockPrisma.meeting.findMany.mockResolvedValue([]);
     mockPrisma.appointmentOccurrence.findMany.mockResolvedValue([]);
     mockPrisma.recording.findMany.mockResolvedValue([]);
-    mockPrisma.membership.findMany.mockResolvedValue([]);
+    mockPrisma.orgMembership.findMany.mockResolvedValue([]);
     mockPrisma.organization.findMany.mockResolvedValue([]);
     mockPrisma.orgAuditLog.findFirst.mockResolvedValue(null);
     mockPrisma.orgAuditLog.create.mockResolvedValue({});

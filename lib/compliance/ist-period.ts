@@ -61,8 +61,8 @@ export function istDateKey(now: Date = new Date()): string {
 }
 
 /**
- * The IST calendar date holding `now` as UTC midnight: the value a calendar-day
- * column holds, whether it is a plain timestamp or a DATE.
+ * The IST calendar date holding `now` as UTC midnight: the value Prisma reads
+ * from and writes to a calendar-day (`DATE`) column.
  */
 export function istCalendarDay(now: Date = new Date()): Date {
   return new Date(`${istDateKey(now)}T00:00:00.000Z`);

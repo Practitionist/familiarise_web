@@ -68,19 +68,19 @@ const payout = (overrides: Record<string, unknown> = {}) => ({
   consultantUserId: "user-1",
   consultantName: "Asha Rao",
   consultantEmail: "asha@example.test",
-  amount: 1_250_050,
+  amountPaise: 1_250_050,
   currency: "INR",
   status: "PENDING",
   method: "BANK_TRANSFER",
   provider: "RAZORPAY",
-  kind: null,
+  isInstant: false,
   earningsCount: 3,
   approvedAt: null,
   processedAt: null,
   failureReason: null,
   gatewayUtr: null,
   createdAt: "2026-12-08T04:00:00.000Z",
-  mustPayByDate: null,
+  mustPayByAt: null,
   ...overrides,
 });
 
@@ -90,7 +90,7 @@ const earning = {
   expertProfileId: "profile-ravi",
   expertSharePaise: 80_000,
   status: "HELD",
-  holdUntil: null,
+  holdUntilAt: null,
   expertProfile: {
     userId: "user-ravi",
     user: { name: "Ravi Kumar", email: "ravi@example.test" },
@@ -375,7 +375,7 @@ describe("Payouts tab", () => {
   });
 
   it("approves a waiting payout from its row with a reason, through the payout's own route", async () => {
-    serve({ payouts: [payout({ amount: 75_000 })] });
+    serve({ payouts: [payout({ amountPaise: 75_000 })] });
     renderPage();
     const table = within(await screen.findByRole("table"));
     fireEvent.click(table.getByRole("button", { name: /Approve/ }));

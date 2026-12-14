@@ -38,7 +38,7 @@ const DEADLINE = "2026-11-13T15:17:00.000Z";
 function renderAt(nowIso: string) {
   jest.setSystemTime(new Date(nowIso));
   demand.data = {
-    acceptingRequests: true,
+    isAcceptingRequests: true,
     bookingMode: "REQUEST",
     openRequests: 0,
     maxOpenRequests: null,

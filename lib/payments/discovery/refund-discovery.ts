@@ -191,7 +191,7 @@ async function handOver(
     listed.id,
     orderId,
     listed.amount,
-    listed.currency || "INR",
+    listed.currency,
     listed.status,
     listed.payment_id,
     listed.notes,
@@ -432,6 +432,7 @@ async function handOverRefund(
       listed.id,
       { ...prior, ...tried },
       nowSeconds,
+      error,
       deferralCapacity(pass),
     );
     if (kept !== "retry") pass.notHeld.push({ id: listed.id, kind: "failed" });
@@ -759,7 +760,7 @@ async function reportDiscoveryFindings(
       }))
       .filter((group) => group.ids.length > 0)
       .map((group) => `${group.label}: ${group.ids.join(", ")}`);
-    const message = `Refund discovery: ${notHeld.length} gateway refund(s) are no longer retried and need an operator: one deferred or never handed over leaves 7 days after the gateway created it, one still pending after 30 days, one whose hand-over threw ${MAX_HANDOVER_FAILURES} times at once, and one met with no room left to remember it at once. ${groups.join(". ")}. Record each by hand`;
+    const message = `Refund discovery: ${notHeld.length} gateway refund(s) are no longer retried and need an operator: one deferred or never handed over leaves 7 days after the gateway created it, one still pending after 30 days, one whose hand-over threw ${MAX_HANDOVER_FAILURES} times or was refused for its currency at once, and one met with no room left to remember it at once. ${groups.join(". ")}. Record each by hand`;
     await reportStandingFinding(
       {
         key: `${REFUND_DISCOVERY_JOB}:discovery-not-held`,

@@ -61,7 +61,7 @@ export async function readOrgPendingRequests(
         appointment: {
           ...orgPin,
           occurrences: { none: { ...liveOccurrenceWhere, isTentative: false } },
-          payment: {
+          payments: {
             some: {
               ...orgFundedPaymentWhere(orgId),
               paymentStatus: { in: ORG_FUNDING_PAYMENT_STATUSES },

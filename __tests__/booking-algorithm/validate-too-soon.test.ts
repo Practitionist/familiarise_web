@@ -61,7 +61,7 @@ describe("validate() past the lead time", () => {
         mentorship: null,
         webinar: null,
         class: null,
-        payment: [],
+        payments: [],
         participants: [{ userId: "u-1" }],
       },
     ]);

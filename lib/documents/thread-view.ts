@@ -79,6 +79,8 @@ export interface ThreadViewContext {
   viewerRole: DocumentPartyRole;
   /** Uploads, reviews and replies are allowed (booking confirmed, live, window open). */
   writable: boolean;
+  /** The learner may withdraw a pending version; the expert's erasure does not close it. */
+  withdrawable: boolean;
 }
 
 /** Prisma select for the rows a thread view is built from. */
@@ -160,7 +162,7 @@ function buildThread(
         actions.push("upload_version");
       }
       if (
-        ctx.writable &&
+        ctx.withdrawable &&
         latest.uploadedByRole === "LEARNER" &&
         latest.reviewStatus === "PENDING"
       ) {

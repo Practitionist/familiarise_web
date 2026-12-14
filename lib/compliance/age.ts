@@ -81,7 +81,7 @@ const INVALID_DOB = "Enter a valid date of birth";
 export const DateOfBirthSchema = z
   .union(
     [
-      z.date({ invalid_type_error: INVALID_DOB }),
+      z.date({ error: INVALID_DOB }),
       // A string branch rather than `z.coerce.date()`. Coercing first
       // destroys the evidence: `new Date("2001-02-29")` does not throw, it
       // rolls forward to 2001-03-01, so the schema would end up validating a
@@ -94,10 +94,13 @@ export const DateOfBirthSchema = z
       // round-trip between steps.
       z
         .union([z.string().date(), z.string().datetime()], {
-          errorMap: () => ({ message: INVALID_DOB }),
+          error: INVALID_DOB,
         })
         .transform((s) => new Date(s)),
     ],
-    { required_error: "Date of birth is required" },
+    {
+      error: (issue) =>
+        issue.input === undefined ? "Date of birth is required" : undefined,
+    },
   )
   .refine((d) => isAdult(d), { message: UNDER_AGE_MESSAGE });

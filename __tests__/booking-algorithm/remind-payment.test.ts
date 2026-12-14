@@ -64,7 +64,7 @@ import { POST as remindConsultation } from "../../app/api/bookings/consultations
 import { PAYMENT_LINK_MANUAL_REMINDER_EMAIL_TYPE } from "../../lib/booking/remind-payment";
 import { PAYMENT_LINK_REMINDER_EMAIL_TYPE } from "../../lib/email";
 
-const C_ID = "clzzzzzzz000consultation1";
+const C_ID = "0193b2c4-fe9e-747c-8bf2-c90a177ef274";
 const IN_20H = new Date(Date.now() + 20 * 3_600_000);
 
 const awaiting = (over: Record<string, unknown> = {}) => ({
@@ -80,7 +80,7 @@ const awaiting = (over: Record<string, unknown> = {}) => ({
   },
   appointment: {
     id: "a-1",
-    payment: [
+    payments: [
       {
         id: "pay-1",
         amountPaise: 708_000,
@@ -156,7 +156,7 @@ describe("POST …/remind (B-3)", () => {
 
   it("no open PENDING payment → 409 NOT_AWAITING_PAYMENT before the limiter", async () => {
     findUnique.mockResolvedValue(
-      awaiting({ appointment: { id: "a-1", payment: [] } }),
+      awaiting({ appointment: { id: "a-1", payments: [] } }),
     );
     const res = await post();
     expect(res.status).toBe(409);
@@ -169,7 +169,7 @@ describe("POST …/remind (B-3)", () => {
     findUnique.mockResolvedValue(awaiting());
     await post();
     const { appointment } = findUnique.mock.calls[0][0].select;
-    expect(appointment.select.payment.where).toEqual({
+    expect(appointment.select.payments.where).toEqual({
       paymentStatus: "PENDING",
       deletedAt: null,
     });
@@ -179,7 +179,7 @@ describe("POST …/remind (B-3)", () => {
 
 describe("consultation reminder preconditions", () => {
   const row = awaiting();
-  const payment = row.appointment.payment[0];
+  const payment = row.appointment.payments[0];
   it.each([
     ["missing appointment", { appointment: null }],
     ["missing link", { pendingPaymentUrl: null }],
@@ -190,7 +190,7 @@ describe("consultation reminder preconditions", () => {
       {
         appointment: {
           ...row.appointment,
-          payment: [{ ...payment, expiresAt: null }],
+          payments: [{ ...payment, expiresAt: null }],
         },
       },
     ],
@@ -199,7 +199,7 @@ describe("consultation reminder preconditions", () => {
       {
         appointment: {
           ...row.appointment,
-          payment: [{ ...payment, expiresAt: new Date(0) }],
+          payments: [{ ...payment, expiresAt: new Date(0) }],
         },
       },
     ],

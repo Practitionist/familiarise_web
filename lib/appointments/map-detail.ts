@@ -227,7 +227,7 @@ export function mapAppointmentDetail(
     holdFacts,
     now,
   );
-  const pendingDeadline = appointment.payment
+  const pendingDeadline = appointment.payments
     .filter((p) => p.paymentStatus === "PENDING" && p.expiresAt)
     .map((p) => toDate(p.expiresAt!))
     .sort((a, b) => a.getTime() - b.getTime())[0];
@@ -260,10 +260,10 @@ export function mapAppointmentDetail(
     pendingPaymentUrl: facts.pendingPaymentUrl,
     trialId: appointment.trial?.id ?? null,
     seatStatus: ownSeat?.status ?? null,
-    paid: appointment.payment.some((p) => p.paymentStatus === "SUCCEEDED"),
+    paid: appointment.payments.some((p) => p.paymentStatus === "SUCCEEDED"),
     refunded: listStatusFacts(appointment, occurrences).refunded,
     payDeadline: pendingDeadline ?? null,
-    payLapsed: paymentsLapsed(appointment.payment),
+    payLapsed: paymentsLapsed(appointment.payments),
     parkedSessions: holdFacts.parkedSessions,
     planEnded: planEndedOf(appointment.mentorship, now),
     bookingSource:
@@ -273,7 +273,7 @@ export function mapAppointmentDetail(
     // A seat's held order is the learner's own; a host never pays one.
     pendingPaymentId:
       !appointment.trial && (role === "consultee" || !group)
-        ? payablePaymentId(appointment.payment)
+        ? payablePaymentId(appointment.payments)
         : null,
     collaborators: facts.collaborators,
     collaboratorRole: null,

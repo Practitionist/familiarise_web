@@ -15,7 +15,7 @@
  * no return artifact no longer needs one, because the artifact exists.
  *
  * Reversal semantics: refund- and bounce-triggered reversals arrive as
- * negative `tdsDeducted` rows (`isReversal: true`). They net against the
+ * negative `tdsAmountPaise` rows (`isReversal: true`). They net against the
  * quarter's deduction rather than being dropped, mirroring how the portal
  * treats late-claim adjustments, and they are also kept separable so the CSV
  * can emit them as their own line.

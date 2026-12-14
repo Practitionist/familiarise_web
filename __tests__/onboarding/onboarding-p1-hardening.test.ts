@@ -66,14 +66,14 @@ describe("resolveOnboardingEmailUpdate", () => {
 });
 
 describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
-  const onboarding = { role: "LEARNER", onboardingCompleted: false };
+  const onboarding = { role: "USER", onboardingCompleted: false };
   const learner = {
-    role: "LEARNER",
+    role: "USER",
     onboardingCompleted: true,
     expertProfileId: null,
   };
   const expert = {
-    role: "CONSULTANT",
+    role: "USER",
     onboardingCompleted: true,
     expertProfileId: "cp_1",
   };

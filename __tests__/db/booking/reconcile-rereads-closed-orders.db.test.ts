@@ -428,6 +428,7 @@ describe("reconcile-payment-status re-reads orders we closed", () => {
         jobId: "reconcile-payment-status",
         jobName: "reconcile-payment-status",
         status: "RUNNING",
+        trigger: "CRON",
       },
     });
     await expect(reconcilePaymentStatus({ limit: 2 })).rejects.toBeInstanceOf(
