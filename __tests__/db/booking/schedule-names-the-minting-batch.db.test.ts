@@ -333,3 +333,46 @@ it("under the cap per payout each earning names the window whose payout takes it
     await prisma.platformPayoutConfig.deleteMany();
   }
 });
+
+it("above the cap the earnings read names what Tuesday's payout takes, as the mint takes it", async () => {
+  const now = new Date();
+  await prisma.platformPayoutConfig.deleteMany();
+  await prisma.platformPayoutConfig.create({
+    data: {
+      id: "singleton",
+      payoutsStopped: false,
+      autoApproveLimitPaise: 0,
+      perPayoutCapPaise: 500_000,
+      platformDailyCapPaise: null,
+      expertDailyCapPaise: null,
+    },
+  });
+  try {
+    // ₹3,000, ₹1,500 and ₹1,000, oldest first: ₹5,500 under a ₹5,000 cap.
+    const above = await seedExpert();
+    for (const share of [300_000, 150_000, 100_000]) {
+      await addReadyEarning(above, share);
+    }
+    const read = await buildConsultantEarningsPayload(above);
+    expect([read.eligibility.readyAmount, read.nextBatchTakesPaise]).toEqual([
+      550_000, 450_000,
+    ]);
+    // ₹3,000 and ₹2,000: the payout takes all of it.
+    const atCap = await seedExpert();
+    for (const share of [300_000, 200_000]) {
+      await addReadyEarning(atCap, share);
+    }
+    expect(
+      (await buildConsultantEarningsPayload(atCap)).nextBatchTakesPaise,
+    ).toBeNull();
+
+    await runWindow(nextPayoutBatchAt(now));
+    const minted = await prisma.expertPayout.findFirstOrThrow({
+      where: { expertProfileId: above },
+      select: { amountPaise: true },
+    });
+    expect(minted.amountPaise).toBe(450_000);
+  } finally {
+    await prisma.platformPayoutConfig.deleteMany();
+  }
+});

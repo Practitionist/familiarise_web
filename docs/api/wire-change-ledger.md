@@ -816,14 +816,14 @@ The database, for a direct reader: the enum `PayoutHoldGate`; on `ExpertPayout` 
 
 ### 6.23 The expert's payout schedule (`feat/expert-payout-schedule`)
 
-Nothing is renamed; one route and five response keys are added, and the payout rows' words change. The schedule's rules are in `docs/finance/40-payouts/01-how-payouts-work.md`, "What the expert is told".
+Nothing is renamed; one route and six response keys are added, and the payout rows' words change. The schedule's rules are in `docs/finance/40-payouts/01-how-payouts-work.md`, "What the expert is told".
 
 | Route or reader                               | Dir | Old       | New                                                                                                                                                                                                                                                                                                           |
 | --------------------------------------------- | --- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/consultant/earnings/schedule` (new) | res | new route | `{ rows, livePayoutsEnabled }`: one row per booking, part and state, with `sharePaise`, `refundedPaise`, `payoutStatus`, `payoutSubmitted`, `refundTiming`, `moneyOwed` and `earnings` (each unsettled earning's `order` and `netPaise`); the signed-in expert's own earnings only, `Cache-Control: no-store` |
 | `GET /api/consultant/earnings`, `payouts[]`   | res | absent    | `submitted` (the gateway holds the payout; never its id) and `isInstant`                                                                                                                                                                                                                                      |
 | `NotificationOutbox`, `workflowId`            | res | absent    | `earnings-available`, once per expert per India day, payload `{ amount, amountPaise, currency, dashboardUrl }`                                                                                                                                                                                                |
-| `GET /api/consultant/earnings`                | res | absent    | `payoutsPaused`: true while the stop switch is on or the expert is paused, never saying which; `perPayoutCapPaise`, the cap per payout or null                                                                                                                                                                |
+| `GET /api/consultant/earnings`                | res | absent    | `payoutsPaused`: true while the stop switch is on or the expert is paused, never saying which; `perPayoutCapPaise`, the cap per payout or null; `nextBatchTakesPaise`, what this week's payout takes when the cap leaves part of the balance for later, else null                                             |
 
 ## 7. Pending: not on `dev` yet
 

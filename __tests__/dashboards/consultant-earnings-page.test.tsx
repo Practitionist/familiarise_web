@@ -121,6 +121,7 @@ const data: EarningsResponse = {
   pagination: { total: 3, limit: 200, offset: 0, hasMore: false },
   payoutsPaused: false,
   perPayoutCapPaise: null,
+  nextBatchTakesPaise: null,
   livePayoutsEnabled: false,
 };
 
@@ -282,4 +283,26 @@ it("while payouts are paused the Summary and the Available rows name no Tuesday 
   );
   expect(rows).toContain("Payouts are paused at the moment.");
   expect(rows).not.toContain("Your balance is unchanged.");
+});
+
+// ₹8,000 ready; under a ₹5,000 cap Tuesday's payout takes ₹5,000.
+const aboveCap: EarningsResponse = {
+  ...data,
+  livePayoutsEnabled: true,
+  perPayoutCapPaise: 500_000,
+  nextBatchTakesPaise: 500_000,
+  eligibility: {
+    ...data.eligibility,
+    isEligible: true,
+    reason: null,
+    readyAmount: 800_000,
+  },
+};
+
+it("above the cap per payout the Summary names what Tuesday's payout takes", () => {
+  expect(
+    render(<EarningsSummary consultantId="c_1" data={aboveCap} now={NOW} />),
+  ).toContain(
+    "₹8,000.00 ready. ₹5,000.00 goes into Tuesday's weekly payout; the rest follows in later weekly payouts.",
+  );
 });

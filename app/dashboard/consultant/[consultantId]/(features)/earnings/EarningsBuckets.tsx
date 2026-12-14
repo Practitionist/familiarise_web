@@ -470,6 +470,7 @@ export function EarningsSummary({
             <EligibilityBar
               eligibility={data.eligibility}
               payoutsPaused={payoutsPaused}
+              nextBatchTakesPaise={data.nextBatchTakesPaise}
             />
           </div>
         </div>
@@ -869,12 +870,24 @@ export function EarningsActivity({
 function EligibilityBar({
   eligibility,
   payoutsPaused,
+  nextBatchTakesPaise,
 }: Readonly<{
   eligibility: EarningsResponse["eligibility"];
   /** The next-payout line above already says payouts are paused, and no Tuesday applies. */
   payoutsPaused: boolean;
+  /** What Tuesday's payout takes when the cap per payout leaves the rest for later; null otherwise. */
+  nextBatchTakesPaise: number | null;
 }>) {
   if (eligibility.isEligible && payoutsPaused) return null;
+  if (eligibility.isEligible && nextBatchTakesPaise !== null) {
+    return (
+      <p className="mt-1 text-xs text-muted-foreground">
+        {inr(eligibility.readyAmount)} ready. {inr(nextBatchTakesPaise)} goes
+        into Tuesday&apos;s weekly payout; the rest follows in later weekly
+        payouts.
+      </p>
+    );
+  }
   if (eligibility.isEligible) {
     return (
       <p className="mt-1 text-xs text-muted-foreground">

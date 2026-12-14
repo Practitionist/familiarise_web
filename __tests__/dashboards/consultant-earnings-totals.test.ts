@@ -37,6 +37,7 @@ jest.mock("../../lib/payments/payouts", () => ({
 }));
 jest.mock("../../lib/payments/payouts/payout-service", () => ({
   getConsultantPayouts: jest.fn().mockResolvedValue([]),
+  nextBatchTakesPaise: jest.fn().mockResolvedValue(null),
 }));
 jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
   ...jest.requireActual("../../lib/payments/payouts/clawback-recovery"),

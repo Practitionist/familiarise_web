@@ -14,6 +14,7 @@ import {
 } from "@/lib/payments/payouts";
 import {
   getConsultantPayouts,
+  nextBatchTakesPaise,
   type ConsultantPayoutRow,
 } from "@/lib/payments/payouts/payout-service";
 import { isSponsoredPayment } from "@/lib/appointments/payment-display";
@@ -434,13 +435,19 @@ interface EarningsReadPlan {
 }
 
 /**
- * Whether the stop switch or the expert's pause holds every payout, as one fact the page never splits,
- * and the cap per payout the batch applies, so the schedule dates each earning as the batch takes it.
+ * Whether the stop switch or the expert's pause holds every payout, as one fact the page never splits;
+ * the cap per payout the batch applies, so the schedule dates each earning as the batch takes it; and
+ * what this week's batch takes when the cap leaves part of the balance for later.
  */
 async function readPayoutControlFacts(
   consultantProfileId: string,
   known: { payoutsPausedAt: Date | null } | undefined,
-): Promise<{ payoutsPaused: boolean; perPayoutCapPaise: number | null }> {
+  readyPaise: number,
+): Promise<{
+  payoutsPaused: boolean;
+  perPayoutCapPaise: number | null;
+  nextBatchTakesPaise: number | null;
+}> {
   const controls = await readPayoutControls(prisma);
   const pausedAt = known
     ? known.payoutsPausedAt
@@ -453,6 +460,11 @@ async function readPayoutControlFacts(
   return {
     payoutsPaused: controls.payoutsStopped || pausedAt !== null,
     perPayoutCapPaise: controls.perPayoutCapPaise,
+    nextBatchTakesPaise: await nextBatchTakesPaise(
+      consultantProfileId,
+      controls.perPayoutCapPaise,
+      readyPaise,
+    ),
   };
 }
 
@@ -502,6 +514,7 @@ async function readEarningsParts(
   const controls = await readPayoutControlFacts(
     consultantProfileId,
     plan.known,
+    eligibility.readyAmount,
   );
 
   return {
@@ -549,6 +562,7 @@ function shapeEarningsPayload(
     tdsRecords: view.accountExtras ? parts.tdsRecords : [],
     payoutsPaused: parts.payoutsPaused,
     perPayoutCapPaise: parts.perPayoutCapPaise,
+    nextBatchTakesPaise: parts.nextBatchTakesPaise,
     ...attribution,
     pagination: {
       total: parts.history.total,

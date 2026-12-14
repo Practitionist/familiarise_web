@@ -601,6 +601,28 @@ async function payoutEarningsSelection(
   return { ...picked, leftPaise: readyPaise - picked.amountPaise };
 }
 
+/**
+ * What this week's batch takes, by the mint's own selection, when the cap per payout leaves part of the
+ * available balance for later payouts; null when it takes all of it, nothing, or one earning over the cap.
+ */
+export async function nextBatchTakesPaise(
+  expertProfileId: string,
+  perPayoutCapPaise: number | null,
+  readyPaise: number,
+): Promise<number | null> {
+  // At or under the cap the batch takes everything, so nothing is read.
+  if (perPayoutCapPaise === null || readyPaise <= perPayoutCapPaise) {
+    return null;
+  }
+  const picked = await payoutEarningsSelection(
+    prisma,
+    expertProfileId,
+    perPayoutCapPaise,
+  );
+  if (!picked || picked.overPayoutCap || picked.leftPaise === 0) return null;
+  return picked.amountPaise;
+}
+
 /** The risk gates that hold a payout of these earnings minted now; empty when it is approved without a person. */
 async function consultantPayoutHoldGates(
   db: PrismaLike,
