@@ -16,8 +16,12 @@ import {
 import { requireFreshSession } from "@/lib/auth/step-up";
 import {
   applyAwaitedAnswerIfReady,
+  EXPERT_ERASED,
+  expertErasedRefusal,
   saveExpertPayoutAccount,
 } from "@/lib/payments/payouts/payout-account-change";
+import { retireVendorObjects } from "@/lib/payments/payouts/reverse-penny-drop";
+import { isRefusal } from "@/lib/errors/refusal";
 import { refusalJson } from "@/lib/errors/refusal-json";
 import type { ValidationAnswer } from "@/lib/payments/payouts/payout-account-name-check";
 import {
@@ -104,7 +108,7 @@ export async function POST(req: NextRequest) {
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       include: {
-        user: { select: { name: true, email: true } },
+        user: { select: { name: true, email: true, erasedAt: true } },
         payoutAccounts: true,
       },
     });
@@ -115,6 +119,8 @@ export async function POST(req: NextRequest) {
         { status: 404 },
       );
     }
+    // No vendor object is made for an erased expert.
+    if (expertProfile.user.erasedAt) throw expertErasedRefusal();
 
     // Validate based on account type
     if (data.accountType === PayoutAccountType.BANK_ACCOUNT) {
@@ -232,6 +238,17 @@ export async function POST(req: NextRequest) {
       validation: pennyDrop,
       pendingValidationId,
       replacesUnverifiedDefault: false,
+    }).catch(async (error: unknown) => {
+      // An erasure that won while the objects were made leaves them with no row to find, so they go now.
+      if (isRefusal(error) && error.code === EXPERT_ERASED) {
+        await retireVendorObjects(razorpayPayouts, session.user.id, {
+          razorpayContactId: existingAccount?.razorpayContactId
+            ? null
+            : (razorpayContactId ?? null),
+          razorpayFundAccId,
+        });
+      }
+      throw error;
     });
     if (pendingValidationId) {
       await applyAwaitedAnswerIfReady(

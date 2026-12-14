@@ -245,7 +245,7 @@ async function persistVerifiedAccount(
  * Deactivates RazorpayX objects made for an expert erased meanwhile. The step is first queued on the
  * expert's erasure request, which the erasure retry sweep drains, so a failure here is retried.
  */
-async function retireVendorObjects(
+export async function retireVendorObjects(
   razorpayX: ReturnType<typeof getRazorpayPayoutsService>,
   userId: string,
   objects: { razorpayContactId: string | null; razorpayFundAccId: string },

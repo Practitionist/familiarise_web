@@ -22,6 +22,13 @@ import {
   saveExpertPayoutAccount,
 } from "../../lib/payments/payouts/payout-account-change";
 
+const mockSession = { user: { id: "", role: "USER" }, session: {} };
+jest.mock("../../lib/auth-server", () => ({
+  getSession: async () => mockSession,
+}));
+jest.mock("../../lib/auth/step-up", () => ({
+  requireFreshSession: () => null,
+}));
 jest.mock("../../lib/email/senders/security", () => ({
   sendSecurityNoticeEmail: async () => undefined,
 }));
@@ -32,6 +39,8 @@ jest.mock("../../lib/redis", () => ({
 }));
 
 beforeAll(() => assertDisposableDatabase());
+import { NextRequest } from "next/server";
+import { POST as addAccount } from "../../app/api/consultant/payout-accounts/route";
 import { seedHost } from "./booking/harness";
 import { assertDisposableDatabase } from "./guard";
 import { seedUser } from "./seed";
@@ -401,6 +410,46 @@ it("RazorpayX objects it cannot deactivate at once are queued on the erasure req
       payoutAccounts: payload.payoutAccounts,
     }),
   ).toEqual([]);
+  expect(
+    [...mockRazorpayX.active].filter((id) => !activeBefore.has(id)),
+  ).toEqual([]);
+});
+
+/** The expert types a bank account on the Get-paid page. */
+function typeBankAccount(userId: string) {
+  mockSession.user.id = userId;
+  return addAccount(
+    new NextRequest("http://localhost/api", {
+      method: "POST",
+      body: JSON.stringify({
+        accountType: "BANK_ACCOUNT",
+        accountHolderName: "Asha Rao",
+        accountNumber: `${Date.now()}`.slice(-12),
+        ifscCode: "HDFC0000001",
+      }),
+    }),
+  );
+}
+
+it("a bank account typed after the erasure creates nothing at RazorpayX", async () => {
+  const host = await seedHost();
+  await scrubUser(prisma, host.userId, { selfService: true });
+  const createdBefore = mockRazorpayX.created;
+
+  expect((await typeBankAccount(host.userId)).status).toBe(410);
+
+  expect(mockRazorpayX.created).toBe(createdBefore);
+});
+
+it("a bank account typed while the erasure commits leaves none of its RazorpayX objects active", async () => {
+  const host = await seedHost();
+  const activeBefore = new Set(mockRazorpayX.active);
+  mockRazorpayX.beforeCreate = async () => {
+    await scrubUser(prisma, host.userId, { selfService: true });
+  };
+
+  expect((await typeBankAccount(host.userId)).status).toBe(410);
+
   expect(
     [...mockRazorpayX.active].filter((id) => !activeBefore.has(id)),
   ).toEqual([]);
