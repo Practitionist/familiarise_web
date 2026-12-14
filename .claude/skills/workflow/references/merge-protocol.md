@@ -16,8 +16,8 @@ Owner decision of 2026-10-26, recorded in `docs/decisions/2026-10-26-launch-swee
 
 ## Migrations in a release into `prod`
 
-- A release that carries a migration is applied to production by `.github/workflows/db-migrate.yml`, dispatched from `prod` after the release merges and approved by the owner in the `database-production` environment. Until that run finishes, the production build refuses (`scripts/ci/migrate-gate.ts --build`); the run fires the `prod` build hook when it is done.
-- Before opening the release pull request, list the pending folders: `git diff --name-only origin/prod...HEAD -- prisma/migrations`. Name them in the body, and mark any `_contract` folder: the dispatch must name every pending contract, and a contract ships only after the release before it stopped using what it removes.
+- A release that carries a migration is applied to production by `.github/workflows/db-migrate.yml`: the release merge starts it, and it waits for the owner's approval in the `database-production` environment. Until that run finishes, the production build refuses (`scripts/ci/migrate-gate.ts --build`); the run fires the `prod` build hook when it is done.
+- Before opening the release pull request, list the pending folders: `git diff --name-only origin/prod...HEAD -- prisma/migrations`. Name them in the body, and mark any `_contract` folder: the push run ends before approval when the release adds one, the owner starts the run by hand naming every pending contract, and a contract ships only after the release before it stopped using what it removes.
 - If the run fails, follow "When a migration fails" in `.claude/skills/schema/references/runbook-cutover.md`. Never an agent (`AGENTS.md` section 2.3).
 
 ## Merge commits, chains and review stopping rule

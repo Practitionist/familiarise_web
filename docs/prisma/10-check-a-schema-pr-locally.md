@@ -49,7 +49,7 @@ What this proves: the migrations apply to an empty database, every object they d
 
 6. **Run the app and look.** In the same shell, `npm run dev`, then open the screens the pull request changes. Write what you saw, one line per screen, as a comment on the pull request.
 
-7. **Merge, or send it back.** Nothing was applied to a shared database, so a rejected pull request needs no undo. After the merge, `db-migrate.yml` is dispatched from `dev` as usual.
+7. **Merge, or send it back.** Nothing was applied to a shared database, so a rejected pull request needs no undo. The merge starts `db-migrate.yml` on `dev`, and the run applies the folder once the owner approves it.
 
 8. **Clean up.**
 

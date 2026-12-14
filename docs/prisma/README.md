@@ -90,15 +90,20 @@ migration in the same pull request. The shared `.mcp.json.example` entry stays
    contract folder, pinned `search_path`, linear history, no applied migration
    edited, and the history-versus-schema diff on a shadow database), Squawk on
    the new file, and the database tier.
-5. **The owner applies it.** After the merge into `dev`, the owner dispatches
-   `db-migrate.yml` from `dev` and approves it in the `database-dev`
-   environment. The run refuses a changed applied migration and an unnamed
-   pending contract, runs `migrate deploy`, `migrate status` and the object
-   check, and fires the `dev` build hook. Until it has run, the Netlify build
-   check (`scripts/ci/migrate-gate.ts --build`) refuses the `dev` branch deploy
-   and warns on previews, which read the dev project and so lack the new column
-   until then. The release into `prod` repeats the dispatch from `prod`, in the
-   `database-production` environment, against production.
+5. **The owner approves it.** The merge into `dev` starts `db-migrate.yml`,
+   and the run waits in the `database-dev` environment until the owner approves
+   it. It refuses a changed applied migration and an unnamed pending contract,
+   applies every folder pending at its commit with `migrate deploy`, runs
+   `migrate status` and the object check, and fires the `dev` build hook. Until
+   it has run, the Netlify build check (`scripts/ci/migrate-gate.ts --build`)
+   refuses the `dev` branch deploy, which keeps serving its previous build, and
+   warns on previews, which read the dev project and so lack the new column
+   until then. The release into `prod` starts it again, waiting in the
+   `database-production` environment, against production. A push that adds a
+   `_contract` folder ends before approval with a notice naming it; the owner
+   starts DB Migrate by hand on that branch with every pending `_contract` name
+   in its `migration` input, and until then every build there is refused, so a
+   contract pull request merges only when the owner is ready for that run.
 6. **If it fails halfway,** follow "When a migration fails" in
    `.claude/skills/schema/references/runbook-cutover.md`: never re-run
    `migrate deploy` hoping it passes.
@@ -233,6 +238,10 @@ enforce, and why they cannot live in the Prisma schema, are covered by
   needed a reviewed allowlist of destructive statements for each push. The
   scripts, the preflight and its allowlist were deleted when the history took
   over; `prisma/sql/` is frozen until a follow-up pull request removes it.
+- **A hand-started migration run after every merge (until 14 December 2026).**
+  `db-migrate.yml` had only `workflow_dispatch`, so the owner started each run
+  from the branch and then approved it. A push that changes `prisma/migrations`
+  now starts it; the hand start remains for `_contract` folders and retries.
 - **The live schema requirement check and the release schema gate.** Because a
   preview read the production database, a read-only check asked that database
   whether it held each column a pull request added, and a release gate asked the

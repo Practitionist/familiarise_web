@@ -1,7 +1,7 @@
 # Running migrations from CI: this repository's wiring
 
 The generic recipe (expand and contract, the `_contract` suffix, the gate rules,
-the preview policy, the workflow shape, environments versus dispatch only) is
+the preview policy, the workflow shape, approval environments) is
 `migration-tooling-framework.md`. This file says where each piece lives here,
 and what is specific to Netlify, Supabase and this repository. The decisions are
 in `docs/decisions/2026-12-08-migration-cutover-tooling.md`.
@@ -12,17 +12,17 @@ the migrate workflow refuse a checkout without it, in every context. The
 history gate (`check-migrations.ts`) still prints "inert" and exits 0 when
 `prisma/migrations` is absent.
 
-| Piece                   | File                                                                                                                    |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| The history gate        | `scripts/ci/check-migrations.ts`, run by `ci.yaml`'s database job                                                       |
-| The object check        | `scripts/ci/check-db-sidecars.ts`, run by `ci.yaml` and `db-migrate.yml`                                                |
-| The lock-risk lint      | Squawk with `.squawk.toml`, run by `ci.yaml` on pull requests                                                           |
-| Reviewed DDL exceptions | `scripts/ci/migration-ddl-exceptions.json`                                                                              |
-| The CI build database   | `.github/actions/postgres-17/action.yml`, started by the `checks` and `build` jobs of `ci.yaml`                         |
-| The build check         | `scripts/ci/migrate-gate.ts --build`, from `netlify.toml`'s build command                                               |
-| The migration workflow  | `.github/workflows/db-migrate.yml`                                                                                      |
-| Local migrations        | `npm run db:migrate:dev` (`scripts/dev/migrate-dev.ts`), localhost only                                                 |
-| Tests                   | `__tests__/db/migration-gates.test.ts`, `__tests__/db/squawk.test.ts`, `__tests__/db/migration-history-objects.test.ts` |
+| Piece                   | File                                                                                                                                                             |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The history gate        | `scripts/ci/check-migrations.ts`, run by `ci.yaml`'s database job                                                                                                |
+| The object check        | `scripts/ci/check-db-sidecars.ts`, run by `ci.yaml` and `db-migrate.yml`                                                                                         |
+| The lock-risk lint      | Squawk with `.squawk.toml`, run by `ci.yaml` on pull requests                                                                                                    |
+| Reviewed DDL exceptions | `scripts/ci/migration-ddl-exceptions.json`                                                                                                                       |
+| The CI build database   | `.github/actions/postgres-17/action.yml`, started by the `checks` and `build` jobs of `ci.yaml`                                                                  |
+| The build check         | `scripts/ci/migrate-gate.ts --build`, from `netlify.toml`'s build command                                                                                        |
+| The migration workflow  | `.github/workflows/db-migrate.yml`; `scripts/ci/pushed-contracts.ts` ends a push run that adds a `_contract` folder                                              |
+| Local migrations        | `npm run db:migrate:dev` (`scripts/dev/migrate-dev.ts`), localhost only                                                                                          |
+| Tests                   | `__tests__/db/migration-gates.test.ts`, `__tests__/db/pushed-contracts.test.ts`, `__tests__/db/squawk.test.ts`, `__tests__/db/migration-history-objects.test.ts` |
 
 ## The history gate here
 
@@ -166,7 +166,11 @@ Prisma bump.
 
 ## The workflow here
 
-`db-migrate.yml` runs by `workflow_dispatch` only:
+A push to `dev` or `prod` that changes `prisma/migrations/**` starts
+`db-migrate.yml`; `workflow_dispatch` starts it by hand, with an optional
+`migration` input naming every pending `_contract` folder. Either way the
+`migrate` job runs in the branch's environment and waits there for the owner's
+approval:
 
 | Branch | Environment           | `DIRECT_URL`                                        | `NETLIFY_BUILD_HOOK_URL` | `DATABASE_PROJECT_REF` (variable) |
 | ------ | --------------------- | --------------------------------------------------- | ------------------------ | --------------------------------- |
@@ -200,6 +204,50 @@ Prisma bump.
 - After `migrate deploy`, `scripts/ci/check-db-sidecars.ts` asserts the
   declared objects and the UTC session, database and role zones.
 
+### What a merge starts, and what waits
+
+- **One run applies everything pending at its commit.** Each run checks out the
+  commit it was started for (`github.sha`) and `migrate deploy` applies every
+  folder that commit holds and the database lacks.
+- **Several merges before an approval.** The concurrency group is
+  `db-migrate-<branch>` with `cancel-in-progress: false`. The first run takes
+  the group and waits for approval; the next queues behind it as pending; a
+  third cancels the pending second. Approving the first applies its folders;
+  the third then starts, waits, and on approval applies the second's and its
+  own. Every folder is applied once, by whichever approved run first holds it.
+  A rejected approval fails that run and applies nothing; the next run covers it.
+- **A push that adds a `_contract` folder.** The preflight job (no environment,
+  no database secret, `contents: read` and `actions: read`) runs
+  `scripts/ci/pushed-contracts.ts` over the pushed range (`github.event.before`
+  to `github.sha`; the pushed commit's first parent when `before` is all zeros
+  or not in the checkout). On a hit it writes a notice naming the folders and
+  the `migration` input to start the run with, and the `migrate` job is skipped,
+  so no approval is requested and nothing pages. The run ends green. The
+  ordinary folders of that push wait for the hand-started run, which applies
+  them too.
+- **An older pending contract.** A contract added by an earlier push (one whose
+  pending run was cancelled, or a refused run) is not in a later push's range.
+  That run waits for approval and then the gate refuses it, naming the pending
+  folders and the input to start the run with; the failure notifies ops.
+- **While a contract is pending.** Every run without its name is refused by the
+  gate, and every `production` and `branch-deploy` build on that database is
+  refused by the build check, ordinary folders merged after it included. Merge a
+  `_contract` pull request only when the owner is ready to start the named run.
+- **The base.** The applied-history check compares with the head of the newest
+  successful run on the branch whose `migrate` job succeeded; a run that ended
+  for a pushed contract succeeds without migrating, so it is skipped.
+- **While a run waits, each site keeps its previous build.** The branch build
+  that the merge started is refused by its own migrate-status check, so
+  `dev.familiarisenow.com` or production keeps serving the build before the
+  merge until the run fires the build hook. An ordinary migration that adds a
+  constraint can make the database refuse that old build's writes between the
+  run and the rebuild, which is a few minutes; keep such a change compatible
+  with the code already live, as `expand-contract.md` requires.
+- **A run is started by hand** to retry a failed or rejected run once its cause
+  is fixed, to apply a `_contract` folder, or when a push did not start one: a
+  push made with a workflow's `GITHUB_TOKEN` starts no workflow, and a path
+  filter reads only the first 300 changed files of a push.
+
 ## On failure
 
 A wrapped file that fails leaves nothing behind, Prisma records it as failed,
@@ -213,6 +261,9 @@ migration fails".
 ## Sources
 
 - [Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments): required reviewers on public repositories on every plan.
+- [Deploying database changes with Prisma Migrate](https://www.prisma.io/docs/orm/prisma-client/deployment/deploy-database-changes-with-prisma-migrate): `migrate deploy` from CI, never from a build.
+- [Supabase: managing environments](https://supabase.com/docs/guides/deployment/managing-environments): migrations applied per project from CI when a branch merges.
+- [Control the concurrency of workflows and jobs](https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/control-the-concurrency-of-workflows-and-jobs): one running and one pending run per group.
 - [Prisma CLI reference (v7)](https://www.prisma.io/docs/orm/v7/reference/prisma-cli-reference): `migrate status` exit codes.
 - [Patching and hotfixing (v7)](https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/patching-and-hotfixing).
 - [Netlify build hooks](https://docs.netlify.com/build/configure-builds/build-hooks/) and [build environment variables](https://docs.netlify.com/build/configure-builds/environment-variables/) (`CONTEXT`).
@@ -230,7 +281,11 @@ migration fails".
   check and passed.
 - **The folder name as the only contract gate.** A wrapped `DROP COLUMN` in an
   ordinary folder passed it.
-- **A push-triggered workflow with one database secret.** Replaced by dispatch
+- **A push-triggered workflow with one database secret.** Replaced by one run
   per database environment, so a production migration rebuilds production.
+- **Hand-started runs only.** Until 14 December 2026 the workflow had only
+  `workflow_dispatch`: after each merge the owner opened Actions, picked the
+  branch, started the run and then approved it. A push now starts it, and the
+  approval is the one step left.
 - **Refusing every preview.** A pull request's own migration is applied only
   after merge, so previews warn instead.
