@@ -277,18 +277,23 @@ async function paid(): Promise<boolean> {
   return run.minted === 1;
 }
 
-/** The administrator's queue as it lists one account, with the stamp of its evidence. */
+/** The administrator's queue as it lists one account, with the stamp of its evidence, on whichever page. */
 async function listed(id: string) {
   actAs("admin");
-  const res = await listNameChecks(
-    new NextRequest("http://localhost/api/admin/payout-accounts/name-checks"),
-  );
-  const { accounts } = (await res.json()) as {
-    accounts: { id: string; evidenceVersion: string }[];
-  };
-  const row = accounts.find((account) => account.id === id);
-  if (!row) throw new Error("the queue does not list the account");
-  return row;
+  for (let page = 1; ; page++) {
+    const res = await listNameChecks(
+      new NextRequest(
+        `http://localhost/api/admin/payout-accounts/name-checks?page=${page}`,
+      ),
+    );
+    const { accounts } = (await res.json()) as {
+      accounts: { id: string; evidenceVersion: string }[];
+    };
+    const row = accounts.find((account) => account.id === id);
+    if (row) return row;
+    if (accounts.length === 0)
+      throw new Error("the queue does not list the account");
+  }
 }
 
 /** A decision on an account as the queue listed it now, unless the body names what was reviewed. */
