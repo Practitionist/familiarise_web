@@ -1,7 +1,8 @@
 /**
  * Scores the bank's registered holder name against the name on the expert's PAN, 0 to 100,
- * deterministically and without a vendor call. RazorpayX's own `name_match_score` compares
- * against whatever name we sent it, so it never decides anything here.
+ * deterministically and without a vendor call. Only the same name, or a listed spelling of it,
+ * reaches the automatic line; the score orders everything below it. RazorpayX's own
+ * `name_match_score` compares against whatever name we sent it, so it never decides anything here.
  */
 
 /** The name an expert states on their PAN, as it is stored and compared: trimmed, with single spaces. */
@@ -9,7 +10,7 @@ export function normalisePanHolderName(name: string): string {
   return name.trim().replace(/\s+/g, " ");
 }
 
-/** At or above this score an account is verified without anyone looking at it. */
+/** Only a name every word of which pairs exactly or by a listed spelling scores at or above this. */
 export const NAME_MATCH_AUTO_VERIFY_MIN = 85;
 /** At or above this score (and below the automatic line) an administrator decides; below it a document is needed too. */
 export const NAME_MATCH_REVIEW_MIN = 60;
@@ -30,8 +31,11 @@ const HONORIFICS = new Set([
 ]);
 /** Words that make a name a joint or relationship account; these accounts always need a document. */
 const JOINT_WORDS = new Set(["AND", "OR", "JOINT", "JT"]);
-/** "&" or "/" anywhere, which also covers S/O, D/O, W/O and C/O. */
-const JOINT_SIGN = /[&/]/;
+/** Any character but a letter, a space or a full stop, in any script, which covers "&", "+", "," and every slash. */
+const JOINT_SIGN = /[^\p{L}\p{M}\s.]/u;
+/** Hyphens read as spaces (AL-HASSAN); apostrophes are dropped (D'SOUZA). */
+const HYPHEN = /[-\u2010]/g;
+const APOSTROPHE = /['\u2018\u2019\u02BC]/g;
 const RELATION_MARKER = /\b[WSDC]\s*\/\s*O\b/g;
 /** Words that make a name a business's or a family entity's. */
 const BUSINESS_WORDS = new Set([
@@ -64,6 +68,8 @@ const BUSINESS_WORDS = new Set([
   "FOUNDATION",
   "INC",
   "SONS",
+  "BROTHERS",
+  "BROS",
 ]);
 const VOWELS = new Set(["A", "E", "I", "O", "U", "Y"]);
 
@@ -82,10 +88,14 @@ interface ParsedName {
 
 /**
  * Upper-cased words with punctuation, honorifics and joint words dropped. NFKC first, so a
- * full-width or other compatibility form of a letter, a space, "&" or "/" reads as its ASCII form.
+ * full-width or other compatibility form of a letter or a space reads as its ASCII form.
  */
 function parseHolderName(name: string): ParsedName {
-  const upper = name.normalize("NFKC").toUpperCase();
+  const upper = name
+    .normalize("NFKC")
+    .toUpperCase()
+    .replace(HYPHEN, " ")
+    .replace(APOSTROPHE, "");
   const all = upper
     .replace(RELATION_MARKER, " ")
     .split(/[^\p{L}\p{N}]+/u)
@@ -126,18 +136,6 @@ function isSpellingVariant(short: string, long: string): boolean {
   return false;
 }
 
-/**
- * True when `long` is `short` with one vowel added at the front or the end, as AMITA and AMIT, or
- * ANIL and NIL: often another person's name. A doubled first vowel (AAMIR, AMIR) is a spelling.
- */
-function isEdgeVowelVariant(short: string, long: string): boolean {
-  if (long.length !== short.length + 1) return false;
-  const atEnd = long.startsWith(short) && VOWELS.has(long.at(-1) ?? "");
-  const atFront =
-    long.endsWith(short) && VOWELS.has(long[0]) && long[0] !== long[1];
-  return atEnd || atFront;
-}
-
 /** Two ways of writing one vowel sound in a romanised Indian name. */
 const LONG_VOWEL_SPELLINGS = new Map([
   ["I", "EE"],
@@ -162,110 +160,89 @@ function isAbbreviation(short: string, long: string): boolean {
   return at === short.length;
 }
 
-interface WordMatch {
-  /** How alike the two words are, in tenths. */
-  tenths: number;
-  /** The words differ only by a vowel added at the front or the end of one. */
-  edgeVowel: boolean;
-}
-
-const NO_MATCH: WordMatch = { tenths: 0, edgeVowel: false };
-
-/** How alike two words are. */
-function wordSimilarity(a: string, b: string): WordMatch {
-  if (a === b) return { tenths: EXACT, edgeVowel: false };
+/** How alike two words are, in tenths. */
+function wordSimilarity(a: string, b: string): number {
+  if (a === b) return EXACT;
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-  if (short.length === 1)
-    return short === long[0] ? { tenths: PARTIAL, edgeVowel: false } : NO_MATCH;
-  if (isSpellingVariant(short, long))
-    return {
-      tenths: SPELLING_VARIANT,
-      edgeVowel: isEdgeVowelVariant(short, long),
-    };
-  // At the end of a word (RAVI, RAVEE) the change is a final vowel's, which can make another name.
+  if (short.length === 1) return short === long[0] ? PARTIAL : 0;
+  if (isSpellingVariant(short, long) || transliteratedAt(short, long) >= 0)
+    return SPELLING_VARIANT;
+  if (isAbbreviation(short, long)) return PARTIAL;
+  if (short.length >= 4 && editDistance(short, long) === 1) return PARTIAL;
+  return 0;
+}
+
+/**
+ * True when `long` is `short` spelled another listed way: one letter doubled (AAMIR, RAAJESH) but
+ * not a doubled final vowel, or EE for I or OO for U inside the word (SUNEETA, POOJA).
+ */
+function isListedSpelling(short: string, long: string): boolean {
+  if (long.length !== short.length + 1) return false;
   const transliterated = transliteratedAt(short, long);
-  if (transliterated >= 0)
-    return {
-      tenths: SPELLING_VARIANT,
-      edgeVowel: transliterated === short.length - 1,
-    };
-  if (isAbbreviation(short, long)) return { tenths: PARTIAL, edgeVowel: false };
-  if (short.length >= 4 && editDistance(short, long) === 1)
-    return { tenths: PARTIAL, edgeVowel: false };
-  return NO_MATCH;
+  if (transliterated >= 0) return transliterated < short.length - 1;
+  for (let i = 0; i < long.length; i++) {
+    if (long.slice(0, i) + long.slice(i + 1) !== short) continue;
+    const doubled = long[i] === long[i - 1] || long[i] === long[i + 1];
+    const finalVowel =
+      VOWELS.has(long[i]) &&
+      i >= long.length - 2 &&
+      long.at(-1) === long.at(-2);
+    if (doubled && !finalVowel) return true;
+  }
+  return false;
 }
 
-/** A pairing's total in tenths, and how many of its pairs differ only by a vowel at a word's edge. */
-interface Pairing {
-  tenths: number;
-  edgeVowels: number;
-}
-
-/** The higher total wins; on a tie, the pairing with fewer edge-vowel pairs. */
-function better(a: Pairing, b: Pairing): boolean {
-  if (a.tenths !== b.tenths) return a.tenths > b.tenths;
-  return a.edgeVowels < b.edgeVowels;
+function spelledAlike(a: string, b: string): boolean {
+  if (a === b) return true;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return isListedSpelling(short, long);
 }
 
 /** Above this many words on the shorter side no pairing is searched, and the names score as unpaired. */
 const MAX_PAIRED_WORDS = 12;
 
 /**
- * The best total similarity over every way of pairing each word with at most one word of the
- * other name, so neither name's word order changes it, with how many pairs that best pairing makes
- * and whether it pairs any two words that differ only by a vowel at a word's edge.
+ * The best total similarity, in tenths, over every way of pairing each word with at most one word
+ * of the other name, so neither name's word order changes it.
  */
-function pairedSimilarity(
-  left: string[],
-  right: string[],
-): { total: number; pairs: number; edgeVowel: boolean } {
+function pairedSimilarity(left: string[], right: string[]): number {
   const [many, few] =
     left.length >= right.length ? [left, right] : [right, left];
-  if (few.length > MAX_PAIRED_WORDS)
-    return { total: 0, pairs: 0, edgeVowel: false };
-  // best[mask]: the best pairing with exactly the words of `few` in `mask` paired so far.
-  let best: (Pairing | null)[] = new Array<Pairing | null>(
-    1 << few.length,
-  ).fill(null);
-  best[0] = { tenths: 0, edgeVowels: 0 };
+  if (few.length > MAX_PAIRED_WORDS) return 0;
+  // best[mask]: the best total with exactly the words of `few` in `mask` paired so far.
+  let best = new Array<number>(1 << few.length).fill(-1);
+  best[0] = 0;
   for (const word of many) {
-    const matches = few.map((other) => wordSimilarity(word, other));
+    const similarities = few.map((other) => wordSimilarity(word, other));
     const next = [...best];
     for (let mask = 0; mask < best.length; mask++) {
-      const from = best[mask];
-      if (!from) continue;
-      matches.forEach((match, j) => {
+      if (best[mask] < 0) continue;
+      similarities.forEach((similarity, j) => {
         const paired = mask | (1 << j);
-        if (paired === mask || match.tenths === 0) return;
-        const candidate = {
-          tenths: from.tenths + match.tenths,
-          edgeVowels: from.edgeVowels + (match.edgeVowel ? 1 : 0),
-        };
-        const current = next[paired];
-        if (!current || better(candidate, current)) next[paired] = candidate;
+        if (paired !== mask && similarity > 0)
+          next[paired] = Math.max(next[paired], best[mask] + similarity);
       });
     }
     best = next;
   }
-  let chosen: Pairing = { tenths: 0, edgeVowels: 0 };
-  let pairs = 0;
-  best.forEach((pairing, mask) => {
-    if (!pairing) return;
-    const count = popcount(mask);
-    const tie =
-      pairing.tenths === chosen.tenths &&
-      (count > pairs ||
-        (count === pairs && pairing.edgeVowels < chosen.edgeVowels));
-    if (pairing.tenths > chosen.tenths || tie) {
-      chosen = pairing;
-      pairs = count;
-    }
-  });
-  return {
-    total: chosen.tenths / EXACT,
-    pairs,
-    edgeVowel: chosen.edgeVowels > 0,
-  };
+  return Math.max(...best);
+}
+
+/** True when every word of each name pairs one-to-one with a word of the other, exactly or by a listed spelling. */
+function pairsExactly(left: string[], right: string[]): boolean {
+  if (left.length !== right.length || left.length > MAX_PAIRED_WORDS)
+    return false;
+  let reached = new Set([0]);
+  for (const word of left) {
+    const next = new Set<number>();
+    for (const mask of reached)
+      right.forEach((other, j) => {
+        if (!(mask & (1 << j)) && spelledAlike(word, other))
+          next.add(mask | (1 << j));
+      });
+    reached = next;
+  }
+  return reached.size > 0;
 }
 
 /** Code-unit order: deterministic and the same in every locale, as comparing names needs. */
@@ -328,12 +305,6 @@ function spellSame(left: string[], right: string[]): boolean {
   return search(0, 0, "", true);
 }
 
-function popcount(mask: number): number {
-  let count = 0;
-  for (let rest = mask; rest > 0; rest >>= 1) count += rest & 1;
-  return count;
-}
-
 /** The score of a bank name against a PAN name; null when either has no letters. */
 export function holderNameScore(
   panName: string,
@@ -342,23 +313,17 @@ export function holderNameScore(
   const pan = parseHolderName(panName);
   const bank = parseHolderName(bankName);
   if (pan.words.length === 0 || bank.words.length === 0) return null;
+  const sameLetters = spellSame(pan.words, bank.words);
   let score = 100;
-  let unpairedBankWords = 0;
-  let edgeVowel = false;
-  if (!spellSame(pan.words, bank.words)) {
-    const paired = pairedSimilarity(pan.words, bank.words);
-    score = Math.round(
-      (200 * paired.total) / (pan.words.length + bank.words.length),
-    );
-    unpairedBankWords = bank.words.length - paired.pairs;
-    edgeVowel = paired.edgeVowel;
+  if (!sameLetters) {
+    const total = pairedSimilarity(pan.words, bank.words) / EXACT;
+    score = Math.round((200 * total) / (pan.words.length + bank.words.length));
   }
   // A joint account, or a business or family entity on one side only, needs a document.
-  if (bank.joint || bank.business !== pan.business)
+  if (pan.joint || bank.joint || bank.business !== pan.business)
     score = Math.min(score, NAME_MATCH_REVIEW_MIN - 1);
-  // A bank word the PAN name does not have leaves ownership to a person.
-  // AMIT and AMITA, or NIL and ANIL, are often two people, so a vowel at a word's edge goes to a person.
-  if (unpairedBankWords > 0 || edgeVowel)
+  // Anything but the same name or a listed spelling of it goes to a person, at any length.
+  if (!sameLetters && !pairsExactly(pan.words, bank.words))
     score = Math.min(score, NAME_MATCH_AUTO_VERIFY_MIN - 1);
   return score;
 }

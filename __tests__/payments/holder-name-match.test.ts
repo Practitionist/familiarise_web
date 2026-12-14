@@ -325,3 +325,113 @@ it.each([
 it("a business name both sides carry is matched", () => {
   expect(holderNameScore("RK Enterprises", "RK ENTERPRISES")).toBe(100);
 });
+
+it.each([
+  ["Ravi Kumar Sharma Gupta", "RANI KUMAR SHARMA GUPTA"],
+  ["Rani Kumar Sharma Gupta", "RAVI KUMAR SHARMA GUPTA"],
+  ["Om Kumar Sharma Gupta", "OMA KUMAR SHARMA GUPTA"],
+  ["Oma Kumar Sharma Gupta", "OM KUMAR SHARMA GUPTA"],
+])(
+  "PAN %s against bank %s, two different given names in a long name, does not verify even with the ₹1",
+  (pan, bank) => {
+    expect(holderNameScore(pan, bank)).toBeLessThan(85);
+    expect(
+      validationFields(pan, { valid: true, registeredName: bank }, true),
+    ).toMatchObject({ isVerified: false });
+  },
+);
+
+it.each([
+  ["Amit Das", "AMIT ∕ DAS"],
+  ["Amit Das", "AMIT ／ DAS"],
+  ["Amit Das", "AMIT DAS ∕ ASHA DAS"],
+])(
+  "PAN %s against bank %j, a slash in any form, is a joint account and needs a document",
+  (pan, bank) => {
+    expect(holderNameScore(pan, bank)).toBeLessThan(60);
+    expect(
+      validationFields(pan, { valid: true, registeredName: bank }, true),
+    ).toMatchObject({ isVerified: false });
+  },
+);
+
+/** Each pair both ways. */
+const bothWays = (pairs: [string, string][]) =>
+  pairs.flatMap(([a, b]): [string, string][] => [
+    [a, b.toUpperCase()],
+    [b, a.toUpperCase()],
+  ]);
+
+it.each(
+  bothWays([
+    ["Ravi Kumar Sharma Gupta Rao", "Rani Kumar Sharma Gupta Rao"],
+    ["Ram Kumar Sharma Gupta", "Ramesh Kumar Sharma Gupta"],
+    ["Sita Kumari Sharma Gupta", "Savita Kumari Sharma Gupta"],
+    ["Ravi Kumar Sharma Gupta", "R Kumar Sharma Gupta"],
+    ["Ravi Kumar Sharma Gupta", "Kumar Sharma Gupta"],
+    ["Ravi Kumar Sharma Gupta", "Ravi Gupta"],
+    ["Ravi Kumar Sharma Gupta Rao", "Kumar Sharma Gupta Rao"],
+    ["Mona Sharma", "Moana Sharma"],
+    ["Rajesh Kumar", "R Kumar"],
+    ["Rajesh Kumar", "Rajesh K"],
+    ["Rajesh Kumar Sharma", "R K Sharma"],
+    ["Sunita Devi Rao", "Sunita D Rao"],
+    ["Amit Sharma", "Amita Sharma"],
+    ["Nil Sen", "Anil Sen"],
+  ]),
+)(
+  "PAN %s against bank %s, a close name but not the same, goes to a person even with the ₹1",
+  (pan, bank) => {
+    expect(decideHolderNameCheck(pan, bank).nameCheck).not.toBe("MATCHED");
+    expect(
+      validationFields(pan, { valid: true, registeredName: bank }, true),
+    ).toMatchObject({ isVerified: false });
+  },
+);
+
+it.each(
+  bothWays([
+    ["Amit Das", "Amit + Das"],
+    ["Amit Das", "Amit, Das"],
+    ["Amit Das", "Amit Das · Asha Das"],
+    ["Amit Das", "Amit Das ⁄ Asha Das"],
+    ["Amit Das", "Amit Das + Asha Das"],
+    ["Amit Das", "Amit Das, Asha Das"],
+    ["Amit Rao", "Amit Rao Brothers"],
+    ["Amit Rao", "Amit Rao Bros"],
+  ]),
+)(
+  "PAN %s against bank %s, a joint sign or a business on either side, needs a document",
+  (pan, bank) => {
+    expect(holderNameScore(pan, bank)).toBeLessThan(60);
+    expect(
+      validationFields(pan, { valid: true, registeredName: bank }, true),
+    ).toMatchObject({ isVerified: false });
+  },
+);
+
+it.each(
+  bothWays([
+    ["Rajesh Kumar", "Rajesh Kumar"],
+    ["Rajesh Kumar", "Kumar Rajesh"],
+    ["Rajesh Kumar", "Raajesh Kumar"],
+    ["Sunita Devi", "Suneeta Devi"],
+    ["Puja Shah", "Pooja Shah"],
+    ["Amir Khan", "Aamir Khan"],
+    ["Rajesh Kumar", "Rajeshkumar"],
+    ["Rajesh Kumar", "Ra Jesh Kumar"],
+    ["Rajesh Kumar", "Kumar Ra Jesh"],
+    ["Anita D'Souza", "Anita DSouza"],
+    ["Anita D'Souza", "Anita D’Souza"],
+    ["Rajesh Kumar", "Rajesh-Kumar"],
+    ["Omar Al-Hassan", "Omar Al Hassan"],
+  ]),
+)(
+  "PAN %s against bank %s, the same name or a listed spelling of it, verifies with the ₹1",
+  (pan, bank) => {
+    expect(holderNameScore(pan, bank)).toBeGreaterThanOrEqual(85);
+    expect(
+      validationFields(pan, { valid: true, registeredName: bank }, true),
+    ).toMatchObject({ nameCheck: "MATCHED", isVerified: true });
+  },
+);
