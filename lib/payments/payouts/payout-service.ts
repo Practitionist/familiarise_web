@@ -163,6 +163,7 @@ import {
   readGatewayPayoutFacts,
 } from "./payout-gateway-lookup";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
+import { recordGatewayPayoutStatus } from "./gateway-payout-status";
 import { isId } from "@/schemas/common/id";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
@@ -2373,15 +2374,17 @@ async function processSinglePayout(
     }
     sendStartedAt = start.at;
 
+    let gatewayStatus: string;
     if (payout.provider === PaymentGateway.RAZORPAY) {
-      providerPayoutId = await processRazorpayPayout(
-        payoutForGateway,
-        staged.account,
-        markSubmitted,
-        lastBrakeCheck(prisma, payout.expertProfileId),
-        undefined,
-        signal,
-      );
+      ({ id: providerPayoutId, status: gatewayStatus } =
+        await processRazorpayPayout(
+          payoutForGateway,
+          staged.account,
+          markSubmitted,
+          lastBrakeCheck(prisma, payout.expertProfileId),
+          undefined,
+          signal,
+        ));
     } else {
       throw new Error(`Unsupported provider: ${payout.provider}`);
     }
@@ -2390,6 +2393,7 @@ async function processSinglePayout(
       where: { id: payout.id, providerPayoutId: null },
       data: { providerPayoutId },
     });
+    await recordSubmittedStatus(payout.id, gatewayStatus, failures);
 
     return {
       payoutId: payout.id,
@@ -3094,7 +3098,7 @@ export async function retryStagedConsultantPayout(
   try {
     const account = payableDestination(row);
     if (!account) throw new Error("The payout's account is no longer payable");
-    providerPayoutId = await processRazorpayPayout(
+    const sent = await processRazorpayPayout(
       { ...row, amountPaise: netAmount },
       account,
       () => {},
@@ -3102,10 +3106,12 @@ export async function retryStagedConsultantPayout(
       opts.deadlineAt,
       opts.signal,
     );
+    providerPayoutId = sent.id;
     await prisma.expertPayout.updateMany({
       where: { id: payoutId, providerPayoutId: null },
       data: { providerPayoutId },
     });
+    await recordSubmittedStatus(payoutId, sent.status, failures);
     return { kind: "sent", providerPayoutId };
   } catch (error) {
     // Stopped, paused or unreadable just before the request: nothing was sent, so the attempt is handed back.
@@ -3158,7 +3164,7 @@ async function processRazorpayPayout(
   beforeSend: () => Promise<void>,
   deadlineAt?: number,
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<{ id: string; status: string }> {
   if (!isRazorpayPayoutsConfigured()) {
     throw new Error("RazorpayX Payouts not configured");
   }
@@ -3201,7 +3207,27 @@ async function processRazorpayPayout(
     beforeSend,
   });
 
-  return result.id;
+  return { id: result.id, status: result.status };
+}
+
+/** RazorpayX's status in the submission reply; a failed write is reported once per run and never fails the send. */
+async function recordSubmittedStatus(
+  payoutId: string,
+  status: string,
+  failures: RunFailureReporter,
+): Promise<void> {
+  await recordGatewayPayoutStatus(
+    prisma,
+    { rail: "expert", id: payoutId },
+    status,
+  ).catch((err: unknown) =>
+    failures.add(
+      "payout.gateway-status-unrecorded",
+      err,
+      { payoutId, status },
+      { level: "warning" },
+    ),
+  );
 }
 
 export async function reportUnknownPayoutStatus(input: {

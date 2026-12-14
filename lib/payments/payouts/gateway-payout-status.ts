@@ -5,7 +5,8 @@
 import { GatewayPayoutStatus } from "@prisma/client";
 import { z } from "zod";
 
-import type { PrismaLike } from "@/lib/prisma";
+import prisma, { type PrismaLike } from "@/lib/prisma";
+import type { PayoutLookup } from "@/lib/payments/payouts/payout-gateway-lookup";
 
 /** RazorpayX's payout statuses as it spells them. */
 export const razorpayXPayoutStatusSchema = z.enum([
@@ -110,4 +111,14 @@ export async function recordGatewayPayoutStatus(
         AND ("gatewayStatus" IS NULL OR "gatewayStatus" = ANY(${earlier}::"GatewayPayoutStatus"[]))`) >
     0
   );
+}
+
+/** Records what a RazorpayX status read answered, before any classification; a failed write goes to `onError` and never stops the caller. */
+export async function recordStatusRead(
+  target: GatewayStatusTarget,
+  lookup: PayoutLookup | null,
+  onError: (err: unknown) => void,
+): Promise<void> {
+  if (lookup?.kind !== "status") return;
+  await recordGatewayPayoutStatus(prisma, target, lookup.status).catch(onError);
 }

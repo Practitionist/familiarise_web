@@ -504,6 +504,53 @@ it("a retry the gateway accepts binds its payout id and stays PROCESSING", async
   expect(run.retriedCount).toBe(1);
 });
 
+/** RazorpayX statuses written onto the payout row, as [status, payout id]. */
+const gatewayStatusWrites = () =>
+  (mockDb.$executeRaw as jest.Mock).mock.calls
+    .filter(([sql]: [TemplateStringsArray]) =>
+      sql.join("").includes('"gatewayStatus"'),
+    )
+    .map(([, status, id]: unknown[]) => [status, id]);
+
+it("a retry records RazorpayX's status from its reply on the payout row", async () => {
+  createPayout.mockResolvedValue({ id: "pout_retry", status: "queued" });
+
+  await handleStuckPayouts();
+
+  expect(gatewayStatusWrites()).toEqual([
+    ["QUEUED", "0190a000-0000-7000-8000-000000000001"],
+  ]);
+});
+
+it("a first send records RazorpayX's status from its reply on the payout row", async () => {
+  Object.assign(mockPayout, { netAmountPaise: null, tdsDeductedAt: null });
+  createPayout.mockResolvedValue({ id: "pout_first", status: "processing" });
+
+  await handleStuckPayouts();
+  await processApprovedPayouts();
+
+  expect(gatewayStatusWrites()).toEqual([
+    ["PROCESSING", "0190a000-0000-7000-8000-000000000001"],
+  ]);
+});
+
+it("the job's status read of a payout RazorpayX holds records that status on the row", async () => {
+  mockPayout.providerPayoutId = "pout_bound";
+  fetchPayout.mockResolvedValue({
+    id: "pout_bound",
+    status: "processing",
+    amount: 1_190_000,
+    currency: "INR",
+    reference_id: "0190a000-0000-7000-8000-000000000001",
+  });
+
+  await handleStuckPayouts();
+
+  expect(gatewayStatusWrites()).toEqual([
+    ["PROCESSING", "0190a000-0000-7000-8000-000000000001"],
+  ]);
+});
+
 it("a staged payout whose lease is lost during the reference lookup is not re-sent, and stays as it was", async () => {
   const before = mockCopy(mockPayout);
   mockLease.controller = new AbortController();
@@ -1204,6 +1251,8 @@ describe("an operator resolves a parked payout", () => {
     ).rejects.toMatchObject({ code: "GATEWAY_PAYOUT_ALREADY_BOUND" });
 
     expect(mockPayout).toEqual(before);
+    // An id an operator typed is not ours until bound, so its status is not recorded.
+    expect(gatewayStatusWrites()).toEqual([]);
   });
 
   it("refuses a payout that is not parked, and the admin who created it", async () => {

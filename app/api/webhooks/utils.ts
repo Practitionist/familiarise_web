@@ -37,6 +37,10 @@ import {
   withRazorpaySdkTimeout,
 } from "@/lib/payments/core/razorpay";
 import { handlePayoutWebhook } from "@/lib/payments/payouts";
+import {
+  recordGatewayPayoutStatus,
+  type GatewayStatusTarget,
+} from "@/lib/payments/payouts/gateway-payout-status";
 import { reportUnknownPayoutStatus } from "@/lib/payments/payouts/payout-service";
 import {
   applyCappedEarningReversal,
@@ -3038,6 +3042,18 @@ export async function applyB2cChargebackReversal(
 // Payout Webhook Handlers
 // ============================================================================
 
+/** RazorpayX's status in a payout webhook; a failed write never fails the delivery. */
+async function recordWebhookStatus(
+  target: GatewayStatusTarget,
+  status: string,
+): Promise<void> {
+  const { default: prismaClient } = await import("@/lib/prisma");
+  await recordGatewayPayoutStatus(prismaClient, target, status).catch(
+    (err: unknown) =>
+      console.warn(`RazorpayX payout status ${status} not recorded`, err),
+  );
+}
+
 /**
  * Handle RazorpayX payout webhook events.
  *
@@ -3108,6 +3124,10 @@ export async function handleRazorpayPayoutWebhook(
   }
 
   if (orgPayout) {
+    await recordWebhookStatus(
+      { rail: "org", id: orgPayout.id },
+      payoutData.status,
+    );
     const {
       markOrgPayoutCompleted,
       markOrgPayoutFailed,
@@ -3186,6 +3206,12 @@ export async function handleRazorpayPayoutWebhook(
     );
     return;
   }
+
+  // A payout whose submission reply was lost is bound below; its status is recorded by the next read.
+  await recordWebhookStatus(
+    { rail: "expert", providerPayoutId: payoutData.id },
+    payoutData.status,
+  );
 
   // Fall through to the consultant-payout path. Map RazorpayX status to
   // our internal enum.
