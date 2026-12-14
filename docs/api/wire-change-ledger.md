@@ -843,6 +843,18 @@ The database, for a direct reader:
 - On `ExpertPayout` and `OrganizationPayout`, the columns `gatewayStatus` and `gatewayStatusAt`.
 - The migrations are `20261214100000_expert_earnings_reversal` and `20261214100100_gateway_payout_status`; they only add.
 
+### 6.25 The expert's page reads the stored facts (`feat/earnings-schedule-stored-facts`)
+
+Nothing is renamed or removed; four keys are added, and two cases read differently. A PROCESSING payout says "Sent to your bank" only when RazorpayX reports it processing or processed, and a paid or refunded earning whose reversal rows cover its refunded share is split into "Refunded" and "Taken back" by them. The rules are in `docs/finance/40-payouts/01-how-payouts-work.md`, "What the expert is told".
+
+| Route or reader                                   | Dir | Old    | New                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------- | --- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/consultant/earnings/schedule`, `rows[]` | res | absent | `payoutGatewayStatus`: the payout's `gatewayStatus` (the values of section 6.24, or null with no payout or no answer yet)                                                                                                                                                                                                        |
+| `GET /api/consultant/earnings/schedule`, `rows[]` | res | absent | `refundedBeforePayoutPaise` and `takenBackAfterPayoutPaise`: the row's reversal rows not from PAID and from PAID, in paise; both null unless the row's earnings were reversed and their rows sum to their refunded share. A row now also splits by that condition, so one booking and part can return two rows of the same state |
+| `GET /api/consultant/earnings`, `payouts[]`       | res | absent | `gatewayStatus` (the values of section 6.24, or null)                                                                                                                                                                                                                                                                            |
+
+The expert's payout page reads `gatewayStatus` on the server; it is not a route.
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
