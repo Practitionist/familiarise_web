@@ -123,6 +123,14 @@ export const NAME_CHECK_LINE: Record<HeldNameCheck, string> = {
 export const NO_BANK_NAME_LINE =
   "Your bank didn't share the name on this account, so our team will check it before payouts start.";
 
+/** The same, when neither the ₹1 nor a document has reached us yet. */
+export const NO_BANK_NAME_PROOF_OR_DOCUMENT_LINE =
+  "Your bank didn't share the name on this account. Send ₹1 from this account with your UPI app, or send us a cancelled cheque or bank statement, and our team will check it.";
+
+/** The same, on an account the ₹1 proved: only a document is missing. */
+export const NO_BANK_NAME_DOCUMENT_LINE =
+  "Your bank didn't share the name on this account. Send us a cancelled cheque or bank statement and our team will check it.";
+
 /** Under a typed account whose name matches the PAN: only the ₹1 from it proves the expert holds it. */
 export const PROOF_OF_CONTROL_LINE =
   "The name on this account matches your PAN. Send ₹1 from this account with your UPI app to start payouts now, or our team will check it.";
@@ -173,8 +181,8 @@ export function nameReviewNote(row: {
 const LINE_FOR_NOTE: Record<NameReviewNote, string> = {
   PROOF_OF_CONTROL: PROOF_OF_CONTROL_LINE,
   PROOF_OR_DOCUMENT: PROOF_OR_DOCUMENT_LINE,
-  NO_BANK_NAME_PROOF_OR_DOCUMENT: NO_BANK_NAME_LINE,
-  NO_BANK_NAME_DOCUMENT: NO_BANK_NAME_LINE,
+  NO_BANK_NAME_PROOF_OR_DOCUMENT: NO_BANK_NAME_PROOF_OR_DOCUMENT_LINE,
+  NO_BANK_NAME_DOCUMENT: NO_BANK_NAME_DOCUMENT_LINE,
   NO_BANK_NAME: NO_BANK_NAME_LINE,
 };
 

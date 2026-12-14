@@ -292,8 +292,18 @@ describe("Y2-2 Get-paid page faces", () => {
 
   it.each([
     ["PROOF_OR_DOCUMENT", PROOF_OR_DOCUMENT_LINE, true, true],
-    ["NO_BANK_NAME_PROOF_OR_DOCUMENT", NO_BANK_NAME_LINE, true, true],
-    ["NO_BANK_NAME_DOCUMENT", NO_BANK_NAME_LINE, false, true],
+    [
+      "NO_BANK_NAME_PROOF_OR_DOCUMENT",
+      "Your bank didn't share the name on this account. Send ₹1 from this account with your UPI app, or send us a cancelled cheque or bank statement, and our team will check it.",
+      true,
+      true,
+    ],
+    [
+      "NO_BANK_NAME_DOCUMENT",
+      "Your bank didn't share the name on this account. Send us a cancelled cheque or bank statement and our team will check it.",
+      false,
+      true,
+    ],
     ["NO_BANK_NAME", NO_BANK_NAME_LINE, false, false],
     ["PROOF_OF_CONTROL", PROOF_OF_CONTROL_LINE, true, false],
     [null, NAME_CHECK_LINE.NEEDS_REVIEW, false, false],
