@@ -7,7 +7,9 @@
  */
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
+import type { EarningStatus } from "@prisma/client";
 import prisma from "../../lib/prisma";
+import { newId } from "../../lib/ids/new-id";
 import { readEarningsSchedule } from "../../lib/data/consultant-earnings-schedule";
 import {
   HOUR_MS,
@@ -82,13 +84,51 @@ async function seedSeatEarning(
     },
     select: { id: true },
   });
-  await reverseShare(earning.id, refundedSharePaise);
+  if (refundedSharePaise <= 0) return;
+  const refund = await prisma.refund.create({
+    data: {
+      amountPaise: BigInt(refundedSharePaise),
+      status: "SUCCEEDED",
+      refundId: `rfnd_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      paymentId: payment.id,
+      cascadedAt: new Date(),
+    },
+    select: { id: true },
+  });
+  await reverseShare(earning.id, refundedSharePaise, refund.id);
 }
 
-/** An earning is inserted unreversed; its reversal is a later change, left out of `updatedAt` as the fixture set it. */
-async function reverseShare(earningId: string, paise: number) {
+/**
+ * An earning is inserted unreversed; its reversal is a later change with its row, as the
+ * writer makes it. Raw SQL leaves `updatedAt` as the fixture set it.
+ */
+async function reverseShare(
+  earningId: string,
+  paise: number,
+  refundId: string,
+  toStatus?: EarningStatus,
+) {
   if (paise <= 0) return;
-  await prisma.$executeRaw`UPDATE "ExpertEarnings" SET "refundedSharePaise" = ${BigInt(paise)} WHERE "id" = ${earningId}::uuid`;
+  await prisma.$transaction(async (tx) => {
+    const { status } = await tx.expertEarnings.findUniqueOrThrow({
+      where: { id: earningId },
+      select: { status: true },
+    });
+    const to = toStatus ?? status;
+    await tx.$executeRaw`UPDATE "ExpertEarnings" SET "refundedSharePaise" = ${BigInt(paise)}, "status" = ${to}::"EarningStatus" WHERE "id" = ${earningId}::uuid`;
+    await tx.expertEarningsReversal.create({
+      data: {
+        id: newId(),
+        expertEarningsId: earningId,
+        amountPaise: paise,
+        refundedTotalPaise: paise,
+        fromStatus: status,
+        cause: "REFUND",
+        refundId,
+      },
+    });
+  });
 }
 
 /** Counts statements at the pg driver while `fn` runs. */
@@ -251,6 +291,18 @@ it("keeps an earning paid long ago while its refund is recent", async () => {
     },
     { status: "PAID" as const, refunded: 20_000, updatedAt: refundedLately },
   ];
+  // The refunds reached the earnings lately, after the payout.
+  const refund = await prisma.refund.create({
+    data: {
+      amountPaise: BigInt(100_000),
+      status: "SUCCEEDED",
+      refundId: `rfnd_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      paymentId,
+      cascadedAt: refundedLately,
+    },
+    select: { id: true },
+  });
   for (const [cycleOrdinal, week] of weeks.entries()) {
     const earning = await prisma.expertEarnings.create({
       data: {
@@ -260,26 +312,14 @@ it("keeps an earning paid long ago while its refund is recent", async () => {
         platformFeePaise: BigInt(20_000),
         expertSharePaise: BigInt(80_000),
         cycleOrdinal,
-        status: week.status,
+        status: "PAID",
         paidAt: paidLongAgo,
         updatedAt: week.updatedAt,
       },
       select: { id: true },
     });
-    await reverseShare(earning.id, week.refunded);
+    await reverseShare(earning.id, week.refunded, refund.id, week.status);
   }
-
-  // The refunds reached the earnings lately, after the payout.
-  await prisma.refund.create({
-    data: {
-      amountPaise: BigInt(100_000),
-      status: "SUCCEEDED",
-      refundId: `rfnd_dbtier_${randomUUID()}`,
-      paymentGateway: "RAZORPAY",
-      paymentId,
-      cascadedAt: refundedLately,
-    },
-  });
 
   await readEarningsSchedule(host.expertProfileId, now); // warm the connection
   let rows: Awaited<ReturnType<typeof readEarningsSchedule>> = [];

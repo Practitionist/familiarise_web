@@ -7,7 +7,12 @@
 import { randomUUID } from "node:crypto";
 import type { EarningStatus } from "@prisma/client";
 import prisma from "../../../lib/prisma";
-import { payOut, seedEarning, split } from "./harness-earning-reversal";
+import {
+  changeWithNoRow,
+  payOut,
+  seedEarning,
+  split,
+} from "./harness-earning-reversal";
 
 /** The earning's change and its row, in one transaction, the order the writer uses. */
 function reverse(
@@ -130,12 +135,9 @@ it("an earning reversed while BATCHED names its payout and still counts as refun
   });
 });
 
-it("a change with no row (what a build without the rows does) reads as incomplete, by the difference", async () => {
+it("a change with no row from before the contract reads as incomplete, by the difference", async () => {
   const { earningId, refund } = await seedEarning();
-  await prisma.expertEarnings.update({
-    where: { id: earningId },
-    data: { refundedSharePaise: 20_000 },
-  });
+  await changeWithNoRow(earningId, 20_000);
   const r2 = await refund(12_500);
   await reverse(earningId, {
     from: 20_000,
@@ -224,7 +226,8 @@ const changeWithRow = (
 it("accepts a row that starts above the last row's end: the paise between are an unrecorded change", async () => {
   const { earningId, refund } = await seedEarning();
   await changeWithRow(earningId, 20_000, 20_000, (await refund(25_000)).id);
-  // 20,000 → 30,000 written as 5,000 starting at 25,000: 5,000 changed with no row.
+  // 20,000 → 25,000 changed with no row before the contract, then 5,000 written from 25,000.
+  await changeWithNoRow(earningId, 25_000);
   await changeWithRow(earningId, 30_000, 5_000, (await refund(12_500)).id);
 
   expect(await split(earningId)).toEqual({

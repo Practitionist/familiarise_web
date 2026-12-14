@@ -80,6 +80,16 @@ export async function payOut(hostProfileId: string, earningId: string) {
   return payout.id;
 }
 
+/** A change to the reversed share with no row, as made before the contract; the replica role skips its trigger. */
+export const changeWithNoRow = (earningId: string, to: number) =>
+  prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe("SET LOCAL session_replication_role = replica");
+    await tx.expertEarnings.update({
+      where: { id: earningId },
+      data: { refundedSharePaise: to },
+    });
+  });
+
 /** The schedule's read of one earning's rows: taken back, refunded unpaid, and whether they cover the total. */
 export async function split(earningId: string) {
   const [row] = await prisma.$queryRaw<

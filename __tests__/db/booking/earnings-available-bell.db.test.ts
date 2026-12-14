@@ -4,7 +4,9 @@
  * released; a later run the same IST day stages nothing new, the next IST day
  * stages one more, and nothing is staged while payouts are not live.
  */
+import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
+import { applyCappedEarningReversal } from "../../../lib/payments/payouts/earning-reversal-cas";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { seedConsultee, seedHost, seedPaidSubscription } from "./harness";
 
@@ -83,9 +85,35 @@ async function seedPlan() {
         holdUntilAt: new Date(holdUntilAt),
       })),
     });
-    // An earning is inserted unreversed; its reversal is a later change.
+    // An earning is inserted unreversed; its reversal is a later change, by the writer, of a settled refund.
     if (refunded > 0) {
-      await prisma.$executeRaw`UPDATE "ExpertEarnings" SET "refundedSharePaise" = ${BigInt(refunded)} WHERE "paymentId" = ${paymentId}::uuid AND "cycleOrdinal" = ANY(${ordinals})`;
+      const refund = await prisma.refund.create({
+        data: {
+          paymentId,
+          amountPaise: BigInt(refunded * ordinals.length),
+          status: "SUCCEEDED",
+          refundId: `rfnd_dbtier_${randomUUID()}`,
+          paymentGateway: "RAZORPAY",
+          cascadedAt: new Date(),
+        },
+        select: { id: true },
+      });
+      await prisma.$transaction(async (tx) => {
+        const parts = await tx.expertEarnings.findMany({
+          where: { paymentId, cycleOrdinal: { in: ordinals } },
+          select: {
+            id: true,
+            expertSharePaise: true,
+            refundedSharePaise: true,
+            status: true,
+          },
+        });
+        for (const part of parts)
+          await applyCappedEarningReversal(tx, part, refunded, {
+            cause: "REFUND",
+            refundId: refund.id,
+          });
+      });
     }
   };
   return { host, addParts };

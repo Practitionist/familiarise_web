@@ -1,13 +1,18 @@
 /**
  * The earning reversal writer on real Postgres: each change it makes to a ₹1,000
  * earning's reversed share writes its row in the same transaction, and the expert's
- * schedule reads the split from the rows. An earning changed before the rows were
- * kept (a plain UPDATE, as the build before this one does) reads as incomplete.
+ * schedule reads the split from the rows. An earning changed with no row before the
+ * contract reads as incomplete, and still takes later reversals.
  */
 import { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { applyCappedEarningReversal } from "../../../lib/payments/payouts/earning-reversal-cas";
-import { payOut, seedEarning, split } from "./harness-earning-reversal";
+import {
+  changeWithNoRow,
+  payOut,
+  seedEarning,
+  split,
+} from "./harness-earning-reversal";
 
 /** The writer as a caller runs it: one Serializable transaction, the earning read in it. */
 function reverse(
@@ -102,12 +107,9 @@ it("a lost chargeback on a paid earning names its dispute", async () => {
   ]);
 });
 
-it("₹200 changed by a plain UPDATE (no row), then ₹100 by the writer: the schedule sees ₹200 unrecorded", async () => {
+it("₹200 changed with no row before the contract, then ₹100 by the writer: the schedule sees ₹200 unrecorded", async () => {
   const { earningId, refund } = await seedEarning();
-  await prisma.expertEarnings.update({
-    where: { id: earningId },
-    data: { refundedSharePaise: 20_000 },
-  });
+  await changeWithNoRow(earningId, 20_000);
   const r2 = await refund(12_500);
   await reverse(earningId, 10_000, { cause: "REFUND", refundId: r2.id });
 
@@ -123,15 +125,12 @@ it("₹200 changed by a plain UPDATE (no row), then ₹100 by the writer: the sc
   });
 });
 
-it("a reversal by the previous build between two of this build's writes leaves a gap, and the next reversal is still written", async () => {
+it("a change with no row before the contract, between two of the writer's, leaves a gap, and the next reversal is still written", async () => {
   const { earningId, refund } = await seedEarning();
   const r1 = await refund(25_000);
   await reverse(earningId, 20_000, { cause: "REFUND", refundId: r1.id });
-  // The previous build: 10,000 more with no row.
-  await prisma.expertEarnings.update({
-    where: { id: earningId },
-    data: { refundedSharePaise: 30_000 },
-  });
+  // 10,000 more with no row, as the build before the rows made it.
+  await changeWithNoRow(earningId, 30_000);
   const r3 = await refund(12_500);
   await reverse(earningId, 10_000, { cause: "REFUND", refundId: r3.id });
 
