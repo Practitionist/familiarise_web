@@ -11,6 +11,7 @@ import {
   toCsv,
   type CsvColumn,
 } from "@/lib/backoffice/csv-export";
+import { escapeCsvField, guardCsvFormula } from "@/lib/csv/keyset-export";
 
 interface Row {
   name: string | null;
@@ -56,6 +57,42 @@ describe("toCsv", () => {
   it("leaves a negative number a number", () => {
     const [, row] = lines(toCsv([{ name: "x", note: "-500.00" }], COLUMNS));
     expect(row).toBe("x,-500.00");
+  });
+
+  it.each([
+    ["a space", " =1+1"],
+    ["a tab", "\t=1+1"],
+    ["a carriage return", "\r=1+1"],
+    ["a line feed", "\n=1+1"],
+    ["a no-break space", "\u00A0+1"],
+    ["an ideographic space", "\u3000@SUM(A1)"],
+    ["several kinds of whitespace", " \t\n -cmd"],
+  ])("guards a formula that follows %s", (_name, value) => {
+    expect(guardCsvFormula(value)).toBe(`'${value}`);
+    const guarded = escapeCsvField(value);
+    expect(guarded.replace(/^"/, "").startsWith("'")).toBe(true);
+  });
+
+  it("guards a cell that opens with a tab, a carriage return or a line feed, whatever follows", () => {
+    expect(guardCsvFormula("\tname")).toBe("'\tname");
+    expect(guardCsvFormula("\rname")).toBe("'\rname");
+    expect(guardCsvFormula("\nname")).toBe("'\nname");
+  });
+
+  it("leaves ordinary text alone, also after a space", () => {
+    expect(guardCsvFormula(" Priya Rao")).toBe(" Priya Rao");
+    expect(guardCsvFormula("a = b")).toBe("a = b");
+    expect(escapeCsvField("Rao - Priya")).toBe("Rao - Priya");
+  });
+
+  it("treats only an exact plain number as a number", () => {
+    expect(guardCsvFormula("-500")).toBe("-500");
+    expect(guardCsvFormula("-500.25")).toBe("-500.25");
+    expect(escapeCsvField(-500)).toBe("-500");
+    expect(guardCsvFormula(" -500")).toBe("' -500");
+    expect(guardCsvFormula("-500 ")).toBe("'-500 ");
+    expect(guardCsvFormula("+500")).toBe("'+500");
+    expect(guardCsvFormula("-5e3")).toBe("'-5e3");
   });
 
   it("keeps the rupee sign and non-Latin names as they are", () => {

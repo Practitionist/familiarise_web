@@ -78,7 +78,7 @@ export async function frozenWalletAccountIds(
       correlationId: { startsWith: FREEZE_KEY_PREFIX },
       category: { in: [FREEZE_CATEGORY, UNFREEZE_CATEGORY] },
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { correlationId: true, category: true },
   });
   const seen = new Set<string>();

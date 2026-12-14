@@ -57,7 +57,7 @@ export function staffRowSelect({ where, pick }: ShownSession) {
     // Read-only: a reschedule still waiting on a party.
     rescheduleRequests: {
       where: { status: { in: RESCHEDULE_OPEN_STATUSES } },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 1,
       select: {
         status: true,
@@ -68,7 +68,11 @@ export function staffRowSelect({ where, pick }: ShownSession) {
     },
     occurrences: {
       where,
-      orderBy: { startsAt: pick === "last" ? "desc" : "asc" },
+      // The id settles two sessions at one instant, so every read shows the same one.
+      orderBy:
+        pick === "last"
+          ? [{ startsAt: "desc" }, { id: "desc" }]
+          : [{ startsAt: "asc" }, { id: "asc" }],
       take: 1,
       select: {
         id: true,
@@ -92,7 +96,7 @@ export function staffRowSelect({ where, pick }: ShownSession) {
         createdAt: true,
       },
       take: 1,
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     },
   } satisfies Prisma.AppointmentSelect;
 }

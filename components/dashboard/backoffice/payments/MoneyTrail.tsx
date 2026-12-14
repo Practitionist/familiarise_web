@@ -153,8 +153,16 @@ const lines = (children: ReactNode) => (
   <ul className="space-y-3">{children}</ul>
 );
 
-/** The stored rows behind a payment, one line each; a line with no row is left out. */
-function trailItems(payment: PaymentDetail, links: MoneyTrailLinks) {
+/**
+ * The stored rows behind a payment, one line each; a line with no row is left
+ * out. A payment that was never captured charged nothing, so it has no Charged
+ * or Paid with line.
+ */
+function trailItems(
+  payment: PaymentDetail,
+  links: MoneyTrailLinks,
+  captured: boolean,
+) {
   const money = (paise: number) =>
     formatCurrencyAmount(paise, payment.currency);
   const earnings = payment.earnings ?? [];
@@ -165,8 +173,10 @@ function trailItems(payment: PaymentDetail, links: MoneyTrailLinks) {
   if (payment.taxAmountPaise > 0) {
     items.push({ label: "GST", value: money(payment.taxAmountPaise) });
   }
-  items.push({ label: "Charged", value: money(payment.amountPaise) });
-  if (payment.legs.length > 0) {
+  if (captured) {
+    items.push({ label: "Charged", value: money(payment.amountPaise) });
+  }
+  if (captured && payment.legs.length > 0) {
     items.push({
       label: "Paid with",
       value: lines(
@@ -232,14 +242,26 @@ function trailItems(payment: PaymentDetail, links: MoneyTrailLinks) {
   return items;
 }
 
-/** Where a payment's money went, read from the rows it left behind. */
+/** Where a payment's money went, read from the rows it left behind; for a payment never captured, what was asked. */
 export function MoneyTrail({
   payment,
   links,
-}: Readonly<{ payment: PaymentDetail; links: MoneyTrailLinks }>) {
+  captured,
+}: Readonly<{
+  payment: PaymentDetail;
+  links: MoneyTrailLinks;
+  /** Whether the gateway took the money: the page's one reading of the status. */
+  captured: boolean;
+}>) {
   return (
-    <Section title="Where the money went" variant="card">
-      <KeyValueList items={trailItems(payment, links)} />
+    <Section
+      title="Where the money went"
+      description={
+        captured ? undefined : "No money moved: this payment was not completed."
+      }
+      variant="card"
+    >
+      <KeyValueList items={trailItems(payment, links, captured)} />
     </Section>
   );
 }

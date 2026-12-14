@@ -105,13 +105,17 @@ export function payoutListWhere(
   filters: OperatorPayoutFilters,
 ): Prisma.ExpertPayoutWhereInput {
   const search = filters.search?.trim();
+  // ANDed, not spread: a parked payout has its own status, which must narrow a chosen status or group, not replace it.
+  const and: Prisma.ExpertPayoutWhereInput[] = [
+    ...(filters.needsReconciliation ? [PARKED_PAYOUT_WHERE] : []),
+    ...(search ? [payoutSearchWhere(search)] : []),
+  ];
   return {
     ...payoutStatusDayWhere({
       statuses: statusesOf(filters),
       from: filters.from,
       to: filters.to,
     }),
-    ...(filters.needsReconciliation ? PARKED_PAYOUT_WHERE : {}),
     ...(filters.kind ? { isInstant: true } : {}),
     ...(filters.orgId
       ? {
@@ -127,7 +131,7 @@ export function payoutListWhere(
           },
         }
       : {}),
-    ...(search ? { AND: [payoutSearchWhere(search)] } : {}),
+    ...(and.length > 0 ? { AND: and } : {}),
   };
 }
 

@@ -54,10 +54,22 @@ export type LookupQueryKind =
   | "text";
 
 const CASE_REFERENCE = /^FAM-\d{4}-\d{6,}$/i;
+const GATEWAY_ID_PREFIX = /^(?:pay|order|rfnd|disp)_/i;
+
+/**
+ * The query as it is looked up: trimmed, with a gateway id's prefix in the lower
+ * case it is stored in. The rest of a gateway id is case-sensitive and stays as typed.
+ */
+export function normaliseLookupQuery(raw: string): string {
+  const q = raw.trim();
+  // "PAY_asha@example.com" is an email, not a payment id.
+  if (q.includes("@")) return q;
+  return q.replace(GATEWAY_ID_PREFIX, (prefix) => prefix.toLowerCase());
+}
 
 /** How a query is read; null when it is too short to look up. */
 export function detectLookupKind(raw: string): LookupQueryKind | null {
-  const q = raw.trim();
+  const q = normaliseLookupQuery(raw);
   if (!q) return null;
   // Before the id prefixes: "pay_asha@example.com" is an email, not a payment id.
   if (q.includes("@")) return "email";

@@ -53,6 +53,12 @@ export interface ResponsiveTableProps<T> {
   allSelected?: boolean;
   /** Shown sticky under the list while at least one row is selected. */
   bulkBar?: React.ReactNode;
+  /**
+   * For a list walked with j and k: the row the keyboard cursor is on, null
+   * while it is on none. That row is highlighted, marked `aria-current` and
+   * announced when the cursor moves to it.
+   */
+  currentRowId?: string | null;
   rowActions?: (row: T) => React.ReactNode;
   /**
    * Makes each row a real link: the primary (else first) cell renders a
@@ -109,6 +115,44 @@ function onRowKey(e: React.KeyboardEvent<HTMLElement>, run: () => void) {
     e.preventDefault();
     run();
   }
+}
+
+/** The text a screen reader would read in `node`, its parts separated by spaces. */
+function spokenText(node: Element): string {
+  const parts: string[] = [];
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    if (text.parentElement?.closest('[aria-hidden="true"]')) continue;
+    const part = text.textContent?.trim();
+    if (part) parts.push(part);
+  }
+  return parts.join(" ");
+}
+
+/**
+ * What to announce for the row the keyboard cursor is on: its place in the
+ * list and the text of its main cell. Empty while no row is current.
+ */
+function useCursorAnnouncement(
+  list: React.RefObject<HTMLElement | null>,
+  cursorId: string | undefined,
+  position: number,
+  rowCount: number,
+): string {
+  const [announcement, setAnnouncement] = React.useState("");
+  React.useEffect(() => {
+    if (cursorId === undefined) {
+      setAnnouncement("");
+      return;
+    }
+    const cell = list.current?.querySelector(
+      '[aria-current="true"] [data-row-label]',
+    );
+    const label = cell ? spokenText(cell) : "";
+    const place = `Row ${position} of ${rowCount}`;
+    setAnnouncement(label ? `${place}: ${label}` : place);
+  }, [list, cursorId, position, rowCount]);
+  return announcement;
 }
 
 function nextSort(current: TableSort | null | undefined, key: string) {
@@ -207,6 +251,7 @@ export function ResponsiveTable<T>({
   onToggleAll,
   allSelected,
   bulkBar,
+  currentRowId,
   rowActions,
   getRowHref,
   onRowClick,
@@ -224,6 +269,20 @@ export function ResponsiveTable<T>({
   const sw = SWITCH[breakpoint];
   const isSelected = (id: string) => selectedIds?.has(id) ?? false;
   const canSelect = (row: T) => isRowSelectable?.(row) ?? true;
+
+  const cursorAt =
+    typeof currentRowId === "string"
+      ? rows.findIndex((row) => getRowId(row) === currentRowId)
+      : -1;
+  const cursorId = cursorAt >= 0 ? getRowId(rows[cursorAt]) : undefined;
+  const isCurrent = (id: string) => id === cursorId;
+  const list = React.useRef<HTMLDivElement>(null);
+  const announcement = useCursorAnnouncement(
+    list,
+    cursorId,
+    cursorAt + 1,
+    rows.length,
+  );
 
   const primary = columns.find((c) => c.primary);
   const linkColumnKey = (primary ?? columns[0])?.key;
@@ -331,7 +390,10 @@ export function ResponsiveTable<T>({
                 return (
                   <TableRow
                     key={id}
-                    data-state={isSelected(id) ? "selected" : undefined}
+                    data-state={
+                      isSelected(id) || isCurrent(id) ? "selected" : undefined
+                    }
+                    aria-current={isCurrent(id) ? "true" : undefined}
                     {...interaction}
                   >
                     {selectable && (
@@ -346,7 +408,13 @@ export function ResponsiveTable<T>({
                       </TableCell>
                     )}
                     {columns.map((col) => (
-                      <TableCell key={col.key} className={col.className}>
+                      <TableCell
+                        key={col.key}
+                        className={col.className}
+                        data-row-label={
+                          col.key === linkColumnKey ? "" : undefined
+                        }
+                      >
                         {renderCell(col, row)}
                       </TableCell>
                     ))}
@@ -378,9 +446,10 @@ export function ResponsiveTable<T>({
                 <Card
                   {...interaction}
                   role={buttonLike ? "button" : undefined}
+                  aria-current={isCurrent(id) ? "true" : undefined}
                   className={cn(
                     "p-4 shadow-elevation-1",
-                    isSelected(id) && "ring-2 ring-ring",
+                    (isSelected(id) || isCurrent(id)) && "ring-2 ring-ring",
                     interactionClass,
                     interactionClass && "active:scale-[0.99]",
                   )}
@@ -441,10 +510,16 @@ export function ResponsiveTable<T>({
   const showBulk = selectable && bulkBar && (selectedIds?.size ?? 0) > 0;
 
   return (
-    <div className={cn(toolbar && "space-y-4", className)}>
+    <div ref={list} className={cn(toolbar && "space-y-4", className)}>
       {toolbar}
       {body}
       {showBulk && bulkBar}
+      {/* Text only: the row the keyboard cursor moved to. */}
+      {currentRowId !== undefined && (
+        <span aria-live="polite" className="sr-only">
+          {announcement}
+        </span>
+      )}
     </div>
   );
 }

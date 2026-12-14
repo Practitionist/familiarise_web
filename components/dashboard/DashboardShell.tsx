@@ -142,8 +142,9 @@ export function DashboardShell({
     <>
       {/* Clips the document so a tall page cannot window-scroll the context
           bar away; <main> is the only scrollport. The right panel must NOT be
-          overflow-hidden — a second scrollport breaks sticky page chrome. */}
-      <div className="flex h-screen-maintenance overflow-hidden bg-zinc-50 dark:bg-zinc-950">
+          overflow-hidden — a second scrollport breaks sticky page chrome.
+          The top padding keeps the shell clear of the fixed announcement bar. */}
+      <div className="flex h-screen-maintenance overflow-hidden bg-zinc-50 pt-[var(--announcement-bar-height,0px)] dark:bg-zinc-950">
         <div className="hidden h-full min-h-0 shrink-0 overflow-hidden md:block">
           <CollapsibleSidebar
             groups={groups}

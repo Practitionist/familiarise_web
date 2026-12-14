@@ -154,3 +154,41 @@ it("offers no trace for a record the lookup gave none", async () => {
   await screen.findByRole("option", { name: /Payment of/ });
   expect(screen.queryByRole("option", { name: /Open in Trace/ })).toBeNull();
 });
+
+it("says the lookup failed, not that nothing matches, and looks again on Try again", async () => {
+  mockFetch.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
+  const box = open("admin");
+  fireEvent.change(box, { target: { value: "pay_Abc123" } });
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The record lookup failed, so only pages are listed.",
+  );
+  expect(screen.queryByText(/Nothing matches/)).toBeNull();
+  expect(screen.queryByRole("option")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(
+    await screen.findByRole("option", { name: /Payment of ₹1,200.00/ }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(mockFetch).toHaveBeenCalledTimes(2);
+});
+
+it("still lists the pages that match while the record lookup has failed", async () => {
+  mockFetch.mockResolvedValue({ ok: false, json: async () => ({}) });
+  const box = open("admin");
+  fireEvent.change(box, { target: { value: "payments" } });
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: /Payments/ })).toBeInTheDocument();
+});
+
+it("says nothing matches when the lookup answered with no record", async () => {
+  mockFetch.mockResolvedValue({
+    ok: true,
+    json: async () => ({ results: [] }),
+  });
+  const box = open("admin");
+  fireEvent.change(box, { target: { value: "pay_Nope" } });
+  expect(await screen.findByText(/Nothing matches/)).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

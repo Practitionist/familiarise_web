@@ -59,11 +59,22 @@ interface FindManyArgs {
   take?: number;
 }
 
-const mockFindMany = (rows: Row[]) => async (args: FindManyArgs) => {
-  const matched = rows.filter((row) => mockMatches(row, args.where));
-  const ordered = args.orderBy ? mockOrdered(matched, args.orderBy) : matched;
-  return args.take === undefined ? ordered : ordered.slice(0, args.take);
-};
+/** Reads in flight now, and the most there were at once. */
+const mockReads = { inFlight: 0, peak: 0 };
+async function mockRead<T>(answer: () => T): Promise<T> {
+  mockReads.inFlight += 1;
+  mockReads.peak = Math.max(mockReads.peak, mockReads.inFlight);
+  await new Promise((resolve) => setImmediate(resolve));
+  mockReads.inFlight -= 1;
+  return answer();
+}
+
+const mockFindMany = (rows: Row[]) => (args: FindManyArgs) =>
+  mockRead(() => {
+    const matched = rows.filter((row) => mockMatches(row, args.where));
+    const ordered = args.orderBy ? mockOrdered(matched, args.orderBy) : matched;
+    return args.take === undefined ? ordered : ordered.slice(0, args.take);
+  });
 
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -259,6 +270,17 @@ const OPERATORS: Row[] = [
   { id: "op-b", name: "Bala", email: "bala@example.test" },
 ];
 
+const DEFLECTION = {
+  resolved: 30,
+  escalated: 10,
+  total: 40,
+  deflectionRate: 75,
+  resolvedUsers: 24,
+  recontactedUsers: 3,
+  recontactRate7d: 12.5,
+  capped: false,
+};
+
 const ADMIN_VIEW = { selfServe: true, byPerson: true };
 const STAFF_VIEW = { selfServe: false, byPerson: false };
 
@@ -266,16 +288,10 @@ beforeEach(() => {
   mockCases.splice(0, mockCases.length, ...FIXTURE);
   mockEvents.splice(0, mockEvents.length, ...EVENTS);
   mockOperators.splice(0, mockOperators.length, ...OPERATORS);
+  mockReads.inFlight = 0;
+  mockReads.peak = 0;
   mockDeflection.mockReset();
-  mockDeflection.mockResolvedValue({
-    resolved: 30,
-    escalated: 10,
-    total: 40,
-    deflectionRate: 75,
-    resolvedUsers: 24,
-    recontactedUsers: 3,
-    recontactRate7d: 12.5,
-  });
+  mockDeflection.mockImplementation(() => mockRead(() => DEFLECTION));
 });
 
 describe("the period", () => {
@@ -397,6 +413,36 @@ describe("readSupportMetrics", () => {
     const metrics = await readSupportMetrics(7, STAFF_VIEW, NOW);
     expect(metrics.capped).toBe(true);
     expect(metrics.opened).toBe(METRICS_COHORT_CAP);
+  });
+
+  it("says so when more cases were reopened than the history read takes", async () => {
+    mockCases.length = 0;
+    mockEvents.length = 0;
+    // Reached staff and were resolved before the period, so they are in neither cohort.
+    for (let i = 0; i <= METRICS_COHORT_CAP; i += 1) {
+      mockCases.push(
+        supportCase(`reopened-${String(i).padStart(6, "0")}`, {
+          receivedAt: ist(1),
+          reopenedAt: ist(11),
+        }),
+      );
+    }
+    const metrics = await readSupportMetrics(7, STAFF_VIEW, NOW);
+    expect(metrics.opened).toBe(0);
+    expect(metrics.capped).toBe(true);
+  });
+
+  it("says so when the self-serve read was capped", async () => {
+    mockDeflection.mockResolvedValue({ ...DEFLECTION, capped: true });
+    expect((await readSupportMetrics(7, ADMIN_VIEW, NOW)).capped).toBe(true);
+    // A viewer who may not read the self-serve figures does not run that read.
+    expect((await readSupportMetrics(7, STAFF_VIEW, NOW)).capped).toBe(false);
+  });
+
+  it("keeps one read in flight, so none waits behind another on a one-connection pool", async () => {
+    await readSupportMetrics(7, ADMIN_VIEW, NOW);
+    expect(mockDeflection).toHaveBeenCalledTimes(1);
+    expect(mockReads.peak).toBe(1);
   });
 });
 

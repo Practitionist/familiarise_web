@@ -159,7 +159,7 @@ export function SupportInboxShell({
           key={searchReset}
           search={{
             label: "Search cases",
-            placeholder: "Name, email, phone, subject, reference or payment ID",
+            placeholder: "Name, email, phone, reference or payment ID",
             value: list.q,
             onChange: list.setQ,
           }}

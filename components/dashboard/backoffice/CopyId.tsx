@@ -8,9 +8,11 @@ import { cn } from "@/utils/tailwind";
 const COPIED_MS = 1500;
 
 /**
- * An id, reference, email or phone shown in full with a copy button, so the
- * operator never retypes it. `href` adds a link out to the vendor's page for
- * the same id.
+ * An id, reference, email or phone on one line with a copy button, so the
+ * operator never retypes it. It never wraps: where its container is narrower
+ * than the value it ends in an ellipsis, and the hover title and the copy
+ * button still carry the whole value. `href` adds a link out to the vendor's
+ * page for the same id.
  */
 export function CopyId({
   value,
@@ -45,10 +47,16 @@ export function CopyId({
 
   return (
     <span
-      className={cn("inline-flex min-w-0 items-center gap-1.5", className)}
+      className={cn(
+        "inline-flex min-w-0 max-w-full items-center gap-1.5",
+        className,
+      )}
       data-copyable=""
     >
-      <span className="min-w-0 select-all break-all font-mono text-xs text-foreground">
+      <span
+        title={value}
+        className="min-w-0 select-all truncate font-mono text-xs text-foreground"
+      >
         {value}
       </span>
       <button

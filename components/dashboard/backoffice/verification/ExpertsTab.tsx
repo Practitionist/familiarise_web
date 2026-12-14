@@ -18,7 +18,7 @@ import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
-import { useListKeyboardNav } from "@/hooks/useListKeyboardNav";
+import { listViewKey, useListKeyboardNav } from "@/hooks/useListKeyboardNav";
 import type { VerificationItem } from "@/lib/backoffice/people-list-schemas";
 import {
   VERIFICATION_STATUS,
@@ -126,6 +126,7 @@ export function ExpertsTab() {
     onMove: setCursor,
     onOpen: (at) => router.push(applicationHref(rows[at].id)),
     keys: { "?": () => setHelpOpen(true) },
+    resetKey: listViewKey(list),
   });
 
   const clear = () => {
@@ -166,7 +167,7 @@ export function ExpertsTab() {
         rows={rows}
         getRowId={(application) => application.id}
         getRowHref={(application) => applicationHref(application.id)}
-        selectedIds={cursorRow ? new Set([cursorRow.id]) : undefined}
+        currentRowId={cursorRow?.id ?? null}
         isLoading={isPending && !data}
         error={isError && !data}
         onRetry={() => void refetch()}

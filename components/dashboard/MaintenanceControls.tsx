@@ -38,7 +38,7 @@ export default function MaintenanceControls() {
 
   if (maintenance.loading) {
     return (
-      <output aria-busy="true" className="mx-auto block max-w-4xl space-y-6">
+      <output aria-busy="true" className="block max-w-4xl space-y-6">
         <span className="sr-only">Loading…</span>
         <Skeleton className="h-6 w-64" />
         <Skeleton className="h-40 rounded-xl" />
@@ -64,7 +64,7 @@ export default function MaintenanceControls() {
   );
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="max-w-4xl space-y-6">
       <MaintenanceStateLine state={state} history={history} />
 
       {!isActive && (

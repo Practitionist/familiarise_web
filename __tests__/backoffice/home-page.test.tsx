@@ -19,6 +19,7 @@ import {
 import AdminHomePageClient from "@/app/dashboard/(backoffice)/[tree]/home/AdminHomePageClient";
 import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { OpenFindProvider } from "@/components/dashboard/FindDialog";
+import { disputeDeadline } from "@/lib/backoffice/dispute-states";
 import type { NavCounts } from "@/lib/backoffice/queues";
 import type { TodayMoney } from "@/lib/backoffice/today-money-schema";
 
@@ -76,7 +77,10 @@ const hrefOf = (name: RegExp) =>
   screen.getByRole("link", { name }).getAttribute("href");
 
 beforeEach(() => jest.clearAllMocks());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  jest.restoreAllMocks();
+});
 
 it("is titled Home and loads from two requests: the queue detail and today's money", async () => {
   serve({ counts: {}, queues: {} });
@@ -141,7 +145,10 @@ it("shows the system backlog as a tile that opens the Backlog tab", async () => 
   expect(tile.textContent).not.toContain("Oldest waiting");
 });
 
-it("shows a dispute's respond-by date in place of its age", async () => {
+it("shows a dispute's respond-by date in place of its age while the date is ahead", async () => {
+  jest
+    .spyOn(Date, "now")
+    .mockReturnValue(new Date("2026-12-09T06:30:00.000Z").getTime());
   serve({
     counts: { disputes: 1 },
     queues: {
@@ -157,6 +164,33 @@ it("shows a dispute's respond-by date in place of its age", async () => {
   expect(tile.getAttribute("href")).toBe("/dashboard/admin/money/disputes");
   expect(tile.textContent).toContain("Respond by 11 Dec 2026");
   expect(tile.textContent).not.toContain("Oldest waiting");
+});
+
+it("says how late a dispute response is, as the Disputes list does, once the date has passed", async () => {
+  const now = new Date("2026-12-12T22:00:00.000Z").getTime();
+  const respondBy = "2026-12-10T11:36:00.000Z";
+  jest.spyOn(Date, "now").mockReturnValue(now);
+  serve({
+    counts: { disputes: 4 },
+    queues: {
+      disputes: {
+        count: 4,
+        oldestAt: "2026-10-29T00:00:00.000Z",
+        respondBy,
+      },
+    },
+  });
+  renderHome();
+  const tile = await screen.findByRole("link", { name: /Open disputes/ });
+  // The same words the list's deadline cell shows for this dispute.
+  const inList = disputeDeadline(
+    { status: "NEEDS_RESPONSE", dueAt: respondBy },
+    now,
+  )?.text;
+  expect(inList).toBe("Overdue by 3 days");
+  expect(tile.textContent).toContain("Overdue by 3 days");
+  expect(tile.textContent).not.toContain("Respond by");
+  expect(tile.textContent).not.toContain("10 Dec 2026");
 });
 
 it("shows All caught up and no tiles when every queue is empty", async () => {

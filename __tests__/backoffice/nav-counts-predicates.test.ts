@@ -43,6 +43,8 @@ const SHARED: Array<[string, string]> = [
   ["OPEN_BREACH_WHERE", "app/api/admin/data-breaches/route.ts"],
   ["readRefundNeedsHuman", "app/api/admin/refunds/needs-human/route.ts"],
   ["OPEN_PRODUCT_REPORT_WHERE", "lib/backoffice/products-read.ts"],
+  // The Products tab lists products, and its badge and tile count them.
+  ["REPORTED_PRODUCT_WHERE", "lib/backoffice/products-read.ts"],
   ["HELD_REFERRAL_WHERE", "app/api/admin/referrals/held/route.ts"],
   ["needsHumanWhere", "lib/backoffice/session-outcomes.ts"],
   ["proposalStatusWhere", "lib/backoffice/ops-proposals.ts"],

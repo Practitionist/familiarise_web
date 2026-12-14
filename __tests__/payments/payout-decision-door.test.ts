@@ -208,7 +208,17 @@ it.each([
 
 it("the operator list can show only the payouts parked for reconciliation", () => {
   expect(payoutListWhere({ needsReconciliation: true })).toEqual({
-    status: "PROCESSING",
-    needsReconciliationAt: { not: null },
+    AND: [{ status: "PROCESSING", needsReconciliationAt: { not: null } }],
   });
+});
+
+it("the parked filter narrows a chosen status or group and never replaces it", () => {
+  const parked = { status: "PROCESSING", needsReconciliationAt: { not: null } };
+  // Paid payouts that are parked: no row is both, so the list is empty, not the parked set.
+  expect(payoutListWhere({ group: "paid", needsReconciliation: true })).toEqual(
+    { status: "COMPLETED", AND: [parked] },
+  );
+  expect(
+    payoutListWhere({ status: "FAILED", needsReconciliation: true }),
+  ).toEqual({ status: "FAILED", AND: [parked] });
 });

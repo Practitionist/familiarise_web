@@ -107,6 +107,7 @@ export function useMoneyList<
     },
     keys: { "?": () => setHelpOpen(true) },
     enabled,
+    resetKey: `${filterQuery}|${list.page}`,
   });
   const cursorRow = index >= 0 ? rows[index] : undefined;
 
@@ -121,7 +122,8 @@ export function useMoneyList<
     isLoading: query.isPending && !page,
     isError: query.isError && !page,
     refetch: query.refetch,
-    selectedIds: cursorRow ? new Set([cursorRow.id]) : undefined,
+    /** The row the keyboard cursor is on; null while it is on none. */
+    currentRowId: cursorRow?.id ?? null,
     helpOpen,
     setHelpOpen,
     clear: () => {

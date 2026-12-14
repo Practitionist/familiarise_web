@@ -29,7 +29,7 @@ import { TYPE_OPTIONS } from "@/components/dashboard/shared/staff-appointment-st
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import { ResponsiveTable } from "@/components/ui/responsive-table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useListKeyboardNav } from "@/hooks/useListKeyboardNav";
+import { listViewKey, useListKeyboardNav } from "@/hooks/useListKeyboardNav";
 import type {
   StaffAppointment,
   StaffAppointmentsPayload,
@@ -131,6 +131,7 @@ function BookingsTable({
     onMove: setCursor,
     onOpen: (at) => router.push(bookingHref(rows[at].id)),
     keys: { "?": () => setHelpOpen(true) },
+    resetKey: `${bookingTab}|${listViewKey(list)}`,
   });
   const cursorRow = index >= 0 ? rows[index] : undefined;
   const reset = () => {
@@ -183,7 +184,7 @@ function BookingsTable({
         rows={rows}
         getRowId={(appointment) => appointment.id}
         getRowHref={(appointment) => bookingHref(appointment.id)}
-        selectedIds={cursorRow ? new Set([cursorRow.id]) : undefined}
+        currentRowId={cursorRow?.id ?? null}
         isLoading={isPending && !data}
         error={isError && !data}
         onRetry={() => void refetch()}

@@ -31,6 +31,11 @@ export const PENDING_REPORT_WHERE: Prisma.ModerationReportWhereInput = {
 export const OPEN_PRODUCT_REPORT_WHERE: Prisma.DigitalProductReportWhereInput =
   { resolvedAt: null };
 
+/** A product with an open report: one row of the Products tab's reported view, and one in its badge and tile. */
+export const REPORTED_PRODUCT_WHERE: Prisma.DigitalProductWhereInput = {
+  reports: { some: OPEN_PRODUCT_REPORT_WHERE },
+};
+
 // ── Verification ────────────────────────────────────────────────────────
 
 export const PENDING_CONSULTANT_VERIFICATION_WHERE: Prisma.ExpertProfileVerificationWhereInput =

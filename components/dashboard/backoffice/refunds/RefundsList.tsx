@@ -18,7 +18,7 @@ import {
   type Shortcut,
 } from "@/components/dashboard/backoffice/ShortcutsSheet";
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
-import { FilterBar } from "@/components/dashboard/FilterBar";
+import { FilterBar, TOOLBAR_FILTERS } from "@/components/dashboard/FilterBar";
 import { Stat, StatRow } from "@/components/dashboard/Stat";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import { ResponsiveTable } from "@/components/ui/responsive-table";
@@ -129,10 +129,10 @@ export function RefundsList({ tabQuery }: Readonly<{ tabQuery: string }>) {
         toolbar={
           <div className="flex flex-wrap items-start justify-between gap-2">
             <FilterBar
+              className={TOOLBAR_FILTERS}
               search={{
                 label: "Search refunds",
-                placeholder:
-                  "Refund id, payment id, order id or the payer's exact email",
+                placeholder: "Refund id, payment id, order id or exact email",
                 value: list.q,
                 onChange: list.setQ,
               }}
@@ -163,7 +163,7 @@ export function RefundsList({ tabQuery }: Readonly<{ tabQuery: string }>) {
         columns={columns}
         rows={refunds.rows}
         getRowId={(refund) => refund.id}
-        selectedIds={refunds.selectedIds}
+        currentRowId={refunds.currentRowId}
         rowActions={refundRowActions(basePath)}
         isLoading={refunds.isLoading}
         error={refunds.isError}

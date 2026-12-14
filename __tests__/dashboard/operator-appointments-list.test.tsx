@@ -220,7 +220,12 @@ it("lists bookings as a table: when, title, expert, learner, status, amount, out
     "Booking ID",
   ]);
   const [row, undated] = within(table).getAllByRole("row").slice(1);
-  expect(within(row).getByText("20 Nov 2026, 3:30 pm IST")).toHaveAttribute(
+  // The time is the date over the time of day, each with its UTC reading.
+  expect(within(row).getByText("20 Nov 2026")).toHaveAttribute(
+    "title",
+    "IST day · 20 Nov 2026, 10:00 am UTC",
+  );
+  expect(within(row).getByText("3:30 pm IST")).toHaveAttribute(
     "title",
     "20 Nov 2026, 10:00 am UTC",
   );
@@ -242,6 +247,24 @@ it("lists bookings as a table: when, title, expert, learner, status, amount, out
   expect(
     within(row).getByRole("button", { name: "Copy Booking ID" }),
   ).toBeInTheDocument();
+
+  // The table fits a laptop screen: the title wraps between words and keeps a
+  // minimum width, and the people and id cells are capped (the id's title and
+  // copy button still carry all of it).
+  const title = within(row).getByText("Career coaching");
+  expect(title).toHaveClass("break-words");
+  expect(title.className).not.toContain("overflow-wrap:anywhere");
+  expect(title.parentElement).toHaveClass("min-w-[9rem]");
+  expect(within(row).getByText("Asha").closest("td")).toHaveClass(
+    "max-w-[12rem]",
+  );
+  expect(within(row).getByText("Ravi").closest("td")).toHaveClass(
+    "max-w-[12rem]",
+  );
+  const id = within(row).getByText(ID);
+  expect(id.closest("td")).toHaveClass("max-w-[8rem]");
+  expect(id).toHaveClass("truncate");
+  expect(id).toHaveAttribute("title", ID);
 
   // A booking with no session says so instead of showing another date as its time.
   expect(within(undated).getByText("No session yet")).toBeInTheDocument();

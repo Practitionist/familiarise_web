@@ -235,6 +235,35 @@ describe("an application's page", () => {
     expect(screen.queryByTitle("Degree")).toBeNull();
   });
 
+  it.each([
+    "javascript:alert(document.cookie)",
+    "https://www.linkedin.com.evil.test/in/aarav",
+    "https://www.linkedin.com:pw@evil.test/in/aarav",
+    "https://www.linkedin.com/company/acme",
+    "data:text/html,<script>1</script>",
+  ])("shows a stored LinkedIn value of %s as text, not as a link", (stored) => {
+    renderApplication({
+      item: application({ consultant: { linkedinUrl: stored } }),
+    });
+    expect(screen.queryByRole("link", { name: "LinkedIn profile" })).toBeNull();
+    const shown = screen.getByText(stored);
+    expect(shown.closest("a")).toBeNull();
+    for (const link of screen.getAllByRole("link")) {
+      expect(link.getAttribute("href")).not.toBe(stored);
+    }
+  });
+
+  it("links a stored profile in any accepted form to its canonical https address", () => {
+    renderApplication({
+      item: application({
+        consultant: { linkedinUrl: "http://in.linkedin.com/in/aarav/?trk=x" },
+      }),
+    });
+    expect(
+      screen.getByRole("link", { name: "LinkedIn profile" }),
+    ).toHaveAttribute("href", "https://www.linkedin.com/in/aarav");
+  });
+
   it("asks nothing of any other site, even for an applicant with a remote photo", async () => {
     renderApplication({
       item: application({

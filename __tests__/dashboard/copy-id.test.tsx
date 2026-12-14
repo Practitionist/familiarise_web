@@ -1,6 +1,6 @@
 /**
- * CopyId shows a value in full and copies exactly that value; copying inside a
- * clickable row does not open the row.
+ * CopyId shows a value on one line and copies exactly that value; copying
+ * inside a clickable row does not open the row.
  */
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -26,6 +26,17 @@ it("shows the whole value and copies it, then says so", async () => {
     await screen.findByRole("button", { name: "Payment ID copied" }),
   ).toBeVisible();
   expect(screen.getByRole("status")).toHaveTextContent("Payment ID copied");
+});
+
+it("keeps the value on one line, with the whole value in its title", () => {
+  const id = "0199a1b2-7c3d-7e4f-8a5b-6c7d8e9f0a1b";
+  render(<CopyId value={id} label="payout id" />);
+  const value = screen.getByText(id);
+  // An id never breaks across lines; a narrow container ends it in an ellipsis.
+  expect(value).toHaveClass("truncate");
+  expect(value).not.toHaveClass("break-all");
+  expect(value).toHaveAttribute("title", id);
+  expect(value.parentElement).toHaveClass("max-w-full");
 });
 
 it("does not trigger the row it sits in", async () => {

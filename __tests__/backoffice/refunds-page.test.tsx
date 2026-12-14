@@ -252,7 +252,7 @@ describe("the All list", () => {
     await screen.findAllByText("rfnd_a");
     expect(
       screen.getByPlaceholderText(
-        "Refund id, payment id, order id or the payer's exact email",
+        "Refund id, payment id, order id or exact email",
       ),
     ).toBeInTheDocument();
     expect(screen.getAllByRole("combobox")).toHaveLength(1);

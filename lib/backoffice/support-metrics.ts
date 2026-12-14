@@ -297,10 +297,13 @@ export function countReopenedResolutions(
   return counts;
 }
 
-/** The status history, from the period's start, of every case reopened since then. */
+/**
+ * The status history, from the period's start, of every case reopened since then.
+ * One case is read past the cap so a capped read is known.
+ */
 async function readReopenHistory(
   period: MetricsPeriod,
-): Promise<StatusEvent[]> {
+): Promise<{ events: StatusEvent[]; capped: boolean }> {
   const reopened = await prisma.supportCase.findMany({
     where: {
       deletedAt: null,
@@ -309,12 +312,14 @@ async function readReopenHistory(
     },
     select: { id: true },
     orderBy: [{ reopenedAt: "asc" }, { id: "asc" }],
-    take: METRICS_COHORT_CAP,
+    take: METRICS_COHORT_CAP + 1,
   });
-  if (reopened.length === 0) return [];
-  return prisma.supportCaseEvent.findMany({
+  if (reopened.length === 0) return { events: [], capped: false };
+  const events = await prisma.supportCaseEvent.findMany({
     where: {
-      caseId: { in: reopened.map((c) => c.id) },
+      caseId: {
+        in: reopened.slice(0, METRICS_COHORT_CAP).map((c) => c.id),
+      },
       kind: { in: ["STATUS_CHANGED", "REOPENED"] },
       createdAt: { gte: period.from },
     },
@@ -327,16 +332,15 @@ async function readReopenHistory(
     },
     orderBy: [{ caseId: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });
+  return { events, capped: reopened.length > METRICS_COHORT_CAP };
 }
 
-async function readOperators(
-  cohorts: MetricsCohorts,
-): Promise<MetricsOperator[]> {
+function readOperators(cohorts: MetricsCohorts): Promise<MetricsOperator[]> {
   const ids = new Set<string>();
   for (const c of [...cohorts.opened, ...cohorts.resolved]) {
     if (c.assignedToId) ids.add(c.assignedToId);
   }
-  if (ids.size === 0) return [];
+  if (ids.size === 0) return Promise.resolve([]);
   return prisma.user.findMany({
     where: { id: { in: [...ids] } },
     select: { id: true, name: true, email: true },
@@ -345,15 +349,18 @@ async function readOperators(
 
 async function readSelfServe(
   period: MetricsPeriod,
-): Promise<SupportMetricsSelfServe> {
+): Promise<{ figures: SupportMetricsSelfServe; capped: boolean }> {
   // The period ends after now, so "since its start" is the whole period.
   const summary = await deflectionSince(period.from);
   return {
-    solved: summary.resolved,
-    flows: summary.total,
-    passedToStaff: summary.escalated,
-    cameBack: summary.recontactedUsers,
-    people: summary.resolvedUsers,
+    figures: {
+      solved: summary.resolved,
+      flows: summary.total,
+      passedToStaff: summary.escalated,
+      cameBack: summary.recontactedUsers,
+      people: summary.resolvedUsers,
+    },
+    capped: summary.capped,
   };
 }
 
@@ -389,18 +396,18 @@ export async function readSupportMetrics(
 ): Promise<SupportMetrics> {
   const period = metricsPeriod(days, now);
   const where = metricsCohortWhere(period);
-  const [openedRead, resolvedRead, history, selfServe] = await Promise.all([
-    readCohort(where.opened, { receivedAt: "asc" }),
-    readCohort(where.resolved, { resolvedAt: "asc" }),
-    readReopenHistory(period),
-    viewer.selfServe ? readSelfServe(period) : null,
-  ]);
+  // One read at a time: on a one-connection pool a read waiting behind three others
+  // can spend its whole connection wait in the queue.
+  const openedRead = await readCohort(where.opened, { receivedAt: "asc" });
+  const resolvedRead = await readCohort(where.resolved, { resolvedAt: "asc" });
+  const history = await readReopenHistory(period);
+  const selfServe = viewer.selfServe ? await readSelfServe(period) : null;
   const cohorts: MetricsCohorts = {
     opened: openedRead.slice(0, METRICS_COHORT_CAP),
     resolved: resolvedRead.slice(0, METRICS_COHORT_CAP),
   };
   const team = summariseCohorts(cohorts, now);
-  const reopened = countReopenedResolutions(history, period);
+  const reopened = countReopenedResolutions(history.events, period);
   const byPerson = viewer.byPerson
     ? summariseByPerson(cohorts, await readOperators(cohorts))
     : null;
@@ -418,8 +425,10 @@ export async function readSupportMetrics(
     },
     capped:
       openedRead.length > METRICS_COHORT_CAP ||
-      resolvedRead.length > METRICS_COHORT_CAP,
-    selfServe,
+      resolvedRead.length > METRICS_COHORT_CAP ||
+      history.capped ||
+      (selfServe?.capped ?? false),
+    selfServe: selfServe?.figures ?? null,
     byPerson,
   };
 }

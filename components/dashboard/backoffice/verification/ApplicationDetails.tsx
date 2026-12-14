@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import type { VerificationItem } from "@/lib/backoffice/people-list-schemas";
 import { OperatorTime } from "@/lib/time/operator-time";
+import { linkedinProfileUrlSchema } from "@/schemas/user";
 import { calendarYear } from "@/utils/calendar-day";
 
 type Applicant = VerificationItem["consultant"];
@@ -70,17 +71,22 @@ function claimedItems(application: VerificationItem): KeyValueItem[] {
     },
   ];
   if (applicant.linkedinUrl) {
+    // The stored value is what the applicant typed: it is a link only as a
+    // LinkedIn profile on https, and plain text otherwise.
+    const profile = linkedinProfileUrlSchema.safeParse(applicant.linkedinUrl);
     items.push({
       label: "LinkedIn",
-      value: (
+      value: profile.success ? (
         <a
-          href={applicant.linkedinUrl}
+          href={profile.data}
           target="_blank"
           rel="noopener noreferrer"
           className="underline underline-offset-4 hover:text-foreground"
         >
           LinkedIn profile
         </a>
+      ) : (
+        <span className="break-all">{applicant.linkedinUrl}</span>
       ),
     });
   }

@@ -176,11 +176,15 @@ export async function GET() {
     ? await signMaintenanceBypassCookie(state.bypassSecret)
     : null;
 
-  return NextResponse.json({
-    state: { ...state, bypassCookieToken },
-    bypassCookieToken,
-    history: recentWindows,
-  });
+  // The body carries the bypass secret: no cache, shared or private, may keep it.
+  return NextResponse.json(
+    {
+      state: { ...state, bypassCookieToken },
+      bypassCookieToken,
+      history: recentWindows,
+    },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }
 
 async function retryMaintenanceActivation(

@@ -111,7 +111,11 @@ it("shows each row the session it was listed and ordered by", async () => {
   expect(rows.where).toEqual({ id: { in: ["a1"] } });
   expect(rows.select.occurrences.take).toBe(1);
   expect(rows.select.occurrences.where).toEqual(shownSessions());
-  expect(rows.select.occurrences.orderBy).toEqual({ startsAt: "asc" });
+  // The id settles two sessions at one instant.
+  expect(rows.select.occurrences.orderBy).toEqual([
+    { startsAt: "asc" },
+    { id: "asc" },
+  ]);
   expect(sessionRead().orderBy).toEqual([
     { _min: { startsAt: "asc" } },
     { appointmentId: "asc" },

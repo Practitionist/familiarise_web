@@ -6,6 +6,7 @@ import { FINANCIAL_JOB_NAMES } from "@/lib/cron/financial-jobs";
 import type { JobCategory, SystemJobRow } from "@/lib/cron/job-categories";
 import {
   isWindowedTarget,
+  jobNameFor,
   latestWindowStart,
   scheduleFor,
   type JobSchedule,
@@ -107,10 +108,21 @@ function runBlocked(id: string, now: Date): string | null {
     : null;
 }
 
+/**
+ * The name a job's run rows carry. A ticker target whose runs are recorded
+ * under another name is read by that name, as the schedule reads it; any other
+ * job by the name its handlers run under.
+ */
+function runRowName(id: string): string {
+  const target = scheduleFor(id)?.name;
+  const recorded = target ? jobNameFor(target) : id;
+  return recorded === id ? (getCleanupJobHandlers(id)?.job ?? id) : recorded;
+}
+
 /** The serialisable job list the System health page hands its client panel. */
 export function systemJobRows(now = new Date()): SystemJobRow[] {
   return Object.entries(CLEANUP_JOB_BUILDERS).map(([id, { meta }]) => {
-    const jobName = getCleanupJobHandlers(id)?.job ?? id;
+    const jobName = runRowName(id);
     return {
       id,
       jobName,

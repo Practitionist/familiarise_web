@@ -20,12 +20,15 @@ const FEEDBACK_WITH_AUTHOR = {
 
 /**
  * Moves one feedback to `nextStatus` and tells its author. The write only lands
- * while the row still holds the status just read, and the author's bell is
- * staged in the same transaction; the email and both attempts follow the commit.
+ * while the row still holds `expectedStatus`, or the status just read when the
+ * caller names none; a row that holds another status answers `conflict`. The
+ * author's bell is staged in the same transaction; the email and both attempts
+ * follow the commit.
  */
 export async function setFeedbackStatus(
   feedbackId: string,
   nextStatus: PlatformFeedbackStatus,
+  expectedStatus?: PlatformFeedbackStatus,
 ) {
   const result = await prisma.$transaction(async (tx) => {
     const existing = await tx.platformFeedback.findUnique({
@@ -34,6 +37,10 @@ export async function setFeedbackStatus(
     });
     if (!existing) {
       return { kind: "not_found" as const };
+    }
+
+    if (expectedStatus !== undefined && existing.status !== expectedStatus) {
+      return { kind: "conflict" as const };
     }
 
     if (existing.status !== nextStatus) {
@@ -110,7 +117,8 @@ export async function setFeedbackStatus(
 
 /**
  * Marks each chosen feedback as seen in turn through the single-feedback write.
- * Only new feedback moves; one that is refused or fails does not stop the rest.
+ * Only feedback that is still new when its own write runs moves; one that is
+ * refused or fails does not stop the rest.
  */
 export async function runFeedbackBatch(
   batch: FeedbackBatch,
@@ -146,7 +154,7 @@ export async function runFeedbackBatch(
     }
     try {
       // One feedback at a time: each write is its own transaction on a small pool.
-      const outcome = await setFeedbackStatus(id, batch.status);
+      const outcome = await setFeedbackStatus(id, batch.status, row.status);
       results.push(
         outcome.kind === "ok"
           ? { id, title: row.title, ok: true }

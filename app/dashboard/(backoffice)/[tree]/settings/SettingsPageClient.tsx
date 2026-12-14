@@ -53,7 +53,10 @@ export default function StaffSettingsPage() {
               </div>
             </CardHeader>
             <CardContent className="space-y-6">
-              <TwoFactorSettings />
+              {/* The two-factor and passkey blocks are drawn for a dark surface, as on the setup page. */}
+              <div className="rounded-lg bg-neutral-950 text-white">
+                <TwoFactorSettings />
+              </div>
               <PasswordSection />
               <ConnectedAccountsSection returnHref={`${basePath}/settings`} />
               <SessionsSection />

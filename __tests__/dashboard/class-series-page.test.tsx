@@ -137,6 +137,16 @@ it("heads the page with the class title, its schedule and a copyable id, from th
   expect(screen.getByText("Upcoming sessions")).toBeInTheDocument();
 });
 
+it("gives its two closed dialogs different keys, so React logs no duplicate-key error", () => {
+  const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+  renderPage();
+  const sameKey = logged.mock.calls.filter(([message]) =>
+    String(message).includes("two children with the same key"),
+  );
+  logged.mockRestore();
+  expect(sameKey).toEqual([]);
+});
+
 it("refunding a missed session says what it does, posts the session, and words the route's answer", async () => {
   renderPage();
   expect(document.body.textContent).not.toMatch(/sweep|Settle now/i);

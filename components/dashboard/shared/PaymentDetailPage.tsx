@@ -355,6 +355,7 @@ export function PaymentDetailPage({
 
       <MoneyTrail
         payment={payment}
+        captured={captured}
         links={{
           basePath,
           canOpenUsers,

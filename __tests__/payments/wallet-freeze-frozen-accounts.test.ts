@@ -41,7 +41,8 @@ it("reads the freeze and unfreeze events of every account, newest first, in one 
       correlationId: { startsWith: "wallet-freeze:" },
       category: { in: ["WALLET_FREEZE", "WALLET_UNFREEZE"] },
     },
-    orderBy: { createdAt: "desc" },
+    // The id settles a freeze and an unfreeze written in one instant.
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { correlationId: true, category: true },
   });
 });

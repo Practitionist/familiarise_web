@@ -70,33 +70,34 @@ export function FeedbackBatchNotice({
 }>) {
   const { summary, refused } = feedbackBatchOutcome(results);
   return (
-    <output className="block space-y-1 rounded-lg border border-border bg-card px-3 py-2 text-sm">
-      <div className="flex items-start justify-between gap-2">
+    <div className="flex items-start justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm">
+      {/* The live region holds text only; the button sits outside it. */}
+      <output className="block min-w-0 space-y-1">
         <p className="font-medium text-foreground">
           {summary}
           {refused.length > 0 ? ":" : ""}
         </p>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-6 px-2 text-xs text-muted-foreground"
-          onClick={onDismiss}
-        >
-          Dismiss
-        </Button>
-      </div>
-      {refused.length > 0 && (
-        <ul className="space-y-1 text-muted-foreground">
-          {refused.map((result) => (
-            <li key={result.id}>
-              <span className="font-medium text-foreground">
-                {result.title ?? "Feedback"}
-              </span>
-              {`: ${result.error ?? "It could not be changed."}`}
-            </li>
-          ))}
-        </ul>
-      )}
-    </output>
+        {refused.length > 0 && (
+          <ul className="space-y-1 text-muted-foreground">
+            {refused.map((result) => (
+              <li key={result.id}>
+                <span className="font-medium text-foreground">
+                  {result.title ?? "Feedback"}
+                </span>
+                {`: ${result.error ?? "It could not be changed."}`}
+              </li>
+            ))}
+          </ul>
+        )}
+      </output>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-6 shrink-0 px-2 text-xs text-muted-foreground"
+        onClick={onDismiss}
+      >
+        Dismiss
+      </Button>
+    </div>
   );
 }

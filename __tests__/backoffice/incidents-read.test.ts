@@ -17,17 +17,23 @@ const mockRemedy = {
   groupBy: jest.fn(),
   findMany: jest.fn(),
 };
+const mockSignalReads = jest.fn();
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     // The outage suggestions read three more tables; they are empty here.
-    const none = { findMany: async () => [] };
+    const none = (model: string) => ({
+      findMany: async (args: unknown) => {
+        mockSignalReads(model, args);
+        return [];
+      },
+    });
     return {
       platformIncident: mockIncident,
       incidentRemedy: mockRemedy,
-      appointmentOccurrence: none,
-      meeting: none,
-      webhookEvent: none,
+      appointmentOccurrence: none("appointmentOccurrence"),
+      meeting: none("meeting"),
+      webhookEvent: none("webhookEvent"),
     };
   },
 }));
@@ -49,6 +55,7 @@ import { GET } from "@/app/api/admin/incidents/route";
 import {
   FAILED_REMEDIES_SHOWN,
   readIncidents,
+  readIncidentSuggestions,
 } from "@/lib/backoffice/incidents-read";
 
 const DETAIL = { failedRemedyDetail: true };
@@ -86,11 +93,18 @@ function serveFailedRemedies() {
   mockRemedy.findMany.mockResolvedValue([
     {
       id: "rem-1",
+      incidentId: "inc-1",
       kind: "REFUND_NOW",
       paymentId: "pay-1",
       lastError: "dead-letter: gateway refused the refund",
     },
-    { id: "rem-2", kind: "TRIAL_REOFFER", paymentId: null, lastError: null },
+    {
+      id: "rem-2",
+      incidentId: "inc-1",
+      kind: "TRIAL_REOFFER",
+      paymentId: null,
+      lastError: null,
+    },
   ]);
 }
 
@@ -138,14 +152,77 @@ it("lists the remedies that gave up with their payment, without the stored marke
   expect(mockRemedy.findMany).toHaveBeenCalledWith(
     expect.objectContaining({
       where: expect.objectContaining({
-        incidentId: "inc-1",
+        incidentId: { in: ["inc-1"] },
         doneAt: null,
         lastError: { startsWith: "dead-letter:" },
       }),
-      orderBy: [{ dueAt: "asc" }, { id: "asc" }],
-      take: FAILED_REMEDIES_SHOWN,
+      orderBy: [{ incidentId: "asc" }, { dueAt: "asc" }, { id: "asc" }],
     }),
   );
+  expect(mockRemedy.findMany.mock.calls[0][0].take).toBeGreaterThan(0);
+});
+
+it("reads the failed remedies of a whole page in one statement and keeps each incident's oldest few", async () => {
+  mockIncident.findMany.mockResolvedValue([
+    incident("inc-1", null),
+    incident("inc-2", null),
+    incident("inc-3", null),
+  ]);
+  mockRemedy.groupBy.mockImplementation(
+    async (args: { where: { lastError?: unknown } }) =>
+      args.where.lastError
+        ? [
+            { incidentId: "inc-1", _count: { _all: 14 } },
+            { incidentId: "inc-3", _count: { _all: 1 } },
+          ]
+        : [],
+  );
+  // As the database orders them: by incident, then oldest first.
+  const failed = (incidentId: string, n: number) => ({
+    id: `${incidentId}-rem-${String(n).padStart(2, "0")}`,
+    incidentId,
+    kind: "REFUND_NOW",
+    paymentId: null,
+    lastError: "dead-letter: refused",
+  });
+  mockRemedy.findMany.mockResolvedValue([
+    ...Array.from({ length: 14 }, (_, n) => failed("inc-1", n)),
+    failed("inc-3", 0),
+  ]);
+
+  const { rows } = await readIncidents(1, null, DETAIL);
+
+  expect(mockRemedy.findMany).toHaveBeenCalledTimes(1);
+  expect(mockRemedy.findMany.mock.calls[0][0].where.incidentId).toEqual({
+    in: ["inc-1", "inc-3"],
+  });
+  expect(rows[0].failedRemedies.map((r) => r.id)).toEqual(
+    Array.from({ length: FAILED_REMEDIES_SHOWN }, (_, n) =>
+      failed("inc-1", n),
+    ).map((r) => r.id),
+  );
+  expect(rows[0].remedies.failed).toBe(14);
+  expect(rows[1].failedRemedies).toEqual([]);
+  expect(rows[2].failedRemedies.map((r) => r.id)).toEqual(["inc-3-rem-00"]);
+});
+
+it("reads each outage signal newest first, so a capped read keeps the latest", async () => {
+  await readIncidentSuggestions(at("2026-12-09T06:30:00Z"));
+  const orders = new Map(
+    mockSignalReads.mock.calls.map(([model, args]) => [
+      model,
+      (args as { orderBy: unknown; take: number }).orderBy,
+    ]),
+  );
+  expect(orders.get("appointmentOccurrence")).toEqual([
+    { startsAt: "desc" },
+    { id: "desc" },
+  ]);
+  expect(orders.get("meeting")).toEqual([{ endedAt: "desc" }, { id: "desc" }]);
+  expect(orders.get("webhookEvent")).toEqual([
+    { receivedAt: "desc" },
+    { id: "desc" },
+  ]);
 });
 
 it("gives the count of remedies that gave up without reading them when the detail is not asked for", async () => {

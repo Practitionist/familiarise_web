@@ -3,9 +3,9 @@
  */
 
 /**
- * `?format=csv` on the payments and refunds lists exports the list's own
- * filtered rows: the same `where`, order and allowlist, with no paging, and a
- * header that says when the row cap cut the file short.
+ * `?format=csv` on the payments, refunds and disputes lists exports the list's
+ * own filtered rows: the same `where`, order and allowlist, with no paging, and
+ * a header that says when the row cap cut the file short.
  */
 
 import { NextRequest } from "next/server";
@@ -14,6 +14,7 @@ import {
   CSV_EXPORT_ROW_CAP,
   CSV_EXPORT_TRUNCATED_HEADER,
 } from "@/lib/backoffice/csv-export";
+import { RESPONSE_DUE_DISPUTE_STATUSES } from "@/lib/backoffice/queue-predicates";
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 const mockRequireSurface = jest.fn();
@@ -25,6 +26,8 @@ const mockPaymentFindMany = jest.fn();
 const mockPaymentCount = jest.fn();
 const mockRefundFindMany = jest.fn();
 const mockRefundCount = jest.fn();
+const mockDisputeFindMany = jest.fn();
+const mockDisputeCount = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -36,11 +39,16 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...a: unknown[]) => mockRefundFindMany(...a),
       count: (...a: unknown[]) => mockRefundCount(...a),
     },
+    dispute: {
+      findMany: (...a: unknown[]) => mockDisputeFindMany(...a),
+      count: (...a: unknown[]) => mockDisputeCount(...a),
+    },
     // A CSV export writes its audit row here before it answers the file.
     opsActionLog: { create: async () => ({ id: "export-audit" }) },
   },
 }));
 
+import { GET as disputesGet } from "../../app/api/admin/disputes/route";
 import { GET as paymentsGet } from "../../app/api/admin/payments/route";
 import { GET as refundsGet } from "../../app/api/admin/refunds/route";
 
@@ -338,5 +346,113 @@ describe("refunds export", () => {
     expect(res.status).toBe(403);
     expect(mockRequireSurface).toHaveBeenCalledWith("refunds.read");
     expect(mockRefundFindMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("disputes export", () => {
+  // Part of a gateway id: a fragment search, the kind a page's count is capped for.
+  const FRAGMENT = "Q1w2e3r4";
+  const disputeRow = (status: string, n: number) => ({
+    id: `0199a1b2-0000-7000-8000-${String(n).padStart(12, "0")}`,
+    disputeId: `disp_${n}`,
+    amountPaise: 150_000,
+    status,
+    reason: "FRAUD",
+    paymentGateway: "RAZORPAY",
+    dueAt: new Date("2026-11-10T04:00:00Z"),
+    createdAt: new Date("2026-11-02T04:00:00Z"),
+    payment: {
+      id: paymentRow.id,
+      paymentIntent: paymentRow.paymentIntent,
+      gatewayPaymentId: paymentRow.gatewayPaymentId,
+      user,
+      appointment,
+    },
+  });
+  type Read = {
+    where: { AND: [unknown, { status: { in?: string[]; notIn?: string[] } }] };
+    skip: number;
+    take: number;
+  };
+  const isWaitingRead = (args: Read) =>
+    args.where.AND[1].status.in !== undefined;
+
+  /** 700 disputes wait on a response under the search and 2 others match it. */
+  function manyWaiting() {
+    mockDisputeCount.mockImplementation(async (args: { take?: number }) =>
+      Math.min(700, args.take ?? Number.POSITIVE_INFINITY),
+    );
+    mockDisputeFindMany.mockImplementation(async (args: Read) =>
+      isWaitingRead(args)
+        ? Array.from({ length: Math.min(700, args.take) }, (_, i) =>
+            disputeRow("NEEDS_RESPONSE", i),
+          )
+        : [disputeRow("WON", 9001), disputeRow("LOST", 9002)].slice(
+            0,
+            args.take,
+          ),
+    );
+  }
+
+  beforeEach(() => {
+    mockDisputeFindMany.mockReset();
+    mockDisputeCount.mockReset();
+    mockRequireSurface.mockResolvedValue({
+      session: { user: { id: "admin-1", role: "ADMIN" } },
+    });
+  });
+
+  it("exports every waiting dispute under a fragment search, before the others, with no row cut", async () => {
+    manyWaiting();
+    const res = await call(
+      disputesGet,
+      `/api/admin/disputes?search=${FRAGMENT}&format=csv`,
+    );
+    expect(res.status).toBe(200);
+    // The waiting disputes are counted in full: a page's fragment-search cap would stop at 500.
+    expect(mockDisputeCount).toHaveBeenCalledTimes(1);
+    expect(mockDisputeCount.mock.calls[0][0]).not.toHaveProperty("take");
+    expect(mockDisputeCount.mock.calls[0][0].where.AND[1]).toEqual({
+      status: { in: RESPONSE_DUE_DISPUTE_STATUSES },
+    });
+    const [waitingRead, restRead] = mockDisputeFindMany.mock.calls.map(
+      ([args]) => args as Read,
+    );
+    expect(waitingRead).toMatchObject({ skip: 0, take: 700 });
+    expect(restRead).toMatchObject({
+      skip: 0,
+      take: CSV_EXPORT_ROW_CAP + 1 - 700,
+    });
+    expect(res.headers.get(CSV_EXPORT_TRUNCATED_HEADER)).toBeNull();
+    const lines = (await res.text()).trimEnd().split("\r\n");
+    // The header line, 700 waiting disputes, then the 2 others.
+    expect(lines).toHaveLength(1 + 700 + 2);
+    const disputeIdOf = (line: string) => /,(disp_\d+),/.exec(line)?.[1];
+    expect(lines.slice(1, 701).map(disputeIdOf)).toEqual(
+      Array.from({ length: 700 }, (_, i) => `disp_${i}`),
+    );
+    expect(lines.slice(701).map(disputeIdOf)).toEqual([
+      "disp_9001",
+      "disp_9002",
+    ]);
+  });
+
+  it("keeps the fragment-search cap on a page of the list", async () => {
+    manyWaiting();
+    await call(disputesGet, `/api/admin/disputes?search=${FRAGMENT}`);
+    const waitingCount = mockDisputeCount.mock.calls
+      .map(([args]) => args as { where: { AND?: unknown[] }; take?: number })
+      .find((args) => Array.isArray(args.where.AND) && args.where.AND[1]);
+    expect(waitingCount?.take).toBe(500);
+  });
+
+  it("is behind the list's own gate", async () => {
+    mockRequireSurface.mockResolvedValue({
+      error: new Response(null, { status: 403 }),
+    });
+    const res = await call(disputesGet, "/api/admin/disputes?format=csv");
+    expect(res.status).toBe(403);
+    expect(mockRequireSurface).toHaveBeenCalledWith("disputes.read");
+    expect(mockDisputeFindMany).not.toHaveBeenCalled();
   });
 });

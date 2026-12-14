@@ -323,7 +323,7 @@ export function TdsTab() {
           columns={columns}
           rows={otherQuarter ? [] : deductees.rows}
           getRowId={(row) => row.id}
-          selectedIds={deductees.selectedIds}
+          currentRowId={deductees.currentRowId}
           isLoading={deductees.isLoading || otherQuarter}
           error={deductees.isError}
           onRetry={() => void deductees.refetch()}

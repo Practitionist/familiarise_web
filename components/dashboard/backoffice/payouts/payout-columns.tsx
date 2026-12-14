@@ -5,7 +5,7 @@ import type { ResponsiveColumn } from "@/components/ui/responsive-table";
 import type { PayoutListItem } from "@/lib/backoffice/money-list-schemas";
 import { payoutMethodLabel } from "@/lib/labels/money-labels";
 import { payoutStatusBadge } from "@/lib/labels/session-labels";
-import { OperatorTime } from "@/lib/time/operator-time";
+import { OperatorTime, OperatorTimeStack } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 export interface PayoutColumnsInput {
@@ -24,12 +24,12 @@ const NOT_SENT = new Set<PayoutListItem["status"]>([
 
 const NONE = <span className="text-muted-foreground">—</span>;
 
-/** A paid payout's time is when it was paid; any other payout's, when it was created. */
+/** A paid payout's time is when it was paid; any other payout's, when it was created. Date over time keeps the column narrow. */
 function WhenCell({ payout }: Readonly<{ payout: PayoutListItem }>) {
   const paidAt = payout.status === "COMPLETED" ? payout.processedAt : null;
   return (
     <div>
-      <OperatorTime value={paidAt ?? payout.createdAt} />
+      <OperatorTimeStack value={paidAt ?? payout.createdAt} />
       <p className="text-xs text-muted-foreground">
         {paidAt ? "Paid" : "Created"}
       </p>
@@ -144,8 +144,10 @@ export function payoutColumns({
         ),
     },
     {
+      // Capped so the row's actions stay on screen: the id shows its start, and its title and copy button carry all of it.
       key: "id",
       header: "Payout id",
+      className: "max-w-[8rem]",
       cell: (payout) => <CopyId value={payout.id} label="payout id" />,
     },
   ];

@@ -207,6 +207,16 @@ it("shows when, who, what, how much, the status, the markers and a copyable paym
   );
 });
 
+it("gives the search the toolbar's free width and a hint short enough to read in it", async () => {
+  serve([payment()]);
+  renderPage();
+  await screen.findAllByText("Priya Anderson");
+  const search = screen.getByRole("searchbox", { name: "Search payments" });
+  expect(search).toHaveAttribute("placeholder", "Id, exact email or amount");
+  // The filters take the row's spare width, so the search grows past its minimum.
+  expect(search.closest(".grow")).toHaveClass("min-w-0", "basis-80");
+});
+
 it("has no gateway filter, no Stripe option and no subtitle", async () => {
   serve([payment()]);
   renderPage();

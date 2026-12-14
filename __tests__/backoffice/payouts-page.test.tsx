@@ -374,6 +374,32 @@ describe("Payouts tab", () => {
     expect(table.queryByRole("button", { name: /Approve/ })).toBeNull();
   });
 
+  it("keeps a waiting payout's row narrow enough for its decisions: date over time, and a capped id that still carries all of it", async () => {
+    serve({ payouts: [payout()] });
+    renderPage();
+    const table = within(await screen.findByRole("table"));
+    // Two lines, each with its UTC reading, in place of one long one.
+    expect(table.getByText("8 Dec 2026")).toHaveAttribute(
+      "title",
+      "IST day · 8 Dec 2026, 4:00 am UTC",
+    );
+    expect(table.getByText("9:30 am IST")).toHaveAttribute(
+      "title",
+      "8 Dec 2026, 4:00 am UTC",
+    );
+    expect(table.getByText("Created")).toBeTruthy();
+    // The id never wraps: its cell is capped, and the text, the title and the
+    // copy button all hold the whole id.
+    const id = table.getByText("cm9payout00000000000000aa");
+    expect(id.closest("td")).toHaveClass("max-w-[8rem]");
+    expect(id).toHaveClass("truncate");
+    expect(id).not.toHaveClass("break-all");
+    expect(id).toHaveAttribute("title", "cm9payout00000000000000aa");
+    expect(table.getByRole("button", { name: "Copy payout id" })).toBeTruthy();
+    expect(table.getByRole("button", { name: /Approve/ })).toBeTruthy();
+    expect(table.getByRole("button", { name: /Reject/ })).toBeTruthy();
+  });
+
   it("approves a waiting payout from its row with a reason, through the payout's own route", async () => {
     serve({ payouts: [payout({ amountPaise: 75_000 })] });
     renderPage();

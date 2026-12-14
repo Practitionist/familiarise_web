@@ -15,7 +15,7 @@ import {
   SESSION_OUTCOME_LABEL,
 } from "@/lib/labels/session-labels";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
-import { OperatorTime } from "@/lib/time/operator-time";
+import { OperatorTimeStack } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 type Party = StaffAppointment["consultant"];
@@ -38,15 +38,14 @@ function whenCell(appointment: StaffAppointment) {
   if (!appointment.scheduledAt) {
     return <span className="text-muted-foreground">No session yet</span>;
   }
-  return <OperatorTime value={appointment.scheduledAt} />;
+  return <OperatorTimeStack value={appointment.scheduledAt} />;
 }
 
+/** The title wraps between words, and never narrower than a short phrase. */
 function titleCell(appointment: StaffAppointment) {
   return (
-    <span className="block min-w-0">
-      <span className="block font-medium [overflow-wrap:anywhere]">
-        {appointment.title}
-      </span>
+    <span className="block min-w-[9rem]">
+      <span className="block break-words font-medium">{appointment.title}</span>
       <span className="block text-xs font-normal text-muted-foreground">
         {staffAppointmentTypeLabel(appointment.type)}
       </span>
@@ -93,6 +92,9 @@ export function bookingOutcome(appointment: StaffAppointment): string {
   return appointment.outcome ? SESSION_OUTCOME_LABEL[appointment.outcome] : "—";
 }
 
+// A person's cell is capped, so a long email ends in an ellipsis and the table fits a laptop screen.
+const PERSON_COLUMN = "max-w-[12rem]";
+
 export const APPOINTMENT_COLUMNS: ResponsiveColumn<StaffAppointment>[] = [
   {
     key: "when",
@@ -105,11 +107,13 @@ export const APPOINTMENT_COLUMNS: ResponsiveColumn<StaffAppointment>[] = [
   {
     key: "expert",
     header: "Expert",
+    className: PERSON_COLUMN,
     cell: (appointment) => <BookingParty person={appointment.consultant} />,
   },
   {
     key: "learner",
     header: "Learner",
+    className: PERSON_COLUMN,
     cell: (appointment) => <BookingParty person={appointment.consultee} />,
   },
   { key: "status", header: "Status", cell: statusCell },
@@ -121,8 +125,10 @@ export const APPOINTMENT_COLUMNS: ResponsiveColumn<StaffAppointment>[] = [
   },
   { key: "outcome", header: "Outcome", cell: bookingOutcome },
   {
+    // Capped: the id shows its start, and its title and copy button carry all of it.
     key: "id",
     header: "Booking ID",
+    className: "max-w-[8rem]",
     cell: (appointment) => <CopyId value={appointment.id} label="Booking ID" />,
   },
 ];

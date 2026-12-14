@@ -374,7 +374,9 @@ describe("batch Mark seen", () => {
     expect(notice).toHaveTextContent("Dark mode: Already seen or done.");
     // The selection is spent, so the bar is gone.
     await waitFor(() => expect(screen.queryByRole("toolbar")).toBeNull());
-    fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }));
+    // The live region holds text only: the button sits beside it.
+    expect(within(notice).queryByRole("button")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByRole("status")).toBeNull();
   });
 });

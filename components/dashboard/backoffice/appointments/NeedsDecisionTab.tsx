@@ -11,7 +11,7 @@ import { AllCaughtUp } from "@/components/dashboard/EmptyState";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import { ResponsiveTable } from "@/components/ui/responsive-table";
-import { useListKeyboardNav } from "@/hooks/useListKeyboardNav";
+import { listViewKey, useListKeyboardNav } from "@/hooks/useListKeyboardNav";
 import { useListParams, type ListSort } from "@/hooks/useListParams";
 import {
   NEEDS_HUMAN_DEFAULT_SORT,
@@ -94,6 +94,7 @@ export function NeedsDecisionTab({
     index,
     onMove: setCursor,
     onOpen: (at) => router.push(bookingHref(rows[at].appointmentId)),
+    resetKey: listViewKey(list),
   });
   const cursorRow = index >= 0 ? rows[index] : undefined;
 
@@ -114,7 +115,7 @@ export function NeedsDecisionTab({
         rows={rows}
         getRowId={(s) => s.id}
         getRowHref={(s) => bookingHref(s.appointmentId)}
-        selectedIds={cursorRow ? new Set([cursorRow.id]) : undefined}
+        currentRowId={cursorRow?.id ?? null}
         isLoading={queue.isLoading && !queue.data}
         error={queue.error && !queue.data ? queue.error : undefined}
         onRetry={() => void queue.refetch()}

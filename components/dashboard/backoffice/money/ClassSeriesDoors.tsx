@@ -259,14 +259,17 @@ export function ClassSeriesDoors({
         </>
       )}
 
+      {/* The two dialogs are siblings, so their closed keys differ. */}
       <DoorDialog
-        key={door ? `${door.url}:${JSON.stringify(door.body ?? {})}` : "none"}
+        key={
+          door ? `${door.url}:${JSON.stringify(door.body ?? {})}` : "no-door"
+        }
         door={door}
         invalidate={[["class-series"], ["booking-ops"]]}
         onClose={() => setDoor(null)}
       />
       <RefundDoorDialog
-        key={refund ? `${refund.door}-${refund.paymentId}` : "none"}
+        key={refund ? `${refund.door}-${refund.paymentId}` : "no-refund"}
         door={refund?.door ?? null}
         presetPaymentId={refund?.paymentId}
         onClose={() => setRefund(null)}

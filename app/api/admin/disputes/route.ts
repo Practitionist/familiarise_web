@@ -69,7 +69,7 @@ interface DisputeRead {
   skip: number;
   take: number;
   withEmail: boolean;
-  /** Set for a fragment search, which scans: the waiting-first count stops here. */
+  /** Set for a page under a fragment search, which scans: the waiting-first count stops here. An export sets none. */
   countCap?: number;
 }
 
@@ -203,9 +203,9 @@ export async function GET(req: NextRequest) {
     const { where, partial, order } = disputeListWhere(query.data, {
       email: withEmail,
     });
-    const countCap = partial ? PARTIAL_SEARCH_COUNT_CAP : undefined;
 
     // The list's own filter and order with no paging; one row past the cap shows the export is incomplete.
+    // It counts every waiting dispute, so none is left out of the file: the fragment-search cap is a page's only.
     if (query.data.format === "csv") {
       const rows = await readDisputes({
         where,
@@ -213,7 +213,6 @@ export async function GET(req: NextRequest) {
         skip: 0,
         take: CSV_EXPORT_ROW_CAP + 1,
         withEmail,
-        countCap,
       });
       const { state, orgId, from, to, search } = query.data;
       await recordCsvExport({
@@ -237,6 +236,7 @@ export async function GET(req: NextRequest) {
     }
 
     const { page, limit, skip } = readPageParams(searchParams);
+    const countCap = partial ? PARTIAL_SEARCH_COUNT_CAP : undefined;
     const [total, dueThisWeek, rows] = await Promise.all([
       // A fragment search scans, so its count stops at the cap.
       prisma.dispute.count({ where, ...(countCap ? { take: countCap } : {}) }),

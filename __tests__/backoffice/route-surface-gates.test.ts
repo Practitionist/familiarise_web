@@ -437,6 +437,7 @@ const routes: Array<
         get(`/api/admin/organizations/${ORG_ID}/sections/members`),
         { params: Promise.resolve({ orgId: ORG_ID, section: "members" }) },
       ),
+    404,
   ],
   [
     "GET /api/admin/documents",

@@ -22,6 +22,7 @@ import {
 } from "react";
 import { Search } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   ResponsiveModal,
@@ -190,6 +191,8 @@ function FindList({
     lookupTree !== undefined &&
     detectLookupKind(query) !== null &&
     (!settled || lookup.isFetching);
+  // A lookup that failed found nothing out: it must not read as "no record matches".
+  const lookupFailed = lookupOn && settled && !searching && lookup.isError;
 
   const results = useMemo<FindOption[]>(
     () => [
@@ -293,13 +296,28 @@ function FindList({
         }
       >
         {searching && "Searching…"}
-        {!searching && results.length === 0 && (
+        {!searching && !lookupFailed && results.length === 0 && (
           <>
             {lookupTree ? "Nothing matches" : "No pages match"} &ldquo;{query}
             &rdquo;
           </>
         )}
       </p>
+      {lookupFailed && (
+        <div className="flex items-center justify-between gap-2 px-2 text-sm">
+          <p role="alert" className="text-muted-foreground">
+            The record lookup failed, so only pages are listed.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void lookup.refetch()}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
       <div
         id={`${baseId}-list`}
         role="listbox"

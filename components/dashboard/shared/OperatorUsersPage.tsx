@@ -33,7 +33,7 @@ import {
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
 import { useToast } from "@/hooks/use-toast";
-import { useListKeyboardNav } from "@/hooks/useListKeyboardNav";
+import { listViewKey, useListKeyboardNav } from "@/hooks/useListKeyboardNav";
 import { useListParams } from "@/hooks/useListParams";
 import {
   ACCOUNT_STATES,
@@ -265,6 +265,7 @@ export function OperatorUsersPage() {
     onMove: setCursor,
     onOpen: (at) => router.push(hrefOf(rows[at])),
     keys: { "?": () => setHelpOpen(true) },
+    resetKey: listViewKey(list),
   });
   const cursorRow = index >= 0 ? rows[index] : undefined;
 
@@ -291,7 +292,7 @@ export function OperatorUsersPage() {
         rows={rows}
         getRowId={(u) => u.id}
         getRowHref={hrefOf}
-        selectedIds={cursorRow ? new Set([cursorRow.id]) : undefined}
+        currentRowId={cursorRow?.id ?? null}
         rowActions={userRowMenu(canOpenCase ? setCaseFor : undefined, copyId)}
         isLoading={isPending && !data}
         error={isError && !data}

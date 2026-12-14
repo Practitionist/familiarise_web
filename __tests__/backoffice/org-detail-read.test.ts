@@ -379,6 +379,40 @@ describe("GET /api/admin/organizations/[orgId]/sections/[section]", () => {
     for (const { model } of SECTION_CASES) {
       mockDb[model].findMany.mockResolvedValue([]);
     }
+    mockDb.organization.findUnique.mockResolvedValue({ id: ORG_ID });
+  });
+
+  it.each([...ORG_SECTIONS])(
+    "%s answers 404 for an organisation that does not exist",
+    async (section) => {
+      mockDb.organization.findUnique.mockResolvedValue(null);
+      const res = await call(section);
+      expect(res.status).toBe(404);
+      await expect(res.json()).resolves.toEqual({
+        error: "Not found",
+        code: "NOT_FOUND",
+      });
+      expect(mockDb.organization.findUnique).toHaveBeenCalledWith({
+        where: { id: ORG_ID },
+        select: { id: true },
+      });
+    },
+  );
+
+  it("does not check the organisation again when the tab has rows", async () => {
+    mockDb.organization.findUnique.mockClear();
+    mockDb.orgMembership.findMany.mockResolvedValue([
+      {
+        id: "m-1",
+        role: "OWNER",
+        status: "ACTIVE",
+        createdAt: AT,
+        user: person,
+      },
+    ]);
+    const res = await call("members");
+    expect(res.status).toBe(200);
+    expect(mockDb.organization.findUnique).not.toHaveBeenCalled();
   });
 
   it.each([...ORG_SECTIONS])(

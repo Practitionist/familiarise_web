@@ -288,4 +288,30 @@ describe("POST /api/staff/feedbacks/batch", () => {
     expect(mockStageBell).not.toHaveBeenCalled();
     expect(mockReport).not.toHaveBeenCalled();
   });
+
+  it("does not move feedback back to seen when another operator finished it after the batch read it", async () => {
+    mockFindMany.mockResolvedValue([
+      { id: A, title: "Calendar sync", status: "PENDING" },
+    ]);
+    // The row's own write reads it again: by then it is done.
+    mockFindUnique.mockResolvedValue({
+      id: A,
+      title: "Calendar sync",
+      status: "RESOLVED",
+      userId: "author-a",
+    });
+    mockFindUniqueOrThrow.mockResolvedValue({ id: A });
+    mockUpdateMany.mockResolvedValue({ count: 1 });
+    const res = await batch({ ids: [A], status: "ACKNOWLEDGED" });
+    expect((await res.json()).results).toEqual([
+      {
+        id: A,
+        title: "Calendar sync",
+        ok: false,
+        error: "Someone else changed this feedback. Reload and try again.",
+      },
+    ]);
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+    expect(mockStageBell).not.toHaveBeenCalled();
+  });
 });

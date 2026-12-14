@@ -20,7 +20,7 @@ import { FilterBar } from "@/components/dashboard/FilterBar";
 import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-filters";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import { ResponsiveTable } from "@/components/ui/responsive-table";
-import { useListKeyboardNav } from "@/hooks/useListKeyboardNav";
+import { listViewKey, useListKeyboardNav } from "@/hooks/useListKeyboardNav";
 import { useListParams } from "@/hooks/useListParams";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import {
@@ -137,6 +137,7 @@ export function OrganizationsList({
     onMove: setCursor,
     onOpen: (at) => router.push(orgHref(rows[at])),
     keys: { "?": () => setHelpOpen(true) },
+    resetKey: `${view}|${listViewKey(list)}`,
   });
   const cursorRow = index >= 0 ? rows[index] : undefined;
 
@@ -183,7 +184,7 @@ export function OrganizationsList({
         getRowId={(org) => org.id}
         getRowHref={orgHref}
         rowActions={view === "needs-action" ? approveActions : undefined}
-        selectedIds={cursorRow ? new Set([cursorRow.id]) : undefined}
+        currentRowId={cursorRow?.id ?? null}
         isLoading={isPending && !data}
         error={isError && !data}
         onRetry={() => void refetch()}

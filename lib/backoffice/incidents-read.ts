@@ -73,28 +73,41 @@ const countsBy = (
 
 export const INCIDENTS_PAGE_SIZE = 20;
 
-/** The oldest failed remedies of each incident a count says has one, one read per such incident. */
+/** The most failed remedies one page reads; past it a later incident lists fewer, and its count still says how many. */
+const FAILED_REMEDIES_READ_CAP = 1_000;
+
+/**
+ * The oldest failed remedies of each incident a count says has one, in one
+ * read: each incident's rows come oldest first and the first few are kept.
+ */
 async function readFailedRemedies(
   failedWhere: Prisma.IncidentRemedyWhereInput,
   incidentIds: string[],
 ): Promise<Map<string, FailedRemedy[]>> {
   const byIncident = new Map<string, FailedRemedy[]>();
-  for (const incidentId of incidentIds) {
-    const rows = await prisma.incidentRemedy.findMany({
-      where: { ...failedWhere, incidentId },
-      orderBy: [{ dueAt: "asc" }, { id: "asc" }],
-      take: FAILED_REMEDIES_SHOWN,
-      select: { id: true, kind: true, paymentId: true, lastError: true },
+  if (incidentIds.length === 0) return byIncident;
+  const rows = await prisma.incidentRemedy.findMany({
+    where: { ...failedWhere, incidentId: { in: incidentIds } },
+    orderBy: [{ incidentId: "asc" }, { dueAt: "asc" }, { id: "asc" }],
+    take: FAILED_REMEDIES_READ_CAP,
+    select: {
+      id: true,
+      incidentId: true,
+      kind: true,
+      paymentId: true,
+      lastError: true,
+    },
+  });
+  for (const r of rows) {
+    const shown = byIncident.get(r.incidentId) ?? [];
+    if (shown.length >= FAILED_REMEDIES_SHOWN) continue;
+    shown.push({
+      id: r.id,
+      kind: r.kind,
+      paymentId: r.paymentId,
+      error: (r.lastError ?? "").slice(DEAD_LETTER_PREFIX.length).trim(),
     });
-    byIncident.set(
-      incidentId,
-      rows.map((r) => ({
-        id: r.id,
-        kind: r.kind,
-        paymentId: r.paymentId,
-        error: (r.lastError ?? "").slice(DEAD_LETTER_PREFIX.length).trim(),
-      })),
-    );
+    byIncident.set(r.incidentId, shown);
   }
   return byIncident;
 }
@@ -236,6 +249,8 @@ export async function readIncidentSuggestions(
       },
     },
     select: { startsAt: true },
+    // Newest first, so a capped read keeps the latest signals.
+    orderBy: [{ startsAt: "desc" }, { id: "desc" }],
     take: SIGNAL_ROWS_CAP,
   });
   const meetings = await prisma.meeting.findMany({
@@ -244,11 +259,13 @@ export async function readIncidentSuggestions(
       endedReason: { not: null, notIn: EXPECTED_END_REASONS },
     },
     select: { endedAt: true },
+    orderBy: [{ endedAt: "desc" }, { id: "desc" }],
     take: SIGNAL_ROWS_CAP,
   });
   const webhooks = await prisma.webhookEvent.findMany({
     where: { receivedAt: { gte: from, lt: now }, error: { not: null } },
     select: { receivedAt: true },
+    orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
     take: SIGNAL_ROWS_CAP,
   });
   return suggestIncidentWindows(

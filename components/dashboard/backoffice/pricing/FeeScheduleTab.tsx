@@ -30,7 +30,11 @@ import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
-import { bpsAsPercent, percentToBps } from "@/lib/backoffice/fee-percent";
+import {
+  bpsAsPercent,
+  bpsAsPercentInput,
+  percentToBps,
+} from "@/lib/backoffice/fee-percent";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import {
   feeSchedulePageSchema,
@@ -160,19 +164,33 @@ function WorkedExample({ example }: Readonly<{ example: FeeExample }>) {
 }
 
 interface ProposeForm {
-  marketplace: string;
-  ownLink: string;
+  /** Null until the operator types: the field then shows the fee in force. */
+  marketplace: string | null;
+  ownLink: string | null;
   effectiveFrom: string;
   reason: string;
 }
 
+type FeeRates = FeeSchedulePage["active"];
+
+/** What a fee field holds: what was typed, else the fee in force, else nothing while it loads. */
+const feeField = (typed: string | null, inForceBps: number | undefined) =>
+  typed ?? (inForceBps === undefined ? "" : bpsAsPercentInput(inForceBps));
+
 /** The form as the body the route takes (fees in basis points), or the message that says what to fix. */
-function proposeBody(form: ProposeForm): Record<string, unknown> | string {
-  const marketplaceBps = parseFeePercent(form.marketplace);
+function proposeBody(
+  form: ProposeForm,
+  active: FeeRates | undefined,
+): Record<string, unknown> | string {
+  const marketplaceBps = parseFeePercent(
+    feeField(form.marketplace, active?.marketplaceBps),
+  );
   if (marketplaceBps === null) {
     return "The marketplace fee is a percentage from 0 to 50 with at most two decimal places.";
   }
-  const ownLinkBps = parseFeePercent(form.ownLink);
+  const ownLinkBps = parseFeePercent(
+    feeField(form.ownLink, active?.ownLinkBps),
+  );
   if (ownLinkBps === null) {
     return "The own-link fee is a percentage from 0 to 50 with at most two decimal places.";
   }
@@ -191,13 +209,16 @@ function proposeBody(form: ProposeForm): Record<string, unknown> | string {
 }
 
 const INITIAL_FORM: ProposeForm = {
-  marketplace: "15",
-  ownLink: "5",
+  marketplace: null,
+  ownLink: null,
   effectiveFrom: "",
   reason: "",
 };
 
-function ProposeSchedule() {
+/** The propose form; its fee fields start at the fees in force. */
+function ProposeSchedule({
+  active,
+}: Readonly<{ active: FeeRates | undefined }>) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<ProposeForm>(INITIAL_FORM);
   const [error, setError] = useState<string | null>(null);
@@ -217,7 +238,7 @@ function ProposeSchedule() {
 
   const handlePropose = () => {
     setError(null);
-    const body = proposeBody(form);
+    const body = proposeBody(form, active);
     if (typeof body === "string") {
       setError(body);
       return;
@@ -234,7 +255,7 @@ function ProposeSchedule() {
           <Input
             id="fee-mkt-pct"
             inputMode="decimal"
-            value={form.marketplace}
+            value={feeField(form.marketplace, active?.marketplaceBps)}
             onChange={(e) => set("marketplace")(e.target.value)}
           />
         </div>
@@ -243,7 +264,7 @@ function ProposeSchedule() {
           <Input
             id="fee-own-pct"
             inputMode="decimal"
-            value={form.ownLink}
+            value={feeField(form.ownLink, active?.ownLinkBps)}
             onChange={(e) => set("ownLink")(e.target.value)}
           />
         </div>
@@ -327,7 +348,7 @@ export function FeeScheduleTab({
           {example && <WorkedExample example={example} />}
         </CardHeader>
         <CardContent className="space-y-6">
-          {canManage && <ProposeSchedule />}
+          {canManage && <ProposeSchedule active={active} />}
 
           <ResponsiveTable<FeeSchedule>
             columns={columns}

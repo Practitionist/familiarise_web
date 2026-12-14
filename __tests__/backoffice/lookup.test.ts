@@ -46,7 +46,10 @@ jest.mock("@/lib/prisma", () => ({
 
 import { resolveBackofficeCapability } from "@/lib/backoffice/capability";
 import { lookupRecords } from "@/lib/backoffice/lookup";
-import { detectLookupKind } from "@/lib/backoffice/lookup-query";
+import {
+  detectLookupKind,
+  normaliseLookupQuery,
+} from "@/lib/backoffice/lookup-query";
 
 const admin = resolveBackofficeCapability("ADMIN", "admin");
 const staff = resolveBackofficeCapability("STAFF", "staff");
@@ -104,6 +107,28 @@ describe("detectLookupKind", () => {
 });
 
 describe("lookupRecords", () => {
+  it.each([
+    ["PAY_Abc123", "payment", { gatewayPaymentId: "pay_Abc123" }],
+    ["Order_Xyz9", "payment", { paymentIntent: "order_Xyz9" }],
+    ["RFND_Qw12", "refund", { refundId: "rfnd_Qw12" }],
+    ["DISP_Zx34", "dispute", { disputeId: "disp_Zx34" }],
+  ] as const)(
+    "looks up %s by the stored lower-case prefix and keeps the rest of the id as typed",
+    async (typed, model, where) => {
+      await lookupRecords(admin, typed);
+      expect(mockDb[model].findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where }),
+      );
+    },
+  );
+
+  it("still reads an upper-case prefix before an @ as an email", () => {
+    expect(detectLookupKind("PAY_asha@example.test")).toBe("email");
+    expect(normaliseLookupQuery(" PAY_asha@example.test ")).toBe(
+      "PAY_asha@example.test",
+    );
+  });
+
   it("opens the payment a pasted pay_ id names, by exact match", async () => {
     mockDb.payment.findUnique.mockResolvedValue(paymentRow);
     const results = await lookupRecords(admin, " pay_Abc123 ");

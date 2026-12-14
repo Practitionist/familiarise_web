@@ -213,15 +213,42 @@ describe("the ids block", () => {
 });
 
 describe("Where the money went", () => {
-  it("shows only the price and the charge for a payment that left no other rows", async () => {
-    renderPayment(bare);
+  it("shows only the price and the charge for a captured payment that left no other rows", async () => {
+    renderPayment({ ...bare, paymentStatus: "SUCCEEDED" });
     await screen.findByRole("heading", { name: "Where the money went" });
     expect(labelsIn("Where the money went")).toEqual(["Price", "Charged"]);
     expect(fact("Where the money went", "Price").textContent).toBe("₹1,000.00");
     expect(fact("Where the money went", "Charged").textContent).toBe(
       "₹1,180.00",
     );
+    expect(screen.queryByText(/No money moved/)).toBeNull();
   });
+
+  it.each(["PENDING", "EXPIRED", "FAILED"])(
+    "says no money moved for a %s payment, and shows what was asked without a charge",
+    async (paymentStatus) => {
+      renderPayment({
+        ...bare,
+        paymentStatus,
+        taxAmountPaise: 18_000,
+        // The legs an order plans are not money paid until it is captured.
+        legs: [{ source: "CARD", amountPaise: 118_000 }],
+      });
+      const heading = await screen.findByRole("heading", {
+        name: "Where the money went",
+      });
+      expect(
+        within(heading.closest("section") ?? document.body).getByText(
+          "No money moved: this payment was not completed.",
+        ),
+      ).toBeInTheDocument();
+      expect(labelsIn("Where the money went")).toEqual(["Price", "GST"]);
+      expect(fact("Where the money went", "Price").textContent).toBe(
+        "₹1,000.00",
+      );
+      expect(fact("Where the money went", "GST").textContent).toBe("₹180.00");
+    },
+  );
 
   it("adds a line for each kind of row the payment has, with its links", async () => {
     renderPayment(settled);

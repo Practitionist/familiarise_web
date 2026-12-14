@@ -41,6 +41,7 @@ import {
   ORG_AWAITING_VERIFICATION_WHERE,
   PENDING_CONSULTANT_VERIFICATION_WHERE,
   PENDING_REPORT_WHERE,
+  REPORTED_PRODUCT_WHERE,
   RESPONSE_DUE_DISPUTE_STATUSES,
 } from "@/lib/backoffice/queue-predicates";
 import {
@@ -107,6 +108,19 @@ function settleDisputes(value: unknown): QueueDetail {
   };
 }
 
+const reportedProductGroups = z.array(
+  z.object({ _min: z.object({ createdAt: z.date().nullable() }) }),
+);
+
+/** Open product reports grouped by product: one group per reported product, and the oldest report. */
+function settleReportedProducts(value: unknown): QueueDetail {
+  const groups = reportedProductGroups.parse(value);
+  return {
+    count: groups.length,
+    oldestAt: earliest(groups.map((g) => g._min.createdAt)),
+  };
+}
+
 interface QueueRead {
   /** The badge call's statement; only a queue with a badge has one. */
   count?: () => PrismaPromise<number>;
@@ -147,17 +161,17 @@ function queueReads(
           _min: { createdAt: true },
         }),
     },
+    // The Products tab lists products, so the queue counts products, not their reports.
     productReports: {
       count: () =>
-        prisma.digitalProductReport.count({
-          where: OPEN_PRODUCT_REPORT_WHERE,
-        }),
+        prisma.digitalProduct.count({ where: REPORTED_PRODUCT_WHERE }),
       detail: () =>
-        prisma.digitalProductReport.aggregate({
+        prisma.digitalProductReport.groupBy({
+          by: ["productId"],
           where: OPEN_PRODUCT_REPORT_WHERE,
-          ...COUNT_ALL,
           _min: { createdAt: true },
         }),
+      settleDetail: settleReportedProducts,
     },
     expertVerification: {
       count: () =>

@@ -156,6 +156,24 @@ describe("VerificationSubmitSchema (review-comment fix)", () => {
     expect(VerificationSubmitSchema.safeParse({}).success).toBe(true);
   });
 
+  it("stores a LinkedIn profile in its canonical form and refuses anything that is not one", () => {
+    const parse = (linkedinUrl: string) =>
+      VerificationSubmitSchema.safeParse({ linkedinUrl });
+    expect(parse("http://linkedin.com/in/ada/").data?.linkedinUrl).toBe(
+      "https://www.linkedin.com/in/ada",
+    );
+    // The form sends "" for an untouched field; it reads as no link.
+    expect(parse("")).toMatchObject({ success: true, data: {} });
+    for (const refused of [
+      "javascript:alert(1)",
+      "https://evil.test/in/ada",
+      "https://www.linkedin.com:pw@evil.test/in/ada",
+      "not a url",
+    ]) {
+      expect(parse(refused).success).toBe(false);
+    }
+  });
+
   it("rejects null, exotic documentIds, and unknown keys", () => {
     expect(VerificationSubmitSchema.safeParse(null).success).toBe(false);
     expect(VerificationSubmitSchema.safeParse("nope").success).toBe(false);

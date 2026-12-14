@@ -212,8 +212,9 @@ function MetricsBody({ metrics }: Readonly<{ metrics: SupportMetrics }>) {
     <>
       {metrics.capped && (
         <p className="text-sm text-muted-foreground">
-          This period has more than {countLabel(METRICS_COHORT_CAP)} cases, so
-          the figures count the earliest {countLabel(METRICS_COHORT_CAP)}.
+          This period has more than {countLabel(METRICS_COHORT_CAP)} cases or
+          help flows, so the figures count the earliest{" "}
+          {countLabel(METRICS_COHORT_CAP)}.
         </p>
       )}
       <Section title="Support cases">

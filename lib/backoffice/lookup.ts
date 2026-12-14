@@ -11,6 +11,7 @@ import {
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import {
   detectLookupKind,
+  normaliseLookupQuery,
   LOOKUP_MAX_RESULTS,
   searchPhone,
   type LookupQueryKind,
@@ -313,7 +314,7 @@ export async function lookupRecords(
   cap: Cap,
   raw: string,
 ): Promise<LookupResult[]> {
-  const q = raw.trim();
+  const q = normaliseLookupQuery(raw);
   const kind = detectLookupKind(q);
   if (!kind) return [];
   const reads = readsFor(cap, kind, q).filter(([surface]) => can(cap, surface));

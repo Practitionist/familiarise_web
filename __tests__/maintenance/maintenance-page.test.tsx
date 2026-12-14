@@ -138,6 +138,15 @@ describe("the state line", () => {
     expect(screen.queryByText("Bypass access")).toBeNull();
   });
 
+  it("starts at the page's left edge, under its title, not in a centred column", async () => {
+    renderPage(live);
+    const column = (await screen.findByText("The site is live.")).closest(
+      ".max-w-4xl",
+    );
+    expect(column).not.toBeNull();
+    expect(column).not.toHaveClass("mx-auto");
+  });
+
   it("says since when, by whom and what learners see while it is on", async () => {
     renderPage(offline());
 

@@ -17,7 +17,7 @@ import {
   type Shortcut,
 } from "@/components/dashboard/backoffice/ShortcutsSheet";
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
-import { FilterBar } from "@/components/dashboard/FilterBar";
+import { FilterBar, TOOLBAR_FILTERS } from "@/components/dashboard/FilterBar";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import { ResponsiveTable } from "@/components/ui/responsive-table";
 import type { ListDateRange } from "@/lib/backoffice/list-date-range";
@@ -110,9 +110,10 @@ export function PaymentsList() {
         toolbar={
           <div className="flex flex-wrap items-start justify-between gap-2">
             <FilterBar
+              className={TOOLBAR_FILTERS}
               search={{
                 label: "Search payments",
-                placeholder: "Order id, payment id, payer email or amount",
+                placeholder: "Id, exact email or amount",
                 value: list.q,
                 onChange: list.setQ,
               }}
@@ -151,7 +152,7 @@ export function PaymentsList() {
         rows={payments.rows}
         getRowId={(payment) => payment.id}
         getRowHref={paymentHref}
-        selectedIds={payments.selectedIds}
+        currentRowId={payments.currentRowId}
         isLoading={payments.isLoading}
         error={payments.isError}
         onRetry={() => void payments.refetch()}

@@ -17,7 +17,7 @@ import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
-import { useListKeyboardNav } from "@/hooks/useListKeyboardNav";
+import { listViewKey, useListKeyboardNav } from "@/hooks/useListKeyboardNav";
 import type { ModerationReport } from "@/lib/backoffice/moderation-schemas";
 import { moderationReportStatus } from "@/lib/labels/backoffice-labels";
 import { userRoleLabel } from "@/lib/labels/personal-dashboard";
@@ -187,6 +187,7 @@ export function ReportsTab() {
     onMove: setCursor,
     onOpen: (at) => router.push(reportHref(rows[at].id)),
     keys: { "?": () => setHelpOpen(true) },
+    resetKey: listViewKey(list),
   });
 
   const clear = () => {
@@ -235,7 +236,7 @@ export function ReportsTab() {
         rows={rows}
         getRowId={(report) => report.id}
         getRowHref={(report) => reportHref(report.id)}
-        selectedIds={cursorRow ? new Set([cursorRow.id]) : undefined}
+        currentRowId={cursorRow?.id ?? null}
         isLoading={isPending && !data}
         error={isError && !data}
         onRetry={() => void refetch()}

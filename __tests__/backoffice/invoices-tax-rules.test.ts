@@ -256,6 +256,15 @@ describe("the year summary file", () => {
     );
   });
 
+  it("guards a name whose formula follows a leading space or line feed", () => {
+    const [, spaced, fed] = yearSummaryCsv("2026-27", [
+      deductee({ consultantName: " =HYPERLINK(1)" }),
+      deductee({ consultantName: "\n@SUM(A1)" }),
+    ]).split('\n"2026-27"');
+    expect(spaced.startsWith(`,"' =HYPERLINK(1)",`)).toBe(true);
+    expect(fed.startsWith(`,"'\n@SUM(A1)",`)).toBe(true);
+  });
+
   it("is the header alone for a year with no deductee", () => {
     expect(yearSummaryCsv("2026-27", []).split("\n")).toHaveLength(1);
   });

@@ -84,17 +84,15 @@ export interface DisputeDeadline {
 const days = (count: number) => (count === 1 ? "1 day" : `${count} days`);
 
 /**
- * The response deadline of a dispute that waits on us; null once evidence is
- * in, a verdict is reached, or when the gateway sent no date.
+ * How long is left to answer by `dueAt`, in the words every surface uses; null
+ * when there is no readable date.
  */
-export function disputeDeadline(
-  dispute: { status: DisputeStatus; dueAt: string | Date | null },
+export function responseDeadline(
+  dueAt: string | Date | null | undefined,
   now: number,
 ): DisputeDeadline | null {
-  if (!dispute.dueAt || disputeStateOf(dispute.status) !== "needs_response") {
-    return null;
-  }
-  const left = new Date(dispute.dueAt).getTime() - now;
+  if (!dueAt) return null;
+  const left = new Date(dueAt).getTime() - now;
   if (Number.isNaN(left)) return null;
   if (left < 0) {
     const late = Math.max(1, Math.ceil(-left / DAY_MS));
@@ -112,4 +110,16 @@ export function disputeDeadline(
     urgent: daysLeft <= URGENT_DAYS,
     dueSoon: left <= RESPONSE_DUE_SOON_DAYS * DAY_MS,
   };
+}
+
+/**
+ * The response deadline of a dispute that waits on us; null once evidence is
+ * in, a verdict is reached, or when the gateway sent no date.
+ */
+export function disputeDeadline(
+  dispute: { status: DisputeStatus; dueAt: string | Date | null },
+  now: number,
+): DisputeDeadline | null {
+  if (disputeStateOf(dispute.status) !== "needs_response") return null;
+  return responseDeadline(dispute.dueAt, now);
 }

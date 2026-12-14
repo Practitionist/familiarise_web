@@ -10,7 +10,10 @@ import { z } from "zod";
 import { DIGITAL_PRODUCT_MAX_FILES } from "@/lib/digital-products/constants";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { searchId } from "@/schemas/common/id";
-import { OPEN_PRODUCT_REPORT_WHERE } from "./queue-predicates";
+import {
+  OPEN_PRODUCT_REPORT_WHERE,
+  REPORTED_PRODUCT_WHERE,
+} from "./queue-predicates";
 import type { PersonLike } from "./person";
 import { DEFAULT_PRODUCT_VIEW, PRODUCT_VIEWS } from "./product-list-schema";
 
@@ -57,7 +60,7 @@ export function productsWhere(
   if (filters.status) and.push({ status: filters.status });
   if (filters.category) and.push({ category: filters.category });
   if (filters.view === "reported") {
-    and.push({ reports: { some: OPEN_PRODUCT_REPORT_WHERE } });
+    and.push(REPORTED_PRODUCT_WHERE);
   }
   if (filters.view === "takenDown") and.push({ takenDownAt: { not: null } });
   if (filters.view === "reviewReported") {

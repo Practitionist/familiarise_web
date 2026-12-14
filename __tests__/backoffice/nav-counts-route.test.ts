@@ -24,8 +24,13 @@ import {
   PARKED_CAPTURE_WHERE,
   PENDING_CONSULTANT_VERIFICATION_WHERE,
   PENDING_REPORT_WHERE,
+  REPORTED_PRODUCT_WHERE,
   STUCK_AUTO_REFUND_WHERE,
 } from "@/lib/backoffice/queue-predicates";
+import {
+  productFiltersSchema,
+  productsWhere,
+} from "@/lib/backoffice/products-read";
 import { navCountsSchema, QUEUE_KEYS, QUEUES } from "@/lib/backoffice/queues";
 import { needsHumanWhere } from "@/lib/booking/misses";
 
@@ -100,6 +105,16 @@ function answer(statement: Statement): unknown {
   const size = mockSize[statement.model] ?? 0;
   if (statement.op === "count") return size;
   if (statement.op === "raw") return [{ total: mockSize.$queryRaw ?? 0 }];
+  if (
+    statement.op === "groupBy" &&
+    statement.model === "digitalProductReport"
+  ) {
+    // One group per reported product, however many open reports each carries.
+    return Array.from({ length: size }, (_, i) => ({
+      productId: `product-${i}`,
+      _min: { createdAt: new Date(OLDEST.getTime() + i * 86_400_000) },
+    }));
+  }
   if (statement.op === "groupBy") {
     return [
       {
@@ -167,7 +182,7 @@ afterEach(() => jest.useRealTimers());
 describe("the badge call", () => {
   it("counts only the badge queues, one count each, in one transaction", async () => {
     mockSize.moderationReport = 2;
-    mockSize.digitalProductReport = 3;
+    mockSize.digitalProduct = 3;
     mockSize.expertProfileVerification = 1;
     mockSize.organization = 4;
     const { res, body } = await call("tree=admin");
@@ -178,7 +193,7 @@ describe("the badge call", () => {
     expect(mockStatements.map((s) => s.model)).toEqual([
       "supportCase",
       "moderationReport",
-      "digitalProductReport",
+      "digitalProduct",
       "expertProfileVerification",
       "organization",
       "dispute",
@@ -187,17 +202,25 @@ describe("the badge call", () => {
       "dataBreach",
     ]);
     expect(body.queues).toBeUndefined();
-    // Product reports count in the Moderation badge; organizations in Verification.
+    // Reported products count in the Moderation badge; organizations in Verification.
     expect(body.counts.moderation).toBe(5);
     expect(body.counts.verification).toBe(5);
   });
 
-  it("counts product reports with the predicate the products list filters by", async () => {
+  it("counts the products with an open report, as the list the badge opens does, not the reports", async () => {
     await call("tree=admin");
-    expect(statementFor("digitalProductReport")[0].args).toEqual({
-      where: OPEN_PRODUCT_REPORT_WHERE,
+    expect(statementFor("digitalProductReport")).toEqual([]);
+    expect(statementFor("digitalProduct")[0].args).toEqual({
+      where: REPORTED_PRODUCT_WHERE,
+    });
+    expect(REPORTED_PRODUCT_WHERE).toEqual({
+      reports: { some: OPEN_PRODUCT_REPORT_WHERE },
     });
     expect(OPEN_PRODUCT_REPORT_WHERE).toEqual({ resolvedAt: null });
+    // The reported view's own total counts products under the same predicate.
+    expect(productsWhere(productFiltersSchema.parse({}))).toEqual({
+      AND: [REPORTED_PRODUCT_WHERE],
+    });
   });
 });
 
@@ -218,8 +241,16 @@ describe("the Home call (detail=1)", () => {
       mockStatements.length,
     );
     // Every Prisma-counted queue, once; refunds are filtered in code and read apart.
-    for (const statement of aggregates) {
+    // Reported products are counted as the groups of their open reports.
+    const isReportedProducts = (s: Statement) =>
+      s.model === "digitalProductReport";
+    expect(aggregates.filter(isReportedProducts).map((s) => s.args.by)).toEqual(
+      [["productId"]],
+    );
+    for (const statement of aggregates.filter((s) => !isReportedProducts(s))) {
       expect(statement.args._count).toEqual({ _all: true });
+    }
+    for (const statement of aggregates) {
       expect(Object.keys(statement.args._min ?? {})).not.toHaveLength(0);
     }
     // Two inbox views are two queues; every other model is read once.
@@ -268,7 +299,11 @@ describe("the Home call (detail=1)", () => {
       count: 2,
       oldestAt: OLDEST.toISOString(),
     });
-    expect(body.queues?.productReports?.count).toBe(3);
+    // Three products carry open reports: the tile counts the products and dates the oldest report.
+    expect(body.queues?.productReports).toEqual({
+      count: 3,
+      oldestAt: OLDEST.toISOString(),
+    });
     expect(body.queues?.sessions?.count).toBe(6);
     expect(body.queues?.heldReferrals?.count).toBe(1);
     expect(body.queues?.approvals?.count).toBe(1);

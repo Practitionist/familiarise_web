@@ -4,7 +4,7 @@
  */
 import { fireEvent, render, screen } from "@testing-library/react";
 
-import { useListKeyboardNav } from "@/hooks/useListKeyboardNav";
+import { listViewKey, useListKeyboardNav } from "@/hooks/useListKeyboardNav";
 
 const onMove = jest.fn();
 const onOpen = jest.fn();
@@ -14,13 +14,15 @@ const onHelp = jest.fn();
 function Queue({
   index,
   dialog = false,
-}: Readonly<{ index: number; dialog?: boolean }>) {
+  resetKey,
+}: Readonly<{ index: number; dialog?: boolean; resetKey?: string }>) {
   useListKeyboardNav({
     count: 3,
     index,
     onMove,
     onOpen,
     keys: { a: onAssign, "?": onHelp },
+    resetKey,
   });
   return (
     <div>
@@ -51,6 +53,44 @@ it("moves with j and k and stays inside the list", () => {
   onMove.mockClear();
   fireEvent.keyDown(document.body, { key: "j" });
   expect(onMove).not.toHaveBeenCalled();
+});
+
+it("starts at the first row from no row, with j and with k, and Enter opens nothing until then", () => {
+  render(<Queue index={-1} />);
+  fireEvent.keyDown(document.body, { key: "Enter" });
+  expect(onOpen).not.toHaveBeenCalled();
+  fireEvent.keyDown(document.body, { key: "j" });
+  expect(onMove).toHaveBeenLastCalledWith(0);
+  onMove.mockClear();
+  fireEvent.keyDown(document.body, { key: "k" });
+  expect(onMove).toHaveBeenLastCalledWith(0);
+});
+
+it("moves to no row when the reset key changes, and not when it stays", () => {
+  const { rerender } = render(<Queue index={2} resetKey="page-1" />);
+  expect(onMove).not.toHaveBeenCalled();
+  rerender(<Queue index={2} resetKey="page-1" />);
+  expect(onMove).not.toHaveBeenCalled();
+  rerender(<Queue index={2} resetKey="page-2" />);
+  expect(onMove).toHaveBeenCalledTimes(1);
+  expect(onMove).toHaveBeenLastCalledWith(-1);
+});
+
+it("gives one key for a list's page, search, sort and filters", () => {
+  const list = {
+    page: 1,
+    q: "",
+    sort: null,
+    filters: { status: null as string | null },
+  };
+  const key = listViewKey(list);
+  expect(listViewKey({ ...list, filters: { status: null } })).toBe(key);
+  expect(listViewKey({ ...list, page: 2 })).not.toBe(key);
+  expect(listViewKey({ ...list, q: "rao" })).not.toBe(key);
+  expect(listViewKey({ ...list, sort: { key: "when", dir: "asc" } })).not.toBe(
+    key,
+  );
+  expect(listViewKey({ ...list, filters: { status: "OPEN" } })).not.toBe(key);
 });
 
 it("opens the current row on Enter and runs the page's own keys with it", () => {

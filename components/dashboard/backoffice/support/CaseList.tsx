@@ -22,7 +22,7 @@ import { TablePagination } from "@/components/dashboard/TablePagination";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useListKeyboardNav } from "@/hooks/useListKeyboardNav";
+import { listViewKey, useListKeyboardNav } from "@/hooks/useListKeyboardNav";
 import { caseStatus, ticketPriority } from "@/lib/labels/backoffice-labels";
 import { shortAge } from "@/lib/support/case-format";
 import { caseKeyOf, parseCaseKey } from "@/lib/support/case-key";
@@ -85,6 +85,7 @@ function CaseRow({
     <li
       ref={item}
       data-cursor={atCursor || undefined}
+      aria-current={atCursor ? "true" : undefined}
       className={cn(
         "flex items-start gap-1 transition-colors hover:bg-muted/50",
         active && "bg-muted",
@@ -105,16 +106,22 @@ function CaseRow({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="truncate text-sm font-medium text-foreground">
-                {requester}
-              </span>
-              <time
-                dateTime={row.lastActivityAt}
-                className="shrink-0 text-xs tabular-nums text-muted-foreground"
+            {/* The name and its age may take the whole line; in a narrow pane the deadline wraps under them, so the name is cut only when it alone is too long. */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <div
+                data-case-who=""
+                className="flex min-w-0 max-w-full items-center gap-2"
               >
-                {shortAge(row.lastActivityAt)}
-              </time>
+                <span className="truncate text-sm font-medium text-foreground">
+                  {requester}
+                </span>
+                <time
+                  dateTime={row.lastActivityAt}
+                  className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                >
+                  {shortAge(row.lastActivityAt)}
+                </time>
+              </div>
               {deadline && (
                 <StatusBadge {...deadline} variant="dot" size="sm" />
               )}
@@ -170,12 +177,13 @@ function BatchNotice({
 }>) {
   const { summary, refused } = batchOutcome(action, results);
   return (
-    <output className="block space-y-1 rounded-lg border border-border bg-card px-3 py-2 text-sm">
+    <div className="space-y-1 rounded-lg border border-border bg-card px-3 py-2 text-sm">
       <div className="flex items-start justify-between gap-2">
-        <p className="font-medium text-foreground">
+        {/* The live region holds the tally only; the button and the case links sit outside it. */}
+        <output className="block font-medium text-foreground">
           {summary}
           {refused.length > 0 ? ":" : ""}
-        </p>
+        </output>
         <Button
           size="sm"
           variant="ghost"
@@ -200,7 +208,7 @@ function BatchNotice({
           ))}
         </ul>
       )}
-    </output>
+    </div>
   );
 }
 
@@ -274,9 +282,10 @@ export function CaseList({
     index,
     // With a case open the keys walk from case to case; otherwise they move the cursor.
     onMove: (next) => {
-      if (activeKey) router.push(caseHref(rows[next].key));
+      if (activeKey && next >= 0) router.push(caseHref(rows[next].key));
       else setCursor(next);
     },
+    resetKey: listViewKey(list),
     onOpen: (at) => router.push(caseHref(rows[at].key)),
     keys: {
       a: (at) => {
@@ -290,6 +299,7 @@ export function CaseList({
       "?": () => setHelpOpen(true),
     },
   });
+  const cursorRow = !activeKey && index >= 0 ? rows[index] : undefined;
 
   if (cases.isError && !cases.data) {
     return (
@@ -412,6 +422,12 @@ export function CaseList({
         onOpenChange={setHelpOpen}
         shortcuts={SHORTCUTS}
       />
+      {/* Text only: the case the keyboard cursor moved to. */}
+      <span aria-live="polite" data-cursor-announcement="" className="sr-only">
+        {cursorRow
+          ? `Case ${index + 1} of ${rows.length}: ${cursorRow.requester.name ?? "Unknown user"}, ${cursorRow.subject}`
+          : ""}
+      </span>
     </div>
   );
 }

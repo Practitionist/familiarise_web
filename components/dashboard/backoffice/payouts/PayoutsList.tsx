@@ -13,7 +13,7 @@ import {
   type MoneyListParams,
 } from "@/components/dashboard/backoffice/money/useMoneyList";
 import { AllCaughtUp, NoResults } from "@/components/dashboard/EmptyState";
-import { FilterBar } from "@/components/dashboard/FilterBar";
+import { FilterBar, TOOLBAR_FILTERS } from "@/components/dashboard/FilterBar";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import { Button } from "@/components/ui/button";
 import { ResponsiveTable } from "@/components/ui/responsive-table";
@@ -153,9 +153,10 @@ export function PayoutsList() {
         toolbar={
           <div className="flex flex-wrap items-start justify-between gap-2">
             <FilterBar
+              className={TOOLBAR_FILTERS}
               search={{
                 label: "Search payouts",
-                placeholder: "Payout id, bank reference, expert name or email",
+                placeholder: "Id, bank reference, expert",
                 value: list.q,
                 onChange: list.setQ,
               }}

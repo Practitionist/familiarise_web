@@ -15,7 +15,11 @@ import {
   type Shortcut,
 } from "@/components/dashboard/backoffice/ShortcutsSheet";
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
-import { FilterBar, type FilterOption } from "@/components/dashboard/FilterBar";
+import {
+  FilterBar,
+  TOOLBAR_FILTERS,
+  type FilterOption,
+} from "@/components/dashboard/FilterBar";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import {
   ResponsiveTable,
@@ -83,6 +87,7 @@ export function InvoiceListView<Row extends { id: string }>({
         toolbar={
           <div className="flex flex-wrap items-start justify-between gap-2">
             <FilterBar
+              className={TOOLBAR_FILTERS}
               search={{
                 label: "Search invoices",
                 placeholder: searchPlaceholder,
@@ -120,7 +125,7 @@ export function InvoiceListView<Row extends { id: string }>({
         rows={invoices.rows}
         getRowId={(invoice) => invoice.id}
         getRowHref={getRowHref}
-        selectedIds={invoices.selectedIds}
+        currentRowId={invoices.currentRowId}
         isLoading={invoices.isLoading}
         error={invoices.isError}
         onRetry={() => void invoices.refetch()}

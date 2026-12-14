@@ -6,6 +6,7 @@
 import { z } from "zod";
 
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
+import { guardCsvFormula } from "@/lib/csv/keyset-export";
 
 const consultantBreakdownSchema = z.object({
   deducteeKey: z.string(),
@@ -71,10 +72,9 @@ async function fetchConsultantsPage(fy: string, page: number, q: string) {
   );
 }
 
-function sanitizeCsvCell(value: string): string {
-  const isNumeric = /^[+-]?\d+(\.\d+)?$/.test(value.trim());
-  const safe = !isNumeric && /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return `"${safe.replaceAll('"', '""')}"`;
+/** Every cell of this file is quoted, after the shared formula guard. */
+function quotedCsvCell(value: string): string {
+  return `"${guardCsvFormula(value).replaceAll('"', '""')}"`;
 }
 
 /** The file's text: a fixed header row, then one line per deductee. */
@@ -107,7 +107,7 @@ export function yearSummaryCsv(
     ]),
   ];
   return rows
-    .map((r) => r.map((cell) => sanitizeCsvCell(String(cell))).join(","))
+    .map((r) => r.map((cell) => quotedCsvCell(String(cell))).join(","))
     .join("\n");
 }
 

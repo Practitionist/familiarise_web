@@ -4,8 +4,9 @@ import { z } from "zod";
 export const METRICS_PERIOD_DAYS = [7, 30, 90] as const;
 export type MetricsPeriodDays = (typeof METRICS_PERIOD_DAYS)[number];
 export const DEFAULT_METRICS_PERIOD_DAYS: MetricsPeriodDays = 7;
+const PERIOD_DAY_VALUES: readonly number[] = METRICS_PERIOD_DAYS;
 
-/** The most cases one cohort read takes; a busier period is reported as capped. */
+/** The most cases or help flows one read takes; a busier period is reported as capped. */
 export const METRICS_COHORT_CAP = 20_000;
 
 const count = z.number().int().nonnegative();
@@ -15,7 +16,7 @@ const medianMs = z.number().nonnegative().nullable();
 export const metricsPeriodDaysSchema = z.coerce
   .number()
   .refine((value): value is MetricsPeriodDays =>
-    METRICS_PERIOD_DAYS.some((days) => days === value),
+    PERIOD_DAY_VALUES.includes(value),
   );
 
 /** `days` as the page's URL holds it; an unset or unknown value reads as the default. */
@@ -84,7 +85,7 @@ export const supportMetricsSchema = z.object({
     within7Days: count,
     resolutions: count,
   }),
-  /** True when a cohort held more cases than one read takes; the figures then cover the earliest ones. */
+  /** True when a read held more cases or help flows than it takes; the figures then cover the earliest ones. */
   capped: z.boolean(),
   /** Null for a viewer who may not read them. */
   selfServe: selfServeSchema.nullable(),

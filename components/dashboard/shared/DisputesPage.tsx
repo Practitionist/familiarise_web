@@ -17,7 +17,7 @@ import {
   type Shortcut,
 } from "@/components/dashboard/backoffice/ShortcutsSheet";
 import { AllCaughtUp, NoResults } from "@/components/dashboard/EmptyState";
-import { FilterBar } from "@/components/dashboard/FilterBar";
+import { FilterBar, TOOLBAR_FILTERS } from "@/components/dashboard/FilterBar";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import { ResponsiveTable } from "@/components/ui/responsive-table";
@@ -124,11 +124,12 @@ export function DisputesPage() {
           toolbar={
             <div className="flex flex-wrap items-start justify-between gap-2">
               <FilterBar
+                className={TOOLBAR_FILTERS}
                 search={{
                   label: "Search disputes",
                   // A viewer who is not sent payer emails cannot search by them.
                   placeholder: can("disputes.manage")
-                    ? "Dispute id, payment id or the payer's exact email"
+                    ? "Dispute id, payment id or exact email"
                     : "Dispute id or payment id",
                   value: list.q,
                   onChange: list.setQ,
@@ -164,7 +165,7 @@ export function DisputesPage() {
           rows={disputes.rows}
           getRowId={(dispute) => dispute.id}
           getRowHref={disputeHref}
-          selectedIds={disputes.selectedIds}
+          currentRowId={disputes.currentRowId}
           isLoading={disputes.isLoading}
           error={disputes.isError}
           onRetry={() => void disputes.refetch()}

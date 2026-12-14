@@ -377,7 +377,8 @@ export async function readJobRunMetrics(
   );
   // `finished` counts the runs at or after a row that ran to the end, so a row
   // with none is a failure newer than every finished run. A stand-down or a
-  // run still in flight is neither.
+  // run still in flight is neither. The id breaks a tie on the start instant, so
+  // two runs never share a place: the newest run and the count agree.
   const latest = z.array(LatestRow).parse(
     await prisma.$queryRaw(Prisma.sql`
       WITH runs AS (
@@ -392,7 +393,9 @@ export async function readJobRunMetrics(
           AND "jobName" <> ${TICK_CLAIM_JOB}
           AND "environment" = ${environment}
           AND "status" IN ('COMPLETED', 'FAILED')
-        WINDOW newest_first AS (PARTITION BY "jobName" ORDER BY "startedAt" DESC)
+        WINDOW newest_first AS (
+          PARTITION BY "jobName" ORDER BY "startedAt" DESC, "id" DESC
+        )
       )
       SELECT "jobName",
         max(status) FILTER (WHERE rn = 1) AS "lastStatus",

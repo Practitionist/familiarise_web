@@ -307,6 +307,16 @@ describe("the summary line", () => {
   });
 });
 
+it("gives the search the toolbar's free width and says the email search is exact", async () => {
+  serve([]);
+  renderPage();
+  await waitFor(() => expect(requests.length).toBeGreaterThan(0));
+  const search = screen.getByPlaceholderText(
+    "Dispute id, payment id or exact email",
+  );
+  expect(search.closest(".grow")).toHaveClass("min-w-0", "basis-80");
+});
+
 it("does not offer an email search to a viewer who is not sent payer emails", async () => {
   mockCanManage = false;
   serve([]);

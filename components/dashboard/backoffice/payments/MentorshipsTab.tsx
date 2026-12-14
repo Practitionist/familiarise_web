@@ -186,7 +186,7 @@ export function MentorshipsTab() {
         columns={columns}
         rows={mentorships.rows}
         getRowId={(mentorship) => mentorship.id}
-        selectedIds={mentorships.selectedIds}
+        currentRowId={mentorships.currentRowId}
         rowActions={mentorshipRowActions({
           basePath,
           canCancel,

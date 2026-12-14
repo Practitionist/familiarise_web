@@ -36,6 +36,7 @@ import { Section } from "@/components/dashboard/Section";
 import { Stat, StatRow, StatSkeleton } from "@/components/dashboard/Stat";
 import { Skeleton } from "@/components/ui/skeleton";
 import { todayIstKey } from "@/lib/backoffice/list-date-range";
+import { responseDeadline } from "@/lib/backoffice/dispute-states";
 import { todayListQuery } from "@/lib/backoffice/money-list-schemas";
 import {
   QUEUE_KEYS,
@@ -68,10 +69,12 @@ const QUEUE_ICONS: Record<QueueKey, LucideIcon> = {
   systemBacklog: Activity,
 };
 
-/** What the tile says under its count: the nearest deadline, else how long the oldest item has waited. */
-function queueHint(key: QueueKey, queue: QueueDetail): ReactNode {
+/** What the tile says under its count: the nearest deadline (how late, once it has passed), else how long the oldest item has waited. */
+function queueHint(key: QueueKey, queue: QueueDetail, now: number): ReactNode {
   if (key === "supportAtRisk") return "Near or past a deadline";
-  if (queue.respondBy) {
+  const deadline = responseDeadline(queue.respondBy, now);
+  if (deadline?.overdue) return deadline.text;
+  if (deadline) {
     return (
       <>
         Respond by <OperatorTime value={queue.respondBy} kind="date" />
@@ -112,6 +115,7 @@ function NeedsYouNow() {
   });
   if (waiting.length === 0) return <AllCaughtUp />;
 
+  const now = Date.now();
   return (
     <StatRow>
       {waiting.map(({ key, queue }) => (
@@ -119,7 +123,7 @@ function NeedsYouNow() {
           key={key}
           label={QUEUES[key].label}
           value={queue.count}
-          hint={queueHint(key, queue)}
+          hint={queueHint(key, queue, now)}
           href={`${basePath}/${QUEUES[key].path}`}
           icon={QUEUE_ICONS[key]}
           tone={key === "supportAtRisk" ? "critical" : "warning"}

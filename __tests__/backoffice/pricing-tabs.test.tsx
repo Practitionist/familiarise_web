@@ -210,6 +210,33 @@ describe("Fee schedule", () => {
     expect(screen.queryByText("Waiting for a checker")).toBeNull();
   });
 
+  it("starts the propose form at the fees in force, and proposes them when left untouched", async () => {
+    const inForce = {
+      ...page,
+      active: { marketplaceBps: 2000, ownLinkBps: 1000 },
+    };
+    serve((_url, init) =>
+      init?.method === "POST" ? { status: 201, body: {} } : { body: inForce },
+    );
+    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    await screen.findByText("Fees in force now: 20% marketplace, 10% own link");
+    expect(screen.getByLabelText("Marketplace fee (%)")).toHaveValue("20");
+    expect(screen.getByLabelText("Own-link fee (%)")).toHaveValue("10");
+
+    fireEvent.change(screen.getByLabelText("Effective from (IST) *"), {
+      target: { value: "2099-01-01T10:00" },
+    });
+    fireEvent.change(screen.getByLabelText("Reason *"), {
+      target: { value: "Restating the current fees" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Propose schedule" }));
+    await waitFor(() => expect(sent("POST")).toHaveLength(1));
+    expect(sent("POST")[0].body).toMatchObject({
+      marketplaceBps: 2000,
+      ownLinkBps: 1000,
+    });
+  });
+
   it("takes a percentage and submits exact basis points", async () => {
     serve((_url, init) =>
       init?.method === "POST" ? { status: 201, body: {} } : { body: page },
