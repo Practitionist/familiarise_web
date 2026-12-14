@@ -4,7 +4,11 @@
  * by the settle-platform-incidents sweep once its dueAt passes.
  */
 
-import { seatJoinedAt } from "@/lib/booking/seat-session";
+import {
+  seatHeldSession,
+  seatJoinedAt,
+  type SeatTimes,
+} from "@/lib/booking/seat-session";
 import {
   IncidentRemedyKind,
   OccurrenceCompletionStatus,
@@ -35,7 +39,9 @@ import {
   INCIDENT_UNDATED_SEAT_PREFIX,
   incidentRefundKey,
 } from "./incident-keys";
-import { isDelivered } from "./class-series";
+import { isDelivered, storedSessionsSold } from "./class-series";
+import { reportSeatSessionsUnknownFrom } from "./seat-sessions-unknown";
+import { sessionNumberRefunded } from "./session-number-refunds";
 import { seatReleasedAt } from "./seat-history";
 import { onClassSessionVoided } from "./class-sessions";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
@@ -129,6 +135,7 @@ const overlapsIncident = (incident: IncidentRow) =>
 const RETRO_SELECT = {
   id: true,
   appointmentId: true,
+  ordinal: true,
   startsAt: true,
   endsAt: true,
   completionStatus: true,
@@ -158,10 +165,12 @@ const RETRO_SELECT = {
       participants: {
         where: { role: "LEARNER", status: { in: LIVE_PARTICIPANT_STATUSES } },
         select: {
+          id: true,
           userId: true,
           paymentId: true,
           createdAt: true,
           holdStartedAt: true,
+          sessionsSold: true,
         },
       },
       payments: {
@@ -200,37 +209,40 @@ function remedyKindFor(
   return null;
 }
 
-/** One row per live seat that held the session; pure. */
+/** One row per live seat that held the session; pure. A paid class seat with no stored list is refused, never guessed. */
 export function remedyRowsFor(
   occ: RetroOccurrence,
   incidentId: string,
   now: Date,
 ): Prisma.IncidentRemedyCreateManyInput[] {
   const appt = occ.appointment;
-  return appt.participants
-    .filter((seat) => seatJoinedAt(seat) < occ.startsAt)
-    .flatMap((seat) => {
-      const paymentId =
-        appt.trial?.paymentId ??
-        seat.paymentId ??
-        appt.payments.find((p) => p.userId === seat.userId)?.id ??
-        null;
-      const kind = remedyKindFor(occ, paymentId);
-      if (!kind) return [];
-      return [
-        {
-          incidentId,
-          occurrenceId: occ.id,
-          userId: seat.userId,
-          paymentId,
-          kind,
-          dueAt:
-            kind === "REFUND_AT_DUE"
-              ? new Date(now.getTime() + INCIDENT_REFUND_DELAY_MS)
-              : now,
-        },
-      ];
-    });
+  return appt.participants.flatMap((seat) => {
+    const paymentId =
+      appt.trial?.paymentId ??
+      seat.paymentId ??
+      appt.payments.find((p) => p.userId === seat.userId)?.id ??
+      null;
+    const held =
+      appt.classId && paymentId
+        ? storedSessionsSold(seat).includes(occ.ordinal)
+        : seatHeldSession(seat, { ...occ, isClass: !!appt.classId });
+    if (!held) return [];
+    const kind = remedyKindFor(occ, paymentId);
+    if (!kind) return [];
+    return [
+      {
+        incidentId,
+        occurrenceId: occ.id,
+        userId: seat.userId,
+        paymentId,
+        kind,
+        dueAt:
+          kind === "REFUND_AT_DUE"
+            ? new Date(now.getTime() + INCIDENT_REFUND_DELAY_MS)
+            : now,
+      },
+    ];
+  });
 }
 
 type RetroOutcome = "voided" | "relabelled" | "kept" | "skipped" | "lost";
@@ -247,6 +259,18 @@ function settledParent(occ: RetroOccurrence): boolean {
     return subscription.status !== "APPROVED";
   }
   return cls?.status === "CANCELLED";
+}
+
+/** A settled plan's seat held the session: a class seat by its stored list, which it must have; any other seat by its join time. */
+function seatHeldBy(
+  occ: RetroOccurrence,
+  seat: SeatTimes & { sessionsSold: readonly number[] },
+  payment: { createdAt: Date },
+): boolean {
+  if (occ.appointment.classId) {
+    return storedSessionsSold(seat).includes(occ.ordinal);
+  }
+  return occ.startsAt > seatJoinedAt(seat, payment);
 }
 
 /** Sessions a settled plan's seat paid for: one unit is its share of the price. */
@@ -350,6 +374,7 @@ async function stampSettledParentRefunds(
       holdStartedAt: true,
       updatedAt: true,
       sessionsPurchased: true,
+      sessionsSold: true,
     },
   });
   const releasedAt = await seatReleasedAt(
@@ -370,7 +395,19 @@ async function stampSettledParentRefunds(
         s.paymentId === payment.id ||
         (s.paymentId === null && s.userId === payment.userId),
     );
-    if (!seat || seatJoinedAt(seat, payment) >= occ.startsAt) continue;
+    if (!seat || !seatHeldBy(occ, seat, payment)) continue;
+    // A class seat's sold session is refunded once, whichever of its occurrences the refund named.
+    if (
+      occ.appointment.classId &&
+      (await sessionNumberRefunded(tx, {
+        appointmentId: occ.appointmentId,
+        paymentId: payment.id,
+        ordinal: occ.ordinal,
+        exceptKey: incidentRefundKey(incidentId, occ.id, payment.userId),
+      }))
+    ) {
+      continue;
+    }
     if (LIVE_PARTICIPANT_STATUSES.includes(seat.status)) {
       held.push({ payment, seat });
     } else if (!occ.appointment.classId) {
@@ -773,6 +810,7 @@ async function enumeratePage(
     } catch (error) {
       result = "pending";
       tally.failed(occ.id, error);
+      await reportSeatSessionsUnknownFrom(error);
     }
   }
   return result;

@@ -34,6 +34,8 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: async () => ({
         appointmentId: db.occurrenceAppt,
         startsAt: db.occurrenceStart,
+        ordinal: 1,
+        appointment: { classId: null },
       }),
     },
     appointmentParticipant: {
@@ -42,6 +44,7 @@ jest.mock("../../lib/prisma", () => ({
           ? {
               createdAt: new Date("2026-09-20T00:00:00Z"),
               holdStartedAt: db.holdStartedAt,
+              sessionsSold: [],
             }
           : null,
     },

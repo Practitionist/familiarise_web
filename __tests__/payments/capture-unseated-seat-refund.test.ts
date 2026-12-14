@@ -106,7 +106,11 @@ const txStub = {
       }));
     },
     findMany: jest.fn().mockResolvedValue([]),
-    findFirst: participantFindFirst,
+    // A seat row always carries its sold list; these seats are sold no settled session.
+    findFirst: async (args: unknown) => {
+      const row = (await participantFindFirst(args)) as object | null;
+      return row && { sessionsSold: [1], ...row };
+    },
   },
   appointmentOccurrence: {
     findMany: occurrenceFindMany,

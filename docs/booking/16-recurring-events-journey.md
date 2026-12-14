@@ -139,9 +139,9 @@ Consultees find plans through:
 
 ### 3b-i. Class batches and late join (#1819)
 
-A class listing (`ClassPlan`) runs as one or more batches, and each batch is one `Class` row with its own sessions and seats. The explore page shows one card per batch, labelled by its start date and weekday pattern (for example "Starts Mon 28 Sep · Mondays", or "Varies" when the days drift), with running and upcoming batches first, finished batches collapsed under "Past batches", the seats left, the free-cancellation line and an "Enrol in this batch" button that opens checkout with that batch's `eventId`. One pure function, `deriveBatchCards` in `lib/booking/batch-cards.ts`, produces those cards for the explore page, the checkout header and the host's class list, so all three agree on order, label and state.
+A class listing (`ClassPlan`) runs as one or more batches, and each batch is one `Class` row with its own sessions and seats. The explore page shows one card per batch, labelled by its start date and weekday pattern (for example "Starts Mon 28 Sep · Mondays", or "Varies" when the days drift), with running and upcoming batches first, finished batches collapsed under "Past batches", the seats left, the class leave rule (each remaining session refunded on the 24-hour and 2-hour ladder, before and after the first session alike) and an "Enrol in this batch" button that opens checkout with that batch's `eventId`. One pure function, `deriveBatchCards` in `lib/booking/batch-cards.ts`, produces those cards for the explore page, the checkout header and the host's class list, so all three agree on order, label and state.
 
-By default a batch stops taking enrolments when its first session starts. A host can instead let learners join until a later session through "Let learners join until session N" in the class editor, which writes `ClassPlan.lateJoinUntilSession` (at least 1 and at most the plan's `totalSessions`; empty means session 1). A learner who joins after the first session pays only for the sessions that have not started, as described in `docs/finance/10-money-in/01-checkout-and-pricing.md`, and the seat records that count in `AppointmentParticipant.sessionsPurchased`. Checkout refuses a batch past its cutoff with the typed 409 `ENROLMENT_CLOSED`.
+By default a batch stops taking enrolments when its first session starts. A host can instead let learners join until a later session through "Let learners join until session N" in the class editor, which writes `ClassPlan.lateJoinUntilSession` (at least 1 and at most the plan's `totalSessions`; empty means session 1). A learner who joins after the first session pays only for the sessions that have not started, as described in `docs/finance/10-money-in/01-checkout-and-pricing.md`, and the seat records that count in `AppointmentParticipant.sessionsPurchased`. Checkout refuses a batch past its cutoff with the typed 409 `ENROLMENT_CLOSED`. A host-cancelled or voided session still owed its make-up is sold with the seat, a session whose make-up window lapsed into refunds is not, and a batch with a session number no row ever placed is refused with the typed 409 `CLASS_NOT_SCHEDULED` by the quote and the checkout alike ([late joiners](24-late-joiners.md)).
 
 A late joiner does not see recordings of the sessions that ran before their seat unless the host turns on "Late joiners can watch earlier recordings" (`ClassPlan.lateJoinersGetPastRecordings`). A learner whose only seats on the listing are late joins also does not see recordings of the listing's other batches, because those would replay the sessions they did not buy. The class recordings list, the learner's recordings list and the single-recording read all apply both rules through the recordings loader (`loadRecordingViews` in `lib/stream/recording-slots.ts`).
 
@@ -473,6 +473,14 @@ See `docs/booking/08-cancellation-flow.md` for full details.
 - `Class.status` -> `CANCELLED`
 - All future `AppointmentOccurrence` records -> `completionStatus: CANCELLED`
 - Completed sessions remain marked as `COMPLETED`
+
+**One plan session, not the whole plan.** Each side has a door that sends a single placed session back to the plan, and each moves the plan's end (`planEndsAt`) 7 days later, twice per plan at most:
+
+- The learner returns a session 24 hours or more ahead (`returnSessionToPlan`, `lib/booking/session-return.ts`).
+- The expert drops a session before it starts with "I can't make this session" (`dropSessionToPlan`, `lib/booking/session-drop.ts`): no strike with 24 hours' notice or more, a strike inside 24 hours, refused while a reschedule is open.
+- An expert who does not turn up gets a strike once the no-show is confirmed, and a live plan whose money is still held reopens until 7 days after the later of its end and the confirmation (`applyPlanNoShowTx`, `lib/booking/plan-no-show.ts`), once per session whichever door confirms it.
+
+Each side may also move each session twice (`lib/booking/reschedule-caps.ts`). Nothing in these three paths refunds at once; a session never retaken is refunded by the plan-end settlement.
 
 ### 8b. Refund Policy
 

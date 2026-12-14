@@ -49,6 +49,10 @@ export const PLATFORM_DEFAULT_TIERS: RefundTier[] = [
   { hoursBefore: 0, refundPct: 0 },
 ];
 
+/** A class leave on the platform ladder in one sentence, printed by every class surface. */
+export const CLASS_LEAVE_RULE =
+  "Leave any time: each remaining session is refunded in full with 24 hours' notice, half from 2 to 24 hours, and not within 2 hours.";
+
 /**
  * The ladder every booking falls back to: a booking with no policy row, a booking
  * sold before #1499, and an org that has never published its own.
@@ -62,9 +66,9 @@ export const PLATFORM_DEFAULT_TERMS: CancellationPolicyTerms = {
 };
 
 /**
- * #1780 row 2 — a webinar or class seat cancelled at least this many hours
- * before the start refunds in full; inside it the seat is refused. The host
- * sets 24–168 h on the plan; null means this default.
+ * A webinar seat cancelled at least this many hours before the start refunds
+ * in full; inside it the seat is refused. The host sets 24–168 h on the plan;
+ * null means this default. A class seat is priced on the ladder instead.
  */
 export const EVENT_REFUND_WINDOW_HOURS_DEFAULT = 24;
 export const EVENT_REFUND_WINDOW_HOURS_MAX = 168;
@@ -311,6 +315,9 @@ export function quoteClassSeatRefund(input: {
   policy: CancellationPolicyTerms | null;
   isConsultantInitiated: boolean;
   unitPaise: bigint;
+  /** With `heldCount`, a return of every held session at 100 % is this whole amount, the unit's remainder included. */
+  amountPaise?: bigint | number;
+  heldCount?: number;
   remainingStartsMs: number[];
   neverScheduled: number;
   /** Starts (epoch ms) the host moved after this seat was bought. */
@@ -333,6 +340,14 @@ export function quoteClassSeatRefund(input: {
   perBps.forEach((n, bps) => {
     owed += (input.unitPaise * BigInt(n) * BigInt(bps)) / BigInt(10_000);
   });
+  if (
+    input.amountPaise !== undefined &&
+    input.heldCount !== undefined &&
+    perBps.size === 1 &&
+    perBps.get(10_000) === input.heldCount
+  ) {
+    owed = BigInt(input.amountPaise);
+  }
   const net = Number(owed) - (input.alreadyRefundedPaise ?? 0);
   const noticeHours =
     starts.length > 0

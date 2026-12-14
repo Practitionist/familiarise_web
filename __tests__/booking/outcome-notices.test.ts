@@ -14,6 +14,10 @@ jest.mock("../../lib/prisma", () => ({
     appointment: { findUnique: (...a: unknown[]) => findAppointment(...a) },
     user: { findMany: (...a: unknown[]) => findUsers(...a) },
     recording: { count: jest.fn(async () => 0) },
+    // The session's number, which a class seat's stored list is read against.
+    appointmentOccurrence: {
+      findUnique: jest.fn(async () => ({ ordinal: 1 })),
+    },
   },
 }));
 // The bell policy's own read: both users may receive the bell, each in their zone.
@@ -76,11 +80,12 @@ const consultation: OutcomePartiesRow = {
   payments: [cardPayment("learner", 150_000)],
 };
 
-/** A live learner seat as `PARTIES_SELECT` reads it, funded by `pay-<user>`. */
+/** A live learner seat as `PARTIES_SELECT` reads it, funded by `pay-<user>`; a class seat holds the sessions it was sold. */
 function seat(
   userId: string,
   createdAt = BOOKED,
   organizationId: string | null = null,
+  sessionsSold = [1, 2, 3, 4],
 ) {
   return {
     userId,
@@ -88,6 +93,7 @@ function seat(
     status: "CONFIRMED" as const,
     createdAt,
     holdStartedAt: null,
+    sessionsSold,
     paymentId: `pay-${userId}`,
     payment: { createdAt },
   };
@@ -108,6 +114,7 @@ function cardPayment(
     createdAt,
     amountPaise: amount,
     currency: "INR" as const,
+    refundOwedKey: null,
     refunds: [] as {
       amountPaise: number;
       status: "SUCCEEDED" | "FAILED" | "PENDING";
@@ -313,7 +320,7 @@ it("promises a session's refund only to a seat that held it, and tells a seat ta
     ...consultation,
     consultation: null,
     class: { classPlan: { ...plan("Python cohort"), collaborators: [] } },
-    participants: [seat("early"), seat("late", late)],
+    participants: [seat("early"), seat("late", late, null, [2, 3, 4])],
     payments: [cardPayment("early", 80_000), lateWallet],
   } satisfies OutcomePartiesRow);
   findUsers.mockResolvedValue([]);

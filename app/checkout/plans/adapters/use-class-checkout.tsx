@@ -3,7 +3,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
 import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyNote";
 import { deriveBatchCards } from "@/lib/booking/batch-cards";
 import { sessionsBoughtLabel } from "@/lib/booking/class-enrolment";
@@ -232,7 +231,7 @@ export function useClassCheckout(
             <div className="text-muted-foreground">You are buying</div>
             <div className="text-right">
               {sessionsBoughtLabel(
-                batch.enrolment.remaining,
+                batch.enrolment.soldOrdinals,
                 batch.enrolment.N,
               )}
             </div>
@@ -292,17 +291,9 @@ export function useClassCheckout(
     ]),
     renderFooter: (ctx) => (
       <>
-        {/* The host's free-cancellation window. */}
-        <FreeCancellationLine
-          startsAt={nextClassSession?.startsAt}
-          windowHours={planDetails?.refundWindowHours}
-          kind="class"
-          className="text-xs text-muted-foreground"
-        />
-        {/* The deadline is the line above; this is the rule behind it and the rail the money returns on. */}
+        {/* The class leave ladder and the rail the money returns on. */}
         <CancellationPolicyNote
           eventKind="class"
-          eventWindowHours={planDetails?.refundWindowHours}
           eventStartsAt={nextClassSession?.startsAt}
           funding={ctx.purchaseFunding}
           viewerZone={viewer}

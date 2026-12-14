@@ -3,6 +3,7 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { settleRefundSeatTx, type SeatDecision } from "./refund-seat";
 import {
   countOwedDriveFailure,
+  reportFailedSessionRefund,
   restoreOwedOnFailedRefund,
 } from "./owed-refund-failure";
 import { holdReleaseForRevivedRefundTx } from "./revived-refund-hold";
@@ -78,6 +79,7 @@ export async function retireSupersededPlaceholderTx(
       // The winner now carries the placeholder's owed-refund claim: given back, and the drive counted.
       await restoreOwedOnFailedRefund(tx, winnerId);
       await countOwedDriveFailure(tx, winnerId);
+      await reportFailedSessionRefund(tx, winnerId);
     } else {
       // The webhook's revival of a failed reservation the gateway still has in flight or processed.
       const revived = await tx.refund.updateMany({

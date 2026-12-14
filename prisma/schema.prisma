@@ -4100,6 +4100,10 @@ model Mentorship {
   /// 7 days later. CHECK 0..2 lives in prisma/sql.
   sessionsReturned Int @default(0)
 
+  /// Sessions the expert dropped back to the plan ("I can't make this
+  /// session"); each moved the plan end 7 days later. CHECK 0..2 in the migration.
+  sessionsDroppedByExpert Int @default(0)
+
   /// Weekly cap and session length frozen at purchase; plan edits never move
   /// them. Null = read the plan (rows sold before the freeze).
   sessionsPerWeek Int?
@@ -4826,6 +4830,9 @@ model AppointmentParticipant {
 
   // #1819 — sessions this seat paid for; the refund unit is amount / this (null → derived).
   sessionsPurchased Int?
+  /// The class session numbers (`AppointmentOccurrence.ordinal`) this seat was sold, written with
+  /// `sessionsPurchased` at checkout; empty for every row that is not a class seat.
+  sessionsSold Int[] @default([])
 
   /// Who removed this seat (an organiser removal or a conduct removal); a set value blocks a rejoin.
   /// Cleared by compare-and-set when staff, the organiser or an overturn lifts it; Restrict keeps a remover's account from erasing it.

@@ -69,6 +69,7 @@ import {
   classEnrolmentClosesAt,
   classEnrolmentFrom,
 } from "@/lib/booking/class-enrolment";
+import { isLiveSession, missedAt } from "@/lib/booking/misses";
 import { consulteeHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
 import {
   recordSystemError,
@@ -2185,6 +2186,11 @@ async function heldSeatRefusal(
       startsAt: true,
       endsAt: true,
       completionStatus: true,
+      hostCancelledAt: true,
+      voidedAt: true,
+      seatsSettledAt: true,
+      outcome: true,
+      outcomeConfirmedAt: true,
     },
   });
   if (kind === "webinar") {
@@ -2222,6 +2228,18 @@ async function heldSeatRefusal(
       },
     });
     if (!batch) return "the class is missing";
+    // A seat never confirms holding a session settled before its capture: neither run, owed nor refunded to it.
+    const seat = await tx.appointmentParticipant.findFirst({
+      where: { appointmentId: args.appointmentId, userId: args.userId },
+      select: { sessionsSold: true },
+    });
+    // A class seat is confirmed only with the sessions it was sold stored on it.
+    if (seat && seat.sessionsSold.length === 0) {
+      return "the seat stores no sessions sold";
+    }
+    if (seat?.sessionsSold.some((n) => settledWithoutRun(sessions, n))) {
+      return "a session the seat was sold was settled before the capture";
+    }
     const last = sessions.findLast((s) => s.completionStatus !== "CANCELLED");
     if (last && last.endsAt < now) return "the class has ended";
     if (args.paidInsideHold) {
@@ -2263,6 +2281,26 @@ async function heldSeatRefusal(
     if (busy) return "the buyer has another live booking at that time";
   }
   return null;
+}
+
+/** A missed session number whose settlement finished: a miss row settled, and no live row or miss still owed for it. */
+function settledWithoutRun(
+  sessions: readonly {
+    ordinal: number;
+    completionStatus: string;
+    hostCancelledAt: Date | null;
+    voidedAt: Date | null;
+    seatsSettledAt: Date | null;
+  }[],
+  ordinal: number,
+): boolean {
+  const rows = sessions.filter((s) => s.ordinal === ordinal);
+  const owedMiss = rows.some((s) => missedAt(s) !== null && !s.seatsSettledAt);
+  return (
+    rows.some((s) => !!s.seatsSettledAt) &&
+    !rows.some(isLiveSession) &&
+    !owedMiss
+  );
 }
 
 /** Whether the event still has a place for this buyer, counting only seats that hold one now. */

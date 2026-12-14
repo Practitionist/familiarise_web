@@ -216,6 +216,7 @@ describe("who may report on each side", () => {
         mentorship: null,
         trial: null,
         webinar: null,
+        classId: "class-1",
         class: {
           classPlan: {
             expertProfile: { userId: "hannah" },
@@ -247,6 +248,7 @@ describe("which learner seats count for a session", () => {
     mentorship: null,
     trial: null,
     webinar: null,
+    classId: "class-1",
     class: {
       classPlan: { expertProfile: { userId: "hannah" }, collaborators: [] },
     },
@@ -624,7 +626,7 @@ const filed = (flowReason: string, requesterUserId: string): Row => ({
 
 /** A seat's times as `SEAT_HELD_SESSION_SELECT` reads them, its order created with it. */
 function seatTimes(createdAt: Date, holdStartedAt: Date | null = null) {
-  return { createdAt, holdStartedAt, payment: { createdAt } };
+  return { createdAt, holdStartedAt, sessionsSold: [], payment: { createdAt } };
 }
 
 /** A requester's live learner seat on the booking, as the confirmation CAS reads it. */
