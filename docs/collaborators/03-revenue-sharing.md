@@ -136,13 +136,13 @@ Test: `__tests__/payments/multi-party-split.test.ts`, case 3. The sweep settles 
 - **A non-resident expert cannot join a team.** `readStanding` in `lib/collaborators/service.ts` refuses them at invite and again at accept (409 `NOT_PAYABLE` to the invitee), because earnings cannot yet be paid to a non-resident.
 - **A missing payout account does not block joining.** The Collaborations page warns the expert that earnings cannot be paid out until one is verified.
 - **Each party is paid independently.** Every earnings row belongs to one party and is held, released and paid out on its own, so one collaborator's unfinished payout setup does not delay the host or the others.
-- **A refund reverses each party's row** for that payment (`refundEarnings` in `lib/payments/payouts/earnings-service.ts`). Case 5 of the multi-party suite covers the organisation-owned plan.
+- **A refund reverses each party's row** for that payment, through the refund cascade (`applyRefundCascade` in `lib/payments/operations/refund.ts`), which reverses every expert and organisation row the payment carries.
 
 ## Where in code
 
 - `lib/collaborators/revenue-split.ts`: `calculateRevenueSplit`.
 - `lib/collaborators/team.ts`: `teamAsOf`.
-- `lib/payments/payouts/earnings-service.ts`: `createEarningsFromPayment`, `planEarningsForPayment`, `refundEarnings`.
+- `lib/payments/payouts/earnings-service.ts`: `createEarningsFromPayment`, `planEarningsForPayment`.
 - `lib/payments/webhooks/handlers.ts`, `lib/payments/checkout/commit/ledger.ts`, `scripts/earnings/sync-payment-earnings.ts`: the callers and the time each passes.
 - Known limits of the as-of rule (two clocks, an erased collaborator on a retry, a recovered capture): [the decision record](../decisions/2026-11-16-collaborators.md#limits-that-remain).
 

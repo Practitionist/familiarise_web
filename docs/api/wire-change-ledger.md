@@ -825,6 +825,24 @@ Nothing is renamed; one route and six response keys are added, and the payout ro
 | `NotificationOutbox`, `workflowId`            | res | absent    | `earnings-available`, once per expert per India day, payload `{ amount, amountPaise, currency, dashboardUrl }`                                                                                                                                                                                                |
 | `GET /api/consultant/earnings`                | res | absent    | `payoutsPaused`: true while the stop switch is on or the expert is paused, never saying which; `perPayoutCapPaise`, the cap per payout or null; `nextBatchTakesPaise`, what this week's payout takes when the cap leaves part of the balance for later, else null                                             |
 
+### 6.24 Stored facts: a row per earning reversal, and RazorpayX's payout status (`feat/earning-reversal-rows`)
+
+Nothing is renamed or removed. Two keys are added to every payout row a route returns whole; no screen reads them yet. `gatewayStatus` is RazorpayX's own last status, upper-cased, and `gatewayStatusAt` is when the row moved into it; both are null until RazorpayX answers. The rules are in `docs/finance/40-payouts/04-razorpayx.md`, "RazorpayX's own status on the row". The expert's own payout reads select their fields and do not carry them.
+
+| Route or reader                                                        | Dir | Old    | New                                                                                                                                                        |
+| ---------------------------------------------------------------------- | --- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/admin/payouts/[id]`, the payout                              | res | absent | `gatewayStatus` (`PENDING`, `QUEUED`, `SCHEDULED`, `PROCESSING`, `PROCESSED`, `REVERSED`, `REJECTED`, `CANCELLED`, `FAILED` or null) and `gatewayStatusAt` |
+| `GET /api/organizations/[orgId]/payouts`, `data[]`                     | res | absent | the same two keys                                                                                                                                          |
+| `POST /api/organizations/[orgId]/payouts`, `payout`                    | res | absent | the same two keys                                                                                                                                          |
+| `GET`, `PATCH /api/organizations/[orgId]/payouts/[payoutId]`, `payout` | res | absent | the same two keys                                                                                                                                          |
+
+The database, for a direct reader:
+
+- The table `ExpertEarningsReversal`, append-only: one row per change to an expert earning's `refundedSharePaise`, with `amountPaise`, `refundedTotalPaise`, `fromStatus` (`EarningStatus`), `payoutId`, `cause` and `refundId` or `disputeId`.
+- The enums `EarningReversalCause` (`REFUND`, `CREDIT_RETURN`, `CHARGEBACK`) and `GatewayPayoutStatus`.
+- On `ExpertPayout` and `OrganizationPayout`, the columns `gatewayStatus` and `gatewayStatusAt`.
+- The migrations are `20261214100000_expert_earnings_reversal` and `20261214100100_gateway_payout_status`; they only add.
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

@@ -10,7 +10,7 @@ color: red
 
 **Read these first under `.claude/skills/finance/`:**
 
-1. `references/razorpay/references/local-testing.md` — signed `curl` recipes and `/api/dev/mock-webhook` usage.
+1. `references/razorpay/references/local-testing.md` — signed `curl` recipes. The development-only `/api/dev/mock-webhook` mocks a capture or a payout outcome; it has no refund event, so send a refund through the signed webhook.
 2. `references/razorpay/references/webhooks.md` — all 24 validated event types in `schemas/webhooks/razorpay.ts` and `app/api/webhooks/razorpay-dispatch.ts`.
 3. `references/verification.md` — how webhook and money changes are verified in this repo.
 

@@ -72,6 +72,7 @@ export function refundCascadeTx(
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    expertEarningsReversal: { create: jest.fn().mockResolvedValue({}) },
     organizationEarnings: {
       findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockResolvedValue({}),

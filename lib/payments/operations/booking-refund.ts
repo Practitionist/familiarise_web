@@ -1174,7 +1174,10 @@ async function reverseFreeCreditSettlement(
         : stage(earnings.expertSharePaise, earnings.refundedSharePaise);
     // #CASC — the shared writer repeats the cap and legal-source predicate in
     // the WHERE and asserts the transition itself, so a concurrent refund wins.
-    const reversal = await applyCappedEarningReversal(tx, earnings, delta);
+    const reversal = await applyCappedEarningReversal(tx, earnings, delta, {
+      cause: "CREDIT_RETURN",
+      refundId: input.refundId,
+    });
     appliedByEarning.set(earnings.id, reversal.reversedPaise);
     if (reversal.lostRace) {
       console.warn(

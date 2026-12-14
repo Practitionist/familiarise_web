@@ -28,7 +28,6 @@ import {
 } from "../../../app/api/webhooks/utils";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
-import { refundEarnings } from "../../../lib/payments/payouts/earnings-service";
 import { earningsGrossPaise } from "../../../lib/payments/payouts/consultant-tds";
 import { prorate } from "../../../lib/payments/utils/money";
 import { DISPUTE_FIGURE_MISMATCH_PREFIX } from "../../../lib/payments/dispute-status";
@@ -499,20 +498,6 @@ it.each<[string, MoneyBack]>([
   },
 );
 
-it("the dev mock's forced ₹4,500 refund gives back the newest paid week's own ₹75 of tax", async () => {
-  const plan = await seedPlan(600_000, HALF_PAID_WEEKS, 500);
-  await prisma.$transaction((tx) =>
-    refundEarnings(plan.paymentId, {
-      forceRefund: true,
-      refundAmount: 450_000,
-      paymentAmount: 600_000,
-      tx,
-    }),
-  );
-
-  expect(await tdsReversedPaise(plan.payoutIds[0])).toBe(7_500);
-});
-
 /**
  * A ₹1,000 sale of one ₹800 share, half refunded before its payout: the payout
  * pays the ₹400 left and withholds 5% of the ₹500 gross the payout reads, ₹25.
@@ -619,20 +604,6 @@ describe("the tax a paid earning gives back is what its payout withheld on it, w
       });
     },
   );
-
-  it("the dev mock's forced refund of the other ₹500 gives back the ₹25 withheld", async () => {
-    const sale = await seedHalfRefundedThenPaid(0);
-    await prisma.$transaction((tx) =>
-      refundEarnings(sale.paymentId, {
-        forceRefund: true,
-        refundAmount: 50_000,
-        paymentAmount: 100_000,
-        tx,
-      }),
-    );
-
-    expect(await tdsReversedPaise(sale.payoutIds[0])).toBe(2_500);
-  });
 });
 
 it.each<[string, MoneyBack]>([

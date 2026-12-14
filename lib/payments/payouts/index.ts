@@ -63,7 +63,6 @@ export {
   resolvePaymentForEarnings,
   getConsultantEarningsSummary,
   getConsultantEarnings,
-  refundEarnings,
   // Organization earnings (PROVIDER/HYBRID 3-way split)
   getOrgEarningsSummary,
   getOrgEarnings,

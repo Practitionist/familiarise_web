@@ -118,6 +118,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
         },
       ),
     },
+    expertEarningsReversal: { create: jest.fn(async () => ({})) },
     ...memLedgerJournals(txns),
     ledgerEntry: {
       findMany: jest.fn(

@@ -165,6 +165,7 @@ import {
   readGatewayPayoutFacts,
 } from "./payout-gateway-lookup";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
+import { recordGatewayPayoutStatus } from "./gateway-payout-status";
 import { isId } from "@/schemas/common/id";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
@@ -2397,15 +2398,17 @@ async function processSinglePayout(
     }
     sendStartedAt = start.at;
 
+    let gatewayStatus: string;
     if (payout.provider === PaymentGateway.RAZORPAY) {
-      providerPayoutId = await processRazorpayPayout(
-        payoutForGateway,
-        staged.account,
-        markSubmitted,
-        lastBrakeCheck(prisma, payout.expertProfileId),
-        undefined,
-        signal,
-      );
+      ({ id: providerPayoutId, status: gatewayStatus } =
+        await processRazorpayPayout(
+          payoutForGateway,
+          staged.account,
+          markSubmitted,
+          lastBrakeCheck(prisma, payout.expertProfileId),
+          undefined,
+          signal,
+        ));
     } else {
       throw new Error(`Unsupported provider: ${payout.provider}`);
     }
@@ -2414,6 +2417,7 @@ async function processSinglePayout(
       where: { id: payout.id, providerPayoutId: null },
       data: { providerPayoutId },
     });
+    await recordSubmittedStatus(payout.id, gatewayStatus, failures);
 
     return {
       payoutId: payout.id,
@@ -3118,7 +3122,7 @@ export async function retryStagedConsultantPayout(
   try {
     const account = payableDestination(row);
     if (!account) throw new Error("The payout's account is no longer payable");
-    providerPayoutId = await processRazorpayPayout(
+    const sent = await processRazorpayPayout(
       { ...row, amountPaise: netAmount },
       account,
       () => {},
@@ -3126,10 +3130,12 @@ export async function retryStagedConsultantPayout(
       opts.deadlineAt,
       opts.signal,
     );
+    providerPayoutId = sent.id;
     await prisma.expertPayout.updateMany({
       where: { id: payoutId, providerPayoutId: null },
       data: { providerPayoutId },
     });
+    await recordSubmittedStatus(payoutId, sent.status, failures);
     return { kind: "sent", providerPayoutId };
   } catch (error) {
     // Stopped, paused or unreadable just before the request: nothing was sent, so the attempt is handed back.
@@ -3182,7 +3188,7 @@ async function processRazorpayPayout(
   beforeSend: () => Promise<void>,
   deadlineAt?: number,
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<{ id: string; status: string }> {
   if (!isRazorpayPayoutsConfigured()) {
     throw new Error("RazorpayX Payouts not configured");
   }
@@ -3225,7 +3231,27 @@ async function processRazorpayPayout(
     beforeSend,
   });
 
-  return result.id;
+  return { id: result.id, status: result.status };
+}
+
+/** RazorpayX's status in the submission reply; a failed write is reported once per run and never fails the send. */
+async function recordSubmittedStatus(
+  payoutId: string,
+  status: string,
+  failures: RunFailureReporter,
+): Promise<void> {
+  await recordGatewayPayoutStatus(
+    prisma,
+    { rail: "expert", id: payoutId },
+    status,
+  ).catch((err: unknown) =>
+    failures.add(
+      "payout.gateway-status-unrecorded",
+      err,
+      { payoutId, status },
+      { level: "warning" },
+    ),
+  );
 }
 
 export async function reportUnknownPayoutStatus(input: {
@@ -3649,7 +3675,7 @@ export async function handlePayoutWebhook(
   failureReason?: string,
   gatewayUtr?: string,
   referenceId?: string,
-): Promise<void> {
+): Promise<string | null> {
   let payout = await prisma.expertPayout.findFirst({
     where: { providerPayoutId },
     include: { earnings: true },
@@ -3676,7 +3702,7 @@ export async function handlePayoutWebhook(
       level: "warning",
       extra: { providerPayoutId, referenceId, status },
     });
-    return;
+    return null;
   }
   const matched = payout;
 
@@ -3687,7 +3713,7 @@ export async function handlePayoutWebhook(
       providerPayoutId,
       status: String(status),
     });
-    return;
+    return stampProviderId ? null : matched.id;
   }
 
   const stampWhere = stampProviderId ? { providerPayoutId: null } : {};
@@ -3706,8 +3732,11 @@ export async function handlePayoutWebhook(
   }
 
   let stagedNotice: StagedConsultantPayoutNotice | null = null;
+  // A row found by its reference is ours only once this call binds the RazorpayX id to it.
+  let bound = !stampProviderId;
   await withSerializableRetry(() => {
     stagedNotice = null;
+    bound = !stampProviderId;
     return prisma.$transaction(
       async (tx) => {
         const terminalIncoming =
@@ -3760,6 +3789,7 @@ export async function handlePayoutWebhook(
                 gatewayUtr,
                 stampProviderId,
               });
+              bound ||= stagedNotice !== null;
               return stagedNotice !== null;
             }
           }
@@ -3773,6 +3803,7 @@ export async function handlePayoutWebhook(
           });
           return false;
         }
+        bound = true;
 
         if (payoutStatus === PayoutStatus.COMPLETED) {
           await completeConsultantPayoutInTx(tx, matched);
@@ -3817,13 +3848,14 @@ export async function handlePayoutWebhook(
   });
 
   await flushConsultantPayoutNotice(stagedNotice);
+  return bound ? matched.id : null;
 }
 
 export async function markConsultantPayoutReversed(
   providerPayoutId: string,
   reason: string,
   referenceId?: string,
-): Promise<{ wasNoOp: boolean }> {
+): Promise<{ wasNoOp: boolean; payoutId?: string }> {
   let stagedNotice: StagedConsultantPayoutNotice | null = null;
   const result = await withSerializableRetry(() => {
     stagedNotice = null;
@@ -3992,7 +4024,7 @@ export async function markConsultantPayoutReversed(
             `↩️  Consultant payout ${payout.id} reversed after completion (provider=${providerPayoutId}): ${reason.slice(0, 200)}`,
           );
 
-          return { wasNoOp: false };
+          return { wasNoOp: false, payoutId: payout.id };
         }
 
         // 2. Pre-settlement reversal ([PENDING, PROCESSING] → REVERSED): detach BATCHED → READY without inverse journal.
@@ -4023,7 +4055,7 @@ export async function markConsultantPayoutReversed(
           console.log(
             `↩️  Consultant payout ${payout.id} reversed prior to completion (provider=${providerPayoutId}): ${reason.slice(0, 200)}`,
           );
-          return { wasNoOp: false };
+          return { wasNoOp: false, payoutId: payout.id };
         }
 
         reportSentryMessage("markConsultantPayoutReversed: no-op (terminal)", {
@@ -4039,7 +4071,7 @@ export async function markConsultantPayoutReversed(
 
   await flushConsultantPayoutNotice(stagedNotice);
 
-  return { wasNoOp: result.wasNoOp };
+  return result;
 }
 
 export async function getPayoutStats() {

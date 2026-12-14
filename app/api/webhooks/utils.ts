@@ -46,6 +46,10 @@ import {
   withRazorpaySdkTimeout,
 } from "@/lib/payments/core/razorpay";
 import { handlePayoutWebhook } from "@/lib/payments/payouts";
+import {
+  recordGatewayPayoutStatus,
+  type GatewayStatusTarget,
+} from "@/lib/payments/payouts/gateway-payout-status";
 import { reportUnknownPayoutStatus } from "@/lib/payments/payouts/payout-service";
 import {
   applyCappedEarningReversal,
@@ -1060,10 +1064,7 @@ export async function handleRefundCreated(
           // #776 — route gateway refunds through the canonical cascade so card/app/cron
           // refunds share ONE engine: earnings + funding-leg + wallet + ledger +
           // booking-utilization + GST credit-note reversal, idempotent on
-          // `Refund.cascadedAt`. This replaces the old earnings-only `refundEarnings`
-          // path, which left the refund ledger posting + leg/wallet reversal undone on
-          // gateway refunds (a divergence from the app/cron paths). The cascade allows
-          // PAID→REFUNDED, so the legacy `forceRefund` override is no longer needed.
+          // `Refund.cascadedAt`. The cascade allows PAID→REFUNDED.
           try {
             await applyRefundCascade(tx, {
               paymentId,
@@ -2374,6 +2375,7 @@ export async function settleLostDispute(
       typeof earning.cycleOrdinal === "number"
         ? (trancheAbsorb.get(earning.id) ?? 0)
         : shareTarget(earning.expertSharePaise, earning.refundedSharePaise),
+      { cause: "CHARGEBACK", disputeId: dispute.id },
       LOST_REVERSIBLE,
     );
     const consultantReversalApplied = reversalNow > 0;
@@ -3203,6 +3205,18 @@ export async function applyB2cChargebackReversal(
 // Payout Webhook Handlers
 // ============================================================================
 
+/** RazorpayX's status in a payout webhook; a failed write never fails the delivery. */
+async function recordWebhookStatus(
+  target: GatewayStatusTarget,
+  status: string,
+): Promise<void> {
+  const { default: prismaClient } = await import("@/lib/prisma");
+  await recordGatewayPayoutStatus(prismaClient, target, status).catch(
+    (err: unknown) =>
+      console.warn(`RazorpayX payout status ${status} not recorded`, err),
+  );
+}
+
 /**
  * Handle RazorpayX payout webhook events.
  *
@@ -3273,6 +3287,10 @@ export async function handleRazorpayPayoutWebhook(
   }
 
   if (orgPayout) {
+    await recordWebhookStatus(
+      { rail: "org", id: orgPayout.id },
+      payoutData.status,
+    );
     const {
       markOrgPayoutCompleted,
       markOrgPayoutFailed,
@@ -3373,12 +3391,18 @@ export async function handleRazorpayPayoutWebhook(
   if (eventType === "payout.reversed" || payoutData.status === "reversed") {
     const { markConsultantPayoutReversed } =
       await import("@/lib/payments/payouts");
-    const { wasNoOp } = await markConsultantPayoutReversed(
+    const { wasNoOp, payoutId } = await markConsultantPayoutReversed(
       payoutData.id,
       payoutData.failure_reason ?? "RazorpayX reversal",
       payoutData.reference_id,
     );
     if (!wasNoOp) {
+      if (payoutId) {
+        await recordWebhookStatus(
+          { rail: "expert", id: payoutId },
+          payoutData.status,
+        );
+      }
       console.log(
         `✅ RazorpayX consultant payout ${payoutData.id} reversed after completion`,
       );
@@ -3388,6 +3412,11 @@ export async function handleRazorpayPayoutWebhook(
 
   // R-5 — an unknown status keeps the payout as it is instead of downgrading it to PENDING.
   if (!status) {
+    // A status the local machine does not map (such as scheduled) is stored on a row already bound to this id.
+    await recordWebhookStatus(
+      { rail: "expert", providerPayoutId: payoutData.id },
+      payoutData.status,
+    );
     await reportUnknownPayoutStatus({
       provider: PaymentGateway.RAZORPAY,
       providerPayoutId: payoutData.id,
@@ -3397,7 +3426,8 @@ export async function handleRazorpayPayoutWebhook(
     return;
   }
 
-  await handlePayoutWebhook(
+  // The row the handler matched and bound to this RazorpayX id, or null when the payout is not ours.
+  const boundPayoutId = await handlePayoutWebhook(
     PaymentGateway.RAZORPAY,
     payoutData.id,
     status,
@@ -3407,6 +3437,12 @@ export async function handleRazorpayPayoutWebhook(
     payoutData.utr,
     payoutData.reference_id,
   );
+  if (boundPayoutId) {
+    await recordWebhookStatus(
+      { rail: "expert", id: boundPayoutId },
+      payoutData.status,
+    );
+  }
 
   console.log(
     `✅ RazorpayX consultant payout ${payoutData.id} webhook processed: ${status}`,

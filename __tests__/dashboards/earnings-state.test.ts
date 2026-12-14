@@ -431,7 +431,7 @@ describe("nextPayoutCopy and the tile sums", () => {
         ],
       ),
     ).toEqual({ available: 0, pending: 0, paidOut: 0, awaitingOrg: 0 });
-    // refundEarnings caps the reversal at the share (earnings-service.ts), so
+    // The reversal writer caps the reversal at the share (earning-reversal-cas.ts), so
     // the floor a row can reach is exactly zero.
     expect(
       sumEarningBuckets([earning("READY", { refundedSharePaise: 80_000 })], [])

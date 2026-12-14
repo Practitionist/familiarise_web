@@ -66,20 +66,28 @@ async function seedPlan() {
     where: { appointmentId },
     select: { id: true },
   });
-  const addParts = (ordinals: number[], holdUntilAt: string, refunded = 0) =>
-    prisma.expertEarnings.createMany({
+  const addParts = async (
+    ordinals: number[],
+    holdUntilAt: string,
+    refunded = 0,
+  ) => {
+    await prisma.expertEarnings.createMany({
       data: ordinals.map((cycleOrdinal) => ({
         expertProfileId: host.expertProfileId,
         paymentId,
         grossAmountPaise: BigInt(100_000),
         platformFeePaise: BigInt(20_000),
         expertSharePaise: BigInt(80_000),
-        refundedSharePaise: BigInt(refunded),
         cycleOrdinal,
         status: "PENDING" as const,
         holdUntilAt: new Date(holdUntilAt),
       })),
     });
+    // An earning is inserted unreversed; its reversal is a later change.
+    if (refunded > 0) {
+      await prisma.$executeRaw`UPDATE "ExpertEarnings" SET "refundedSharePaise" = ${BigInt(refunded)} WHERE "paymentId" = ${paymentId}::uuid AND "cycleOrdinal" = ANY(${ordinals})`;
+    }
+  };
   return { host, addParts };
 }
 

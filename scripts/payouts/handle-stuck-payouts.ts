@@ -58,6 +58,7 @@ import {
   getRazorpayPayoutStatus,
   findRazorpayPayoutByReference,
 } from "@/lib/payments/payouts/payout-gateway-lookup";
+import { recordStatusRead } from "@/lib/payments/payouts/gateway-payout-status";
 import {
   DEFAULT_RECONCILE_LIMIT,
   LEAST_RECENTLY_RECONCILED,
@@ -614,6 +615,16 @@ async function handleStuckPayoutsUnlocked(
         else parked.push(payout.id);
         return;
       }
+      await recordStatusRead({ rail: "expert", id: payout.id }, lookup, (err) =>
+        failures.add(
+          "payout.gateway-status-unrecorded",
+          err,
+          { payoutId: payout.id },
+          {
+            level: "warning",
+          },
+        ),
+      );
 
       const read = lookup ? classifyPayoutStatusRead(lookup) : null;
       if (read?.kind === "HOLD" && read.why === "UNKNOWN_ID") {
@@ -838,6 +849,16 @@ async function reconcileStuckOrgPayout(
 
   const lookup = await getRazorpayPayoutStatus(gatewayPayoutId, payout);
   if (lookup.kind === "other_debit_account") return parkOnOtherAccount(lookup);
+  await recordStatusRead({ rail: "org", id: payout.id }, lookup, (err) =>
+    failures.add(
+      "payout.gateway-status-unrecorded",
+      err,
+      { payoutId: payout.id },
+      {
+        level: "warning",
+      },
+    ),
+  );
   const read = classifyPayoutStatusRead(lookup);
   if (read.kind === "HOLD" && read.why === "UNKNOWN_ID") {
     run.held.push(payout.id);

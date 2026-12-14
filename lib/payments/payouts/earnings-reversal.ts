@@ -10,11 +10,10 @@
  * matured cycle is touched only once the undelivered ones are exhausted. Each
  * row absorbs at most what it still holds (share − already refunded).
  *
- * Pure on purpose: both refund writers (`applyRefundCascade` and
- * `refundEarnings`) call it with the clawback they computed once as
- * `prorate(Σ share, refundNum, refundDen)`, and it is unit-tested with no
- * mocks. Rows with no `cycleOrdinal` are not for this module — the writers
- * keep the per-row proportion for them.
+ * Pure on purpose: the refund cascade, the credit return and the lost-dispute
+ * settlement call it with the total they computed once for the plan, and it
+ * is unit-tested with no mocks. Rows with no `cycleOrdinal` are not for this
+ * module — the writers keep the per-row proportion for them.
  */
 import { prorate } from "@/lib/payments/utils/money";
 

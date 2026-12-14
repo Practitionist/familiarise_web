@@ -195,6 +195,7 @@ function txStub() {
       updateMany: jest.fn(async () => ({ count: 0 })),
       findMany: jest.fn(async () => []),
     },
+    expertEarningsReversal: { create: jest.fn(async () => ({})) },
     // #1008 — org earnings hold/release/refund mirror the consultant side.
     organizationEarnings: {
       updateMany: jest.fn(async () => ({ count: 0 })),

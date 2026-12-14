@@ -19,7 +19,7 @@
  *    double-increment
  *  - the cap survives the race: the column never passes `consultantSharePaise`
  *    however two writers interleave
- *  - PAID → REFUNDED still works (forceRefund), and REFUNDED stays terminal
+ *  - PAID → REFUNDED still works, and REFUNDED stays terminal
  *
  * The fake below HONOURS the WHERE clause (that is the point): a mock that
  * ignored the predicates would pass regardless of the code under test.
@@ -29,11 +29,6 @@ jest.mock("../../lib/observability/report", () => ({
   reportSentryError: jest.fn(),
   reportSentryMessage: jest.fn(),
   reportSentryException: jest.fn(),
-}));
-
-const mockRecordTdsReversal = jest.fn((..._a: unknown[]): unknown => undefined);
-jest.mock("../../lib/payments/tax/tds-service", () => ({
-  recordTdsReversal: (...a: unknown[]) => mockRecordTdsReversal(...a),
 }));
 
 jest.mock("../../lib/db/serializable-retry", () => ({
@@ -51,8 +46,9 @@ jest.mock("../../lib/prisma", () => ({
 
 import { applyCappedEarningReversal } from "../../lib/payments/payouts/earning-reversal-cas";
 import { IllegalEarningStatusTransitionError } from "../../lib/payments/payouts/earning-status";
-import { refundEarnings } from "../../lib/payments/payouts/earnings-service";
 import { EarningStatus } from "@prisma/client";
+
+const REFUND = { cause: "REFUND", refundId: "rf-1" } as const;
 
 type Row = {
   id: string;
@@ -116,7 +112,10 @@ function store(rows: Row[]) {
   return {
     updateMany,
     findUnique,
-    db: { expertEarnings: { updateMany, findUnique } } as never,
+    db: {
+      expertEarnings: { updateMany, findUnique },
+      expertEarningsReversal: { create: jest.fn(async () => ({})) },
+    } as never,
   };
 }
 
@@ -133,7 +132,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     const r = row();
     const { db, updateMany } = store([r]);
 
-    const out = await applyCappedEarningReversal(db, { ...r }, 5_000);
+    const out = await applyCappedEarningReversal(db, { ...r }, 5_000, REFUND);
 
     expect(out).toMatchObject({
       reversedPaise: 5_000,
@@ -150,7 +149,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     const r = row();
     const { db, updateMany } = store([r]);
 
-    await applyCappedEarningReversal(db, { ...r }, 8_000);
+    await applyCappedEarningReversal(db, { ...r }, 8_000, REFUND);
 
     const where = whereOf(updateMany);
     expect(where.id).toBe("ce-1");
@@ -171,8 +170,8 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     const writerA = { ...r };
     const writerB = { ...r };
 
-    const a = await applyCappedEarningReversal(db, writerA, 8_000);
-    const b = await applyCappedEarningReversal(db, writerB, 8_000);
+    const a = await applyCappedEarningReversal(db, writerA, 8_000, REFUND);
+    const b = await applyCappedEarningReversal(db, writerB, 8_000, REFUND);
 
     expect(a.reversedPaise).toBe(8_000);
     expect(b.reversedPaise).toBe(0);
@@ -195,8 +194,8 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     // for the right reason, testing nothing.
     const stale = { ...r };
 
-    await applyCappedEarningReversal(db, { ...stale }, 5_000);
-    const b = await applyCappedEarningReversal(db, { ...stale }, 5_000);
+    await applyCappedEarningReversal(db, { ...stale }, 5_000, REFUND);
+    const b = await applyCappedEarningReversal(db, { ...stale }, 5_000, REFUND);
 
     // The loser re-reads and takes only the residual: 5_000 + min(5_000, 3_000).
     expect(b).toMatchObject({
@@ -213,7 +212,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     const r = row({ expertSharePaise: 3_000, refundedSharePaise: 1_000 });
     const { db, updateMany } = store([r]);
 
-    const out = await applyCappedEarningReversal(db, { ...r }, 3_000);
+    const out = await applyCappedEarningReversal(db, { ...r }, 3_000, REFUND);
 
     // Capped to the 2_000 still reversible, so the request is not honoured whole.
     expect(out.reversedPaise).toBe(2_000);
@@ -237,7 +236,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     // REFUNDED is terminal, so the unconditional assertion refuses the
     // transition outright — before any write is attempted.
     await expect(
-      applyCappedEarningReversal(db, { ...r }, 8_000),
+      applyCappedEarningReversal(db, { ...r }, 8_000, REFUND),
     ).rejects.toThrow();
     // `updateMany` was never called, which is the assertion — and the reason a
     // `whereOf(updateMany)` here would throw rather than test anything.
@@ -256,7 +255,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     });
     const { db, updateMany } = store([r]);
 
-    const out = await applyCappedEarningReversal(db, { ...r }, 8_000);
+    const out = await applyCappedEarningReversal(db, { ...r }, 8_000, REFUND);
 
     expect(out).toMatchObject({
       reversedPaise: 0,
@@ -279,7 +278,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     }));
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
-    const out = await applyCappedEarningReversal(db, { ...r }, 1_000);
+    const out = await applyCappedEarningReversal(db, { ...r }, 1_000, REFUND);
 
     expect(updateMany).toHaveBeenCalledTimes(2);
     expect(out).toMatchObject({
@@ -297,7 +296,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     const { db, updateMany, findUnique } = store([]);
     findUnique.mockResolvedValueOnce(null as never);
 
-    const out = await applyCappedEarningReversal(db, row(), 1_000);
+    const out = await applyCappedEarningReversal(db, row(), 1_000, REFUND);
 
     expect(updateMany).toHaveBeenCalledTimes(1);
     expect(out).toMatchObject({ reversedPaise: 0, lostRace: true });
@@ -326,7 +325,7 @@ describe("capped earning reversal — the status guard is unconditional", () => 
     const { db, updateMany } = store([r]);
 
     await expect(
-      applyCappedEarningReversal(db, { ...r }, 5_000),
+      applyCappedEarningReversal(db, { ...r }, 5_000, REFUND),
     ).rejects.toThrow(IllegalEarningStatusTransitionError);
     // Threw BEFORE the write: no conditional update was even issued.
     expect(updateMany).not.toHaveBeenCalled();
@@ -340,7 +339,7 @@ describe("capped earning reversal — the status guard is unconditional", () => 
     const r = row({ status: EarningStatus.PAID });
     const { db, updateMany } = store([r]);
 
-    const out = await applyCappedEarningReversal(db, { ...r }, 8_000);
+    const out = await applyCappedEarningReversal(db, { ...r }, 8_000, REFUND);
 
     expect(out).toMatchObject({ reversedPaise: 8_000, fullyRefunded: true });
     expect(dataOf(updateMany)).toEqual({
@@ -353,109 +352,11 @@ describe("capped earning reversal — the status guard is unconditional", () => 
     const r = row({ status: EarningStatus.PAID, refundedSharePaise: 5_000 });
     const { db, updateMany } = store([r]);
 
-    const out = await applyCappedEarningReversal(db, { ...r }, 2_000);
+    const out = await applyCappedEarningReversal(db, { ...r }, 2_000, REFUND);
 
     expect(out).toMatchObject({ reversedPaise: 2_000, fullyRefunded: false });
     // PAID stays PAID: the assertion only runs when this call sets REFUNDED.
     expect(dataOf(updateMany)).toEqual({ refundedSharePaise: 7_000 });
     expect(r.status).toBe(EarningStatus.PAID);
-  });
-});
-
-describe("refundEarnings — PAID branch is guarded, not unguarded", () => {
-  function harness(earnings: Row[]) {
-    const s = store(earnings);
-    const findMany = jest.fn(async () => earnings.map((r) => ({ ...r })));
-    return {
-      ...s,
-      findMany,
-      refundEarningsTx: {
-        expertEarnings: {
-          findMany,
-          updateMany: s.updateMany,
-          findUnique: s.findUnique,
-        },
-        organizationEarnings: { findMany: jest.fn(async () => []) },
-      } as never,
-    };
-  }
-
-  it("PAID + forceRefund still transitions to REFUNDED and files the TDS reversal", async () => {
-    const r = row({ status: EarningStatus.PAID, payoutId: "po-1" });
-    const { updateMany, refundEarningsTx } = harness([r]);
-
-    await refundEarnings("pay-1", { forceRefund: true, tx: refundEarningsTx });
-
-    expect(dataOf(updateMany)).toEqual({
-      refundedSharePaise: 8_000,
-      status: EarningStatus.REFUNDED,
-    });
-    expect(whereOf(updateMany).status).toBe(EarningStatus.PAID);
-    expect(r.status).toBe(EarningStatus.REFUNDED);
-    expect(mockRecordTdsReversal).toHaveBeenCalledTimes(1);
-    expect(mockRecordTdsReversal).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        payoutId: "po-1",
-        earning: expect.objectContaining({ id: "ce-1" }),
-      }),
-    );
-  });
-
-  it("PAID without forceRefund still writes nothing", async () => {
-    const r = row({ status: EarningStatus.PAID, payoutId: "po-1" });
-    const { updateMany, refundEarningsTx } = harness([r]);
-
-    await refundEarnings("pay-1", { tx: refundEarningsTx });
-
-    expect(updateMany).not.toHaveBeenCalled();
-    expect(mockRecordTdsReversal).not.toHaveBeenCalled();
-    expect(r.status).toBe(EarningStatus.PAID);
-  });
-
-  it("without forceRefund, a row that turned PAID after the read is never reversed", async () => {
-    const r = row({ status: EarningStatus.PAID, payoutId: "po-1" });
-    const { updateMany, findMany, refundEarningsTx } = harness([r]);
-    // The pre-read still saw BATCHED; the payout completed before the write.
-    findMany.mockImplementation(async () => [
-      { ...r, status: EarningStatus.BATCHED },
-    ]);
-
-    await refundEarnings("pay-1", { tx: refundEarningsTx });
-
-    // First CAS (pinned to BATCHED) refused; the re-read sees PAID and stops.
-    expect(updateMany).toHaveBeenCalledTimes(1);
-    expect(r.status).toBe(EarningStatus.PAID);
-    expect(r.refundedSharePaise).toBe(0);
-    expect(mockRecordTdsReversal).not.toHaveBeenCalled();
-  });
-
-  it("skips a row a concurrent writer already took to REFUNDED", async () => {
-    const r = row({
-      status: EarningStatus.REFUNDED,
-      refundedSharePaise: 8_000,
-    });
-    const { updateMany, refundEarningsTx } = harness([r]);
-
-    await refundEarnings("pay-1", { forceRefund: true, tx: refundEarningsTx });
-
-    expect(updateMany).not.toHaveBeenCalled();
-    expect(mockRecordTdsReversal).not.toHaveBeenCalled();
-    expect(r.refundedSharePaise).toBe(8_000);
-  });
-
-  it("a second cascade over the same READY row cannot re-reverse it", async () => {
-    const r = row();
-    const { updateMany, findMany, refundEarningsTx } = harness([r]);
-
-    await refundEarnings("pay-1", { tx: refundEarningsTx });
-    expect(r.refundedSharePaise).toBe(8_000);
-    // The webhook redelivers, but findMany now hands back the terminal row.
-    findMany.mockImplementation(async () => [{ ...r }]);
-    await refundEarnings("pay-1", { tx: refundEarningsTx });
-
-    expect(updateMany).toHaveBeenCalledTimes(1);
-    expect(r.refundedSharePaise).toBe(8_000);
-    expect(r.status).toBe(EarningStatus.REFUNDED);
   });
 });

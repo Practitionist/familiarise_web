@@ -70,18 +70,25 @@ async function seedSeatEarning(
       legs: { create: [{ source: "CARD", amountPaise: BigInt(SEAT) }] },
     },
   });
-  await prisma.expertEarnings.create({
+  const earning = await prisma.expertEarnings.create({
     data: {
       expertProfileId,
       paymentId: payment.id,
       grossAmountPaise: BigInt(SEAT),
       platformFeePaise: BigInt(SEAT - SEAT_SHARE),
       expertSharePaise: BigInt(SEAT_SHARE),
-      refundedSharePaise: BigInt(refundedSharePaise),
       status: "PENDING",
       holdUntilAt,
     },
+    select: { id: true },
   });
+  await reverseShare(earning.id, refundedSharePaise);
+}
+
+/** An earning is inserted unreversed; its reversal is a later change, left out of `updatedAt` as the fixture set it. */
+async function reverseShare(earningId: string, paise: number) {
+  if (paise <= 0) return;
+  await prisma.$executeRaw`UPDATE "ExpertEarnings" SET "refundedSharePaise" = ${BigInt(paise)} WHERE "id" = ${earningId}::uuid`;
 }
 
 /** Counts statements at the pg driver while `fn` runs. */
@@ -245,20 +252,21 @@ it("keeps an earning paid long ago while its refund is recent", async () => {
     { status: "PAID" as const, refunded: 20_000, updatedAt: refundedLately },
   ];
   for (const [cycleOrdinal, week] of weeks.entries()) {
-    await prisma.expertEarnings.create({
+    const earning = await prisma.expertEarnings.create({
       data: {
         expertProfileId: host.expertProfileId,
         paymentId,
         grossAmountPaise: BigInt(100_000),
         platformFeePaise: BigInt(20_000),
         expertSharePaise: BigInt(80_000),
-        refundedSharePaise: BigInt(week.refunded),
         cycleOrdinal,
         status: week.status,
         paidAt: paidLongAgo,
         updatedAt: week.updatedAt,
       },
+      select: { id: true },
     });
+    await reverseShare(earning.id, week.refunded);
   }
 
   // The refunds reached the earnings lately, after the payout.
