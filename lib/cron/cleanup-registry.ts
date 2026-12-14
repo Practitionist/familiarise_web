@@ -678,6 +678,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           orgPayoutsCreated: r.org.payoutsCreated,
           failed: r.failed,
           remaining: r.remaining,
+          notice: r.notice,
         }),
         status: (r) => statusFor(r, r.failed > 0),
         items: (r) => ({
@@ -1242,6 +1243,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           reconciledCount: r.reconciledCount,
           retriedCount: r.retriedCount,
           failedCount: r.failedCount,
+          notice: r.notice,
         }),
         failureMessage: "Failed to handle stuck payouts",
       }),

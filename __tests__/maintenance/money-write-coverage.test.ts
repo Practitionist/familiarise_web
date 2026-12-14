@@ -67,6 +67,10 @@ const EXEMPT: Record<string, string> = {
     "Verifies or rejects a PAN and re-checks the payout accounts' names against it; moves no money, and the payout jobs DEGRADED holds read the result later.",
   "PUT /api/organizations/[orgId]/cancellation-policy":
     "Imports the policy's tiers and validator only; saves terms and moves no money.",
+  "POST /api/admin/payout-controls/stop":
+    "A brake: stops minting and sending on both payout rails and moves no money, so it works in any phase.",
+  "POST /api/admin/payout-controls/experts/[expertProfileId]/pause":
+    "A brake: holds one expert's payouts and moves no money, so it works in any phase.",
 };
 
 /** Payment modules whose functions move money or change its state. */

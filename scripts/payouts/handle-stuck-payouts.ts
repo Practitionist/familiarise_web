@@ -77,6 +77,8 @@ import {
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { istDayWindow } from "@/lib/payments/payouts/payout-controls";
+import { formatNotificationMoney } from "@/lib/novu/humanize";
 
 // Consider payouts stuck if in PROCESSING for more than 24 hours
 const STUCK_THRESHOLD_HOURS = 24;
@@ -103,6 +105,8 @@ export interface StuckPayoutsResult {
   timestamp: string;
   /** The configured debit account's fingerprint once every payout that records none is parked; the stored one while any is left. */
   checkpoint: string | null;
+  /** Staged payouts admitted to the daily caps on an earlier IST day that this run sent; they count on that day, not today. */
+  notice: string | null;
 }
 
 const JOB_NAME = "handle-stuck-payouts";
@@ -333,6 +337,8 @@ async function handleStuckPayoutsUnlocked(
   const errors: string[] = [];
   let reconciledCount = 0;
   let retriedCount = 0;
+  const earlierDaySends = { count: 0, totalPaise: 0 };
+  const todayStart = istDayWindow(new Date()).start;
   let failedCount = 0;
   let skippedCount = 0;
   const held: string[] = [];
@@ -523,6 +529,14 @@ async function handleStuckPayoutsUnlocked(
           });
           console.log(`   Retry in place: ${retry.kind}`);
           const outcome = noteRetry(retry, payout, failures);
+          if (
+            retry.kind === "sent" &&
+            payout.tdsDeductedAt &&
+            payout.tdsDeductedAt < todayStart
+          ) {
+            earlierDaySends.count += 1;
+            earlierDaySends.totalPaise += payout.amountPaise;
+          }
           if (outcome === "retried") retriedCount++;
           else if (outcome === "parked") parked.push(payout.id);
           else skippedCount++;
@@ -556,9 +570,11 @@ async function handleStuckPayoutsUnlocked(
               netAmountPaise: null,
               ...NOT_PARKED,
             },
+            // The re-armed payout no longer holds a place under the day's caps; its next claim takes one.
             data: {
               status: PayoutStatus.APPROVED,
               retryCount: { increment: 1 },
+              dailyCapAdmittedAt: null,
             },
           });
           if (reset.count === 0) {
@@ -687,6 +703,10 @@ async function handleStuckPayoutsUnlocked(
     errors,
     timestamp: new Date().toISOString(),
     checkpoint,
+    notice:
+      earlierDaySends.count > 0
+        ? `${earlierDaySends.count} payout(s) admitted on an earlier day were sent today: ${formatNotificationMoney(earlierDaySends.totalPaise, SETTLEMENT_CURRENCY)}`
+        : null,
   };
 }
 
