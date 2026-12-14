@@ -2240,6 +2240,10 @@ model OrganizationPayout {
   gatewayPayoutId    String? @unique
   gatewayUtr         String?
   gatewayResponseRaw Json?
+  /// RazorpayX's last reported status, set only forward in RazorpayX's own order; null until it answers.
+  gatewayStatus   GatewayPayoutStatus?
+  /// When this row moved into `gatewayStatus`; a repeated report of the same status leaves it.
+  gatewayStatusAt DateTime? @db.Timestamptz(3)
 
   /// C1 (PR-4) refund clawback — when an OrganizationEarnings already
   /// rolled into this payout is later refunded. Netted from the org's next
@@ -6309,6 +6313,8 @@ model Refund {
   // Polling progress is separate from business modification and aging.
   lastReconciledAt DateTime? @db.Timestamptz(3)
 
+  earningReversals ExpertEarningsReversal[]
+
   @@index([paymentId, status])
   @@index([status, cascadedAt])
   @@index([status, failedNotifiedAt])
@@ -6430,6 +6436,8 @@ model Dispute {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
+  earningReversals ExpertEarningsReversal[]
+
   @@index([status])
   @@index([dueAt])
   @@index([paymentId, status])
@@ -6525,6 +6533,7 @@ model ExpertEarnings {
   expertProfile ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payment           Payment           @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payout            ExpertPayout? @relation(fields: [payoutId], references: [id])
+  reversals         ExpertEarningsReversal[]
 
   // One row per (payment, consultant, role, cycle): the NULLS NOT DISTINCT
   // sidecar unique consultant_earnings_occurrence_key in prisma/sql, not here.
@@ -6532,6 +6541,46 @@ model ExpertEarnings {
   @@index([status, holdUntilAt])
   @@index([payoutId])
   @@index([paymentId])
+}
+
+/// One row per change to an earning's `refundedSharePaise`, written with it in one transaction; append-only.
+/// `refundedTotalPaise` is the earning's total after the row, so the rows chain: when they sum to less than
+/// `refundedSharePaise`, the first row's `refundedTotalPaise - amountPaise` was reversed before rows were kept.
+/// Guards in migration 20261214100000: `expert_earnings_reversal_append_only`, `expert_earnings_reversal_chained`
+/// (also stamps `payoutId` from the earning) and the CHECKs `expert_earnings_reversal_*`.
+model ExpertEarningsReversal {
+  id                 String               @id @default(uuid(7)) @db.Uuid
+  expertEarningsId   String               @db.Uuid
+  /// The share this change reversed.
+  amountPaise        BigInt
+  /// The earning's `refundedSharePaise` after this change.
+  refundedTotalPaise BigInt
+  /// The status the reversal's compare-and-set pinned: PAID means taken back after payout.
+  fromStatus         EarningStatus
+  /// The earning's payout at that moment, stamped by the insert trigger.
+  payoutId           String?              @db.Uuid
+  cause              EarningReversalCause
+  /// The Refund row of a REFUND or CREDIT_RETURN.
+  refundId           String?              @db.Uuid
+  /// The Dispute row of a CHARGEBACK.
+  disputeId          String?              @db.Uuid
+  createdAt          DateTime             @default(now()) @db.Timestamptz(3)
+
+  expertEarnings ExpertEarnings @relation(fields: [expertEarningsId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  payout         ExpertPayout?  @relation(fields: [payoutId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  refund         Refund?        @relation(fields: [refundId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  dispute        Dispute?       @relation(fields: [disputeId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+
+  @@unique([expertEarningsId, refundedTotalPaise])
+  @@unique([refundId, expertEarningsId])
+  @@unique([disputeId, expertEarningsId])
+}
+
+/// What reversed part of an earning: a refund, a returned credit (a `credits_` Refund row) or a lost chargeback.
+enum EarningReversalCause {
+  REFUND
+  CREDIT_RETURN
+  CHARGEBACK
 }
 
 /// One reason an earning is frozen. An earning is HELD iff it has an active
@@ -6661,11 +6710,16 @@ model ExpertPayout {
   dailyCapAdmittedAt DateTime? @db.Timestamptz(3)
   /// When its latest gateway request started, marked after the stop switch and the pause were read under the send-start lock.
   sendStartedAt      DateTime? @db.Timestamptz(3)
+  /// RazorpayX's last reported status, set only forward in RazorpayX's own order; null until it answers.
+  gatewayStatus   GatewayPayoutStatus?
+  /// When this row moved into `gatewayStatus`; a repeated report of the same status leaves it.
+  gatewayStatusAt DateTime? @db.Timestamptz(3)
 
   expertProfile ExpertProfile    @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payoutAccount     PayoutAccount?       @relation(fields: [payoutAccountId], references: [id], onDelete: SetNull)
   earnings          ExpertEarnings[]
   tdsRecords        TDSRecord[]
+  earningReversals  ExpertEarningsReversal[]
 
   @@index([expertProfileId, status])
   @@index([batchId])
@@ -6681,6 +6735,19 @@ enum PayoutHoldGate {
   ABOVE_AUTO_LIMIT
   THREE_TIMES_LARGEST
   ABOVE_PAYOUT_CAP
+}
+
+/// RazorpayX's payout statuses, upper-cased; the forward order lives in lib/payments/payouts/gateway-payout-status.ts.
+enum GatewayPayoutStatus {
+  PENDING
+  QUEUED
+  SCHEDULED
+  PROCESSING
+  PROCESSED
+  REVERSED
+  REJECTED
+  CANCELLED
+  FAILED
 }
 
 enum PayoutMethod {

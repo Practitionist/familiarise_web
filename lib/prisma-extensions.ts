@@ -133,6 +133,10 @@ export const moneyResultExtensions = {
     expertSharePaise: f("expertSharePaise"),
     refundedSharePaise: f("refundedSharePaise"),
   },
+  expertEarningsReversal: {
+    amountPaise: f("amountPaise"),
+    refundedTotalPaise: f("refundedTotalPaise"),
+  },
   expertPayout: {
     amountPaise: f("amountPaise"),
     tdsAmountPaise: f("tdsAmountPaise"),
