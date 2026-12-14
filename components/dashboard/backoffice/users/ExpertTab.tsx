@@ -34,6 +34,7 @@ const STRIKE_CAUSE: Record<
 > = {
   EXPERT_CANCEL: "Cancelled a confirmed booking",
   CONSULTANT_NO_SHOW: "Did not join a session",
+  EXPERT_SHORT_NOTICE_DROP: "Dropped a session at short notice",
 };
 
 /** A part of the tab whose read failed, beside the parts that loaded. */

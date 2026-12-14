@@ -3,6 +3,7 @@
  * the tabs that parse them. Client-safe: no Prisma client, only its enums.
  */
 
+import { EXPERT_STRIKE_CAUSES } from "@/lib/booking/expert-reliability-rules";
 import {
   AppointmentsType,
   CollaboratorStatus,
@@ -144,7 +145,7 @@ const expertStrikesSchema = z.object({
   recent: z.array(
     z.object({
       at: instant,
-      cause: z.enum(["EXPERT_CANCEL", "CONSULTANT_NO_SHOW"]),
+      cause: z.enum(EXPERT_STRIKE_CAUSES),
       planTitle: z.string().nullable(),
       sessionAt: instant.nullable(),
     }),

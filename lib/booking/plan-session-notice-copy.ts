@@ -1,0 +1,121 @@
+/**
+ * The words of the two plan-session notices an expert's miss sends, shared by
+ * the bell and the email. Pure: the session time arrives formatted in the
+ * recipient's zone. A learner's notice never mentions a strike.
+ */
+import type { NoticeCopy, NoticeSide } from "./outcome-notice-copy";
+
+const RECORD = "your reliability record, which only you and our team see";
+
+const ACTION = "Open the booking";
+
+interface PlanSessionNoticeInput {
+  side: NoticeSide;
+  planTitle: string;
+  /** The session's start, in the recipient's zone. */
+  sessionWhen: string;
+}
+
+/** The expert dropped one session back to the plan ("I can't make this session"). */
+export function droppedNoticeCopy(
+  input: PlanSessionNoticeInput & { expertName: string; strike: boolean },
+): NoticeCopy {
+  if (input.side === "learner") {
+    return {
+      subject: "Your expert can't make a session",
+      lines: [
+        `${input.expertName} can't make your ${input.sessionWhen} session of ${input.planTitle}, so it went back to your plan.`,
+        "Your plan runs 7 days longer, so the session can still be held.",
+      ],
+      actionLabel: ACTION,
+    };
+  }
+  return {
+    subject: "Session dropped",
+    lines: [
+      `Your ${input.sessionWhen} session of ${input.planTitle} went back to the learner's plan, and the plan runs 7 days longer.`,
+      ...(input.strike
+        ? [
+            `It was dropped less than 24 hours before it started, so it is added to ${RECORD}.`,
+          ]
+        : []),
+    ],
+    actionLabel: ACTION,
+  };
+}
+
+/**
+ * What the confirmation did to the plan and the session's money: reopened the
+ * plan until a new end; refunded the session now, because the plan closed
+ * counting it as held; left it refunded by the cancel or plan end that closed
+ * the plan; or left it to plan end, less what already went back.
+ */
+export type MissedPlan =
+  | { state: "reopened"; newEndWhen: string }
+  | { state: "late-refund" }
+  | { state: "refunded"; at: "cancelled" | "ended" }
+  | { state: "returned" };
+
+type Lines = Record<NoticeSide, string>;
+
+// Staged before the refund is attempted, so both sides are promised it, never told it is made.
+const LATE_REFUND: Lines = {
+  learner: "Your plan has ended, so we'll refund this session instead.",
+  host: "The plan has ended, so we'll refund the learner for this session.",
+};
+
+const REFUNDED: Record<"cancelled" | "ended", Lines> = {
+  cancelled: {
+    learner: "This session was refunded when your plan was cancelled.",
+    host: "The plan was cancelled, and the learner was refunded for this session then.",
+  },
+  ended: {
+    learner: "This session was refunded when your plan ended.",
+    host: "The plan has ended, and the learner was refunded for this session then.",
+  },
+};
+
+const RETURNED: Lines = {
+  learner:
+    "Your plan isn't extended. Any part of this session's price that hasn't already been returned is refunded when your plan is settled.",
+  host: "The plan isn't extended, and the learner is refunded for this session when the plan is settled, less anything already returned.",
+};
+
+/** The plan's line of the confirmation: the session is back on it only when it reopened. */
+function missedPlanLine(side: NoticeSide, plan: MissedPlan): string {
+  switch (plan.state) {
+    case "reopened":
+      return side === "learner"
+        ? `The session went back to your plan, and your plan now runs until ${plan.newEndWhen} so it can still be held.`
+        : `The session went back to the learner's plan, and the plan now runs until ${plan.newEndWhen}.`;
+    case "late-refund":
+      return LATE_REFUND[side];
+    case "refunded":
+      return REFUNDED[plan.at][side];
+    case "returned":
+      return RETURNED[side];
+  }
+}
+
+/** An expert no-show on a plan session, once its verdict is confirmed. */
+export function missedNoticeCopy(
+  input: PlanSessionNoticeInput & { plan: MissedPlan },
+): NoticeCopy {
+  const learner = input.side === "learner";
+  let subject = "Your missed session is confirmed";
+  if (learner) {
+    subject =
+      input.plan.state === "reopened"
+        ? "Your missed session is back on your plan"
+        : "Your expert's missed session is confirmed";
+  }
+  return {
+    subject,
+    lines: [
+      `It is confirmed that ${learner ? "the expert" : "you"} didn't join your ${input.sessionWhen} session of ${input.planTitle}.`,
+      missedPlanLine(input.side, input.plan),
+      ...(learner ? [] : [`The miss is added to ${RECORD}.`]),
+    ],
+    actionLabel: ACTION,
+  };
+}
