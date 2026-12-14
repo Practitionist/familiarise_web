@@ -1,6 +1,6 @@
 -- One append-only row per change to an expert earning's reversed share, written in the change's transaction.
--- Each row carries the earning's reversed total after it, so the rows chain from the first one written.
--- Additive: an earning changed with no row reads as "some reversals predate the rows".
+-- Each row carries the earning's reversed total after it. Additive: a change with no row (the previous build's)
+-- is accepted, and an earning whose rows sum to less than its reversed share reads as incomplete.
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -54,8 +54,8 @@ CREATE TRIGGER expert_earnings_reversal_append_only
   FOR EACH ROW
   EXECUTE FUNCTION assert_expert_earnings_reversal_append_only();
 
--- A row follows its earning's compare-and-set: it carries the earning's new total, continues from the
--- last row, and takes the earning's payout as it stands.
+-- A row follows its earning's compare-and-set: it carries the earning's new total, never overlaps the last
+-- row (a gap is a change with no row, which the previous build makes), and takes the earning's payout.
 CREATE OR REPLACE FUNCTION assert_expert_earnings_reversal_chained() RETURNS trigger AS $$
 DECLARE
   current_total bigint;
@@ -70,8 +70,8 @@ BEGIN
   END IF;
   SELECT max("refundedTotalPaise") INTO last_total
     FROM "ExpertEarningsReversal" WHERE "expertEarningsId" = NEW."expertEarningsId";
-  IF last_total IS NOT NULL AND last_total <> NEW."refundedTotalPaise" - NEW."amountPaise" THEN
-    RAISE EXCEPTION 'ExpertEarningsReversal for earning % starts at %, the last row ended at %',
+  IF last_total IS NOT NULL AND last_total > NEW."refundedTotalPaise" - NEW."amountPaise" THEN
+    RAISE EXCEPTION 'ExpertEarningsReversal for earning % starts at %, below the end of the last row at %',
       NEW."expertEarningsId", NEW."refundedTotalPaise" - NEW."amountPaise", last_total;
   END IF;
   NEW."payoutId" := current_payout;

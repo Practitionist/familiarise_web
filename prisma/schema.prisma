@@ -6544,8 +6544,8 @@ model ExpertEarnings {
 }
 
 /// One row per change to an earning's `refundedSharePaise`, written with it in one transaction; append-only.
-/// `refundedTotalPaise` is the earning's total after the row, so the rows chain: when they sum to less than
-/// `refundedSharePaise`, the first row's `refundedTotalPaise - amountPaise` was reversed before rows were kept.
+/// `refundedTotalPaise` is the earning's total after the row. The rows are complete only when their `amountPaise`
+/// sum to `refundedSharePaise`; the difference was changed with no row (before the rows, or by the previous build).
 /// Guards in migration 20261214100000: `expert_earnings_reversal_append_only`, `expert_earnings_reversal_chained`
 /// (also stamps `payoutId` from the earning) and the CHECKs `expert_earnings_reversal_*`.
 model ExpertEarningsReversal {

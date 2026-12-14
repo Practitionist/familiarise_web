@@ -123,6 +123,29 @@ it("₹200 changed by a plain UPDATE (no row), then ₹100 by the writer: the sc
   });
 });
 
+it("a reversal by the previous build between two of this build's writes leaves a gap, and the next reversal is still written", async () => {
+  const { earningId, refund } = await seedEarning();
+  const r1 = await refund(25_000);
+  await reverse(earningId, 20_000, { cause: "REFUND", refundId: r1.id });
+  // The previous build: 10,000 more with no row.
+  await prisma.expertEarnings.update({
+    where: { id: earningId },
+    data: { refundedSharePaise: 30_000 },
+  });
+  const r3 = await refund(12_500);
+  await reverse(earningId, 10_000, { cause: "REFUND", refundId: r3.id });
+
+  expect(await rowsOf(earningId)).toMatchObject([
+    { amountPaise: 20_000, refundedTotalPaise: 20_000, refundId: r1.id },
+    { amountPaise: 10_000, refundedTotalPaise: 40_000, refundId: r3.id },
+  ]);
+  expect(await split(earningId)).toMatchObject({
+    recorded: 30_000,
+    complete: false,
+    unrecorded: 10_000,
+  });
+});
+
 it("the same refund reversing the earning twice fails the second transaction, which leaves nothing behind", async () => {
   const { earningId, refund } = await seedEarning();
   const r1 = await refund(25_000);

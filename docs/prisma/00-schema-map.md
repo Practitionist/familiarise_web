@@ -1254,7 +1254,7 @@ erDiagram
 > **Earning reversals.** `ExpertEarningsReversal` is append-only: one row per change to an
 > earning's `refundedSharePaise`, carrying the earning's total after it, the status the change
 > pinned (PAID means taken back after payout) and the `Refund` or `Dispute` behind it. When the
-> rows sum to less than `refundedSharePaise`, the rest predates the rows. `gatewayStatus` on
+> rows' amounts sum to less than `refundedSharePaise`, the difference was changed with no row. `gatewayStatus` on
 > `ExpertPayout` and `OrganizationPayout` is RazorpayX's own last status, stored only forward
 > (see `docs/finance/40-payouts/04-razorpayx.md`).
 

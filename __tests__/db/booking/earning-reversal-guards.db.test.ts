@@ -38,7 +38,7 @@ function reverse(
   });
 }
 
-it("₹200 refunded while unpaid, paid ₹800, ₹100 taken back: two chained rows, the payout stamped on the second", async () => {
+it("₹200 refunded while unpaid, paid ₹800, ₹100 taken back: two rows, the payout stamped on the second", async () => {
   const { host, earningId, refund } = await seedEarning();
   const r1 = await refund(25_000);
   await reverse(earningId, {
@@ -91,7 +91,7 @@ it("₹200 refunded while unpaid, paid ₹800, ₹100 taken back: two chained ro
   });
 });
 
-it("a change with no row (what a build without the rows does) reads as some reversals predating the rows", async () => {
+it("a change with no row (what a build without the rows does) reads as incomplete, by the difference", async () => {
   const { earningId, refund } = await seedEarning();
   await prisma.expertEarnings.update({
     where: { id: earningId },
@@ -140,7 +140,7 @@ it("refuses a row update and a row delete", async () => {
   ).toBe(1);
 });
 
-it("refuses a row that does not carry the earning's total, or does not start where the last row ended", async () => {
+it("refuses a row that does not carry the earning's total", async () => {
   const { earningId, refund } = await seedEarning();
   const r1 = await refund(25_000);
   // Written before the earning's change: the earning still holds 0.
@@ -156,33 +156,55 @@ it("refuses a row that does not carry the earning's total, or does not start whe
       },
     }),
   ).rejects.toThrow(/says total 20000, the earning holds 0/);
+});
 
-  await reverse(earningId, {
-    from: 0,
-    to: 20_000,
-    fromStatus: "READY",
-    refundId: r1.id,
+/** The earning's change to `to` with one row of `amount` ending there, in one transaction. */
+const changeWithRow = (
+  earningId: string,
+  to: number,
+  amount: number,
+  refundId: string,
+) =>
+  prisma.$transaction(async (tx) => {
+    await tx.expertEarnings.update({
+      where: { id: earningId },
+      data: { refundedSharePaise: to },
+    });
+    await tx.expertEarningsReversal.create({
+      data: {
+        expertEarningsId: earningId,
+        amountPaise: amount,
+        refundedTotalPaise: to,
+        fromStatus: "READY",
+        cause: "REFUND",
+        refundId,
+      },
+    });
   });
+
+it("accepts a row that starts above the last row's end: the paise between are an unrecorded change", async () => {
+  const { earningId, refund } = await seedEarning();
+  await changeWithRow(earningId, 20_000, 20_000, (await refund(25_000)).id);
+  // 20,000 → 30,000 written as 5,000 starting at 25,000: 5,000 changed with no row.
+  await changeWithRow(earningId, 30_000, 5_000, (await refund(12_500)).id);
+
+  expect(await split(earningId)).toEqual({
+    takenBack: 0,
+    refundedUnpaid: 25_000,
+    recorded: 25_000,
+    complete: false,
+    unrecorded: 5_000,
+  });
+});
+
+it("refuses a row that overlaps the last row: two rows never claim the same paise", async () => {
+  const { earningId, refund } = await seedEarning();
+  await changeWithRow(earningId, 20_000, 20_000, (await refund(25_000)).id);
   const r2 = await refund(12_500);
-  // 20,000 → 30,000 written as 5,000 starting at 25,000.
-  await expect(
-    prisma.$transaction(async (tx) => {
-      await tx.expertEarnings.update({
-        where: { id: earningId },
-        data: { refundedSharePaise: 30_000 },
-      });
-      await tx.expertEarningsReversal.create({
-        data: {
-          expertEarningsId: earningId,
-          amountPaise: 5_000,
-          refundedTotalPaise: 30_000,
-          fromStatus: "READY",
-          cause: "REFUND",
-          refundId: r2.id,
-        },
-      });
-    }),
-  ).rejects.toThrow(/starts at 25000, the last row ended at 20000/);
+  // 20,000 → 30,000 written as 15,000 starting at 15,000, inside the first row.
+  await expect(changeWithRow(earningId, 30_000, 15_000, r2.id)).rejects.toThrow(
+    /starts at 15000, below the end of the last row at 20000/,
+  );
   expect(
     await prisma.expertEarnings.findUniqueOrThrow({
       where: { id: earningId },
