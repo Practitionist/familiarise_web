@@ -29,6 +29,8 @@ const STATE_BEARING_EVENT_PREFIXES = [
   "double-booking-blocked:",
   "capture-unseated-seat:",
   "unapplied-capture:",
+  // One per plan session: its no-show's effects were applied (`applyPlanNoShowTx`).
+  "plan-no-show:",
 ] as const;
 
 function likePattern(prefix: string): string {

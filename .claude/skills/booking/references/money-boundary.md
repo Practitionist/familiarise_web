@@ -604,9 +604,45 @@ Every party release opens a request and records the sessions it released in
 `releasedSessions`; a request that was withdrawn, or whose ending restored the
 booking (`restoredAt` set), moved nothing and costs nothing. A consultee may move
 each session (by ordinal) twice (`MAX_CONSULTEE_RESCHEDULES`; 422
-`MAX_RESCHEDULES_EXCEEDED`); an expert may reschedule a booking twice
-(`MAX_EXPERT_RESCHEDULES`) and the third answers 409 `EXPERT_RESCHEDULE_CAP`. Staff
-are exempt.
+`MAX_RESCHEDULES_EXCEEDED`), and so may the expert (`MAX_EXPERT_RESCHEDULES`,
+`expertCapReached`; the third move of one session answers 409
+`EXPERT_RESCHEDULE_CAP`). Staff are exempt.
+
+The plan's expert drops one upcoming session back to the plan ("I can't make this
+session") with `POST
+/api/appointments/[appointmentId]/occurrences/[occurrenceId]/drop`
+(`dropSessionToPlan` in `lib/booking/session-drop.ts`, body `{ acceptsStrike }`
+parsed by `SessionDropSchema`). It shares the return's read, guards and release
+(the appointment lock, a Serializable transaction, no open reschedule, no active
+dispute), refuses once the session has started (re-checked on the database clock as the
+release lands, `releaseToPlan`, whose one reading also decides the strike), and spends one of two drops
+(`Mentorship.sessionsDroppedByExpert`, CHECK
+`mentorship_sessions_dropped_by_expert_range`) in the write that moves `planEndsAt`
+seven days. A drop less than 24 hours ahead records an `EXPERT_SHORT_NOTICE_DROP` strike, and
+is refused (`SESSION_DROP_STRIKE_UNCONFIRMED`) unless the confirm the expert saw
+named it. Both sides get a bell and an email (`PLAN_SESSION_DROPPED`). No money
+moves; the session is undelivered and dates no tranche.
+
+An expert's confirmed no-show on a plan session (`HOST_ABSENT`, `VOIDED`, confirmed
+by the window-close pass, ops Confirm or ops set-outcome) runs `applyPlanNoShowTx`
+(`lib/booking/plan-no-show.ts`) in the confirming transaction, with the door's confirmation time: a live plan whose
+money for the session is still held (`planNoShowEffect`, `lib/booking/plan-no-show-rules.ts`)
+reopens until 7 days after the later of its end and the confirmation, by
+compare-and-set; a `CONSULTANT_NO_SHOW` strike is written, and both
+sides get a required bell and email (`PLAN_SESSION_MISSED`, kind `NO_SHOW_CONFIRMED`)
+that says the plan's new end, or what happens to the session's money. Ops Set outcome
+records the absence on a session a cancelled or completed plan counted as held, as
+a void stamped `seatsSettledAt`, and owes that session's share once, less any refund
+naming it, capped at the balance, under `expert-absent:<occurrence>:pay:<payment>`
+(`oweLateNoShowRefundTx`), so neither settlement sweep pays it again. It runs once per session: a
+`plan-no-show:<occurrenceId>` event written with the strike, which the event purge
+keeps, stops a later confirmation repeating the strike, the extension and the notices;
+the session's own refund key decides the money, so a repeat ruling after the plan
+closed still owes it. The late marker carries the session's whole share and its
+drive rests while another refund naming the session is in flight, then nets what
+such refunds paid. On a live plan nothing is refunded then;
+an undelivered session is refunded by the plan-end settlement. An
+operator's later overturn undoes neither, as no door removes a consultation's strike.
 
 A trial is one session, and each side may move it once
 (`MAX_TRIAL_RESCHEDULES_PER_SIDE`, `trialCapReached`), with the same two codes. A
