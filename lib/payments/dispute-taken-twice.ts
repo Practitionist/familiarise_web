@@ -169,11 +169,10 @@ export async function raiseOverDeduction(
 ): Promise<void> {
   const overDeductedPaise = item.deductedPaise - item.disputedPaise;
   if (overDeductedPaise <= 0) return;
-  // Wording pending the owner's approval.
   await raiseOnce(
     tx,
     `${DISPUTE_FIGURE_MISMATCH_PREFIX}${item.paymentId}:${item.disputeId}`,
-    `Dispute ${item.disputeId}: the bank took ${formatCurrencyAmount(item.deductedPaise, "INR")} on a dispute for ${formatCurrencyAmount(item.disputedPaise, "INR")}, so ${formatCurrencyAmount(overDeductedPaise, "INR")} went out that the dispute does not cover. Ask Razorpay to return it, with proof of the disputed amount.`,
+    `Dispute ${item.disputeId}: Razorpay deducted ${formatCurrencyAmount(item.deductedPaise, "INR")} on a dispute for ${formatCurrencyAmount(item.disputedPaise, "INR")}, ${formatCurrencyAmount(overDeductedPaise, "INR")} more than the dispute. Check it with Razorpay; on an international payment the difference can be the exchange rate.`,
     { ...item, overDeductedPaise },
   );
 }

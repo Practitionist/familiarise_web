@@ -1280,6 +1280,15 @@ it.each<
     await deliverOpened(disputeId, sale.gatewayPaymentId, 60_000);
     await deliverLost(disputeId, `evt_dbtier_${randomUUID()}`, 80_000);
     await deliverLost(disputeId, `evt_dbtier_${randomUUID()}`, 80_000);
+    const row = await prisma.systemEvent.findFirstOrThrow({
+      where: {
+        correlationId: `${DISPUTE_FIGURE_MISMATCH_PREFIX}${sale.paymentId}:${disputeId}`,
+      },
+      select: { message: true },
+    });
+    expect(row.message).toBe(
+      `Dispute ${disputeId}: Razorpay deducted ₹800.00 on a dispute for ₹600.00, ₹200.00 more than the dispute. Check it with Razorpay; on an international payment the difference can be the exchange rate.`,
+    );
 
     const earning = await prisma.expertEarnings.findFirstOrThrow({
       where: { paymentId: sale.paymentId },
