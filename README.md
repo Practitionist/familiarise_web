@@ -75,6 +75,37 @@ Vendors belong to the subsystem that depends on them:
 - **Observability and incidents:** Sentry (errors and cron monitors) and Better Stack (uptime, heartbeats and Telemetry logs).
 - **Infrastructure, deployment and CI/CD:** Netlify and Vercel (hosting), DNS, Supabase (Postgres and storage) and Upstash (Redis).
 
+## Planned, not built
+
+These are specified but not built. Each row's issue holds the engineering scope, and the epic [#3509 "Packages and memberships"](https://github.com/Practitionist/familiarise_web/issues/3509) tracks them together. Prices and the business reasoning are kept in Notion (Familiarise / Finance and Pricing), so no value appears here. Nothing below exists in the schema; a model is added with its migration only when the item is built.
+
+Tags:
+
+- **TODO:** next to build.
+- **PLANNED:** built when its trigger is met.
+- **OPTIONAL:** built only if a later need shows.
+
+| Item                                                                                                     | Tag           | Trigger                                                                         | Issue                                                                 |
+| -------------------------------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Packages: an expert's bundle of their own consultation plans, prepaid and redeemed one session at a time | TODO (P1)     | First after launch                                                              | [#3503](https://github.com/Practitionist/familiarise_web/issues/3503) |
+| Processing charge on the expert side, and a buyer fee shown in the first price                           | TODO (P0/P1)  | The processing charge before the first expert signs; the buyer fee after launch | [#3226](https://github.com/Practitionist/familiarise_web/issues/3226) |
+| Expert Pro: a paid expert plan that gates features and visibility, never the marketplace rate            | PLANNED       | 50 or more active experts                                                       | [#3504](https://github.com/Practitionist/familiarise_web/issues/3504) |
+| Learner Membership (Plus and Pro): access, tools and discounts, never experts' paid hours                | PLANNED       | 300 or more learners with two or more orders in 90 days                         | [#3505](https://github.com/Practitionist/familiarise_web/issues/3505) |
+| Intro promo: a capped, platform-funded first-session discount measured against a holdout                 | PLANNED       | The gates in the issue                                                          | [#3506](https://github.com/Practitionist/familiarise_web/issues/3506) |
+| Host-funded coupons, a redemption audit and early-bird prices                                            | PLANNED       | Before Expert Pro                                                               | [#2667](https://github.com/Practitionist/familiarise_web/issues/2667) |
+| Digital-product bundles, and digital products inside a package                                           | OPTIONAL      | After packages                                                                  | [#3082](https://github.com/Practitionist/familiarise_web/issues/3082) |
+| Curated kits that combine items from several experts                                                     | OPTIONAL (P3) | After Membership                                                                | [#3507](https://github.com/Practitionist/familiarise_web/issues/3507) |
+| Hide the "Async Review" offering label, which no product sells                                           | OPTIONAL      | Any time                                                                        | [#3508](https://github.com/Practitionist/familiarise_web/issues/3508) |
+| Rename the old meaning of "subscription" to "mentorship" across code and docs                            | TODO (P3)     | In pull requests of 150 files or fewer                                          | [#3034](https://github.com/Practitionist/familiarise_web/issues/3034) |
+
+The words have fixed meanings:
+
+- **Package:** one expert's bundle of their own plans.
+- **Mentorship plan:** one expert's fixed curriculum on a fixed schedule; built as `MentorshipPlan`.
+- **Membership:** the learner's paid plan.
+- **Expert Pro:** the expert's paid plan.
+- **Subscription:** only the billing word in copy and on invoices. `BillingSubscription`, the organisation licence, keeps its name.
+
 ## Repo versus Notion
 
 Every fact has one canonical home, either this repository or the owner's Notion workspace ("Familiarise"). Two tests decide it:
