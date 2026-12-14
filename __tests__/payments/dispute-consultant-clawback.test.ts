@@ -300,6 +300,7 @@ function makeTxStub() {
         return row;
       },
     },
+    expertEarningsReversal: { create: jest.fn(async () => ({})) },
     organizationEarnings: {
       updateMany: async () => ({ count: 0 }),
       findMany: async () => [],

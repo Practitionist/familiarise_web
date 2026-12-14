@@ -252,6 +252,7 @@ function txStub() {
         return { count: 1 };
       }),
     },
+    expertEarningsReversal: { create: jest.fn(async () => ({})) },
     // #813 — recordTdsReversal reads/writes TDSRecord through the tx. Fixtures
     // here carry no payoutId so the helper is never invoked, but the surface
     // must exist for the gate to be callable without a TypeError.

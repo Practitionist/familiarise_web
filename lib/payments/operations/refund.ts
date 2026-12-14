@@ -1699,6 +1699,7 @@ export async function applyRefundCascade(
       tx,
       earnings,
       shareReversal,
+      { cause: "REFUND", refundId: input.refundId },
     );
     appliedByEarning.set(earnings.id, reversal.reversedPaise);
     if (reversal.lostRace) {

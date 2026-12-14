@@ -2375,6 +2375,7 @@ export async function settleLostDispute(
       typeof earning.cycleOrdinal === "number"
         ? (trancheAbsorb.get(earning.id) ?? 0)
         : shareTarget(earning.expertSharePaise, earning.refundedSharePaise),
+      { cause: "CHARGEBACK", disputeId: dispute.id },
       LOST_REVERSIBLE,
     );
     const consultantReversalApplied = reversalNow > 0;

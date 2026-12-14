@@ -48,6 +48,8 @@ import { applyCappedEarningReversal } from "../../lib/payments/payouts/earning-r
 import { IllegalEarningStatusTransitionError } from "../../lib/payments/payouts/earning-status";
 import { EarningStatus } from "@prisma/client";
 
+const REFUND = { cause: "REFUND", refundId: "rf-1" } as const;
+
 type Row = {
   id: string;
   status: EarningStatus;
@@ -110,7 +112,10 @@ function store(rows: Row[]) {
   return {
     updateMany,
     findUnique,
-    db: { expertEarnings: { updateMany, findUnique } } as never,
+    db: {
+      expertEarnings: { updateMany, findUnique },
+      expertEarningsReversal: { create: jest.fn(async () => ({})) },
+    } as never,
   };
 }
 
@@ -127,7 +132,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     const r = row();
     const { db, updateMany } = store([r]);
 
-    const out = await applyCappedEarningReversal(db, { ...r }, 5_000);
+    const out = await applyCappedEarningReversal(db, { ...r }, 5_000, REFUND);
 
     expect(out).toMatchObject({
       reversedPaise: 5_000,
@@ -144,7 +149,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     const r = row();
     const { db, updateMany } = store([r]);
 
-    await applyCappedEarningReversal(db, { ...r }, 8_000);
+    await applyCappedEarningReversal(db, { ...r }, 8_000, REFUND);
 
     const where = whereOf(updateMany);
     expect(where.id).toBe("ce-1");
@@ -165,8 +170,8 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     const writerA = { ...r };
     const writerB = { ...r };
 
-    const a = await applyCappedEarningReversal(db, writerA, 8_000);
-    const b = await applyCappedEarningReversal(db, writerB, 8_000);
+    const a = await applyCappedEarningReversal(db, writerA, 8_000, REFUND);
+    const b = await applyCappedEarningReversal(db, writerB, 8_000, REFUND);
 
     expect(a.reversedPaise).toBe(8_000);
     expect(b.reversedPaise).toBe(0);
@@ -189,8 +194,8 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     // for the right reason, testing nothing.
     const stale = { ...r };
 
-    await applyCappedEarningReversal(db, { ...stale }, 5_000);
-    const b = await applyCappedEarningReversal(db, { ...stale }, 5_000);
+    await applyCappedEarningReversal(db, { ...stale }, 5_000, REFUND);
+    const b = await applyCappedEarningReversal(db, { ...stale }, 5_000, REFUND);
 
     // The loser re-reads and takes only the residual: 5_000 + min(5_000, 3_000).
     expect(b).toMatchObject({
@@ -207,7 +212,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     const r = row({ expertSharePaise: 3_000, refundedSharePaise: 1_000 });
     const { db, updateMany } = store([r]);
 
-    const out = await applyCappedEarningReversal(db, { ...r }, 3_000);
+    const out = await applyCappedEarningReversal(db, { ...r }, 3_000, REFUND);
 
     // Capped to the 2_000 still reversible, so the request is not honoured whole.
     expect(out.reversedPaise).toBe(2_000);
@@ -231,7 +236,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     // REFUNDED is terminal, so the unconditional assertion refuses the
     // transition outright — before any write is attempted.
     await expect(
-      applyCappedEarningReversal(db, { ...r }, 8_000),
+      applyCappedEarningReversal(db, { ...r }, 8_000, REFUND),
     ).rejects.toThrow();
     // `updateMany` was never called, which is the assertion — and the reason a
     // `whereOf(updateMany)` here would throw rather than test anything.
@@ -250,7 +255,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     });
     const { db, updateMany } = store([r]);
 
-    const out = await applyCappedEarningReversal(db, { ...r }, 8_000);
+    const out = await applyCappedEarningReversal(db, { ...r }, 8_000, REFUND);
 
     expect(out).toMatchObject({
       reversedPaise: 0,
@@ -273,7 +278,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     }));
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
-    const out = await applyCappedEarningReversal(db, { ...r }, 1_000);
+    const out = await applyCappedEarningReversal(db, { ...r }, 1_000, REFUND);
 
     expect(updateMany).toHaveBeenCalledTimes(2);
     expect(out).toMatchObject({
@@ -291,7 +296,7 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     const { db, updateMany, findUnique } = store([]);
     findUnique.mockResolvedValueOnce(null as never);
 
-    const out = await applyCappedEarningReversal(db, row(), 1_000);
+    const out = await applyCappedEarningReversal(db, row(), 1_000, REFUND);
 
     expect(updateMany).toHaveBeenCalledTimes(1);
     expect(out).toMatchObject({ reversedPaise: 0, lostRace: true });
@@ -320,7 +325,7 @@ describe("capped earning reversal — the status guard is unconditional", () => 
     const { db, updateMany } = store([r]);
 
     await expect(
-      applyCappedEarningReversal(db, { ...r }, 5_000),
+      applyCappedEarningReversal(db, { ...r }, 5_000, REFUND),
     ).rejects.toThrow(IllegalEarningStatusTransitionError);
     // Threw BEFORE the write: no conditional update was even issued.
     expect(updateMany).not.toHaveBeenCalled();
@@ -334,7 +339,7 @@ describe("capped earning reversal — the status guard is unconditional", () => 
     const r = row({ status: EarningStatus.PAID });
     const { db, updateMany } = store([r]);
 
-    const out = await applyCappedEarningReversal(db, { ...r }, 8_000);
+    const out = await applyCappedEarningReversal(db, { ...r }, 8_000, REFUND);
 
     expect(out).toMatchObject({ reversedPaise: 8_000, fullyRefunded: true });
     expect(dataOf(updateMany)).toEqual({
@@ -347,7 +352,7 @@ describe("capped earning reversal — the status guard is unconditional", () => 
     const r = row({ status: EarningStatus.PAID, refundedSharePaise: 5_000 });
     const { db, updateMany } = store([r]);
 
-    const out = await applyCappedEarningReversal(db, { ...r }, 2_000);
+    const out = await applyCappedEarningReversal(db, { ...r }, 2_000, REFUND);
 
     expect(out).toMatchObject({ reversedPaise: 2_000, fullyRefunded: false });
     // PAID stays PAID: the assertion only runs when this call sets REFUNDED.

@@ -58,6 +58,7 @@ function txStub(payment: Record<string, unknown>, parked: boolean) {
     expertEarnings: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    expertEarningsReversal: { create: jest.fn(async () => ({})) },
     organizationInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
     creditNote: { findUnique: jest.fn().mockResolvedValue(null) },
     consumerCreditNote: { findUnique: jest.fn().mockResolvedValue(null) },

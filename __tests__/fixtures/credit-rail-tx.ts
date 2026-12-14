@@ -38,6 +38,8 @@ export function creditRailTxBase() {
     appointment: { findUnique: jest.fn() },
     appointmentOccurrence: { findMany: jest.fn(), count: jest.fn() },
     refund,
+    // The reversal writer's row for each earning it reverses.
+    expertEarningsReversal: { create: jest.fn(async () => ({})) },
   };
 }
 
