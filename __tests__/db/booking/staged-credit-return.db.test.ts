@@ -33,7 +33,10 @@ import {
   clawback,
   clawbacksAgainst,
   seedCompletedPayout,
+  tdsReversedPaise,
 } from "./harness-payouts";
+import { earningsGrossPaise } from "../../../lib/payments/payouts/consultant-tds";
+import { prorate } from "../../../lib/payments/utils/money";
 
 // The database tier stubs the refund doors; this suite drives the real ones.
 const { refundBookingPayment, restoreSessionCredits } = jest.requireActual(
@@ -851,5 +854,48 @@ describe("a ₹6,000 credit-funded plan with two of four weekly tranches paid ou
       payableToExpertPaise: 0,
       creditConsumedPaise: 0,
     });
+  });
+});
+
+it("a ₹1,000 credit seat, half returned before its payout and half after: the payout withheld ₹25 and sent ₹375, and the second return gives back the ₹25 and claws back the ₹375", async () => {
+  const s = await seedCreditSeat({ credit: 100_000, sessions: 2 });
+  const { earningId } = await seedPayable(s, {
+    credit: 100_000,
+    expert: 80_000,
+  });
+  await returnTwice(s, 1);
+
+  // The payout pays the ₹400 share left and withholds 5% of the gross it reads for it.
+  const paidPaise = 80_000 - (await earningOf(earningId)).refunded;
+  const withheldPaise = prorate(
+    await earningsGrossPaise(prisma, { id: earningId }, paidPaise),
+    500,
+    10_000,
+  );
+  const payoutId = await seedCompletedPayout(s.expertProfileId, paidPaise, {
+    paise: withheldPaise,
+    rateBps: 500,
+  });
+  await prisma.expertEarnings.update({
+    where: { id: earningId },
+    data: { status: "PAID", payoutId, paidAt: new Date() },
+  });
+  await returnTwice(s, 1);
+
+  expect({
+    paidPaise,
+    withheldPaise,
+    taxBackPaise: await tdsReversedPaise(payoutId),
+    owedByExpertPaise: await balancePaise(
+      "EXPERT_RECEIVABLE",
+      s.expertProfileId,
+    ),
+    clawbacks: await clawbacksAgainst(payoutId),
+  }).toEqual({
+    paidPaise: 40_000,
+    withheldPaise: 2_500,
+    taxBackPaise: 2_500,
+    owedByExpertPaise: 37_500,
+    clawbacks: [clawback(37_500)],
   });
 });
