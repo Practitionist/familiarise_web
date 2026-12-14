@@ -10,10 +10,10 @@ FIRST
 Read prompts/build/_shared/common-protocol.md and follow it exactly. If it is missing, stop and ask. Read every earlier hand-off in .claude/audits/build-train/, especially 02 and 03, and resolve every seam note addressed to 04. Write your hand-off to .claude/audits/build-train/04-handoff.md.
 
 SCOPE (build the inventory from the code)
-1. Lifecycle walks, end to end, for every offering type (consultations, subscriptions, webinars, classes and series, trials, organisation-funded bookings)
+1. Lifecycle walks, end to end, for every offering type (consultations, mentorships, webinars, classes and series, trials, organisation-funded bookings)
    - book → pay → confirm
    - cancel, reschedule, no-show, platform incident, make-up, expiry → refund, credit, earning adjustment, clawback
-   - subscription renewal, seat change and pause → proration, invoices, earnings
+   - mentorship renewal, plan change, seat change and pause → proration, invoices, earnings
    - trial → paid conversion; free → paid upgrades
 2. Collaborators and co-hosts (money side)
    - how revenue splits between hosts, how each host's earnings, payout share and tax are computed, what happens when a collaborator leaves mid-series

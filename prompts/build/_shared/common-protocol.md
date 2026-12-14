@@ -22,6 +22,7 @@ Every prompt in `prompts/build/` starts by telling the agent to read this file a
 - **At most two subagents at once.** Give each a narrow, non-overlapping brief and a concrete deliverable. Integrate their output yourself, and spot-verify every claim before relying on it.
 - **Privacy.** Never print personal data, message bodies, tokens or secret values. Report counts and ids only.
 - **Repository rules.** Read and follow the root `AGENTS.md`, the nested agent instructions, the relevant skills and any user-level rules before acting.
+- **Current vocabulary.** The domain vocabulary changes over time. Read the latest schema and the most recent vocabulary and role decision records first, and use the current names for models, offerings, roles and personas everywhere in your outputs.
 
 ## 2. Tools: MCP servers and CLIs as evidence
 
@@ -59,10 +60,14 @@ Every prompt in `prompts/build/` starts by telling the agent to read this file a
 
 ## 4. Research: verify or falsify the problem, the solution and the design
 
-- For each problem, its proposed solution and the system design, research how industry competitors (same domain, same region, comparable marketplaces) and better software systems solve it. Use:
-  - official docs and engineering blogs
-  - standards and regulator publications
-  - practitioner forums, for real-world pitfalls
+This applies to **every prompt**, not only some, and to **both** kinds of choice:
+- technical system design: architecture, data model, consistency, vendors and libraries
+- business and product direction: features, policies, pricing levers, user experience, operations
+
+For each problem, its proposed solution and the system design:
+- Research the industry standard, direct and adjacent competitors (same domain, same region, comparable marketplaces), better software systems and better business models.
+- Use official docs and engineering blogs, product teardowns and public pricing, standards and regulator publications, and practitioner forums for real-world pitfalls.
+- Say what the best of them do, where this repository is behind or ahead, and what that implies for the plan.
 - Prefer primary sources. Date every price, quota and limit, and mark UNVERIFIED when you couldn't confirm it.
 - **No cost modelling mid-train.** The vendors are mostly decided. If research finds software that fits a slot clearly better, record a **switch candidate**: the slot, the current tool, the alternative, the evidence and the migration effort. Hand it to the final reconciliation, which owns the cost model.
 
@@ -80,6 +85,8 @@ For every non-trivial technical design choice and every business or product dire
 
 ## 6. Design deliverables (Mermaid diagrams in markdown)
 
+The audit prompts (09 onwards) list their own deliverables. They keep only the items below that apply to them, and say which ones they skip and why.
+
 For the subsystem as a whole and for each of its parts:
 - **HLD:** context and container diagram, data flows, trust boundaries, external dependencies.
 - **LLD:** modules, key tables and state fields, interfaces, idempotency and locking, configuration per environment.
@@ -89,6 +96,7 @@ For the subsystem as a whole and for each of its parts:
 - **Failure-mode and effects table:** mode, detection, blast radius, mitigation, recovery runbook, owner.
 - **Concurrency matrix:** actors × shared entities. Name the protection in each cell (compare-and-swap, unique key, advisory lock, isolation level, idempotency key) and highlight the gaps.
 - **Worry list:** say plainly which of HLD, LLD, FR, NFR, state and sequence are adequate today, which are missing or wrong, and which matter for launch versus later. Don't draw diagrams for their own sake.
+- **Authorization cells:** for every resource the subsystem owns, add or verify its rows in the object-level access matrix from the 01 hand-off (actor relationship × action, the guard, tested or untested). Flag every cell with no guard.
 
 ## 7. QA suite
 

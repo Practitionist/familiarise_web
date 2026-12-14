@@ -11,7 +11,7 @@ Read prompts/build/_shared/common-protocol.md and follow it exactly. If it is mi
 
 SCOPE (build the inventory from the code)
 1. Money in
-   - checkout, orders, captures, payment methods, payment links, multi-leg and wallet-funded payments, invoices, subscriptions and renewals
+   - checkout, orders, captures, payment methods, payment links, multi-leg and wallet-funded payments, invoices, mentorship payments and any renewals
    - inbound gateway webhooks: verification, inbox, dedupe, ordering, replay
 2. Money back and contested
    - refunds (full, partial, automatic, owed markers, retries), disputes and chargebacks (evidence, deadlines, outcomes), clawbacks from experts

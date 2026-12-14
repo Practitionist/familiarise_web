@@ -10,7 +10,7 @@ FIRST
 Read prompts/build/_shared/common-protocol.md and follow it exactly. If it is missing, stop and ask. Then read prompts/build/README.md for the run order and the seams map.
 
 THE TRAIN (strict order, never in parallel)
-01 auth, security, onboarding → 02 booking → 03 finance → 04 booking × finance seam → 05 content → 06 communication → 07 enterprise → 08 platform operations → final reconciliation (this prompt).
+01 auth, security, onboarding → 02 booking → 03 finance → 04 booking × finance seam → 05 content → 06 communication → 07 enterprise → 08 platform operations → 09 product and business audit → 10 dashboard audit → 11 frontend UI/UX → 12 content, SEO, blog and help center → 13 performance → final reconciliation (this prompt).
 
 STEP 1: STATUS
 - List the hand-offs that already exist in .claude/audits/build-train/ (gitignored).
@@ -23,7 +23,7 @@ After each subsystem session finishes, and before the next one starts:
 - Show the owner its P0 list and seam notes. Ask (multi-select): proceed / re-run with changes / adjust priorities / file selected draft issues now.
 - Check that every seam note addressed to an earlier prompt is either resolved or carried forward.
 
-STEP 3: FINAL RECONCILIATION (only after 08 has a hand-off)
+STEP 3: FINAL RECONCILIATION (only after 13 has a hand-off)
 1. Read every hand-off and the full reports they link to.
 2. Merge and de-duplicate the findings across subsystems. Keep the highest priority when they disagree, and record the reason.
 3. Build a dependency graph (Mermaid) of the P0 and P1 items across subsystems, and a critical path to launch.

@@ -29,7 +29,7 @@ SCOPE (build the inventory from the code)
    - transactional email: provider, templates and rendering, localisation, from and reply-to addresses
    - sending domains and subdomains and their DNS (SPF, DKIM, DMARC, return path, MTA-STS, TLS reporting, BIMI if relevant)
    - bounces, complaints and suppression; one-click list-unsubscribe
-   - newsletter and waitlist: subscription with double opt-in, audiences, broadcasts, consent records
+   - newsletter mailing list and waitlist: sign-up with double opt-in, audiences, broadcasts, consent records
    - booking reminders: delivery only here; their triggers belong to 02
 
 CONCURRENCY AND FAILURE FOCUS

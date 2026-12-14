@@ -11,7 +11,7 @@ Read prompts/build/_shared/common-protocol.md and follow it exactly. If it is mi
 
 SCOPE (build the inventory from the code)
 1. Offerings
-   - one-to-one consultations, subscriptions and plans, webinars, classes and series, trials; free versus paid
+   - one-to-one consultations, mentorships (multi-session plans with an expert), webinars, classes and series, trials; free versus paid
    - plan lifecycle (draft, published, archived), pricing inputs handed to finance, organisation-hosted plans
 2. Availability and scheduling
    - weekly and custom availability, busy blocks, time zones and daylight-saving changes, buffers and minimum notice
@@ -21,7 +21,7 @@ SCOPE (build the inventory from the code)
    - direct booking versus request-and-approve, approvals, expiry of unanswered requests
    - reschedule and move caps, short-notice moves, make-ups, cancellation windows and who may cancel
    - no-shows (expert and buyer), completion, outcomes, platform incidents that void sessions
-   - recurring series and subscription sessions; how a missed or dropped session is accounted for
+   - recurring series and mentorship sessions; how a missed or dropped session is accounted for
 4. Capacity and allocation
    - seats, waitlists, backup interest, seat release and reallocation, event membership following seats
 5. Collaborators and co-hosts (booking side)
@@ -32,6 +32,9 @@ SCOPE (build the inventory from the code)
    - what triggers them and when; delivery belongs to 06
 8. Booking back office
    - staff and admin tools for bookings, overrides and their audit trail
+
+AUTHORIZATION
+Check every booking resource (offering, plan, occurrence, request, seat, waitlist entry, reschedule proposal, outcome) against the learner and expert object-level access matrix from the 01 hand-off: who may see, create, change, cancel or override it (learner, expert, co-host, organisation member, staff, admin). Add missing cells and mark each as tested or untested.
 
 CONCURRENCY AND FAILURE FOCUS
 Double booking; overlapping holds; two buyers on the last seat; simultaneous reschedule and cancel; expert edits availability while a buyer books; approval racing expiry; series generation versus a single-occurrence change; daylight-saving and zone edges; booking during maintenance mode; a job and a user acting on the same occurrence; idempotent retries of booking actions.
