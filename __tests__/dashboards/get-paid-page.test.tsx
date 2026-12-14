@@ -255,6 +255,18 @@ describe("Y2-2 Get-paid page faces", () => {
     },
   );
 
+  it("a refused account reads the owner-approved line, which claims no mismatch it cannot know", () => {
+    const html = render(
+      setup({
+        accounts: [account({ isVerified: false, nameCheck: "REFUSED" })],
+        eligibilityReason: "NAME_MISMATCH",
+      }),
+    );
+    expect(html).toContain(
+      "We couldn&#x27;t confirm that this account is in the name on your PAN. Add an account in your own name, or send a cancelled cheque or bank statement for this account to support so our team can review it.",
+    );
+  });
+
   it("an account the bank gave no name for says so, not that the names are close", () => {
     const html = render(
       setup({

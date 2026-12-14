@@ -116,7 +116,7 @@ export const NAME_CHECK_LINE: Record<HeldNameCheck, string> = {
   NEEDS_REVIEW:
     "The name on this account is close to the name on your PAN but not the same. Our team is checking it.",
   REFUSED:
-    "The name on this account doesn't match the name on your PAN. Add an account in your own name, or send a cancelled cheque or bank statement for this account to support so our team can review it.",
+    "We couldn't confirm that this account is in the name on your PAN. Add an account in your own name, or send a cancelled cheque or bank statement for this account to support so our team can review it.",
 };
 
 /** Under an account held for review because the bank's answer carried no holder name to compare. */
