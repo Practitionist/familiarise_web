@@ -14,7 +14,10 @@ import {
 } from "@/lib/dashboard/consultant-checklist";
 import type { ActivationStep } from "@/lib/enterprise/org-activation";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
-import { payoutRequirements } from "@/lib/payments/payouts/payout-requirements";
+import {
+  payoutRequirements,
+  type DefaultAccountState,
+} from "@/lib/payments/payouts/payout-requirements";
 
 /**
  * The Home checklist's inputs ride the loader's own profile read, so a fully
@@ -32,6 +35,7 @@ export const FIRST_RUN_PROFILE_SELECT = {
   taxInfo: {
     select: {
       panLast4: true,
+      panHolderName: true,
       gstin: true,
       taxEntityType: true,
       isIndianResident: true,
@@ -39,7 +43,7 @@ export const FIRST_RUN_PROFILE_SELECT = {
   },
   payoutAccounts: {
     where: { isDefault: true },
-    select: { isVerified: true },
+    select: { isVerified: true, nameCheck: true },
     take: 1,
   },
   _count: {
@@ -71,11 +75,12 @@ export interface FirstRunRow {
   scheduleType: ScheduleType;
   taxInfo: {
     panLast4: string | null;
+    panHolderName: string | null;
     gstin: string | null;
     taxEntityType: string | null;
     isIndianResident: boolean;
   } | null;
-  payoutAccounts: { isVerified: boolean }[];
+  payoutAccounts: DefaultAccountState[];
   _count: {
     subDomains: number;
     tags: number;
