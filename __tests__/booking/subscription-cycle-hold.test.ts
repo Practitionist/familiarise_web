@@ -162,6 +162,22 @@ it("the 4th completion stamps tranche 0 only, anchored on that session's end plu
   );
 });
 
+it.each([
+  ["four held sessions date tranche 0", completed(4), 1],
+  [
+    "a session the expert dropped is not delivered: three held and one dropped date nothing",
+    [...completed(3), "CANCELLED"],
+    0,
+  ],
+] as const)("%s", async (_label, statuses, stamps) => {
+  const { tx, updateMany } = makeTx([...statuses]);
+  await settleSubscriptionCycle(tx as never, {
+    appointmentId: "apt-1",
+    now: NOW,
+  });
+  expect(updateMany).toHaveBeenCalledTimes(stamps);
+});
+
 it("a new expert's tranche waits the extra new-expert days", async () => {
   const { tx, updateMany } = makeTx(completed(4), new Date());
   await settleSubscriptionCycle(tx as never, {

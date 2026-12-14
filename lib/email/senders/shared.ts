@@ -85,6 +85,8 @@ export async function prepareSpecEmails(
   spec: RecipientEmailSpec,
   userIds: string[],
   db?: StagingTx,
+  /** The caller reports the render failures once itself, so none goes to Sentry per recipient. */
+  opts: { quiet?: boolean } = {},
 ): Promise<PreparedRecipientEmails> {
   const traced = spec.traceRenderFailure === true;
   const recipients = await loadEmailRecipients(
@@ -102,7 +104,7 @@ export async function prepareSpecEmails(
       render: spec.render,
       entityRef: spec.entityRef,
     },
-    { reportToSentry: !traced, traceFailures: traced },
+    { reportToSentry: !traced && !opts.quiet, traceFailures: traced },
   );
 }
 
@@ -189,6 +191,19 @@ export async function stageSpecGuarded(
   const db = tx ?? prisma;
   const prepared = await prepareSpecEmails(spec, userIds, db);
   return stagePreparedEmails(db, prepared);
+}
+
+/** {@link stageSpecGuarded} that leaves the reporting to the caller: the render failures come back with the staged rows. */
+export async function stageSpecQuietly(
+  spec: RecipientEmailSpec,
+  userIds: string[],
+  tx: StagingTx,
+): Promise<{ staged: StagedRecipientEmail[]; renderFailures: number }> {
+  const prepared = await prepareSpecEmails(spec, userIds, tx, { quiet: true });
+  return {
+    staged: await stagePreparedEmails(tx, prepared),
+    renderFailures: prepared.failed,
+  };
 }
 
 /** One `IdempotencyRecord` per (scope, key, recipient) makes a staged email at-most-once. */

@@ -808,6 +808,42 @@ describe("Reschedule Route Handler - POST", () => {
       );
     });
 
+    it.each([
+      { moved: [1, 2], target: 3, status: 200, code: undefined },
+      { moved: [3, 3], target: 3, status: 409, code: "EXPERT_RESCHEDULE_CAP" },
+    ])(
+      "counts an expert's moves per session on a plan: moved $moved, moving $target answers $status",
+      async ({ moved, target, status, code }) => {
+        (getSession as jest.Mock).mockResolvedValue({
+          user: { id: "consultant-1", expertProfileId: "cp-1" },
+        });
+        mockTx.appointment.findUnique.mockResolvedValue(
+          makeSubscriptionAppointment({
+            occurrences: [
+              makeSlot(`slot-${target}`, FUTURE_DATE, { ordinal: target }),
+            ],
+          }),
+        );
+        mockTx.rescheduleRequest.findMany.mockResolvedValue(
+          moved.map((ordinal, i) => ({
+            ...moves(1)[0],
+            id: `req-${i}`,
+            releasedSessions: [
+              { ordinal, startsAt: FUTURE_DATE.toISOString() },
+            ],
+          })),
+        );
+
+        const res = await rescheduleHandler(
+          makeRescheduleRequest("apt-1", "MENTORSHIP"),
+          makeParams("apt-1"),
+        );
+
+        expect(res.status).toBe(status);
+        expect((await res.json()).code).toBe(code);
+      },
+    );
+
     it("holds the consultee cap per session across accept → reschedule again (replaced rows are gone)", async () => {
       mockTx.appointment.findUnique.mockResolvedValue(
         makeConsultationAppointment({

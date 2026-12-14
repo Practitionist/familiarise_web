@@ -43,6 +43,10 @@ import {
 } from "./transitions";
 import { recordExpertStrike } from "./expert-reliability";
 import { readOverlappingOutages } from "./outage-windows";
+import {
+  EXPERT_ABSENT_REFUND_REASON,
+  expertAbsentRefundKey,
+} from "./expert-absent-refund";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // A decided, held or parked sibling makes the booking ops-owned. A settled incident void is history, not a decision on its rebook.
@@ -431,9 +435,8 @@ function sessionNoShowRefundOwed(
   return {
     paymentId: refund.payment.id,
     amountPaise: null,
-    // Neither the whole-booking claim's key nor the day-14 sweep's per-session `occ:` key.
-    key: `expert-absent:${refund.occurrenceId}:pay:${refund.payment.id}`,
-    reason: "expert absent, decided by an operator",
+    key: expertAbsentRefundKey(refund.occurrenceId, refund.payment.id),
+    reason: EXPERT_ABSENT_REFUND_REASON,
   };
 }
 
