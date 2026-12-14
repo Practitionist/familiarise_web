@@ -848,7 +848,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
     );
   });
 
-  it("a lease lost while the send is staged sends nothing and leaves the staged row for the stuck-payout job", async () => {
+  it("a lease lost while the send is staged sends nothing and returns the payout to APPROVED for the next run", async () => {
     approvedUnsent();
     const lease = new AbortController();
     // The takeover lands while the run awaits the TDS plan, between the claim and the send.
@@ -865,8 +865,9 @@ describe("a payout that fails before anything was sent tells the expert why", ()
       },
     ]);
     expect(mockPayout).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       providerPayoutId: null,
+      netAmountPaise: null,
     });
     expect(linked()).toEqual(STILL_LINKED);
   });
@@ -907,7 +908,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
     expect(linked()).toEqual(RELEASED);
   });
 
-  it("a refund that becomes owed after the claim stops the send: the payout is held with nothing staged", async () => {
+  it("a refund that becomes owed after the claim stops the send: the payout is held APPROVED with nothing staged", async () => {
     approvedUnsent();
     const taxInfo = (mockDb.expertTaxInfo as Row).findUnique as jest.Mock;
     // Read after the claim and before the send.
@@ -920,7 +921,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
 
     expect(createPayout).not.toHaveBeenCalled();
     expect(mockPayout).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       netAmountPaise: null,
       providerPayoutId: null,
     });
@@ -943,7 +944,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
     });
   });
 
-  it("a member overage that becomes unpaid after the claim stops the send: held with nothing staged", async () => {
+  it("a member overage that becomes unpaid after the claim stops the send: held APPROVED with nothing staged", async () => {
     approvedUnsent();
     const taxInfo = (mockDb.expertTaxInfo as Row).findUnique as jest.Mock;
     taxInfo.mockImplementationOnce(async () => {
@@ -955,7 +956,7 @@ describe("a payout that fails before anything was sent tells the expert why", ()
 
     expect(createPayout).not.toHaveBeenCalled();
     expect(mockPayout).toMatchObject({
-      status: "PROCESSING",
+      status: "APPROVED",
       netAmountPaise: null,
       providerPayoutId: null,
     });
