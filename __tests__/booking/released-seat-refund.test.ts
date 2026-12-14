@@ -38,7 +38,7 @@ function placedSessions(placed: number): LedgerOccurrence[] {
 /** The refund of a seat on the 8-session class, released two hours after session `afterSession` began. */
 const refund = (seat: {
   amountPaise: number;
-  sessionsPurchased: number | null;
+  sessionsSold: number[];
   joinedAt: Date;
   placed: number;
   afterSession: number;
@@ -46,10 +46,11 @@ const refund = (seat: {
   Number(
     releasedSeatRefundPaise({
       N: 8,
+      isClass: true,
       amountPaise: seat.amountPaise,
       joinedAt: seat.joinedAt,
       occurrences: placedSessions(seat.placed),
-      sessionsPurchased: seat.sessionsPurchased,
+      sessionsSold: seat.sessionsSold,
       releasedAt: new Date(startOf(seat.afterSession).getTime() + 2 * HOUR),
     }).refundPaise,
   );
@@ -57,47 +58,80 @@ const refund = (seat: {
 const BEFORE_THE_CLASS = new Date(FIRST.getTime() - 20 * DAY);
 const AFTER_SESSION_2 = new Date(startOf(2).getTime() + 2 * HOUR);
 
-describe("a seat that stores the sessions it bought", () => {
-  it("removed after 3 of 8 is owed ₹5,000 whether 8 or only 4 sessions are placed", () => {
-    const seat = {
-      amountPaise: 800_000,
-      sessionsPurchased: 8,
-      joinedAt: BEFORE_THE_CLASS,
-      afterSession: 3,
-    };
-    expect(refund({ ...seat, placed: 8 })).toBe(500_000);
-    expect(refund({ ...seat, placed: 4 })).toBe(500_000);
-  });
-});
+const ALL_EIGHT = [1, 2, 3, 4, 5, 6, 7, 8];
 
-describe("a seat with no stored count", () => {
-  it("is priced on the plan's 8 sessions, not on the 4 placed so far: ₹5,000 after 3", () => {
-    const seat = {
-      amountPaise: 800_000,
-      sessionsPurchased: null,
-      joinedAt: BEFORE_THE_CLASS,
-      afterSession: 3,
-    };
-    expect(refund({ ...seat, placed: 4 })).toBe(500_000);
-    expect(refund({ ...seat, placed: 8 })).toBe(500_000);
-  });
+describe("a seat priced on the sessions it stores", () => {
+  it.each([
+    [
+      "sold 1 to 8, removed after 3, with 8 placed",
+      ALL_EIGHT,
+      BEFORE_THE_CLASS,
+      800_000,
+      8,
+      3,
+      500_000,
+    ],
+    [
+      "sold 1 to 8, removed after 3, with 4 placed",
+      ALL_EIGHT,
+      BEFORE_THE_CLASS,
+      800_000,
+      4,
+      3,
+      500_000,
+    ],
+    [
+      "sold 3 to 8 for ₹6,000, removed after 4, with 5 placed",
+      [3, 4, 5, 6, 7, 8],
+      AFTER_SESSION_2,
+      600_000,
+      5,
+      4,
+      400_000,
+    ],
+    [
+      "sold 3 to 8 for ₹6,000, removed after 4, with 8 placed",
+      [3, 4, 5, 6, 7, 8],
+      AFTER_SESSION_2,
+      600_000,
+      8,
+      4,
+      400_000,
+    ],
+  ])(
+    "%s",
+    (
+      _case,
+      sessionsSold,
+      joinedAt,
+      amountPaise,
+      placed,
+      afterSession,
+      owed,
+    ) => {
+      expect(
+        refund({ amountPaise, sessionsSold, joinedAt, placed, afterSession }),
+      ).toBe(owed);
+    },
+  );
 
-  it("bought after session 2 for ₹6,000: sold sessions 3 to 8, so ₹4,000 after session 4 however many are placed", () => {
-    const seat = {
-      amountPaise: 600_000,
-      sessionsPurchased: null,
-      joinedAt: AFTER_SESSION_2,
-      afterSession: 4,
-    };
-    expect(refund({ ...seat, placed: 5 })).toBe(400_000);
-    expect(refund({ ...seat, placed: 8 })).toBe(400_000);
+  it("refuses a class seat that stores no list rather than guess it", () => {
+    expect(() =>
+      refund({
+        amountPaise: 800_000,
+        sessionsSold: [],
+        joinedAt: BEFORE_THE_CLASS,
+        placed: 8,
+        afterSession: 3,
+      }),
+    ).toThrow(expect.objectContaining({ code: "SEAT_SESSIONS_UNKNOWN" }));
   });
 });
 
 describe("a seat a lost payment dispute ended: 8 sessions for 800,000 paise, 2 delivered", () => {
   const undeliveredPaise = refund({
     amountPaise: 800_000,
-    sessionsPurchased: 8,
+    sessionsSold: ALL_EIGHT,
     joinedAt: BEFORE_THE_CLASS,
     placed: 8,
     afterSession: 2,
@@ -214,6 +248,7 @@ describe("incidentReturnsUndeliveredPaise", () => {
       marker,
       occurrences,
       joinedAt,
+      sessionsSold: null,
       releasedAt,
     });
 

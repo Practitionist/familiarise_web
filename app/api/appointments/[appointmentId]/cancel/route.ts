@@ -119,6 +119,7 @@ import {
   revokeEndedSeatAccess,
 } from "@/lib/stream/access-revocation";
 import { bookingTransaction } from "@/lib/db/booking-transaction";
+import { reportSeatSessionsUnknownFrom } from "@/lib/booking/seat-sessions-unknown";
 
 /** Audit attribution shared by every CAS this cancel drives (#1322 A12). */
 type CancelAuditMeta = {
@@ -1646,6 +1647,7 @@ export async function POST(
 
     return NextResponse.json({ ...result, refund, eventRefund });
   } catch (error) {
+    await reportSeatSessionsUnknownFrom(error);
     if (isRefusal(error)) {
       await recordRefundNeedsSupport(error);
       const message =
