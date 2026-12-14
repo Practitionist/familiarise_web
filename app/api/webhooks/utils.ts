@@ -27,6 +27,7 @@ import {
   latestLoss,
   lateRefundMessage,
   raiseLateRefund,
+  raiseOverDeduction,
   raiseTakenTwice,
   splitOnSale,
   takenOffPaise,
@@ -1925,6 +1926,15 @@ async function fillUnrecordedDeduction(
         correlationId: `${DISPUTE_FIGURE_MISMATCH_PREFIX}${dispute.id}`,
       });
     }
+    if (reportedPaise !== null) {
+      await raiseOverDeduction(tx, {
+        disputeRowId: dispute.id,
+        disputeId: dispute.disputeId,
+        paymentId: dispute.paymentId,
+        deductedPaise: reportedPaise,
+        disputedPaise: dispute.amountPaise,
+      });
+    }
     await makeOwedRefundDue(tx, dispute.paymentId);
     return { kind: "recorded" };
   }
@@ -2672,6 +2682,16 @@ async function settleDisputeOnFigure(
     settledAs === "lost"
       ? await settleLostDispute(tx, dispute, figurePaise)
       : await settleWonDispute(tx, dispute);
+  // The loss books at most the disputed amount; the rest the bank took goes to a person.
+  if (settledAs === "lost" && reportedPaise !== null) {
+    await raiseOverDeduction(tx, {
+      disputeRowId: dispute.id,
+      disputeId: dispute.disputeId,
+      paymentId: dispute.paymentId,
+      deductedPaise: reportedPaise,
+      disputedPaise: dispute.amountPaise,
+    });
+  }
   // The plan the payment bought follows the money, in this same transaction.
   await applyDisputeVerdictToBooking(tx, {
     paymentId: dispute.paymentId,

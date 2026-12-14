@@ -380,6 +380,11 @@ function makeTx(): Tx {
     },
     systemEvent: {
       create: jest.fn((a: { data: Row }) => mockCreateEvent("tx", a)),
+      findFirst: jest.fn(
+        async (a: { where: { correlationId: string } }) =>
+          world.events.find((e) => e.correlationId === a.where.correlationId) ??
+          null,
+      ),
     },
     // Present in production; the notice stager itself is stubbed above.
     user: { findMany: jest.fn(async () => []) },
@@ -1562,6 +1567,17 @@ describe("the amount a lost dispute settles on, through each caller", () => {
         disputedPaise: 11_300,
         settledPaise: 11_300,
       });
+      // The ₹7 above the disputed amount is one item on the Refunds list.
+      expect(
+        world.events
+          .filter((e) =>
+            String(e.correlationId).startsWith("dispute-figure-mismatch:"),
+          )
+          .map(
+            (e) =>
+              (e.context as { overDeductedPaise?: number }).overDeductedPaise,
+          ),
+      ).toEqual([700]);
     },
   );
 

@@ -2,7 +2,8 @@
  * Money taken twice on a payment is what its succeeded refunds and settled losses
  * took beyond the payment amount, counted from settled rows only. Each rupee of it
  * is listed once, on the operator's Refunds list, against the event that crossed
- * the line: the dispute when its loss lands, or the refund when it succeeds. No
+ * the line: the dispute when its loss lands, or the refund when it succeeds. What
+ * a lost dispute took beyond its disputed amount is listed the same way. No
  * ledger account holds money the gateway owes back, so nothing is booked.
  */
 import type { Tx } from "@/lib/prisma";
@@ -75,6 +76,29 @@ export function splitOnSale(
   return { appliedPaise, takenTwicePaise: paise - appliedPaise };
 }
 
+/** Writes one Refunds-list item under `correlationId`, in the caller's transaction, unless it is already raised. */
+async function raiseOnce(
+  tx: Tx,
+  correlationId: string,
+  message: string,
+  context: Record<string, string | number>,
+): Promise<void> {
+  const raised = await tx.systemEvent.findFirst({
+    where: { correlationId },
+    select: { id: true },
+  });
+  if (raised) return;
+  await recordSystemEvent({
+    db: tx,
+    strict: true,
+    category: "PAYMENT",
+    severity: "WARN",
+    message,
+    context,
+    correlationId,
+  });
+}
+
 /** Raises the item for one dispute, in the caller's transaction, unless it is already raised. */
 export async function raiseTakenTwice(
   tx: Tx,
@@ -90,21 +114,12 @@ export async function raiseTakenTwice(
 ): Promise<void> {
   const takenTwicePaise = item.lostPaise - item.salePaise;
   if (takenTwicePaise <= 0) return;
-  const correlationId = `${DISPUTE_FIGURE_MISMATCH_PREFIX}${item.disputeRowId}`;
-  const raised = await tx.systemEvent.findFirst({
-    where: { correlationId },
-    select: { id: true },
-  });
-  if (raised) return;
-  await recordSystemEvent({
-    db: tx,
-    strict: true,
-    category: "PAYMENT",
-    severity: "WARN",
-    message: `Dispute ${item.disputeId}: the bank took ${formatCurrencyAmount(item.lostPaise, "INR")}, but only ${formatCurrencyAmount(item.salePaise, "INR")} of the sale was left after its refunds and earlier losses. Ask Razorpay to return the other ${formatCurrencyAmount(takenTwicePaise, "INR")}, with proof of the earlier refund or loss.`,
-    context: { ...item, takenTwicePaise },
-    correlationId,
-  });
+  await raiseOnce(
+    tx,
+    `${DISPUTE_FIGURE_MISMATCH_PREFIX}${item.disputeRowId}`,
+    `Dispute ${item.disputeId}: the bank took ${formatCurrencyAmount(item.lostPaise, "INR")}, but only ${formatCurrencyAmount(item.salePaise, "INR")} of the sale was left after its refunds and earlier losses. Ask Razorpay to return the other ${formatCurrencyAmount(takenTwicePaise, "INR")}, with proof of the earlier refund or loss.`,
+    { ...item, takenTwicePaise },
+  );
 }
 
 /**
@@ -126,23 +141,41 @@ export async function raiseLateRefund(
   },
 ): Promise<void> {
   if (item.takenTwicePaise <= 0) return;
-  // Keyed on the payment and the refund, never on the loss, so a redelivery after a later loss finds it.
-  const correlationId = `${DISPUTE_FIGURE_MISMATCH_PREFIX}${item.paymentId}:${item.refundId}`;
-  const raised = await tx.systemEvent.findFirst({
-    where: { correlationId },
-    select: { id: true },
-  });
-  if (raised) return;
   const { message, ...context } = item;
-  await recordSystemEvent({
-    db: tx,
-    strict: true,
-    category: "PAYMENT",
-    severity: "WARN",
+  // Keyed on the payment and the refund, never on the loss, so a redelivery after a later loss finds it.
+  await raiseOnce(
+    tx,
+    `${DISPUTE_FIGURE_MISMATCH_PREFIX}${item.paymentId}:${item.refundId}`,
     message,
     context,
-    correlationId,
-  });
+  );
+}
+
+/**
+ * What the bank took on a lost dispute beyond the disputed amount: no record
+ * books it, so it is its own row on the Refunds list, keyed on the payment and
+ * the dispute and raised once in the caller's transaction.
+ */
+export async function raiseOverDeduction(
+  tx: Tx,
+  item: {
+    disputeRowId: string;
+    disputeId: string;
+    paymentId: string;
+    /** What the gateway reported deducted. */
+    deductedPaise: number;
+    disputedPaise: number;
+  },
+): Promise<void> {
+  const overDeductedPaise = item.deductedPaise - item.disputedPaise;
+  if (overDeductedPaise <= 0) return;
+  // Wording pending the owner's approval.
+  await raiseOnce(
+    tx,
+    `${DISPUTE_FIGURE_MISMATCH_PREFIX}${item.paymentId}:${item.disputeId}`,
+    `Dispute ${item.disputeId}: the bank took ${formatCurrencyAmount(item.deductedPaise, "INR")} on a dispute for ${formatCurrencyAmount(item.disputedPaise, "INR")}, so ${formatCurrencyAmount(overDeductedPaise, "INR")} went out that the dispute does not cover. Ask Razorpay to return it, with proof of the disputed amount.`,
+    { ...item, overDeductedPaise },
+  );
 }
 
 /** The approved sentence for a refund, ours or found at the gateway, whose part over the sale was taken twice. */

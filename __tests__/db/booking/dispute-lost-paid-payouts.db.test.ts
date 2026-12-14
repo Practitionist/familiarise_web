@@ -1211,6 +1211,101 @@ async function deliverGatewayRefund(
   );
 }
 
+/** The sale's Refunds-list items: what each asks Razorpay to return, by what it is for. */
+async function recoveryItems(sale: SeededPlan) {
+  const items = await prisma.systemEvent.findMany({
+    where: { correlationId: { startsWith: DISPUTE_FIGURE_MISMATCH_PREFIX } },
+    select: { context: true },
+  });
+  return items
+    .map(
+      (i) =>
+        i.context as {
+          paymentId?: string;
+          takenTwicePaise?: number;
+          overDeductedPaise?: number;
+        },
+    )
+    .filter((c) => c.paymentId === sale.paymentId)
+    .map((c) =>
+      c.overDeductedPaise === undefined
+        ? { takenTwicePaise: c.takenTwicePaise }
+        : { overDeductedPaise: c.overDeductedPaise },
+    )
+    .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+}
+
+it.each<
+  [
+    string,
+    number,
+    {
+      items: Awaited<ReturnType<typeof recoveryItems>>;
+      reversedPaise: number;
+      chargebackPaise: number;
+    },
+  ]
+>([
+  [
+    "₹300 refunded first: the loss books its ₹600 and the ₹200 above it is one item",
+    30_000,
+    {
+      items: [{ overDeductedPaise: 20_000 }],
+      reversedPaise: 72_000,
+      chargebackPaise: 60_000,
+    },
+  ],
+  [
+    "₹500 refunded first: the loss books the ₹500 the sale had left, and the ₹100 past the sale and the ₹200 above the dispute are one item each",
+    50_000,
+    {
+      items: [{ overDeductedPaise: 20_000 }, { takenTwicePaise: 10_000 }],
+      reversedPaise: 80_000,
+      chargebackPaise: 50_000,
+    },
+  ],
+])(
+  "the bank takes ₹800 on a ₹600 dispute of a ₹1,000 sale, delivered twice: %s",
+  async (_case, refundedPaise, after) => {
+    const sale = await seedPlan(100_000, [
+      {
+        grossPaise: 100_000,
+        feePaise: 20_000,
+        sharePaise: 80_000,
+        payout: null,
+      },
+    ]);
+    await refundAtGateway(sale, refundedPaise);
+    const disputeId = `disp_dbtier_${randomUUID()}`;
+    await deliverOpened(disputeId, sale.gatewayPaymentId, 60_000);
+    await deliverLost(disputeId, `evt_dbtier_${randomUUID()}`, 80_000);
+    await deliverLost(disputeId, `evt_dbtier_${randomUUID()}`, 80_000);
+
+    const earning = await prisma.expertEarnings.findFirstOrThrow({
+      where: { paymentId: sale.paymentId },
+      select: { refundedSharePaise: true },
+    });
+    expect({
+      items: await recoveryItems(sale),
+      reversedPaise: Number(earning.refundedSharePaise),
+      chargebackPaise: (
+        await prisma.ledgerTransaction.findFirstOrThrow({
+          where: {
+            paymentId: sale.paymentId,
+            idempotencyKey: { startsWith: "chargeback:" },
+          },
+          select: {
+            entries: {
+              where: { account: { kind: "GATEWAY_CLEARING" } },
+              select: { amountPaise: true },
+            },
+          },
+        })
+      ).entries.reduce((total, e) => total + Number(e.amountPaise), 0),
+    }).toEqual(after);
+  },
+);
+
 describe("money taken twice is what settled refunds and losses took beyond the payment, listed once against the event that crossed the line", () => {
   it("a ₹4,000 refund found at the gateway after a ₹3,000 loss books the ₹3,000 the sale had left and lists only the ₹1,000 over it", async () => {
     const plan = await seedPlan(600_000, HALF_PAID_WEEKS);
