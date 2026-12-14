@@ -38,8 +38,11 @@ const LIVE = {
   readyPaise: 80_000,
   batchPayoutsCreatedAt: [],
   payoutBlocked: false,
+  payoutsPaused: false,
 };
 const OFF = { ...LIVE, livePayoutsEnabled: false };
+const PAUSED =
+  "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.";
 
 const earning = (
   status: EarningStatus,
@@ -226,19 +229,25 @@ describe("derivePayoutPresentation — every PayoutStatus has one label and one 
 
 describe("nextPayoutCopy and the tile sums", () => {
   it("is flag-aware: safe-with-us when off, the next Tuesday in the payout zone when on", () => {
-    expect(nextPayoutCopy(NOW, false, false)).toBe(
+    expect(nextPayoutCopy(NOW, false, false, false)).toBe(
       "Payouts begin at launch — your balance is safe with us",
     );
     // The Monday 20:00 UTC batch is Tuesday 01:30 IST.
-    expect(nextPayoutCopy(new Date("2026-09-21T10:00:00Z"), true, false)).toBe(
+    expect(
+      nextPayoutCopy(new Date("2026-09-21T10:00:00Z"), true, false, false),
+    ).toBe(
       "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 22 Sep",
     );
     // A Monday after 20:00 UTC rolls to the following week.
     // The window stays open until 23:00 UTC (04:30 IST), so it still names this Tuesday.
-    expect(nextPayoutCopy(new Date("2026-09-21T20:00:01Z"), true, false)).toBe(
+    expect(
+      nextPayoutCopy(new Date("2026-09-21T20:00:01Z"), true, false, false),
+    ).toBe(
       "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 22 Sep",
     );
-    expect(nextPayoutCopy(new Date("2026-09-21T23:00:01Z"), true, false)).toBe(
+    expect(
+      nextPayoutCopy(new Date("2026-09-21T23:00:01Z"), true, false, false),
+    ).toBe(
       "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 29 Sep",
     );
   });
@@ -272,20 +281,49 @@ describe("nextPayoutCopy and the tile sums", () => {
   it("names no Tuesday while a gate refuses every payout", () => {
     // ₹500 available with a frozen payout account.
     expect(
-      nextPayoutCopy(NOW, true, isPayoutBlocked("PAYOUT_ACCOUNT_FROZEN")),
+      nextPayoutCopy(
+        NOW,
+        true,
+        isPayoutBlocked("PAYOUT_ACCOUNT_FROZEN"),
+        false,
+      ),
     ).toBe(
       "Goes into a weekly payout once payouts on your account are active.",
+    );
+  });
+
+  it("names no day while payouts are stopped or the expert is paused, and never says which", () => {
+    // ₹1,200 available on Sun 20 Sep while payouts are paused.
+    const paused = { ...LIVE, readyPaise: 120_000, payoutsPaused: true };
+    expect(deriveEarningPresentation(earning("READY"), paused).line).toBe(
+      PAUSED,
+    );
+    expect(nextPayoutCopy(NOW, true, false, true)).toBe(PAUSED);
+    // A gate the expert can fix is named before the pause.
+    expect(nextPayoutCopy(NOW, true, true, true)).toBe(
+      "Goes into a weekly payout once payouts on your account are active.",
+    );
+    expect(
+      deriveEarningPresentation(earning("READY"), {
+        ...paused,
+        payoutBlocked: true,
+      }).line,
+    ).toBe(
+      "Goes into a weekly payout once payouts on your account are active.",
+    );
+    expect(nextPayoutCopy(NOW, false, false, true)).toBe(
+      "Payouts begin at launch — your balance is safe with us",
     );
   });
 
   it("names this Tuesday's batch until its window closes at 04:30 IST", () => {
     // 01:31 IST on Tue 19 Jan 2027 is 20:01 UTC on Monday: the window is open.
     expect(
-      nextPayoutCopy(new Date("2027-01-18T20:01:00Z"), true, false),
+      nextPayoutCopy(new Date("2027-01-18T20:01:00Z"), true, false, false),
     ).toMatch(/next: Tue 19 Jan$/);
     // 04:31 IST is 23:01 UTC: the window has closed.
     expect(
-      nextPayoutCopy(new Date("2027-01-18T23:01:00Z"), true, false),
+      nextPayoutCopy(new Date("2027-01-18T23:01:00Z"), true, false, false),
     ).toMatch(/next: Tue 26 Jan$/);
   });
 

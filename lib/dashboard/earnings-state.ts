@@ -19,7 +19,10 @@ import type {
 } from "@prisma/client";
 import { MINIMUM_PAYOUT_TEXT } from "@/lib/dashboard/hold-copy";
 import { toneBadge, type Tone } from "@/lib/dashboard/money-state";
-import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
+import {
+  PAYOUT_CONSTANTS,
+  PAYOUTS_PAUSED_MESSAGE,
+} from "@/lib/payments/payouts/constants";
 import type { PayoutEligibilityReason } from "@/lib/payments/payouts/payout-requirements";
 import { TARGET_WINDOWS } from "@/lib/cron/schedule";
 
@@ -72,6 +75,8 @@ export interface DeriveEarningOptions {
   batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
   /** A gate refuses every payout whatever the balance (`isPayoutBlocked`). */
   payoutBlocked: boolean;
+  /** The stop switch is on or the expert is paused; a blocking gate is named first. */
+  payoutsPaused: boolean;
 }
 
 export interface PayoutRowInput {
@@ -181,10 +186,11 @@ export function bucketOf(status: EarningStatus): EarningBucket {
   }
 }
 
-/** A READY earning's line: reserved while payouts are off, no day while a gate refuses, else the batch that mints it. */
+/** A READY earning's line: reserved while payouts are off, no day while a gate refuses or payouts are paused, else the batch that mints it. */
 function readyLine(opts: DeriveEarningOptions): string {
   if (!opts.livePayoutsEnabled) return "Reserved for you until payouts begin";
   if (opts.payoutBlocked) return BLOCKED_PAYOUT_LINE;
+  if (opts.payoutsPaused) return PAYOUTS_PAUSED_MESSAGE;
   if (opts.readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT) {
     return weeklyPayoutLine(null);
   }
@@ -441,12 +447,14 @@ export function nextPayoutCopy(
   now: Date,
   livePayoutsEnabled: boolean,
   payoutBlocked: boolean,
+  payoutsPaused: boolean,
 ): string {
   if (!livePayoutsEnabled) {
     return "Payouts begin at launch — your balance is safe with us";
   }
   // A gate before the minimum refuses every batch, so no Tuesday is named.
   if (payoutBlocked) return BLOCKED_PAYOUT_LINE;
+  if (payoutsPaused) return PAYOUTS_PAUSED_MESSAGE;
   // The Monday 20:00 UTC window opens at 01:30 on Tuesday in the payout zone.
   return `Weekly payouts go out on Tuesday, or get paid now once a day · next: ${payoutDay(nextPayoutBatchAt(now))}`;
 }

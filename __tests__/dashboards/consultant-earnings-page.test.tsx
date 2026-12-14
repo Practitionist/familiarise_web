@@ -119,6 +119,7 @@ const data: EarningsResponse = {
     [payout("COMPLETED")],
   ),
   pagination: { total: 3, limit: 200, offset: 0, hasMore: false },
+  payoutsPaused: false,
   livePayoutsEnabled: false,
 };
 
@@ -254,4 +255,24 @@ it("the Summary's next-payout line names no Tuesday while a gate refuses every p
     "Goes into a weekly payout once payouts on your account are active.",
   );
   expect(html).not.toContain("next: Tue");
+});
+
+it("while payouts are paused the Summary and the Available rows name no Tuesday and never say why", () => {
+  // ₹750 ready with a verified account, and payouts paused.
+  const paused: EarningsResponse = {
+    ...data,
+    livePayoutsEnabled: true,
+    payoutsPaused: true,
+    eligibility: { ...data.eligibility, isEligible: true, reason: null },
+  };
+  const html = render(
+    <>
+      <EarningsSummary consultantId="c_1" data={paused} now={NOW} />
+      <EarningsActivity consultantId="cp-1" data={paused} now={NOW} />
+    </>,
+  );
+  expect(html).toContain(
+    "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.",
+  );
+  expect(html).not.toMatch(/Tuesday|Tue \d/);
 });

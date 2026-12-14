@@ -103,6 +103,7 @@ export async function GET(req: NextRequest) {
       offset,
       includeMonthly,
       organizationId,
+      known: { payoutsPausedAt: expertProfile.payoutsPausedAt },
     });
 
     // #1675 PR-Y2 — the setup steps the Earnings banner links to, from the

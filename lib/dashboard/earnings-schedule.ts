@@ -20,7 +20,10 @@ import {
   MINIMUM_PAYOUT_TEXT,
   newExpertHoldCopy,
 } from "@/lib/dashboard/hold-copy";
-import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
+import {
+  PAYOUT_CONSTANTS,
+  PAYOUTS_PAUSED_MESSAGE,
+} from "@/lib/payments/payouts/constants";
 
 export const SCHEDULE_PLAN_TYPES = [
   "class",
@@ -175,6 +178,7 @@ type WordOptions = {
   readyPaise: number;
   batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
   payoutBlocked: boolean;
+  payoutsPaused: boolean;
   /** The batch that mints money seen by the batch starting at that instant; null when none does. */
   paidBy: (batch: Date) => Date | null;
 };
@@ -198,6 +202,7 @@ function rowWords(
       readyPaise: opts.readyPaise,
       batchPayoutsCreatedAt: opts.batchPayoutsCreatedAt,
       payoutBlocked: opts.payoutBlocked,
+      payoutsPaused: opts.payoutsPaused,
     },
   );
   return { label: p.label, tone: p.tone, line: p.line, expectedPayoutOn: null };
@@ -209,7 +214,7 @@ function inHoldWords(row: EarningsScheduleRow, opts: WordOptions): Words {
   if (!on || on <= opts.now) return rowWords("PENDING", row, opts);
   const available = `Available on ${payoutDay(on)}.`;
   const pending = { label: "Pending", tone: "neutral" as const };
-  if (!opts.live || opts.payoutBlocked || row.moneyOwed) {
+  if (!opts.live || opts.payoutBlocked || opts.payoutsPaused || row.moneyOwed) {
     return { ...pending, line: available, expectedPayoutOn: null };
   }
   const paidOn = opts.paidBy(takingBatchAt(on, opts.batchPayoutsCreatedAt));
@@ -227,12 +232,19 @@ function inHoldWords(row: EarningsScheduleRow, opts: WordOptions): Words {
   };
 }
 
-/** Available money: reserved while payouts are off, no day while a gate refuses, else the batch that mints it. */
+/** Available money: reserved while payouts are off, no day while a gate refuses or payouts are paused, else the batch that mints it. */
 function availableWords(row: EarningsScheduleRow, opts: WordOptions): Words {
   if (!opts.live) return rowWords("READY", row, opts);
   const available = { label: "Available", tone: "info" as const };
   if (opts.payoutBlocked) {
     return { ...available, line: BLOCKED_PAYOUT_LINE, expectedPayoutOn: null };
+  }
+  if (opts.payoutsPaused) {
+    return {
+      ...available,
+      line: PAYOUTS_PAUSED_MESSAGE,
+      expectedPayoutOn: null,
+    };
   }
   if (row.moneyOwed) {
     return { ...available, line: MONEY_OWED_LINE, expectedPayoutOn: null };
@@ -473,11 +485,11 @@ function orderGroups(
   return ordered;
 }
 
-/** The notes under the list: the gate that blocks, the minimum, and the new-expert hold for an undelivered week. */
+/** The notes under the list: the gate that blocks or the pause, the minimum, and the new-expert hold for an undelivered week. */
 function scheduleNotes(
   groups: ReadonlyArray<ScheduleGroup>,
   live: boolean,
-  payoutBlocked: boolean,
+  halt: { payoutBlocked: boolean; payoutsPaused: boolean },
   availablePaise: number,
 ): string[] {
   const anyLine = (test: (l: ScheduleLine) => boolean) =>
@@ -489,10 +501,14 @@ function scheduleNotes(
     (l) => l.state === "AVAILABLE" || l.state === "IN_HOLD",
   );
   const notes: string[] = [];
-  if (live && payoutBlocked && waiting) notes.push(BLOCKED_PAYOUT_NOTE);
+  if (live && waiting && halt.payoutBlocked) notes.push(BLOCKED_PAYOUT_NOTE);
+  else if (live && waiting && halt.payoutsPaused) {
+    notes.push(PAYOUTS_PAUSED_MESSAGE);
+  }
   if (
     live &&
-    !payoutBlocked &&
+    !halt.payoutBlocked &&
+    !halt.payoutsPaused &&
     payable &&
     availablePaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT
   ) {
@@ -520,9 +536,11 @@ export function deriveEarningsSchedule(
     batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
     /** A gate refuses every payout whatever the balance (`isPayoutBlocked`). */
     payoutBlocked: boolean;
+    /** The stop switch is on or the expert is paused (`payoutsPaused` on the earnings read). */
+    payoutsPaused: boolean;
   },
 ): EarningsSchedule {
-  const { now, batchPayoutsCreatedAt, payoutBlocked } = opts;
+  const { now, batchPayoutsCreatedAt, payoutBlocked, payoutsPaused } = opts;
   const live = read.livePayoutsEnabled;
   const { availablePaise, paidBy } = payingBatches(
     read.rows,
@@ -535,6 +553,7 @@ export function deriveEarningsSchedule(
     readyPaise: availablePaise,
     batchPayoutsCreatedAt,
     payoutBlocked,
+    payoutsPaused,
     paidBy,
   };
   const groups = new Map<string, ScheduleGroup>();
@@ -553,6 +572,11 @@ export function deriveEarningsSchedule(
   const ordered = orderGroups(groups.values(), lastPaidMs);
   return {
     groups: ordered,
-    notes: scheduleNotes(ordered, live, payoutBlocked, availablePaise),
+    notes: scheduleNotes(
+      ordered,
+      live,
+      { payoutBlocked, payoutsPaused },
+      availablePaise,
+    ),
   };
 }

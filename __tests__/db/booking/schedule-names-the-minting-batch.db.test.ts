@@ -2,7 +2,8 @@
  * The Tuesday the "When you get paid" section names is the batch that mints
  * the payout, on real Postgres: a READY ₹300 earning is dated to the next
  * batch window, and a batch slice run for that window mints its payout; a
- * READY ₹200 earning names no Tuesday, and the same slice mints nothing.
+ * READY ₹200 earning names no Tuesday, and the same slice mints nothing; nor
+ * does it while payouts are stopped or the expert is paused.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -25,17 +26,17 @@ jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
 }));
 
 import { readEarningsSchedule } from "../../../lib/data/consultant-earnings-schedule";
+import { buildConsultantEarningsPayload } from "../../../lib/data/consultant-earnings-analytics";
 import { deriveEarningsSchedule } from "../../../lib/dashboard/earnings-schedule";
 import {
   batchPayoutTimes,
   isPayoutBlocked,
   nextPayoutBatchAt,
 } from "../../../lib/dashboard/earnings-state";
-import {
-  checkPayoutEligibility,
-  createPayoutBatchSlice,
-  getConsultantPayouts,
-} from "../../../lib/payments/payouts/payout-service";
+import { createPayoutBatchSlice } from "../../../lib/payments/payouts/payout-service";
+
+const PAUSED =
+  "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.";
 
 /** An expert with a default account, verified unless `isVerified` is false. */
 async function seedExpert(isVerified = true) {
@@ -91,19 +92,24 @@ async function seedReadyEarning(sharePaise: number) {
   return { expertProfileId, earningId };
 }
 
-/** The available line as the page derives it, from the same reads the page makes. */
-async function scheduleLine(expertProfileId: string, now: Date) {
+/** The schedule as the page derives it, from the two reads the page makes. */
+async function pageSchedule(expertProfileId: string, now: Date) {
   const rows = await readEarningsSchedule(expertProfileId, now);
-  const payouts = await getConsultantPayouts(expertProfileId);
-  const { reason } = await checkPayoutEligibility(expertProfileId);
-  const { groups } = deriveEarningsSchedule(
+  const earnings = await buildConsultantEarningsPayload(expertProfileId);
+  return deriveEarningsSchedule(
     { rows, livePayoutsEnabled: true },
     {
       now,
-      batchPayoutsCreatedAt: batchPayoutTimes(payouts),
-      payoutBlocked: isPayoutBlocked(reason),
+      batchPayoutsCreatedAt: batchPayoutTimes(earnings.payouts),
+      payoutBlocked: isPayoutBlocked(earnings.eligibility.reason),
+      payoutsPaused: earnings.payoutsPaused,
     },
   );
+}
+
+/** The available line as the page derives it. */
+async function scheduleLine(expertProfileId: string, now: Date) {
+  const { groups } = await pageSchedule(expertProfileId, now);
   return groups.flatMap((g) => g.lines).find((l) => l.state === "AVAILABLE")!;
 }
 
@@ -207,17 +213,7 @@ it("the page dates only what the batch takes: an owed refund keeps an earning ou
       refundOwedAt: new Date(),
     },
   });
-  const rows = await readEarningsSchedule(expertProfileId, now);
-  const { groups } = deriveEarningsSchedule(
-    { rows, livePayoutsEnabled: true },
-    {
-      now,
-      batchPayoutsCreatedAt: [],
-      payoutBlocked: isPayoutBlocked(
-        (await checkPayoutEligibility(expertProfileId)).reason,
-      ),
-    },
-  );
+  const { groups } = await pageSchedule(expertProfileId, now);
   const lines = groups.flatMap((g) => g.lines);
   const dated = lines.filter((l) => l.expectedPayoutOn !== null);
   expect(dated.map((l) => [l.amountPaise, l.expectedPayoutOn])).toEqual([
@@ -233,4 +229,53 @@ it("the page dates only what the batch takes: an owed refund keeps an earning ou
     select: { id: true },
   });
   expect(batched.map((e) => e.id)).toEqual([clearId]);
+});
+
+it("while the expert is paused, or payouts are stopped, the page names no day and the batch mints nothing", async () => {
+  const now = new Date();
+  const window = nextPayoutBatchAt(now);
+  const paused = await seedReadyEarning(30_000);
+  await prisma.expertProfile.update({
+    where: { id: paused.expertProfileId },
+    data: { payoutsPausedAt: now },
+  });
+  const pausedLine = await scheduleLine(paused.expertProfileId, now);
+  expect([pausedLine.line, pausedLine.expectedPayoutOn]).toEqual([
+    PAUSED,
+    null,
+  ]);
+  await runWindow(window);
+  expect(
+    await prisma.expertPayout.count({
+      where: { expertProfileId: paused.expertProfileId },
+    }),
+  ).toBe(0);
+
+  const stopped = await seedReadyEarning(30_000);
+  await prisma.platformPayoutConfig.deleteMany();
+  await prisma.platformPayoutConfig.create({
+    data: {
+      id: "singleton",
+      payoutsStopped: true,
+      autoApproveLimitPaise: 0,
+      perPayoutCapPaise: null,
+      platformDailyCapPaise: null,
+      expertDailyCapPaise: null,
+    },
+  });
+  try {
+    const stoppedLine = await scheduleLine(stopped.expertProfileId, now);
+    expect([stoppedLine.line, stoppedLine.expectedPayoutOn]).toEqual([
+      PAUSED,
+      null,
+    ]);
+    await runWindow(window);
+    expect(
+      await prisma.expertPayout.count({
+        where: { expertProfileId: stopped.expertProfileId },
+      }),
+    ).toBe(0);
+  } finally {
+    await prisma.platformPayoutConfig.deleteMany();
+  }
 });

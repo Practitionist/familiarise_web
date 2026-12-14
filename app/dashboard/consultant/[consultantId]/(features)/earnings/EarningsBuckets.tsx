@@ -330,6 +330,7 @@ export function EarningsSummary({
     [data.payouts],
   );
   const payoutBlocked = isPayoutBlocked(data.eligibility.reason);
+  const payoutsPaused = data.payoutsPaused;
   const opts = useMemo(
     () => ({
       now,
@@ -337,8 +338,16 @@ export function EarningsSummary({
       readyPaise,
       batchPayoutsCreatedAt,
       payoutBlocked,
+      payoutsPaused,
     }),
-    [now, live, readyPaise, batchPayoutsCreatedAt, payoutBlocked],
+    [
+      now,
+      live,
+      readyPaise,
+      batchPayoutsCreatedAt,
+      payoutBlocked,
+      payoutsPaused,
+    ],
   );
   // Whole-account sums from the read (Y-1's arithmetic run server-side), so
   // the tiles are never a partial total of the rows fetched.
@@ -443,7 +452,7 @@ export function EarningsSummary({
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-foreground">
           <span className="font-medium">Next payout: </span>
-          {nextPayoutCopy(now, live, payoutBlocked)}
+          {nextPayoutCopy(now, live, payoutBlocked, payoutsPaused)}
         </p>
         {isOwnDashboard && live && sums.available > 0 && (
           <GetPaidNowSheet consultantId={consultantId} />
@@ -458,7 +467,10 @@ export function EarningsSummary({
               Payout information
             </p>
             <IndiaOnlyPayoutNotice variant="compact" className="mt-1" />
-            <EligibilityBar eligibility={data.eligibility} />
+            <EligibilityBar
+              eligibility={data.eligibility}
+              payoutsPaused={payoutsPaused}
+            />
           </div>
         </div>
       </div>
@@ -685,6 +697,7 @@ export function EarningsActivity({
     [data.payouts],
   );
   const payoutBlocked = isPayoutBlocked(data.eligibility.reason);
+  const payoutsPaused = data.payoutsPaused;
   const opts = useMemo(
     () => ({
       now,
@@ -692,8 +705,16 @@ export function EarningsActivity({
       readyPaise,
       batchPayoutsCreatedAt,
       payoutBlocked,
+      payoutsPaused,
     }),
-    [now, live, readyPaise, batchPayoutsCreatedAt, payoutBlocked],
+    [
+      now,
+      live,
+      readyPaise,
+      batchPayoutsCreatedAt,
+      payoutBlocked,
+      payoutsPaused,
+    ],
   );
 
   const rows = useMemo(
@@ -847,7 +868,13 @@ export function EarningsActivity({
 
 function EligibilityBar({
   eligibility,
-}: Readonly<{ eligibility: EarningsResponse["eligibility"] }>) {
+  payoutsPaused,
+}: Readonly<{
+  eligibility: EarningsResponse["eligibility"];
+  /** The next-payout line above already says payouts are paused, and no Tuesday applies. */
+  payoutsPaused: boolean;
+}>) {
+  if (eligibility.isEligible && payoutsPaused) return null;
   if (eligibility.isEligible) {
     return (
       <p className="mt-1 text-xs text-muted-foreground">

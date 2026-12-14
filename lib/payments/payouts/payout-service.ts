@@ -31,7 +31,7 @@ import {
   withSerializableRetry,
 } from "@/lib/db/serializable-retry";
 import { Refusal } from "@/lib/errors/refusal";
-import { PAYOUT_CONSTANTS } from "./constants";
+import { PAYOUT_CONSTANTS, PAYOUTS_PAUSED_MESSAGE } from "./constants";
 import {
   payoutAccountChangedAt,
   payoutAccountHold,
@@ -42,7 +42,6 @@ import {
 import {
   dailyCapsCrossed,
   plannedDailyCapWaits,
-  PAYOUTS_PAUSED_MESSAGE,
   markExpertSendStarting,
   PayoutCreationStoppedError,
   PayoutExpertPausedError,

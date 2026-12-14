@@ -103,6 +103,7 @@ it("dates a retried read from the response, not from the failed first request", 
           isOwnDashboard
           batchPayoutsCreatedAt={[]}
           payoutBlocked={false}
+          payoutsPaused={false}
         />
       </QueryClientProvider>,
     );

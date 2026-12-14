@@ -110,6 +110,7 @@ export function EarningsSummaryPanel({
           isOwnDashboard={isOwnDashboard}
           batchPayoutsCreatedAt={batchPayoutsCreatedAt}
           payoutBlocked={isPayoutBlocked(data.eligibility.reason)}
+          payoutsPaused={data.payoutsPaused}
         />
         <EarningsActivity
           consultantId={consultantId}

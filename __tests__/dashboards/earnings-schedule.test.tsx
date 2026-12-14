@@ -55,11 +55,16 @@ const derive = (
   livePayoutsEnabled = true,
   batchPayoutsCreatedAt: string[] = [],
   payoutBlocked = false,
+  payoutsPaused = false,
 ) =>
   deriveEarningsSchedule(
     { rows, livePayoutsEnabled },
-    { now: new Date(now), batchPayoutsCreatedAt, payoutBlocked },
+    { now: new Date(now), batchPayoutsCreatedAt, payoutBlocked, payoutsPaused },
   );
+
+const PAUSED =
+  "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.";
+const MON_14_DEC = "2026-12-14T10:00:00Z";
 
 describe("deriveEarningsSchedule", () => {
   it("dates a delivered week's hold and its Tuesday batch; later weeks carry no date", () => {
@@ -306,6 +311,43 @@ describe("deriveEarningsSchedule", () => {
     ]);
   });
 
+  it("names no day while payouts are stopped or the expert is paused, and says so once", () => {
+    // Mon 14 Dec: ₹1,200 available and ₹500 leaving its hold on Thu 17 Dec, while payouts are paused.
+    const rows = [
+      row({ appointmentId: "a1", status: "READY", sharePaise: 120_000 }),
+      row({
+        appointmentId: "a2",
+        status: "PENDING",
+        holdUntilAt: "2026-12-17T10:00:00.000Z",
+        sharePaise: 50_000,
+      }),
+    ];
+    const paused = derive(rows, MON_14_DEC, true, [], false, true);
+    const lines = paused.groups.flatMap((g) => g.lines);
+    expect(
+      lines.map((l) => [l.state, l.amountPaise, l.line, l.expectedPayoutOn]),
+    ).toEqual(
+      expect.arrayContaining([
+        ["AVAILABLE", 120_000, PAUSED, null],
+        ["IN_HOLD", 50_000, "Available on Thu 17 Dec.", null],
+      ]),
+    );
+    expect(lines).toHaveLength(2);
+    expect(paused.notes).toEqual([PAUSED]);
+
+    // A gate the expert can fix is named instead.
+    const both = derive(rows, MON_14_DEC, true, [], true, true);
+    expect(both.groups.flatMap((g) => g.lines).map((l) => l.line)).toEqual(
+      expect.arrayContaining([
+        "Goes into a weekly payout once payouts on your account are active.",
+        "Available on Thu 17 Dec.",
+      ]),
+    );
+    expect(both.notes).toEqual([
+      "Payouts on your account aren't active right now. Get paid shows what's needed.",
+    ]);
+  });
+
   it("money a below-minimum batch leaves is dated by the batch that mints it", () => {
     // Sun 10 Jan: ₹100 is available for Tue 12 Jan, below ₹250, so that batch
     // mints nothing; ₹150 leaves its hold on Wed 13 Jan and Tue 19 Jan mints ₹250.
@@ -443,6 +485,7 @@ it("renders the section with each line's state, amount and sentence", () => {
     <EarningsScheduleView
       batchPayoutsCreatedAt={[]}
       payoutBlocked={false}
+      payoutsPaused={false}
       read={{
         rows: mentorship({}).map((r) => ({
           ...r,

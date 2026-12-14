@@ -30,6 +30,7 @@ import {
   clawbackRecoveredByPayout,
   RECOVERY_RELEASING_STATUSES,
 } from "@/lib/payments/payouts/clawback-recovery";
+import { readPayoutControls } from "@/lib/payments/payouts/payout-controls";
 
 export interface MonthlyEarning {
   /** Calendar month bucket, "YYYY-MM". */
@@ -96,6 +97,8 @@ export interface ConsultantEarningsPayloadOptions {
    * explicitly, since an omitted key defaults to personal instead.
    */
   organizationId?: string | null;
+  /** The expert's pause, when the caller has already read the profile; read here otherwise. */
+  known?: { payoutsPausedAt: Date | null };
 }
 
 type EarningRecord = Awaited<
@@ -427,6 +430,24 @@ interface EarningsReadPlan {
   monthly: boolean;
   feeSchedule: boolean;
   accountExtras: boolean;
+  known?: { payoutsPausedAt: Date | null };
+}
+
+/** Whether the stop switch or the expert's pause holds every payout, as one fact the page never splits. */
+async function readPayoutHalt(
+  consultantProfileId: string,
+  known: { payoutsPausedAt: Date | null } | undefined,
+): Promise<{ payoutsPaused: boolean }> {
+  const controls = await readPayoutControls(prisma);
+  const pausedAt = known
+    ? known.payoutsPausedAt
+    : ((
+        await prisma.expertProfile.findUnique({
+          where: { id: consultantProfileId },
+          select: { payoutsPausedAt: true },
+        })
+      )?.payoutsPausedAt ?? null);
+  return { payoutsPaused: controls.payoutsStopped || pausedAt !== null };
 }
 
 /** Every read the earnings payload can need, each run once. */
@@ -472,8 +493,10 @@ async function readEarningsParts(
   const attribution = plan.monthly
     ? await readAttributionAndRepeatStats(consultantProfileId, organizationId)
     : noAttribution();
+  const halt = await readPayoutHalt(consultantProfileId, plan.known);
 
   return {
+    ...halt,
     summary,
     eligibility,
     history,
@@ -515,6 +538,7 @@ function shapeEarningsPayload(
     feeSchedule: parts.feeSchedule,
     feeWaiver: view.accountExtras ? parts.feeWaiver : null,
     tdsRecords: view.accountExtras ? parts.tdsRecords : [],
+    payoutsPaused: parts.payoutsPaused,
     ...attribution,
     pagination: {
       total: parts.history.total,
@@ -556,6 +580,7 @@ export async function buildConsultantEarningsPayload(
     monthly: includeMonthly,
     feeSchedule: hasExplicitScope || includeMonthly,
     accountExtras,
+    known: options.known,
   });
   return shapeEarningsPayload(parts, {
     limit,
