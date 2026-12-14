@@ -669,6 +669,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
               paymentId: input.paymentId,
               key: input.dedupeKey,
               amountPaise: requested,
+              drivesMarker: input.owedMarker?.key === input.dedupeKey,
             }))
           ) {
             const err = new RefundValidationError(

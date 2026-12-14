@@ -44,6 +44,8 @@ export async function sessionNumberRefunded(
     paymentId: string;
     ordinal: number;
     exceptKey?: string;
+    /** The asking refund is the drive of the owed marker under `exceptKey`. */
+    drivesMarker?: boolean;
   },
 ): Promise<boolean> {
   const carriers = await db.appointmentOccurrence.findMany({
@@ -60,14 +62,15 @@ export async function sessionNumberRefunded(
       { ...payment, id: args.paymentId },
       new Set(carriers.map((o) => o.id)),
       args.exceptKey,
+      args.drivesMarker,
     )
   );
 }
 
 /**
  * Whether the payment's owed marker or live refunds return a session that any of `carried` ran or missed; pure.
- * `exceptKey` leaves out only the refund and the marker under that key itself, never another refund's record of
- * paying it.
+ * `exceptKey` leaves out the refund and the marker under that key itself; for that marker's own drive, also what
+ * hand refunds settled of it, which its stored amount is already net of. Any other door counts them.
  */
 export function paymentReturnsSession(
   payment: {
@@ -77,6 +80,7 @@ export function paymentReturnsSession(
   },
   carried: ReadonlySet<string>,
   exceptKey?: string,
+  drivesMarker = false,
 ): boolean {
   const base = (key: string) => key.split(":restored:")[0];
   const own = (key: string | null) =>
@@ -92,8 +96,10 @@ export function paymentReturnsSession(
   ) {
     return true;
   }
+  const markerHeld = drivesMarker && own(payment.refundOwedKey);
+  const paidFor = (key: string) => names(key) && !(markerHeld && own(key));
   return payment.refunds.some(
-    (r) => !own(r.dedupeKey) && refundPaidForPaise(r, payment.id, names) > 0,
+    (r) => !own(r.dedupeKey) && refundPaidForPaise(r, payment.id, paidFor) > 0,
   );
 }
 
@@ -174,7 +180,12 @@ export const SESSION_ALREADY_REFUNDED_MESSAGE =
  */
 export async function sessionKeyAlreadyReturned(
   db: PrismaLike,
-  args: { paymentId: string; key: string; amountPaise?: number },
+  args: {
+    paymentId: string;
+    key: string;
+    amountPaise?: number;
+    drivesMarker?: boolean;
+  },
 ): Promise<boolean> {
   const occurrenceId = sessionKeyOccurrence(args.key, args.paymentId);
   if (!occurrenceId) return false;
@@ -201,5 +212,6 @@ export async function sessionKeyAlreadyReturned(
     paymentId: args.paymentId,
     ordinal: occurrence.ordinal,
     exceptKey: args.key,
+    drivesMarker: args.drivesMarker,
   });
 }

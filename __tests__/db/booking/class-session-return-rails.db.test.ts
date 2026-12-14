@@ -1,7 +1,7 @@
 /**
- * A class session's money goes back once on every rail, on real Postgres through the real refund writer and two
- * pooled connections: the ₹8,000 class of 8 sessions, session 2 cancelled by the host and its make-up placed, and a
- * ₹7,000 seat sold sessions 2 to 8 (₹1,000 each).
+ * A class session's money goes back once on every rail and after a partial hand refund, on real Postgres through
+ * the real refund writer and two pooled connections: the ₹8,000 class of 8 sessions, session 2 cancelled by the host
+ * and its make-up placed, and a ₹7,000 seat sold sessions 2 to 8 (₹1,000 each).
  */
 import "./harness-cancel-route";
 import "./harness-incident-walk";
@@ -15,6 +15,7 @@ import {
   classWithSession2Owed,
   daysAgo,
   makeUpAhead,
+  paidSeat,
   UNIT,
   type Cls,
 } from "./harness-sold-seats";
@@ -33,6 +34,14 @@ jest.mock("../../../lib/payments/index", () => ({
 import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
 import { assertSessionRefundable } from "../../../lib/backoffice/refund-doors";
 import { sessionNumberRefunded } from "../../../lib/booking/session-number-refunds";
+import { handleRefundCreated } from "../../../app/api/webhooks/utils";
+import {
+  driveRefundOwed,
+  markerFromRow,
+  REFUND_OWED_SELECT,
+  settleOwedByHand,
+  stampRefundOwed,
+} from "../../../lib/payments/operations/refund-owed";
 
 type RefundWriter = (input: {
   paymentId: string;
@@ -147,4 +156,72 @@ it("on an organisation-wallet seat, the operator's refund of session 2 and the s
     select: { walletBalancePaise: true },
   });
   expect(Number(wallet.walletBalancePaise)).toBe(UNIT);
+});
+
+it("session 2's ₹1,000 owed marker, ₹200 of it settled by an operator's hand refund: the next drive returns the ₹800 left", async () => {
+  const cls = await classWithSession2Owed();
+  const ada = await paidSeat(cls, 7 * UNIT, ADA_SOLD);
+  const key = occurrenceRefundKey(cls.session2, ada.paymentId);
+  await prisma.$transaction((tx) =>
+    stampRefundOwed(tx, {
+      paymentId: ada.paymentId,
+      amountPaise: UNIT,
+      key,
+      reason: "database tier",
+    }),
+  );
+  // The operator's general refund of ₹200, recorded as settling that much of the marker.
+  await prisma.$transaction(async (tx) => {
+    const settledOwed = await settleOwedByHand(tx, ada.paymentId, {
+      kind: "amount",
+      handPaise: 20_000,
+      refundableBeforePaise: 7 * UNIT,
+    });
+    await tx.refund.create({
+      data: {
+        paymentId: ada.paymentId,
+        amountPaise: BigInt(20_000),
+        status: "SUCCEEDED",
+        refundId: `rfnd_hand_${randomUUID()}`,
+        dedupeKey: `ops:${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+        metadata: settledOwed ? { settledOwed } : {},
+      },
+    });
+  });
+  const row = await prisma.payment.findUniqueOrThrow({
+    where: { id: ada.paymentId },
+    select: REFUND_OWED_SELECT,
+  });
+  expect(row).toMatchObject({ refundOwedKey: key, refundOwedPaise: 80_000 });
+
+  const outcome = await driveRefundOwed(markerFromRow(row)!);
+
+  expect(outcome).toMatchObject({
+    kind: "refunded",
+    refund: { amountRefundedPaise: 80_000 },
+  });
+  expect(await refundedPaise(ada.paymentId)).toBe(UNIT);
+
+  // The gateway settles the ₹800: the marker clears.
+  const sent = await prisma.refund.findUniqueOrThrow({
+    where: { dedupeKey: key },
+    select: { refundId: true },
+  });
+  const order = await prisma.payment.findUniqueOrThrow({
+    where: { id: ada.paymentId },
+    select: { paymentIntent: true },
+  });
+  await handleRefundCreated(
+    sent.refundId,
+    order.paymentIntent,
+    80_000,
+    "INR",
+    "processed",
+  );
+  const after = await prisma.payment.findUniqueOrThrow({
+    where: { id: ada.paymentId },
+    select: { refundOwedKey: true },
+  });
+  expect(after.refundOwedKey).toBeNull();
 });

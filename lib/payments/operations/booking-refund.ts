@@ -1475,6 +1475,7 @@ async function refundInternalFundedPayment(
             paymentId: payment.id,
             key: input.dedupeKey,
             amountPaise: requested,
+            drivesMarker: input.owedMarker?.key === input.dedupeKey,
           }))
         ) {
           throw new RefundValidationError(
