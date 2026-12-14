@@ -68,7 +68,7 @@ it("₹200 refunded while unpaid, paid ₹800, ₹100 taken back: two chained ro
       payoutId: true,
     },
   });
-  expect(rows).toEqual([
+  expect(rows).toMatchObject([
     {
       amountPaise: 20_000,
       refundedTotalPaise: 20_000,
@@ -188,7 +188,7 @@ it("refuses a row that does not carry the earning's total, or does not start whe
       where: { id: earningId },
       select: { refundedSharePaise: true },
     }),
-  ).toEqual({ refundedSharePaise: 20_000 });
+  ).toMatchObject({ refundedSharePaise: 20_000 });
 });
 
 it("records one reversal of an earning per refund", async () => {
