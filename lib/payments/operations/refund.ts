@@ -2088,14 +2088,6 @@ export async function applyRefundCascade(
       // plug: no separately-signed account is a correct home for the remainder.
       const platformPlug = fundingTotal - consRev - orgRev - gstRev;
       const debits: Posting[] = [];
-      // Shares rounded on the cumulative basis can pass the funding by a paisa: the fee gives it back.
-      if (platformPlug < 0) {
-        credits.push({
-          account: { kind: "PLATFORM_FEE" },
-          direction: "CREDIT",
-          amountPaise: -platformPlug,
-        });
-      }
       if (platformPlug > 0) {
         if (overageCapture.length > 0) {
           // GST kept past the cutoff is the platform's to bear.
