@@ -203,9 +203,9 @@ What happens next depends on which kind of build it is:
 | A pull request preview           | Warn loudly, then build     | A pull request's own migration is applied only after it merges, so refusing would block every migration PR from ever being previewed. Expand migrations are additive, so only the pages that read the new schema fail on the preview. |
 | Unknown or missing build context | Refuse                      | Fail closed.                                                                                                                                                                                                                          |
 
-The check must be inert until the migration history exists: guard it in the
-build command on the presence of the tool's lock file, so nothing new runs
-before the cutover.
+Run the check unconditionally in the build command, and make it refuse a
+checkout without the tool's lock file, so a missing history can never switch it
+off.
 
 ## 4. The migration workflow
 
@@ -214,7 +214,7 @@ A `workflow_dispatch` workflow with two jobs:
 1. **Preflight, with no environment.** Refuse unless the migration history
    exists; pick the target from the branch it runs on (`prod` is production,
    `dev` is development); refuse any other branch. Because this job has no
-   environment, nothing is created or touched before the cutover.
+   environment, a refused run creates and touches nothing.
 2. **Migrate, in the picked environment.** Then, in order:
    1. Check the database URL belongs to this environment: an environment secret
       falls back to a repository secret of the same name, so a missing one
