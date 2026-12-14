@@ -943,6 +943,7 @@ export function confirmableVerdictWhere(
 /** Select on `Appointment`: who may report on each side of its sessions. */
 export const REPORT_PARTIES_SELECT = {
   ...SESSION_HOSTS_SELECT,
+  classId: true,
   participants: {
     where: liveLearnerSeat(),
     select: { userId: true, ...SEAT_HELD_SESSION_SELECT },
@@ -960,13 +961,13 @@ type ReportPartiesRow = Prisma.AppointmentGetPayload<{
  */
 export function reportParties(
   row: ReportPartiesRow,
-  booked: { startsAt: Date; endsAt: Date },
+  booked: { startsAt: Date; endsAt: Date; ordinal?: number },
 ) {
   const hostUserIds = sessionHostUserIds(row, booked);
   return {
     hostUserIds,
     learnerUserIds: row.participants
-      .filter((p) => seatHeldSession(p, booked))
+      .filter((p) => seatHeldSession(p, { ...booked, isClass: !!row.classId }))
       .map((p) => p.userId)
       .filter((id) => !hostUserIds.includes(id)),
   };
@@ -985,6 +986,7 @@ export const OUTCOME_REPORT_FIELDS = {
 const CONFIRM_SELECT = {
   id: true,
   appointmentId: true,
+  ordinal: true,
   startsAt: true,
   endsAt: true,
   completionStatus: true,
@@ -1171,6 +1173,9 @@ function agreementStandsWhere(
 interface JudgedVerdict {
   id: string;
   appointmentId: string;
+  /** The session's number: a class seat held it when its stored list names it. */
+  ordinal: number;
+  isClass: boolean;
   outcome: NegativeMoneyOutcome;
   startsAt: Date;
   endsAt: Date;
@@ -1320,6 +1325,8 @@ async function confirmPage(
       strong.push({
         id: row.id,
         appointmentId: row.appointmentId,
+        ordinal: row.ordinal,
+        isClass: !!row.appointment.classId,
         outcome: row.outcome,
         startsAt: row.startsAt,
         endsAt: row.endsAt,

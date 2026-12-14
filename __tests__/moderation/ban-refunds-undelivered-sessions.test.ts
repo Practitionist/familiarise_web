@@ -74,6 +74,15 @@ const mockTx = {
           createdAt: new Date(0),
           holdStartedAt: null,
           sessionsPurchased: mockSeat.sessionsPurchased,
+          // The last of the class's sessions, the ones a seat bought late was sold.
+          sessionsSold: Array.from(
+            { length: mockSeat.sessionsPurchased ?? 0 },
+            (_, i) =>
+              (mockSeat.totalSessions ?? 0) -
+              (mockSeat.sessionsPurchased ?? 0) +
+              i +
+              1,
+          ),
         },
       ],
     ),

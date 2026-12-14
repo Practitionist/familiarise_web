@@ -32,7 +32,7 @@ import {
   handRefundPaidSchema,
   topUpDoorKey,
 } from "@/lib/payments/operations/top-up-record";
-import { classEnrolmentFrom } from "./class-enrolment";
+import { BookingRuleError } from "./booking-rule-error";
 import { HOST_ATTRIBUTED_OUTCOMES } from "./session-outcome";
 import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
 import { isNegativeMoneyOutcome, missedAt } from "./misses";
@@ -105,18 +105,49 @@ const isLiveAhead = (o: LedgerOccurrence, now: Date) =>
 const isInProgress = (o: LedgerOccurrence, now: Date) =>
   o.completionStatus === "SCHEDULED" && o.startsAt <= now && o.endsAt > now;
 
-/** The ledger for one seat, from its sessions. Pure. */
+/** A class seat with no stored list of the sessions it was sold: its money is left to a person. */
+export const SEAT_SESSIONS_UNKNOWN_MESSAGE =
+  "We can't work out this seat's refund automatically. Our team has been told and will sort it out.";
+
+/** The refusal for a paid class seat with no stored list, naming the seat so the door that answers can tell a person. */
+export class SeatSessionsUnknownError extends BookingRuleError {
+  constructor(readonly seatId: string | null) {
+    super("SEAT_SESSIONS_UNKNOWN", SEAT_SESSIONS_UNKNOWN_MESSAGE);
+  }
+}
+
+/** The class session numbers a seat was sold, or a typed refusal when it stores none. */
+export function storedSessionsSold(seat: {
+  id?: string;
+  sessionsSold?: readonly number[] | null;
+}): readonly number[] {
+  const list = seat.sessionsSold ?? [];
+  if (list.length === 0) throw new SeatSessionsUnknownError(seat.id ?? null);
+  return list;
+}
+
+/**
+ * The ledger for one seat, from its sessions. Pure. A class seat holds the
+ * sessions its stored list names; a seat with no list (a webinar's one session,
+ * or the back-office display of a class seat stored before the list) holds
+ * every session that starts after it joined.
+ */
 export function seatLedgerFrom(args: {
   N: number;
   amountPaise: bigint | number;
   joinedAt: Date;
   occurrences: LedgerOccurrence[];
   now: Date;
-  /** #1819 — the stored fact; null on a legacy seat, which falls back to the derivation. */
+  /** The class session numbers the seat was sold. */
+  sessionsSold?: readonly number[] | null;
+  /** The count stored with them; the unit's divisor on a seat with no list. */
   sessionsPurchased?: number | null;
 }): SeatLedger {
   const { N, joinedAt, now } = args;
-  const held = args.occurrences.filter((o) => o.startsAt > joinedAt);
+  const sold = args.sessionsSold?.length ? new Set(args.sessionsSold) : null;
+  const held = args.occurrences.filter((o) =>
+    sold ? sold.has(o.ordinal) : o.startsAt > joinedAt,
+  );
   const delivered = held.filter((o) => isDelivered(o, now));
   const inProgress = held.filter((o) => isInProgress(o, now));
   const remaining = held
@@ -130,7 +161,8 @@ export function seatLedgerFrom(args: {
       (o) => o.ordinal,
     ),
   );
-  const heldCount = args.sessionsPurchased || Math.min(N, ordinals.size) || N;
+  const heldCount =
+    sold?.size || args.sessionsPurchased || Math.min(N, ordinals.size) || N;
   const deliveredHeld = Math.min(delivered.length, heldCount);
   const inProgressHeld = Math.min(inProgress.length, heldCount - deliveredHeld);
   return {
@@ -152,29 +184,6 @@ export function seatLedgerFrom(args: {
 }
 
 /**
- * The sessions a seat was sold, fixed at purchase: its stored count, or for a
- * seat without one what checkout would have sold at `joinedAt` (the plan's
- * sessions less those already begun). It never moves with rows placed later.
- */
-function sessionsSoldAt(args: {
-  N: number;
-  joinedAt: Date;
-  occurrences: LedgerOccurrence[];
-  sessionsPurchased?: number | null;
-}): number {
-  if (args.sessionsPurchased) return args.sessionsPurchased;
-  const enrolment = classEnrolmentFrom({
-    pricePaise: 0,
-    N: args.N,
-    lateJoinUntilSession: null,
-    sessions: args.occurrences,
-    now: args.joinedAt,
-  });
-  const sold = enrolment.state === "unscheduled" ? 0 : enrolment.remaining;
-  return sold || args.N || 1;
-}
-
-/**
  * What a seat released at `releasedAt` is owed for what it was not delivered:
  * its amount less one unit per held session that had ended by then. A session
  * under way at the release, and any the class held afterwards, is not
@@ -182,15 +191,19 @@ function sessionsSoldAt(args: {
  */
 export function releasedSeatRefundPaise(args: {
   N: number;
+  /** A class seat is sized only from its stored list. */
+  isClass: boolean;
   amountPaise: bigint | number;
   joinedAt: Date;
   occurrences: LedgerOccurrence[];
-  sessionsPurchased?: number | null;
+  /** The seat's id, which a refusal names. */
+  id?: string;
+  sessionsSold?: readonly number[] | null;
   releasedAt: Date;
 }): { refundPaise: bigint; deliveredHeld: number } {
   const { unitPaise, deliveredHeld } = seatLedgerFrom({
     ...args,
-    sessionsPurchased: sessionsSoldAt(args),
+    sessionsSold: args.isClass ? storedSessionsSold(args) : null,
     now: args.releasedAt,
   });
   const left = BigInt(args.amountPaise) - unitPaise * BigInt(deliveredHeld);
@@ -276,7 +289,7 @@ export async function seatLedger(
   seat: {
     appointmentId: string;
     createdAt: Date;
-    sessionsPurchased?: number | null;
+    sessionsSold: readonly number[];
   },
   amountPaise: bigint | number,
   now = new Date(),
@@ -298,7 +311,8 @@ export async function seatLedger(
     joinedAt: seat.createdAt,
     occurrences,
     now,
-    sessionsPurchased: seat.sessionsPurchased,
+    // A class seat is read only from the sessions it stores.
+    sessionsSold: appointment?.class ? storedSessionsSold(seat) : null,
   });
 }
 
@@ -306,7 +320,9 @@ export async function seatLedger(
 export async function seatSessionsByAppointment(
   db: Pick<Tx, "appointment" | "appointmentOccurrence">,
   appointmentIds: readonly string[],
-): Promise<Map<string, { N: number; occurrences: LedgerOccurrence[] }>> {
+): Promise<
+  Map<string, { N: number; isClass: boolean; occurrences: LedgerOccurrence[] }>
+> {
   const ids = [...new Set(appointmentIds)];
   // Sequential: the caller's transaction runs one statement at a time.
   const appointments = await db.appointment.findMany({
@@ -322,13 +338,16 @@ export async function seatSessionsByAppointment(
   });
   const sessions = new Map<
     string,
-    { N: number; occurrences: LedgerOccurrence[] }
+    { N: number; isClass: boolean; occurrences: LedgerOccurrence[] }
   >();
   for (const id of ids) {
     const occurrences = rows.filter((o) => o.appointmentId === id);
-    const planSize = appointments.find((a) => a.id === id)?.class?.classPlan
-      ?.totalSessions;
-    sessions.set(id, { N: planSize ?? occurrences.length, occurrences });
+    const cls = appointments.find((a) => a.id === id)?.class;
+    sessions.set(id, {
+      N: cls?.classPlan?.totalSessions ?? occurrences.length,
+      isClass: !!cls,
+      occurrences,
+    });
   }
   return sessions;
 }
@@ -669,7 +688,7 @@ export function unsentSessionsOwedPaiseFrom(
 }
 
 /** The session an incident's refund key names (`incident:<incident>:<occurrence>:<user>`, its `:restored:` form included), or null. */
-function incidentSessionOf(
+export function incidentSessionOf(
   dedupeKey: string | null | undefined,
 ): string | null {
   if (!dedupeKey) return null;
@@ -682,7 +701,8 @@ function incidentSessionOf(
 /**
  * What a platform incident already returned, or owes unsent under the
  * payment's marker, for sessions a release at `releasedAt` counts as
- * undelivered: sessions the seat held and had not been delivered by then,
+ * undelivered: sessions the seat held (a class seat's stored list, any other
+ * seat's sessions after it joined) and had not been delivered by then,
  * matched by the session each incident key names, on the refund or recorded on
  * a hand refund as settled ({@link refundPaidForPaise}). An incident's refund for a
  * session outside that set is a separate obligation and counts for nothing
@@ -694,13 +714,16 @@ export function incidentReturnsUndeliveredPaise(args: {
   marker: OwedMarker | null;
   occurrences: readonly LedgerOccurrence[];
   joinedAt: Date;
+  sessionsSold: readonly number[] | null;
   releasedAt: Date;
 }): { paise: number; unsentMarkerPaise: number } {
+  const held = (o: LedgerOccurrence) =>
+    args.sessionsSold
+      ? args.sessionsSold.includes(o.ordinal)
+      : o.startsAt > args.joinedAt;
   const undelivered = new Set(
     args.occurrences
-      .filter(
-        (o) => o.startsAt > args.joinedAt && !isDelivered(o, args.releasedAt),
-      )
+      .filter((o) => held(o) && !isDelivered(o, args.releasedAt))
       .flatMap((o) => (o.id ? [o.id] : [])),
   );
   const ofUndelivered = (key: string | null | undefined) => {

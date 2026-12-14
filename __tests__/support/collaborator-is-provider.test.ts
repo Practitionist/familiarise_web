@@ -300,6 +300,7 @@ it("offers a learner only the ended sessions their seat held, and a host every o
     select: {
       createdAt: true,
       holdStartedAt: true,
+      sessionsSold: true,
       payment: { select: { createdAt: true } },
     },
   });

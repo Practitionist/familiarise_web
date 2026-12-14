@@ -31,6 +31,11 @@ export interface ClassSlotSchedule extends SlotSchedule {
   ordinal: number;
   completionStatus: string;
   deletedAt: string | null;
+  hostCancelledAt: string | null;
+  voidedAt: string | null;
+  seatsSettledAt: string | null;
+  outcome: string | null;
+  outcomeConfirmedAt: string | null;
 }
 
 /** One wrapper appointment per class batch. */

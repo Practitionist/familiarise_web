@@ -70,6 +70,7 @@ async function seedDeliveredBooking(amount = PRICE) {
     earningId: earning.id,
     orderId: payment.paymentIntent,
     gatewayPaymentId: payment.gatewayPaymentId!,
+    occurrenceId: booking.occurrenceId,
   };
 }
 
@@ -347,4 +348,27 @@ it("a failed webhook row whose refund the gateway lists as pending goes back to 
   const rows = await refundRowsOf(paymentId);
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ id: winnerId, status: "PENDING" });
+});
+
+it("a session's own refund whose lost reply is found failed is left to a person, once", async () => {
+  const { paymentId, occurrenceId } = await seedDeliveredBooking();
+  const key = `occ:${occurrenceId}:pay:${paymentId}`;
+  const reservation = await lostReplyReservation(paymentId, {
+    dedupeKey: key,
+  });
+  gatewaySaysFailed(reservation.id);
+
+  await reconcilePendingRefunds({ limit: 10 });
+  await reconcilePendingRefunds({ limit: 10 });
+
+  expect((await refundOf(reservation.id)).status).toBe("FAILED");
+  const items = await prisma.systemEvent.findMany({
+    where: { correlationId: `session-refund-failed:${reservation.id}` },
+    select: { message: true },
+  });
+  expect(items).toEqual([
+    {
+      message: `A ₹1,500.00 refund for one class or plan session failed at the bank after it was sent, and it is not retried automatically. Refund it by hand from the session's refund door. Refund key: ${key}`,
+    },
+  ]);
 });

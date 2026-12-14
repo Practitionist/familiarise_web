@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  CLASS_LEAVE_RULE,
   PLATFORM_DEFAULT_TERMS,
   computeRefundPct,
   eventRefundWindowHours,
@@ -24,8 +25,10 @@ import { CANCEL_FREEZE_BEFORE_START_MS } from "@/lib/booking/session-window";
  *
  * Two rails, deliberately:
  *
- *   - EVENT (class / webinar seat): the plan's own refund window. One rung, and
- *     the honest sentence is what happens on either side of it.
+ *   - WEBINAR seat: the plan's own refund window. One rung, and the honest
+ *     sentence is what happens on either side of it.
+ *   - CLASS seat: the platform ladder per remaining session, before and after
+ *     the first session alike.
  *   - INDIVIDUAL (consultation / subscription / trial): the notice ladder. At
  *     purchase there is no agreed time, so the notice is INFINITE and the whole
  *     price comes back — what the buyer is reading is the ladder itself, which
@@ -164,7 +167,7 @@ export function purchaseRailLine(
 export interface CancellationPolicyNoteProps {
   /** Which mechanism governs this purchase. */
   eventKind: "class" | "webinar" | "individual";
-  /** The plan's own refund window, hours (class/webinar only). */
+  /** The plan's own refund window, hours (webinar only). */
   eventWindowHours?: number | null;
   /** The seat's frozen snapshot, which wins over the plan's value. */
   eventWindowSnapshotHours?: number | null;
@@ -228,11 +231,17 @@ export function purchaseCancellationCopy(props: {
     return { heading: "If you cancel", lines };
   }
 
+  if (props.eventKind === "class") {
+    return {
+      heading: "If you leave this class",
+      lines: [CLASS_LEAVE_RULE, "Sessions already held are not refunded."],
+    };
+  }
+
   const windowHours = eventRefundWindowHours(
     props.eventWindowSnapshotHours,
     props.eventWindowHours,
   );
-  const label = props.eventKind === "class" ? "class" : "webinar";
   const start = props.eventStartsAt ? new Date(props.eventStartsAt) : null;
   const hoursUntil = start ? (start.getTime() - now) / 3_600_000 : null;
 
@@ -243,7 +252,7 @@ export function purchaseCancellationCopy(props: {
     lines.push(
       hoursUntil > windowHours
         ? `You have ${Math.floor(hoursUntil)} h of notice left — that is ${Math.floor(hoursUntil - windowHours)} h inside the free-cancellation window.`
-        : `The free-cancellation window for this ${label} closed; a cancellation now refunds nothing on this seat.`,
+        : "The free-cancellation window for this webinar closed; a cancellation now refunds nothing on this seat.",
     );
   }
   return { heading: "If you cancel this seat", lines };

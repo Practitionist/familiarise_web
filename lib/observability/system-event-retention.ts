@@ -22,6 +22,7 @@ const STATE_BEARING_EVENT_PREFIXES = [
   "partial-credit:",
   "partial-credit-closed:",
   "held-paid-seat:",
+  "session-refund-failed:",
   "orphaned-payment:",
   "orphan-escrow:",
   "double-booking:",
