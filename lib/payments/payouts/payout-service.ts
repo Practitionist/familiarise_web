@@ -36,6 +36,7 @@ import {
   payoutAccountChangedAt,
   payoutAccountHold,
   payoutEligibilityReason,
+  type DefaultAccountState,
   type PayoutEligibilityReason,
 } from "./payout-requirements";
 import {
@@ -1122,6 +1123,7 @@ type PayoutDestination = {
   razorpayFundAccId: string | null;
   accountType: string;
   isVerified: boolean;
+  nameCheck: DefaultAccountState["nameCheck"];
   payoutsAllowedFromAt: Date | null;
   payoutsFrozenAt: Date | null;
   updatedAt?: Date;
