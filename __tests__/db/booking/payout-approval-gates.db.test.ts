@@ -62,6 +62,8 @@ jest.mock("../../../lib/observability/report", () => ({
   reportSentryMessage: (...a: unknown[]) => reportSentryMessage(...a),
 }));
 
+/** Runs once, inside a mint after its snapshot and its controls read, before it reads the expert. */
+let mockAfterMintControls: (() => Promise<void>) | null = null;
 /** When set, the next expert send-start mark aborts as a deadlock that outlasted its retries. */
 let mockMarkAborts = false;
 /** Runs once, after a send's staging committed and before its send-start mark. */
@@ -90,7 +92,11 @@ jest.mock("../../../lib/payments/payouts/payout-controls", () => {
     },
     readPayoutControlsForMint: async (db: unknown) => {
       await beforeRead();
-      return actual.readPayoutControlsForMint(db);
+      const controls = await actual.readPayoutControlsForMint(db);
+      const after = mockAfterMintControls;
+      mockAfterMintControls = null;
+      await after?.();
+      return controls;
     },
     markExpertSendStarting: async (...a: unknown[]) => {
       const before = mockBeforeMark;
@@ -213,6 +219,7 @@ beforeEach(async () => {
   mockAtSendBoundary = null;
   mockMarkAborts = false;
   mockBeforeMark = null;
+  mockAfterMintControls = null;
   createPayout.mockImplementation(async () => ({ id: `pout_${randomUUID()}` }));
   await setControls();
 });
@@ -2034,6 +2041,29 @@ describe("a paused expert", () => {
       status: "PENDING",
       approvedBy: null,
     });
+  });
+
+  it("a pause that commits after a mint's snapshot and before it reads the expert: the mint moves no earnings", async () => {
+    const cp = await seedExpert();
+    await earlierPayout(cp, 2_000, "COMPLETED");
+    const ready = await earning(cp, 2_000);
+    mockAfterMintControls = async () => {
+      await prisma.$transaction((tx) => pauseExpertPayouts(tx, cp, new Date()));
+    };
+
+    const run = await createPayoutBatch([cp]);
+
+    expect(run.minted).toBe(0);
+    expect(
+      await prisma.expertPayout.count({
+        where: { expertProfileId: cp, batchId: run.batchId },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.expertEarnings.findUniqueOrThrow({
+        where: { id: ready.id },
+      }),
+    ).toMatchObject({ status: "READY", payoutId: null });
   });
 
   it("is skipped by the batch, refused Get paid now and approval, held at the send, and paid what accrued after resume", async () => {

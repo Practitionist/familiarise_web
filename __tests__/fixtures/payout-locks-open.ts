@@ -1,7 +1,7 @@
 /**
  * For a mocked-database suite whose subject is not the payout locks: `payout-controls` with every gateway
- * request allowed to start and the mint's controls read without the send-start lock or the settings row's
- * share lock. Both are pinned on real Postgres in the database tier.
+ * request allowed to start and the mint run without the send-start lock, the settings row's share lock or the
+ * expert row's share lock. All are pinned on real Postgres in the database tier.
  */
 export function payoutLocksOpen(): object {
   const actual = jest.requireActual(
@@ -13,5 +13,6 @@ export function payoutLocksOpen(): object {
     markExpertSendStarting: start,
     markOrgSendStarting: start,
     readPayoutControlsForMint: (tx: unknown) => actual.readPayoutControls(tx),
+    lockExpertRowForShare: async () => undefined,
   };
 }

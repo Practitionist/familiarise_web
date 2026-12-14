@@ -308,6 +308,14 @@ export async function readPayoutControlsForMint(
   return readPayoutControls(tx);
 }
 
+/** The expert row's share lock, which a pause's write and an account change's lock wait for; third in the order above. */
+export async function lockExpertRowForShare(
+  tx: Pick<Tx, "$executeRaw">,
+  expertProfileId: string,
+): Promise<void> {
+  await tx.$executeRaw`SELECT 1 FROM "ExpertProfile" WHERE "id" = ${expertProfileId} FOR SHARE`;
+}
+
 /** Stores the starting values when no row exists, before Stop's transaction, so Stop always updates a row a mint locks. */
 export async function ensurePayoutControlsRow(
   db: Pick<Db, "platformPayoutConfig">,

@@ -46,6 +46,7 @@ import {
   PayoutCreationStoppedError,
   PayoutExpertPausedError,
   readPayoutControls,
+  lockExpertRowForShare,
   readPayoutControlsForMint,
   SEND_START_REASONS,
   sendStartOrConflict,
@@ -634,7 +635,9 @@ async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
         // Ordered against Stop: once a stop returns, no mint that has not committed can create a payout.
         const controls = await readPayoutControlsForMint(tx);
         if (controls.payoutsStopped) throw new PayoutCreationStoppedError();
-        // Read in the transaction, so a pause committed before it began stops the mint.
+        // The pause is read under the expert row's share lock, which a pause's write also needs: a pause in
+        // progress waits for this mint, and one committed after this snapshot aborts it for a retry that sees it.
+        await lockExpertRowForShare(tx, consultantProfileId);
         const msmeProfile = await tx.expertProfile.findUnique({
           where: { id: consultantProfileId },
           select: {
