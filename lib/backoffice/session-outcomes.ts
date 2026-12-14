@@ -60,7 +60,10 @@ import {
   PROPOSED_CONSULTANT_NO_SHOW,
   reportWindowClosesAt,
 } from "@/lib/booking/misses";
-import { unstampUndeliveredTranches } from "@/lib/booking/subscription-cycle";
+import {
+  stampRuledTranches,
+  redateTranchesAfterVoid,
+} from "@/lib/booking/subscription-cycle";
 import {
   claimNoShowTx,
   NoShowDuringOutageError,
@@ -340,16 +343,20 @@ async function moveStatus(
     reason: `ops:session.set-outcome:${args.outcome}`,
     actorUserId: args.actorUserId,
   });
-  // A plan's delivered session just left its cycle undelivered. Before the class branch's return, so no path skips it.
+  // A plan's delivered session voided or un-verified re-dates its tranches. Before the class branch's return, so no path skips it.
   if (
-    to === "VOIDED" &&
+    to !== "COMPLETED" &&
     occ.appointment.mentorship &&
     isCompletedOccurrence(occ)
   ) {
-    await unstampUndeliveredTranches(tx, {
+    await redateTranchesAfterVoid(tx, {
       appointmentId: occ.appointmentId,
       now,
     });
+  }
+  // A plan session ruled delivered dates the weeks it matures, from the session's end.
+  if (to === "COMPLETED" && occ.appointment.mentorship) {
+    await stampRuledTranches(tx, { appointmentId: occ.appointmentId, now });
   }
   if (to === "VOIDED" && occ.appointment.classId) {
     return onClassSessionVoided(tx, {

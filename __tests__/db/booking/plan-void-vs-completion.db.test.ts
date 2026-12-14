@@ -17,7 +17,7 @@ import {
 
 import {
   settleSubscriptionCycle,
-  unstampUndeliveredTranches,
+  redateTranchesAfterVoid,
 } from "../../../lib/booking/subscription-cycle";
 import type { Tx } from "../../../lib/prisma";
 
@@ -114,7 +114,7 @@ const voidDelivered = (plan: Plan) => async (tx: Tx) => {
     where: { id: plan.voided },
     data: { completionStatus: "VOIDED", voidedAt: now, completedAt: null },
   });
-  await unstampUndeliveredTranches(tx, {
+  await redateTranchesAfterVoid(tx, {
     appointmentId: plan.appointmentId,
     now,
   });

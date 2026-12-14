@@ -16,6 +16,7 @@
  * mocks. Rows with no `cycleOrdinal` are not for this module — the writers
  * keep the per-row proportion for them.
  */
+import { prorate } from "@/lib/payments/utils/money";
 
 export interface ClawbackRow {
   id: string;
@@ -58,4 +59,22 @@ export function allocateCycleClawback(
     left -= absorbPaise;
   }
   return out;
+}
+
+/** The gross a payout withholds on for an earning: its sale gross less the part its refunded share carries. */
+export function grossStandingPaise(
+  grossPaise: number,
+  sharePaise: number,
+  refundedSharePaise: number,
+): number {
+  if (grossPaise <= 0 || refundedSharePaise <= 0) {
+    return Math.max(0, grossPaise);
+  }
+  if (sharePaise > 0) {
+    return Math.max(
+      0,
+      grossPaise - prorate(grossPaise, refundedSharePaise, sharePaise, "round"),
+    );
+  }
+  return Math.max(0, grossPaise - refundedSharePaise);
 }
