@@ -22,7 +22,11 @@ import {
   seedOneToOne,
   untilLockWaiter,
 } from "./harness";
-import { CLASS_UNDER_WAY, seedClassUnderWay } from "./harness-class-series";
+import {
+  CLASS_UNDER_WAY,
+  seedClassUnderWay,
+  soldSessions,
+} from "./harness-class-series";
 import { closeUnpaidSeatOrdersAfterAll, seedWebinar } from "./harness-seats";
 
 const seatedOn = closeUnpaidSeatOrdersAfterAll();
@@ -139,6 +143,8 @@ async function heldSeatOnClassUnderWay() {
       role: "LEARNER",
       status: "HELD",
       paymentId: payment.id,
+      // Checkout stores the sessions a class seat was sold; this one is sold the whole class.
+      ...soldSessions(CLASS_UNDER_WAY.sessions),
     },
   });
   seatedOn.push(cls.appointmentId);

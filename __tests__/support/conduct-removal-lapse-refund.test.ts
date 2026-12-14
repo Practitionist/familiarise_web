@@ -79,6 +79,15 @@ const mockTx = {
         createdAt: mockSeat.boughtAt,
         holdStartedAt: null,
         sessionsPurchased: mockSeat.sessionsPurchased,
+        // The last of the class's sessions, the ones a seat bought late was sold.
+        sessionsSold: Array.from(
+          { length: mockSeat.sessionsPurchased ?? 0 },
+          (_, i) =>
+            (mockSeat.totalSessions ?? 0) -
+            (mockSeat.sessionsPurchased ?? 0) +
+            i +
+            1,
+        ),
       },
     ]),
   },
@@ -239,13 +248,13 @@ describe("a lapsed conduct removal on a class of 8 sessions for ₹8,000", () =>
     expect(marker?.amountPaise).toBe(400_000);
   });
 
-  it("a seat with no stored session count keeps its ₹1,000 unit: ₹5,000 after session 3", async () => {
+  it("a class seat with no stored list is not sized by a guess: nothing is stamped", async () => {
     const marker = await lapse({
       removedAt: new Date(startOf(3).getTime() + 2 * HOUR),
       seat: { sessionsPurchased: null },
     });
 
-    expect(marker?.amountPaise).toBe(500_000);
+    expect(marker).toBeNull();
   });
 });
 

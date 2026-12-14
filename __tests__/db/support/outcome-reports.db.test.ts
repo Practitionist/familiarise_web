@@ -11,6 +11,7 @@ import {
 } from "../booking/harness";
 import {
   seatClassBuyer,
+  soldSessions,
   seedClassUnderWay,
 } from "../booking/harness-class-series";
 import { intakeFor } from "../seed";
@@ -218,7 +219,11 @@ describe("a seat taken after a class session started", () => {
     const late = await seatClassBuyer(cls, SHAPE);
     await prisma.appointmentParticipant.updateMany({
       where: { appointmentId: cls.appointmentId, userId: late.userId },
-      data: { createdAt: new Date(Date.now() - 5 * DAY_MS) },
+      // Bought after sessions 1 to 3 ran, it was sold sessions 4 to 10.
+      data: {
+        createdAt: new Date(Date.now() - 5 * DAY_MS),
+        ...soldSessions(7, SHAPE.sessions),
+      },
     });
     return { host, cls, original, late };
   }

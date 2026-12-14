@@ -99,6 +99,8 @@ function txStub() {
     user: {
       findMany: jest.fn(async () => [{ id: "admin-1", role: "ADMIN" }]),
     },
+    // No session a key names is a class session here, so the session-number check passes.
+    appointmentOccurrence: { findUnique: jest.fn(async () => null) },
     payment: {
       findUnique: jest.fn(async ({ where, select, include }: any) => {
         const p = state.payments.get(where.id);

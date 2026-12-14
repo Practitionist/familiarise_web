@@ -4,7 +4,11 @@
  */
 
 import { MeetingEndReason } from "@prisma/client";
-import type { OccurrenceOutcome, Prisma } from "@prisma/client";
+import type {
+  OccurrenceCompletionStatus,
+  OccurrenceOutcome,
+  Prisma,
+} from "@prisma/client";
 
 import { classifiedReasons, REPORT_EFFECT } from "./outcome-reports";
 
@@ -21,6 +25,16 @@ export const MISS_WHERE = {
     { completionStatus: "VOIDED", voidedAt: { not: null } },
   ],
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
+
+/** The statuses of a row that runs, ran or awaits judging for its session number; any other row runs nothing. */
+export const LIVE_SESSION_STATUSES = [
+  "SCHEDULED",
+  "COMPLETED",
+  "UNVERIFIED",
+] as const satisfies readonly OccurrenceCompletionStatus[];
+
+export const isLiveSession = (o: { completionStatus: string }): boolean =>
+  (LIVE_SESSION_STATUSES as readonly string[]).includes(o.completionStatus);
 
 /** A miss whose make-up or refund has not happened yet. */
 export const UNSETTLED_MISS = {

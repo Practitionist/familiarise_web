@@ -5,6 +5,7 @@
 import { CANCEL_FREEZE_BEFORE_START_MS } from "@/lib/booking/session-window";
 import { MAX_CONSULTEE_RESCHEDULES } from "@/lib/booking/reschedule-caps";
 import {
+  CLASS_LEAVE_RULE,
   CONSULTANT_INITIATED_PCT,
   EVENT_REFUND_WINDOW_HOURS_DEFAULT,
   EVENT_REFUND_WINDOW_HOURS_MAX,
@@ -42,8 +43,9 @@ export const REFUND_POLICY_COPY = {
   expertCancel: `If your expert, our team or the expert's organisation cancels, you get a ${CONSULTANT_INITIATED_PCT}% refund, whatever the timing.`,
   reschedules: `You can move each session up to ${MAX_CONSULTEE_RESCHEDULES} times. A proposal you withdraw, or one that ends with your original time kept, doesn't count.`,
   eventWindow: `Cancel at least ${hours(EVENT_REFUND_WINDOW_HOURS_DEFAULT)} before the event starts for a full refund. The host may set a longer window, up to ${hours(EVENT_REFUND_WINDOW_HOURS_MAX)}; the window shown when you booked is the one that applies. Inside the window your seat can't be refunded.`,
+  classLeave: CLASS_LEAVE_RULE,
   classSeries:
-    "Once a class has started, leaving refunds each session that hasn't started yet, at the notice ladder above for its own start time. A session already under way when you leave counts as attended.",
+    "Sessions already held are not refunded, and a session already under way when you leave counts as attended.",
   hostCancelEvent:
     "If the host cancels the event or the whole class, every session not yet held is refunded in full.",
   subscriptionExpertCancel: `If your expert, our team or the expert's organisation cancels a subscription, every session not yet held is refunded in full, whatever the timing. Sessions already held are not refunded.`,

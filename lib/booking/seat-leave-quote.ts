@@ -8,10 +8,10 @@ import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import {
   creditSeatState,
   previewReleasedSeatShare,
-  recordPartialCreditTx,
   releasedSeatShareTx,
   type ReleasedSeatShare,
 } from "@/lib/payments/operations/event-refunds";
+import { recordPartialCreditTx } from "@/lib/payments/operations/partial-credit";
 import type { SeatLeaveClick, SeatSupportReason } from "@/schemas/seat-leave";
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { seatLedger } from "./class-series";
@@ -64,6 +64,7 @@ export async function sizeSeatLeaveTx(
       createdAt: Date;
       holdStartedAt: Date | null;
       sessionsPurchased: number | null;
+      sessionsSold: number[];
     };
     at: Date;
     cause: string;
@@ -153,6 +154,7 @@ async function creditSeatSizing(
       createdAt: Date;
       holdStartedAt: Date | null;
       sessionsPurchased: number | null;
+      sessionsSold: number[];
     };
     at: Date;
     cause: string;
@@ -175,7 +177,7 @@ async function creditSeatSizing(
     {
       appointmentId: args.appointmentId,
       createdAt: seatJoinedAt(args.seat, payment),
-      sessionsPurchased: args.seat.sessionsPurchased,
+      sessionsSold: args.seat.sessionsSold,
     },
     payment.amountPaise,
     args.at,
