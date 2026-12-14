@@ -40,7 +40,7 @@ import { seatReleasedAt } from "./seat-history";
 import { onClassSessionVoided } from "./class-sessions";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 import { flushClassVoidNotices } from "./session-outcome-sweep";
-import { unstampUndeliveredTranches } from "./subscription-cycle";
+import { redateTranchesAfterVoid } from "./subscription-cycle";
 import { transitionOccurrenceCompletion, transitionTrial } from "./transitions";
 
 const HOUR_MS = 3_600_000;
@@ -520,7 +520,7 @@ async function commitIncidentVoid(
         }
         // A plan's delivered session just left its cycle undelivered.
         if (occ.appointment.mentorshipId && isCompletedOccurrence(occ)) {
-          await unstampUndeliveredTranches(tx, {
+          await redateTranchesAfterVoid(tx, {
             appointmentId: occ.appointmentId,
             now,
           });

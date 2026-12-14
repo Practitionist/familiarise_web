@@ -5,7 +5,9 @@
  * it. Ruled held, the week is dated a full hold from the session's end, not
  * from the ruling, and releases once that passes; ruled expert absent, it
  * stays undated. A cancel dates the parked week, and the release run still
- * holds it while the session waits for a person.
+ * holds it while the session waits for a person. A held session voided or
+ * sent back unverified before release re-dates the weeks from the sessions
+ * still held, so no week releases on the voided session's clock.
  */
 import type { OccurrenceOutcome } from "@prisma/client";
 import prisma from "../../../lib/prisma";
@@ -194,4 +196,133 @@ it("a cancel dates a week whose session is parked UNVERIFIED, and the release ru
     whileParked: "PENDING",
     afterRuling: "READY",
   });
+});
+
+/** The plan hold and a new expert's extra days. */
+const PLAN_HOLD_MS =
+  PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP * HOUR_MS +
+  PAYOUT_CONSTANTS.NEW_EXPERT_EXTRA_HOLD_DAYS * DAY_MS;
+
+/**
+ * A live two-week plan, one session a week, both ruled held: Sunday's session
+ * dates week one and Monday's week two. Sunday's hold has just passed and
+ * Monday's has two hours to run.
+ */
+async function seedTwoHeldWeeks() {
+  const host = await seedHost();
+  const buyer = await seedConsultee();
+  const { mentorshipId, appointmentId } = await seedPaidSubscription(
+    host,
+    buyer,
+    new Date(Date.now() - PLAN_HOLD_MS - 10 * DAY_MS),
+    { sessionsPerWeek: 1, totalSessions: 2 },
+  );
+  await prisma.mentorship.update({
+    where: { id: mentorshipId },
+    data: { status: "APPROVED" },
+  });
+  const payment = await prisma.payment.findFirstOrThrow({
+    where: { appointmentId },
+    select: { id: true },
+  });
+  for (const cycleOrdinal of [0, 1]) {
+    await prisma.expertEarnings.create({
+      data: {
+        expertProfileId: host.expertProfileId,
+        paymentId: payment.id,
+        grossAmountPaise: BigInt(125_000),
+        platformFeePaise: BigInt(25_000),
+        expertSharePaise: BigInt(100_000),
+        cycleOrdinal,
+        status: "PENDING",
+        holdUntilAt: null,
+      },
+    });
+  }
+  const operator = await seedConsultee();
+  const held = async (ordinal: number, endsAt: Date) => {
+    const { id } = await prisma.appointmentOccurrence.create({
+      data: {
+        appointmentId,
+        ordinal,
+        startsAt: new Date(endsAt.getTime() - HOUR_MS),
+        endsAt,
+        isTentative: false,
+        expertProfileId: host.expertProfileId,
+        completionStatus: "SCHEDULED",
+      },
+      select: { id: true },
+    });
+    const slot = await prisma.appointmentOccurrence.findUniqueOrThrow({
+      where: { id },
+      select: OUTCOME_SLOT_SELECT,
+    });
+    await decideSlotOutcome(slot, { now: new Date(), outages: [] });
+    await prisma.$transaction((tx) =>
+      setSessionOutcome(tx, {
+        occurrenceId: id,
+        outcome: "HELD",
+        actorUserId: operator.userId,
+      }),
+    );
+    return id;
+  };
+  const mondayEndsAt = new Date(Date.now() - PLAN_HOLD_MS + 2 * HOUR_MS);
+  const sunday = await held(1, new Date(mondayEndsAt.getTime() - DAY_MS));
+  await held(2, mondayEndsAt);
+  return { paymentId: payment.id, operator, sunday, mondayEndsAt };
+}
+
+const weeks = async (paymentId: string) =>
+  (
+    await prisma.expertEarnings.findMany({
+      where: { paymentId },
+      orderBy: { cycleOrdinal: "asc" },
+      select: { status: true, holdUntilAt: true },
+    })
+  ).map((w) => ({ status: w.status, holdUntilAt: w.holdUntilAt?.getTime() }));
+
+it.each<[string, OccurrenceOutcome]>([
+  ["voided as a platform outage", "PLATFORM_OUTAGE"],
+  ["sent back unverified as nobody joined", "NOBODY_JOINED"],
+])(
+  "Sunday's held session %s before release: week one is dated from Monday's session, week two waits, and nothing releases on Sunday's clock",
+  async (_case, outcome) => {
+    const plan = await seedTwoHeldWeeks();
+    await prisma.$transaction((tx) =>
+      setSessionOutcome(tx, {
+        occurrenceId: plan.sunday,
+        outcome,
+        actorUserId: plan.operator.userId,
+      }),
+    );
+    await releaseEarningsFromHold();
+
+    expect(await weeks(plan.paymentId)).toEqual([
+      {
+        status: "PENDING",
+        holdUntilAt: plan.mondayEndsAt.getTime() + PLAN_HOLD_MS,
+      },
+      { status: "PENDING", holdUntilAt: undefined },
+    ]);
+  },
+);
+
+it("a week released before Sunday's session is voided keeps its date", async () => {
+  const plan = await seedTwoHeldWeeks();
+  await releaseEarningsFromHold();
+  const [released] = await weeks(plan.paymentId);
+  await prisma.$transaction((tx) =>
+    setSessionOutcome(tx, {
+      occurrenceId: plan.sunday,
+      outcome: "PLATFORM_OUTAGE",
+      actorUserId: plan.operator.userId,
+    }),
+  );
+
+  expect(await weeks(plan.paymentId)).toEqual([
+    released,
+    { status: "PENDING", holdUntilAt: undefined },
+  ]);
+  expect(released.status).toBe("READY");
 });

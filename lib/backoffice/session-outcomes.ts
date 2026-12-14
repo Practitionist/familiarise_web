@@ -62,7 +62,7 @@ import {
 } from "@/lib/booking/misses";
 import {
   stampRuledTranches,
-  unstampUndeliveredTranches,
+  redateTranchesAfterVoid,
 } from "@/lib/booking/subscription-cycle";
 import {
   claimNoShowTx,
@@ -343,13 +343,13 @@ async function moveStatus(
     reason: `ops:session.set-outcome:${args.outcome}`,
     actorUserId: args.actorUserId,
   });
-  // A plan's delivered session just left its cycle undelivered. Before the class branch's return, so no path skips it.
+  // A plan's delivered session voided or un-verified re-dates its tranches. Before the class branch's return, so no path skips it.
   if (
-    to === "VOIDED" &&
+    to !== "COMPLETED" &&
     occ.appointment.mentorship &&
     isCompletedOccurrence(occ)
   ) {
-    await unstampUndeliveredTranches(tx, {
+    await redateTranchesAfterVoid(tx, {
       appointmentId: occ.appointmentId,
       now,
     });

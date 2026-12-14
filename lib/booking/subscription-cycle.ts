@@ -213,20 +213,55 @@ export async function stampRuledTranches(
 }
 
 /**
- * A live plan's tranche keeps its stamp only while its cycle is delivered, and
- * its organisation earning only while every cycle is. Called in the
- * transaction that voided a delivered session: every unreleased tranche above
- * the matured ordinal, and the organisation rows once the last tranche is no
- * longer matured, return to unstamped for the next completion to stamp. A
- * READY, BATCHED or PAID row is left alone. Answers the rows cleared.
+ * The plan's tranches and, for each matured one, the end of the verified
+ * session that matured it, in order of end: keyed by that end, with the
+ * ordinals it dates.
  */
-export async function unstampUndeliveredTranches(
+function standingTrancheDates(
+  sub: DeliverySub,
+  occurrences: (EntitlementOccurrence & { endsAt: Date })[],
+  now: Date,
+) {
+  const { entitlement, tranches, matured } = deliveredTranches(
+    sub,
+    occurrences,
+    now,
+  );
+  const ends = occurrences
+    .filter(isVerifiedDelivery)
+    .map((o) => o.endsAt.getTime())
+    .sort((a, b) => a - b);
+  const dates = new Map<number, number[]>();
+  let ordinal = 0;
+  for (const [index, end] of ends.entries()) {
+    const verified = index + 1;
+    const reached =
+      entitlement.total > 0 && verified >= entitlement.total
+        ? tranches.count - 1
+        : maturedTrancheOrdinal(tranches, verified);
+    for (; ordinal <= Math.min(reached, matured); ordinal++) {
+      dates.set(end, [...(dates.get(end) ?? []), ordinal]);
+    }
+  }
+  return { tranches, matured, dates };
+}
+
+/**
+ * A live plan's tranche is dated only by sessions that still stand. Called in
+ * the transaction that voided or un-verified a delivered session: every
+ * unreleased tranche above the highest cycle still delivered in full returns
+ * to unstamped for the next completion to stamp, and every unreleased one at
+ * or below it is dated again from the verified session that matures it. The
+ * organisation rows follow the last tranche. A READY, BATCHED or PAID row is
+ * left alone.
+ */
+export async function redateTranchesAfterVoid(
   tx: Pick<
     Tx,
     "$executeRaw" | "appointment" | "expertEarnings" | "organizationEarnings"
   >,
   args: { appointmentId: string; now: Date },
-): Promise<number> {
+): Promise<void> {
   await lockPlanTranches(tx, args.appointmentId);
   const wrapper = await tx.appointment.findUnique({
     where: { id: args.appointmentId },
@@ -236,9 +271,9 @@ export async function unstampUndeliveredTranches(
     wrapper?.mentorship?.status !== "APPROVED" ||
     wrapper.payments.length === 0
   ) {
-    return 0;
+    return;
   }
-  const { tranches, matured } = deliveredTranches(
+  const { tranches, matured, dates } = standingTrancheDates(
     wrapper.mentorship,
     wrapper.occurrences,
     args.now,
@@ -248,17 +283,31 @@ export async function unstampUndeliveredTranches(
     holdUntilAt: { not: null },
     ...UNSTAMPED,
   };
-  const { count } = await tx.expertEarnings.updateMany({
+  await tx.expertEarnings.updateMany({
     where: { ...stamped, cycleOrdinal: { gt: matured } },
     data: { holdUntilAt: null },
   });
+  const holdFrom = (end: number) =>
+    computeHoldUntil({
+      capturedAt: new Date(end),
+      lastOccurrenceEndsAt: new Date(end),
+      holdHours: holdHoursFor("MENTORSHIP"),
+    });
+  for (const [end, ordinals] of dates) {
+    await stampConsultantHolds(
+      tx,
+      { ...stamped, cycleOrdinal: { in: ordinals } },
+      holdFrom(end),
+    );
+  }
   // The mirror of the settle stamp, which dates these rows only once the last tranche has matured.
-  if (matured >= tranches.count - 1) return count;
-  const org = await tx.organizationEarnings.updateMany({
+  const lastEnd = [...dates].find(([, ordinals]) =>
+    ordinals.includes(tranches.count - 1),
+  )?.[0];
+  await tx.organizationEarnings.updateMany({
     where: stamped,
-    data: { holdUntilAt: null },
+    data: { holdUntilAt: lastEnd === undefined ? null : holdFrom(lastEnd) },
   });
-  return count + org.count;
 }
 
 /**
