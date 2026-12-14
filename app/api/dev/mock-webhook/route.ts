@@ -15,7 +15,6 @@
  * Supported Events:
  *   - payment.captured: Triggers earnings creation
  *   - order.paid: Same as payment.captured
- *   - refund.created: Marks earnings as refunded
  *   - payout.processed: Marks payout as completed
  *   - payout.rejected: Marks payout as failed
  */
@@ -23,7 +22,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { handlePaymentSuccess } from "@/lib/payments/webhooks/handlers";
-import { refundEarnings } from "@/lib/payments/payouts/earnings-service";
 import { handlePayoutWebhook } from "@/lib/payments/payouts/payout-service";
 import { PaymentGateway, EarningStatus } from "@prisma/client";
 
@@ -53,10 +51,9 @@ interface MockWebhookResponse {
 // ============================================
 
 /**
- * This route reaches `handlePaymentSuccess`, `refundEarnings` and
- * `handlePayoutWebhook` with NO signature and NO authentication. The gate is
- * therefore the only thing standing between the open internet and the money
- * pipeline.
+ * This route reaches `handlePaymentSuccess` and `handlePayoutWebhook` with NO
+ * signature and NO authentication. The gate is therefore the only thing
+ * standing between the open internet and the money pipeline.
  *
  * It used to also admit `ALLOW_MOCK_WEBHOOKS === "true"`, which meant a single
  * environment variable — one dashboard toggle, one copied .env line — turned a
@@ -224,31 +221,6 @@ async function handleMockPaymentCaptured(
   }
 }
 
-async function handleMockRefund(
-  request: MockWebhookRequest,
-): Promise<MockWebhookResponse> {
-  const { paymentId } = request;
-
-  if (!paymentId) {
-    return {
-      success: false,
-      event: "refund.created",
-      message: "paymentId is required",
-    };
-  }
-
-  const result = await refundEarnings(paymentId);
-
-  return {
-    success: result,
-    event: "refund.created",
-    message: result
-      ? "Earnings marked as refunded"
-      : "Failed to refund earnings (may not exist or already paid)",
-    data: { paymentId },
-  };
-}
-
 /** Finds the payout the mock names, stamps a provider id on it when it has none, and settles it through the real payout webhook handler. */
 async function settleMockPayout(
   event: "payout.processed" | "payout.rejected",
@@ -349,11 +321,6 @@ export async function POST(request: NextRequest) {
         response = await handleMockPaymentCaptured(body);
         break;
 
-      case "refund.created":
-      case "refund.processed":
-        response = await handleMockRefund(body);
-        break;
-
       case "payout.processed":
         response = await handleMockPayoutProcessed(body);
         break;
@@ -366,7 +333,7 @@ export async function POST(request: NextRequest) {
         response = {
           success: false,
           event,
-          message: `Unsupported event: ${event}. Supported: payment.captured, order.paid, refund.created, payout.processed, payout.rejected`,
+          message: `Unsupported event: ${event}. Supported: payment.captured, order.paid, payout.processed, payout.rejected`,
         };
     }
 
@@ -405,11 +372,6 @@ export async function GET() {
           event: "order.paid",
           params: "Same as payment.captured",
           description: "Alias for payment.captured",
-        },
-        {
-          event: "refund.created",
-          params: "paymentId",
-          description: "Marks earnings as refunded",
         },
         {
           event: "payout.processed",
