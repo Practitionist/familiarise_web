@@ -29,7 +29,7 @@ export function chequeCaseDefaults(accountId: string, accountLabel: string) {
   return {
     issueType: "PAN_CARD_MISMATCH" as const,
     title: `Payout account name check: ${accountLabel}`,
-    description: `The name on my payout account ${accountLabel} doesn't match the name on my PAN. I will attach a cancelled cheque or bank statement for this account to this case.\n\nPayout account reference: ${accountId}`,
+    description: `Please check the name on my payout account ${accountLabel} against my PAN. I will attach a cancelled cheque or bank statement for this account to this case.\n\nPayout account reference: ${accountId}`,
   };
 }
 
