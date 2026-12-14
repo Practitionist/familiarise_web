@@ -470,13 +470,17 @@ export async function payoutsOnTheirWay(
     totalPaise,
     expertPayoutIds: experts.map((p) => p.id),
     orgPayoutIds: orgs.map((p) => p.id),
-    notice:
-      count === 0
-        ? null
-        : count === 1
-          ? `1 payout was already on its way to the bank: ${formatCurrencyAmount(totalPaise, "INR")}.`
-          : `${count} payouts were already on their way to the bank: ${formatCurrencyAmount(totalPaise, "INR")}.`,
+    notice: onTheirWayNotice(count, totalPaise),
   };
+}
+
+/** The administrator's sentence for payouts already on their way; null when there are none. */
+function onTheirWayNotice(count: number, totalPaise: number): string | null {
+  if (count === 0) return null;
+  const total = formatCurrencyAmount(totalPaise, "INR");
+  if (count === 1)
+    return `1 payout was already on its way to the bank: ${total}.`;
+  return `${count} payouts were already on their way to the bank: ${total}.`;
 }
 
 /** Turns the stop switch on or off; refuses a switch already in that position. Stopping waits for marks in progress. */
