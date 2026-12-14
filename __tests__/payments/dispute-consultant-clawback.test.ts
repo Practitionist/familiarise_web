@@ -300,7 +300,9 @@ function makeTxStub() {
         return row;
       },
     },
-    expertEarningsReversal: { create: jest.fn(async () => ({})) },
+    expertEarningsReversal: {
+      create: jest.fn(async (..._a: unknown[]) => ({})),
+    },
     organizationEarnings: {
       updateMany: async () => ({ count: 0 }),
       findMany: async () => [],
@@ -445,6 +447,30 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
       status: "LOST",
       deductedAmountPaise: 5_000,
     });
+  });
+
+  test("the loss's reversal row names the dispute row, and a redelivered verdict writes no second one", async () => {
+    seedPayment(10_000);
+    seedEarning({ id: "ce_paid", expertSharePaise: 6_000 });
+    seedOpenDispute(5_000);
+
+    await loseWithFigure();
+    await loseWithFigure();
+
+    expect(
+      tx.expertEarningsReversal.create.mock.calls.map(
+        (call) => (call[0] as { data: Record<string, unknown> }).data,
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        expertEarningsId: "ce_paid",
+        amountPaise: 3_000,
+        refundedTotalPaise: 3_000,
+        fromStatus: "PAID",
+        cause: "CHARGEBACK",
+        disputeId: "disp_row_1",
+      }),
+    ]);
   });
 
   test("posts exactly one clawback, prorated to the dispute, with the earnings reversal's own integer", async () => {

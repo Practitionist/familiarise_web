@@ -293,6 +293,21 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
       },
       data: { refundedSharePaise: 80_000, status: "REFUNDED" },
     });
+    // Its reversal row names the credit return's own Refund row.
+    expect(
+      tx.expertEarningsReversal.create.mock.calls.map(
+        (call) => (call[0] as { data: Record<string, unknown> }).data,
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        expertEarningsId: "ce-1",
+        amountPaise: 80_000,
+        refundedTotalPaise: 80_000,
+        fromStatus: "PENDING",
+        cause: "CREDIT_RETURN",
+        refundId: "refund-row-1",
+      }),
+    ]);
     expect(mockAssertEarningTransition).toHaveBeenCalledWith(
       "ce-1",
       "PENDING",
