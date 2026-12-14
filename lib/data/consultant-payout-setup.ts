@@ -44,13 +44,14 @@ export const PAYOUT_ACCOUNT_READ = {
   bankRegisteredName: true,
   nameMatchScore: true,
   fundAccountValidationId: true,
-  // Whether the expert's cheque or statement is on the account's case yet.
+  // Whether the expert's own cheque or statement is on the account's case yet, as the
+  // administrator's decision requires: a staff upload does not count.
+  expertProfile: { select: { userId: true } },
   nameEvidenceCase: {
     select: {
       attachments: {
         where: { completedAt: { not: null }, deletedAt: null },
-        select: { id: true },
-        take: 1,
+        select: { uploadedById: true },
       },
     },
   },
@@ -69,6 +70,7 @@ export function expertAccountView(
     fundAccountValidationId,
     accountHolderName,
     nameEvidenceCase,
+    expertProfile,
     ...shown
   } = row;
   return {
@@ -76,7 +78,9 @@ export function expertAccountView(
     accountHolderName: fundAccountValidationId ? null : accountHolderName,
     nameReview: nameReviewNote({
       ...row,
-      documentSent: (nameEvidenceCase?.attachments.length ?? 0) > 0,
+      documentSent: (nameEvidenceCase?.attachments ?? []).some(
+        (file) => file.uploadedById === expertProfile.userId,
+      ),
     }),
   };
 }

@@ -360,11 +360,14 @@ async function linkedCaseId(accountId: string): Promise<string> {
 }
 
 /** A completed upload by the expert to the case. */
-async function uploadTo(caseId: string): Promise<string> {
+async function uploadTo(
+  caseId: string,
+  uploadedById: string = expert.userId,
+): Promise<string> {
   const file = await prisma.supportCaseAttachment.create({
     data: {
       caseId,
-      uploadedById: expert.userId,
+      uploadedById,
       originalName: "cancelled-cheque.pdf",
       mimeType: "application/pdf",
       fileSize: 1024,
@@ -1208,4 +1211,20 @@ it("once the ₹1 proves the account, the page stops asking for it: a close name
   });
   expect(await expertReview(close)).toBeNull();
   expect(await expertReview(unnamed)).toBe("NO_BANK_NAME_DOCUMENT");
+});
+
+it("a file a staff member put on the account's case does not stop the page asking for the expert's own", async () => {
+  await confirmPan();
+  const close = await addBankAccount("R KUMAR");
+  const unnamed = await addBankAccount("");
+  for (const id of [close, unnamed]) {
+    expect((await openEvidenceCase(id)).status).toBe(200);
+    await uploadTo(await linkedCaseId(id), adminId);
+  }
+  expect(await expertReview(close)).toBe("PROOF_OR_DOCUMENT");
+  expect(await expertReview(unnamed)).toBe("NO_BANK_NAME_PROOF_OR_DOCUMENT");
+
+  for (const id of [close, unnamed]) await uploadTo(await linkedCaseId(id));
+  expect(await expertReview(close)).toBeNull();
+  expect(await expertReview(unnamed)).toBe("NO_BANK_NAME");
 });
