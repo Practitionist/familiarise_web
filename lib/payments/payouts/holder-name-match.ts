@@ -33,7 +33,7 @@ const JOINT_WORDS = new Set(["AND", "OR", "JOINT", "JT"]);
 /** "&" or "/" anywhere, which also covers S/O, D/O, W/O and C/O. */
 const JOINT_SIGN = /[&/]/;
 const RELATION_MARKER = /\b[WSDC]\s*\/\s*O\b/g;
-/** Words that make a name a business's. */
+/** Words that make a name a business's or a family entity's. */
 const BUSINESS_WORDS = new Set([
   "ENTERPRISE",
   "ENTERPRISES",
@@ -63,6 +63,7 @@ const BUSINESS_WORDS = new Set([
   "TRUST",
   "FOUNDATION",
   "INC",
+  "SONS",
 ]);
 const VOWELS = new Set(["A", "E", "I", "O", "U", "Y"]);
 
@@ -352,11 +353,12 @@ export function holderNameScore(
     unpairedBankWords = bank.words.length - paired.pairs;
     edgeVowel = paired.edgeVowel;
   }
-  // A joint or someone else's account needs a document, whatever the PAN name says.
-  if (bank.joint) score = Math.min(score, NAME_MATCH_REVIEW_MIN - 1);
-  // A bank word the PAN name does not have, a business's included, leaves ownership to a person.
+  // A joint account, or a business or family entity on one side only, needs a document.
+  if (bank.joint || bank.business !== pan.business)
+    score = Math.min(score, NAME_MATCH_REVIEW_MIN - 1);
+  // A bank word the PAN name does not have leaves ownership to a person.
   // AMIT and AMITA, or NIL and ANIL, are often two people, so a vowel at a word's edge goes to a person.
-  if (unpairedBankWords > 0 || edgeVowel || (bank.business && !pan.business))
+  if (unpairedBankWords > 0 || edgeVowel)
     score = Math.min(score, NAME_MATCH_AUTO_VERIFY_MIN - 1);
   return score;
 }

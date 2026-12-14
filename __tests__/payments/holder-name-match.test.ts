@@ -35,7 +35,7 @@ it.each([
   ["Sunita Devi", "SUNITA DEBI", REVIEW],
   ["Rajesh Kumar", "RAJESH KUMAR & SUNITA DEVI", REFUSED],
   ["Sunita Devi", "SUNITA DEVI W/O RAJESH KUMAR", REFUSED],
-  ["Rajesh Kumar", "RAJESH KUMAR ENTERPRISES", REVIEW],
+  ["Rajesh Kumar", "RAJESH KUMAR ENTERPRISES", REFUSED],
   ["RK Enterprises", "RK ENTERPRISES", [100, 100]],
 ])("%s against %s scores in %j", (pan, bank, [low, high]) => {
   const score = holderNameScore(pan, bank);
@@ -300,3 +300,28 @@ it.each([
     ).toMatchObject({ nameCheck: "MATCHED", isVerified: true });
   },
 );
+
+it.each([
+  ["Amit Rao", "AMIT RAO HUF"],
+  ["Amit Rao", "AMIT RAO PVT LTD"],
+  ["Amit Rao", "AMIT RAO LTD"],
+  ["Amit Rao", "AMIT RAO LLP"],
+  ["Amit Rao", "AMIT RAO ENTERPRISES"],
+  ["Amit Rao", "AMIT RAO TRADERS"],
+  ["Amit Rao", "AMIT RAO CO"],
+  ["Amit Rao", "AMIT RAO SONS"],
+  ["Amit Rao", "AMIT RAO AND SONS"],
+  ["Amit Rao", "AMIT RAO & CO"],
+  ["Amit Kumar Rao HUF", "AMIT KUMAR RAO"],
+  ["Amit Kumar Sharma Rao HUF", "AMIT KUMAR SHARMA RAO"],
+])(
+  "PAN %s against bank %s, a business or family entity on one side only, needs a document",
+  (pan, bank) => {
+    expect(holderNameScore(pan, bank)).toBeLessThan(60);
+    expect(decideHolderNameCheck(pan, bank).nameCheck).toBe("REFUSED");
+  },
+);
+
+it("a business name both sides carry is matched", () => {
+  expect(holderNameScore("RK Enterprises", "RK ENTERPRISES")).toBe(100);
+});

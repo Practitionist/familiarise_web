@@ -1228,3 +1228,14 @@ it("a file a staff member put on the account's case does not stop the page askin
   expect(await expertReview(close)).toBeNull();
   expect(await expertReview(unnamed)).toBe("NO_BANK_NAME");
 });
+
+it("an account the ₹1 proved, held in a business's name, still needs a document to be approved", async () => {
+  await confirmPan();
+  const id = await addProvenAccount("RAJESH KUMAR HUF");
+
+  const res = await decide({ payoutAccountId: id, decision: "APPROVE" });
+
+  expect(res.status).toBe(422);
+  expect((await res.json()).code).toBe("DOCUMENT_REQUIRED");
+  expect(await accountRow(id)).toMatchObject({ isVerified: false });
+});
