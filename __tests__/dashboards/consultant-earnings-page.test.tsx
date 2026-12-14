@@ -306,3 +306,13 @@ it("above the cap per payout the Summary names what Tuesday's payout takes", () 
     "₹8,000.00 ready. ₹5,000.00 goes into Tuesday's weekly payout; the rest follows in later weekly payouts.",
   );
 });
+
+it("above the cap per payout each Available row names no day and points to the schedule", () => {
+  const rows = render(
+    <EarningsActivity consultantId="cp-1" data={aboveCap} now={NOW} />,
+  );
+  expect(rows).toContain(
+    "Goes into a weekly payout, or use Get paid now. When you get paid shows the day.",
+  );
+  expect(rows).not.toContain("Goes into the weekly payout on");
+});

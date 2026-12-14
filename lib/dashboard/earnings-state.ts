@@ -78,6 +78,8 @@ export interface DeriveEarningOptions {
   payoutBlocked: boolean;
   /** The stop switch is on or the expert is paused; a blocking gate is named first. */
   payoutsPaused: boolean;
+  /** What this week's batch takes when the cap per payout leaves the rest for later; null otherwise. */
+  nextBatchTakesPaise: number | null;
 }
 
 export interface PayoutRowInput {
@@ -163,6 +165,10 @@ export const isPayoutBlocked = (
 export const BLOCKED_PAYOUT_LINE =
   "Goes into a weekly payout once payouts on your account are active.";
 
+/** The line under available money while the cap per payout spreads it over several weekly payouts. */
+export const ABOVE_CAP_PAYOUT_LINE =
+  "Goes into a weekly payout, or use Get paid now. When you get paid shows the day.";
+
 /** No batch takes a balance below the minimum, so this line names no day. */
 export const BELOW_MINIMUM_PAYOUT_LINE = `Goes into a weekly payout once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`;
 
@@ -192,6 +198,8 @@ function readyLine(opts: DeriveEarningOptions): string {
   if (!opts.livePayoutsEnabled) return "Reserved for you until payouts begin";
   if (opts.payoutBlocked) return BLOCKED_PAYOUT_LINE;
   if (opts.payoutsPaused) return PAYOUTS_PAUSED_SHORT;
+  // Above the cap the rows cannot all share one day; the schedule names each.
+  if (opts.nextBatchTakesPaise !== null) return ABOVE_CAP_PAYOUT_LINE;
   if (opts.readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT) {
     return weeklyPayoutLine(null);
   }

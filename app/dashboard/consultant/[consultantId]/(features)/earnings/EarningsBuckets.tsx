@@ -331,6 +331,7 @@ export function EarningsSummary({
   );
   const payoutBlocked = isPayoutBlocked(data.eligibility.reason);
   const payoutsPaused = data.payoutsPaused;
+  const nextBatchTakesPaise = data.nextBatchTakesPaise;
   const opts = useMemo(
     () => ({
       now,
@@ -339,6 +340,7 @@ export function EarningsSummary({
       batchPayoutsCreatedAt,
       payoutBlocked,
       payoutsPaused,
+      nextBatchTakesPaise,
     }),
     [
       now,
@@ -347,6 +349,7 @@ export function EarningsSummary({
       batchPayoutsCreatedAt,
       payoutBlocked,
       payoutsPaused,
+      nextBatchTakesPaise,
     ],
   );
   // Whole-account sums from the read (Y-1's arithmetic run server-side), so
@@ -470,7 +473,7 @@ export function EarningsSummary({
             <EligibilityBar
               eligibility={data.eligibility}
               payoutsPaused={payoutsPaused}
-              nextBatchTakesPaise={data.nextBatchTakesPaise}
+              nextBatchTakesPaise={nextBatchTakesPaise}
             />
           </div>
         </div>
@@ -699,6 +702,7 @@ export function EarningsActivity({
   );
   const payoutBlocked = isPayoutBlocked(data.eligibility.reason);
   const payoutsPaused = data.payoutsPaused;
+  const nextBatchTakesPaise = data.nextBatchTakesPaise;
   const opts = useMemo(
     () => ({
       now,
@@ -707,6 +711,7 @@ export function EarningsActivity({
       batchPayoutsCreatedAt,
       payoutBlocked,
       payoutsPaused,
+      nextBatchTakesPaise,
     }),
     [
       now,
@@ -715,6 +720,7 @@ export function EarningsActivity({
       batchPayoutsCreatedAt,
       payoutBlocked,
       payoutsPaused,
+      nextBatchTakesPaise,
     ],
   );
 

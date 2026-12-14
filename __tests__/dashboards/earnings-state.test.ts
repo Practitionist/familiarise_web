@@ -43,6 +43,7 @@ const LIVE = {
   batchPayoutsCreatedAt: [],
   payoutBlocked: false,
   payoutsPaused: false,
+  nextBatchTakesPaise: null,
 };
 const OFF = { ...LIVE, livePayoutsEnabled: false };
 const PAUSED =
@@ -319,6 +320,32 @@ describe("nextPayoutCopy and the tile sums", () => {
     expect(nextPayoutCopy(NOW, false, false, true)).toBe(
       "Payouts begin at launch — your balance is safe with us",
     );
+  });
+
+  it("above the cap per payout an available row names no day and points to the schedule", () => {
+    // ₹8,000 available; under a ₹5,000 cap Tuesday's payout takes ₹5,000.
+    const aboveCap = {
+      ...LIVE,
+      readyPaise: 800_000,
+      nextBatchTakesPaise: 500_000,
+    };
+    expect(deriveEarningPresentation(earning("READY"), aboveCap).line).toBe(
+      "Goes into a weekly payout, or use Get paid now. When you get paid shows the day.",
+    );
+    // At or under the cap the row keeps its day.
+    expect(
+      deriveEarningPresentation(earning("READY"), {
+        ...aboveCap,
+        nextBatchTakesPaise: null,
+      }).line,
+    ).toBe("Goes into the weekly payout on Tue 22 Sep, or use Get paid now.");
+    // A pause is named first.
+    expect(
+      deriveEarningPresentation(earning("READY"), {
+        ...aboveCap,
+        payoutsPaused: true,
+      }).line,
+    ).toBe(PAUSED_ROW);
   });
 
   it("the full paused sentence is the short row line and the rest, unchanged", () => {

@@ -211,6 +211,8 @@ function rowWords(
       batchPayoutsCreatedAt: opts.batchPayoutsCreatedAt,
       payoutBlocked: opts.payoutBlocked,
       payoutsPaused: opts.payoutsPaused,
+      // The schedule dates each earning itself.
+      nextBatchTakesPaise: null,
     },
   );
   return { label: p.label, tone: p.tone, line: p.line, expectedPayoutOn: null };
