@@ -814,6 +814,16 @@ The record is `docs/decisions/2026-12-12-payout-approval-gates-and-controls.md`.
 
 The database, for a direct reader: the enum `PayoutHoldGate`; on `ExpertPayout` the columns `holdGates` (`PayoutHoldGate[]`, default empty), `dailyCapBypassedAt`, `dailyCapBypassedBy`, `dailyCapAdmittedAt` (set at the claim) and `sendStartedAt` (set when a gateway request starts); on `OrganizationPayout` the column `sendStartedAt`; the index `ExpertPayout_tdsDeductedAt_idx` and the CHECKs `expert_payout_held_never_auto_approved` and `expert_payout_daily_cap_bypass_recorded`; on `ExpertProfile` the column `payoutsPausedAt`; and the table `PlatformPayoutConfig` (one row, id `singleton`, no row until an administrator first changes a control) with the CHECKs `platform_payout_config_singleton` and `platform_payout_config_amounts`. The migrations are `20261212180000_payout_approval_gates` (the type, the columns, the table and the two `ExpertPayout` CHECKs added `NOT VALID`), `20261212180100_payout_approval_gates_validate` (validates those two CHECKs) and `20261212180200_expert_payout_tds_deducted_at_index` (the index, built `CONCURRENTLY`); they only add.
 
+### 6.23 The expert's payout schedule (`feat/expert-payout-schedule`)
+
+Nothing is renamed; one route and three response keys are added, and the payout rows' words change. The schedule's rules are in `docs/finance/40-payouts/01-how-payouts-work.md`, "What the expert is told".
+
+| Route or reader                               | Dir | Old       | New                                                                                                                                                                                                                                             |
+| --------------------------------------------- | --- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/consultant/earnings/schedule` (new) | res | new route | `{ rows, livePayoutsEnabled }`: one row per booking, part and state, with `sharePaise`, `refundedPaise`, `payoutStatus`, `payoutSubmitted`, `refundTiming` and `moneyOwed`; the signed-in expert's own earnings only, `Cache-Control: no-store` |
+| `GET /api/consultant/earnings`, `payouts[]`   | res | absent    | `submitted` (the gateway holds the payout; never its id) and `isInstant`                                                                                                                                                                        |
+| `NotificationOutbox`, `workflowId`            | res | absent    | `earnings-available`, once per expert per India day, payload `{ amount, amountPaise, currency, dashboardUrl }`                                                                                                                                  |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
