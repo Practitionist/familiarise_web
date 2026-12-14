@@ -3920,8 +3920,6 @@ export async function markConsultantPayoutReversed(
             await recordTdsReversal(tx, {
               payoutId: payout.id,
               expertProfileId: payout.expertProfileId,
-              refundAmountPaise: payout.amountPaise,
-              paymentAmountPaise: payout.amountPaise,
             });
           }
           // A returned credit payout re-owes the credited TDS; the next payout recomputes it.

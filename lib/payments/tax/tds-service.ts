@@ -53,6 +53,7 @@
 import type { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
+import { grossStandingPaise } from "@/lib/payments/payouts/earnings-reversal";
 
 // ============================================================================
 // Constants
@@ -241,6 +242,35 @@ async function writeReversalRow(
 }
 
 /**
+ * The tax a payout withheld on the slice of an earning a refund just reversed: its
+ * rate on the gross that slice carried, so the slices after a payout sum to what it withheld on the earning.
+ */
+function earningTdsGivenBack(
+  earning: {
+    grossAmountPaise: number;
+    expertSharePaise: number;
+    refundedSharePaise: number;
+  },
+  reversedSharePaise: number,
+  rateBps: number,
+): number {
+  const withheldOn = (refundedSharePaise: number) =>
+    prorate(
+      grossStandingPaise(
+        earning.grossAmountPaise,
+        earning.expertSharePaise,
+        refundedSharePaise,
+      ),
+      rateBps,
+      10_000,
+    );
+  return (
+    withheldOn(earning.refundedSharePaise - reversedSharePaise) -
+    withheldOn(earning.refundedSharePaise)
+  );
+}
+
+/**
  * #813 — record a refund-driven TDS reversal as a negative `isReversal` TDSRecord
  * so the quarterly 26Q nets the withholding back out. Shared by the gateway/cron
  * refund cascade (operations/refund.ts) and admin forceRefund (earnings-service.ts),
@@ -254,17 +284,12 @@ export async function recordTdsReversal(
   params: {
     payoutId: string;
     expertProfileId: string;
-    earningsId?: string;
-    /** Refund slice in paise; proportion basis numerator. */
-    refundAmountPaise: number;
-    /** Original payment amount in paise; proportion basis denominator. */
-    paymentAmountPaise: number;
+    /** The earning a refund reversed, with the share already applied to its row; absent when the whole payout came back. */
+    earning?: { id: string; reversedSharePaise: number };
     /** Triggering Refund row, when the reversal arises from one (#778 §D). */
     refundId?: string;
   },
 ) {
-  if (params.paymentAmountPaise <= 0) return null;
-
   // Original withholding for this payout/consultant.
   const original = await tx.tDSRecord.findFirst({
     where: {
@@ -275,34 +300,24 @@ export async function recordTdsReversal(
   });
   if (!original || original.tdsAmountPaise <= 0) return null;
 
-  // A refunded earning reverses at most its own TDS (rate × refunded gross), so a
-  // year-to-date catch-up on the same payout stays withheld. Floors throughout.
-  const proportionalPaise = prorate(
-    original.tdsAmountPaise,
-    params.refundAmountPaise,
-    params.paymentAmountPaise,
-  );
-  const earning = params.earningsId
-    ? await tx.expertEarnings.findUnique({
-        where: { id: params.earningsId },
-        select: { grossAmountPaise: true },
-      })
-    : null;
-  let tdsToReverse =
-    earning && earning.grossAmountPaise > 0
-      ? Math.min(
-          proportionalPaise,
-          prorate(
-            prorate(
-              earning.grossAmountPaise,
-              params.refundAmountPaise,
-              params.paymentAmountPaise,
-            ),
-            original.tdsRateBps,
-            10_000,
-          ),
-        )
-      : proportionalPaise;
+  let tdsToReverse = original.tdsAmountPaise;
+  if (params.earning) {
+    if (params.earning.reversedSharePaise <= 0) return null;
+    const earning = await tx.expertEarnings.findUnique({
+      where: { id: params.earning.id },
+      select: {
+        grossAmountPaise: true,
+        expertSharePaise: true,
+        refundedSharePaise: true,
+      },
+    });
+    if (!earning) return null;
+    tdsToReverse = earningTdsGivenBack(
+      earning,
+      params.earning.reversedSharePaise,
+      original.tdsRateBps,
+    );
+  }
   if (tdsToReverse <= 0) return null;
 
   // Dedup + cap: prior reversals carry negative tdsAmountPaise, so their sum is the
@@ -349,7 +364,7 @@ export async function recordTdsReversal(
       tdsRateBps: original.tdsRateBps,
       tdsSection: original.tdsSection,
       payoutId: params.payoutId,
-      earningsId: params.earningsId,
+      earningsId: params.earning?.id,
     },
     tdsToReverse,
   );

@@ -86,7 +86,11 @@ function txStub() {
     ledgerAccount: {
       createMany: jest.fn(async () => ({ count: 0 })),
     },
-    systemEvent: { create: jest.fn(async () => ({})) },
+    systemEvent: {
+      create: jest.fn(async () => ({})),
+      // No dispute's taken-twice item is raised yet.
+      findFirst: jest.fn(async () => null),
+    },
     // Referral-credit restoration now runs inside Phase 3b (it closes the #B20
     // gap where app-initiated refunds restored nothing). None of the fixtures
     // in this file are credit-funded, so an empty usage list is the correct
@@ -1554,6 +1558,7 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
         id: "r-1",
         paymentId: "pay-inv",
         amount: 4000,
+        amountPaise: 4000,
         status: "SUCCEEDED",
         refundId: "rfnd_1",
       },
@@ -1561,6 +1566,7 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
         id: "r-2",
         paymentId: "pay-inv",
         amount: 6000,
+        amountPaise: 6000,
         status: "SUCCEEDED",
         refundId: "rfnd_2",
       },

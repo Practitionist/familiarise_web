@@ -603,7 +603,7 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
       expect.anything(), // tx client
       expect.objectContaining({
         payoutId: "payout-9",
-        earningsId: "ce-paid",
+        earning: expect.objectContaining({ id: "ce-paid" }),
       }),
     );
     // Journal still balances with the paid-share debit included.

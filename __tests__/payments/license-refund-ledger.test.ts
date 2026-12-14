@@ -25,6 +25,7 @@
 
 import {
   mockPostLedgerTxn,
+  mockRecordTdsReversal,
   mockReverseBookingUtilization,
   mockWalletCredit,
   refundCascadeTx,
@@ -235,6 +236,8 @@ describe("a refund of a LICENSE-funded booking whose consultant was already paid
       ],
     });
 
+    // The tax reversal gives back the ₹700 withheld on the share.
+    mockRecordTdsReversal.mockResolvedValueOnce({ reversedPaise: 70_000 });
     const tx = txStub();
     const result = await applyRefundCascade(tx as never, {
       paymentId: PAYMENT_ID,

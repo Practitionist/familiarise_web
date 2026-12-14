@@ -2,7 +2,6 @@ import type { Tx } from "@/lib/prisma";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { reportSentryError } from "@/lib/observability/report";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
-import { prorate } from "@/lib/payments/utils/money";
 import { stageRaisedClawback } from "./clawback-notifications";
 
 function consultantClawbackKey(
@@ -86,11 +85,9 @@ export async function postConsultantPayoutClawback(
 }
 
 /**
- * Accumulate the net post-TDS clawback owed by a consultant on an already-PAID
- * earning row whose payout is COMPLETED.
- *
- * Uses the payout's net fraction `(payoutGross - payoutTds) / payoutGross`
- * because the bank wire only transferred the net amount to the consultant.
+ * Accumulate the clawback owed by a consultant on an already-PAID earning row
+ * whose payout is COMPLETED: the share reversed less the tax given back on it,
+ * so the two together return exactly the share whatever else the payout held.
  */
 export function accumulatePaidConsultantClawback(
   map: Map<string, PendingConsultantClawback>,
@@ -100,12 +97,11 @@ export function accumulatePaidConsultantClawback(
     payoutId: string | null;
     payout?: {
       status?: string | null;
-      amountPaise?: number | bigint | null;
-      tdsAmountPaise?: number | bigint | null;
       clawbackInitiatedAt?: Date | null;
     } | null;
   },
   reversedPaise: number,
+  tdsReversedPaise: number,
 ): void {
   if (
     earnings.status !== "PAID" ||
@@ -115,16 +111,7 @@ export function accumulatePaidConsultantClawback(
   ) {
     return;
   }
-  const payoutGross = Number(earnings.payout.amountPaise ?? 0);
-  const payoutTds = Number(earnings.payout.tdsAmountPaise ?? 0);
-  const netClawbackPaise =
-    payoutGross > 0
-      ? prorate(
-          reversedPaise,
-          Math.max(0, payoutGross - payoutTds),
-          payoutGross,
-        )
-      : reversedPaise;
+  const netClawbackPaise = Math.max(0, reversedPaise - tdsReversedPaise);
   if (netClawbackPaise <= 0) return;
   const prev = map.get(earnings.payoutId);
   map.set(earnings.payoutId, {

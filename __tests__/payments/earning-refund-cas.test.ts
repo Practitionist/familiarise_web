@@ -395,7 +395,10 @@ describe("refundEarnings — PAID branch is guarded, not unguarded", () => {
     expect(mockRecordTdsReversal).toHaveBeenCalledTimes(1);
     expect(mockRecordTdsReversal).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ payoutId: "po-1", earningsId: "ce-1" }),
+      expect.objectContaining({
+        payoutId: "po-1",
+        earning: expect.objectContaining({ id: "ce-1" }),
+      }),
     );
   });
 
