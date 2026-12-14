@@ -286,6 +286,7 @@ export async function checkPayoutEligibility(
       id: true,
       provider: true,
       isVerified: true,
+      nameCheck: true,
       payoutsAllowedFromAt: true,
       payoutsFrozenAt: true,
     },

@@ -14,7 +14,20 @@ import {
   isRazorpayPayoutsConfigured,
 } from "@/lib/payments/payouts";
 import { requireFreshSession } from "@/lib/auth/step-up";
-import { saveExpertPayoutAccount } from "@/lib/payments/payouts/payout-account-change";
+import {
+  applyAwaitedAnswerIfReady,
+  EXPERT_ERASED,
+  expertErasedRefusal,
+  saveExpertPayoutAccount,
+} from "@/lib/payments/payouts/payout-account-change";
+import { retireVendorObjects } from "@/lib/payments/payouts/reverse-penny-drop";
+import { isRefusal } from "@/lib/errors/refusal";
+import { refusalJson } from "@/lib/errors/refusal-json";
+import type { ValidationAnswer } from "@/lib/payments/payouts/payout-account-name-check";
+import {
+  expertAccountView,
+  PAYOUT_ACCOUNT_READ,
+} from "@/lib/data/consultant-payout-setup";
 import { readJsonBody } from "@/lib/api/parse";
 
 // Validation schemas
@@ -41,11 +54,13 @@ export async function GET() {
     // Get consultant profile
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
-      include: {
+      select: {
         payoutAccounts: {
+          select: PAYOUT_ACCOUNT_READ,
           orderBy: { createdAt: "desc" },
         },
       },
+      relationLoadStrategy: "join",
     });
 
     if (!expertProfile) {
@@ -56,7 +71,7 @@ export async function GET() {
     }
 
     return NextResponse.json({
-      accounts: expertProfile.payoutAccounts,
+      accounts: expertProfile.payoutAccounts.map(expertAccountView),
     });
   } catch (error) {
     console.error("Error fetching payout accounts:", error);
@@ -93,7 +108,7 @@ export async function POST(req: NextRequest) {
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       include: {
-        user: { select: { name: true, email: true } },
+        user: { select: { name: true, email: true, erasedAt: true } },
         payoutAccounts: true,
       },
     });
@@ -104,6 +119,8 @@ export async function POST(req: NextRequest) {
         { status: 404 },
       );
     }
+    // No vendor object is made for an erased expert.
+    if (expertProfile.user.erasedAt) throw expertErasedRefusal();
 
     // Validate based on account type
     if (data.accountType === PayoutAccountType.BANK_ACCOUNT) {
@@ -137,8 +154,10 @@ export async function POST(req: NextRequest) {
 
     let razorpayContactId: string | undefined;
     let razorpayFundAccId: string;
-    // Payout selection requires isVerified; null until RazorpayX answers, and the PATCH reverify action retries.
-    let pennyDrop: boolean | null = null;
+    // Null until RazorpayX answers; the webhook or the PATCH reverify action records the answer then.
+    let pennyDrop: ValidationAnswer | null = null;
+    // Without a definite answer, the validation whose webhook answer the account waits for.
+    let pendingValidationId: string | null = null;
 
     const razorpayPayouts = getRazorpayPayoutsService();
 
@@ -183,16 +202,19 @@ export async function POST(req: NextRequest) {
       razorpayFundAccId = fundAccount.id;
     }
 
-    // Penny-drop the fresh fund account. A "created" (async) or failed
-    // validation leaves isVerified:false — the PATCH reverify action
-    // retries it; a synchronous "valid" verifies on the spot.
+    // Penny-drop the fresh fund account; a definite answer is scored against the PAN name now.
     try {
       const validation = await razorpayPayouts.validateBankAccount(
         razorpayFundAccId,
         { accountType: data.accountType === "UPI" ? "vpa" : "bank_account" },
       );
-      if (validation.accountStatus !== "unknown") {
-        pennyDrop = validation.accountStatus === "valid";
+      if (validation.accountStatus === "unknown") {
+        pendingValidationId = validation.id;
+      } else {
+        pennyDrop = {
+          valid: validation.accountStatus === "valid",
+          registeredName: validation.registeredName,
+        };
       }
     } catch (err) {
       // Non-fatal: creation must not fail because the validator did.
@@ -213,18 +235,41 @@ export async function POST(req: NextRequest) {
         razorpayContactId,
         razorpayFundAccId,
       },
-      verified: pennyDrop,
+      validation: pennyDrop,
+      pendingValidationId,
       replacesUnverifiedDefault: false,
+    }).catch(async (error: unknown) => {
+      // An erasure that won while the objects were made leaves them with no row to find, so they go now.
+      if (isRefusal(error) && error.code === EXPERT_ERASED) {
+        await retireVendorObjects(razorpayPayouts, session.user.id, {
+          razorpayContactId: existingAccount?.razorpayContactId
+            ? null
+            : (razorpayContactId ?? null),
+          razorpayFundAccId,
+        });
+      }
+      throw error;
     });
+    if (pendingValidationId) {
+      await applyAwaitedAnswerIfReady(
+        (id) => razorpayPayouts.fetchFundAccountValidation(id),
+        expertProfile.id,
+        accountId,
+        pendingValidationId,
+      );
+    }
     const payoutAccount = await prisma.payoutAccount.findUniqueOrThrow({
       where: { id: accountId },
+      select: PAYOUT_ACCOUNT_READ,
     });
 
     return NextResponse.json({
       success: true,
-      account: payoutAccount,
+      account: expertAccountView(payoutAccount),
     });
   } catch (error) {
+    const refused = refusalJson(error);
+    if (refused) return refused;
     console.error("Error creating payout account:", error);
     if (error instanceof z.ZodError) {
       return NextResponse.json(

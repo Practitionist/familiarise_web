@@ -441,6 +441,7 @@ model SupportCase {
   moderationReportId         String?                          @unique @db.Uuid
   moderationReport           ModerationReport?                @relation(fields: [moderationReportId], references: [id], onDelete: SetNull)
 
+  payoutAccountsAwaitingEvidence PayoutAccount[] @relation("PayoutAccountEvidenceCase")
   subjects SupportCaseSubject[]
   messages SupportCaseMessage[]
   events   SupportCaseEvent[]
@@ -619,6 +620,7 @@ model SupportCaseAttachment {
   completedAt       DateTime?                   @db.Timestamptz(3)
   deletedAt         DateTime?                   @db.Timestamptz(3)
   createdAt         DateTime                    @default(now()) @db.Timestamptz(3)
+  payoutAccounts    PayoutAccount[]
 
   @@index([caseId])
   @@index([messageId])
@@ -6707,10 +6709,27 @@ model PayoutAccount {
   razorpayFundAccId       String? @unique
   /// The RazorpayX reverse-penny-drop validation (fav_…) that proved this account; one account per validation.
   fundAccountValidationId String? @unique @db.VarChar(32)
+  /// The validation (fav_…) this account waits on; only that validation's answer is written, and the write clears it.
+  pendingValidationId     String? @db.VarChar(32)
 
-  // Verification
+  /// The one payout gate: the bank validated the account and its name check is MATCHED or APPROVED (`payout_account_verified_name_passed`).
   isVerified Boolean @default(false)
   isDefault  Boolean @default(false)
+
+  /// The holder name the bank registered for this account, from its last successful validation.
+  bankRegisteredName String?
+  /// How closely the bank's name matches the expert's confirmed PAN name, 0 to 100; null when not scored.
+  nameMatchScore     Int?                    @db.SmallInt
+  /// Null until a validation succeeds.
+  nameCheck          PayoutAccountNameCheck?
+  /// The administrator who approved or refused the name, when one did; an actor stamp.
+  nameDecidedById    String?                 @db.Uuid
+  nameDecidedAt      DateTime?               @db.Timestamptz(3)
+  nameDecisionReason String?
+  /// The cheque or statement the approval relied on.
+  nameDocumentId     String?                 @db.Uuid
+  /// The support case the expert opened for this account's document; an approval accepts only a file from it.
+  nameEvidenceCaseId String?                 @db.Uuid
 
   /// Mint skips this account as the default until then; stamped when the default changes.
   payoutsAllowedFromAt DateTime? @db.Timestamptz(3)
@@ -6721,9 +6740,21 @@ model PayoutAccount {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   expertProfile ExpertProfile  @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  nameDocument  SupportCaseAttachment? @relation(fields: [nameDocumentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  nameEvidenceCase SupportCase?        @relation("PayoutAccountEvidenceCase", fields: [nameEvidenceCaseId], references: [id], onUpdate: Cascade, onDelete: SetNull)
   payouts           ExpertPayout[]
 
   @@index([expertProfileId])
+  @@index([nameDocumentId])
+}
+
+/// Whether the bank's holder name matches the expert's confirmed PAN name.
+enum PayoutAccountNameCheck {
+  AWAITING_PAN_NAME
+  MATCHED
+  NEEDS_REVIEW
+  REFUSED
+  APPROVED
 }
 
 enum PayoutAccountType {
@@ -6739,6 +6770,8 @@ model ExpertTaxInfo {
   expertProfileId  String         @unique @db.Uuid
   panEncrypted     Bytes? // AES-256-GCM encrypted PAN. Format: [12B IV][ciphertext][16B auth tag]
   panLast4         String?        @db.VarChar(4) // Cleartext last 4 chars for masked display
+  /// The name the expert states is on the PAN; verifying the PAN attests it as the payout reference name.
+  panHolderName    String?
   isPanVerified      Boolean        @default(false)
   gstin            String? @db.VarChar(15) // GSTIN for registered consultants
   isGstinVerified    Boolean        @default(false)

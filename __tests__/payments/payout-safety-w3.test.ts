@@ -310,6 +310,7 @@ it("F4: a frozen or cooling-off default account is not payable", () => {
       ...gate,
       defaultAccount: {
         isVerified: true,
+        nameCheck: "MATCHED",
         payoutsAllowedFromAt: new Date("2026-10-21T00:00:00Z"),
       },
     }),
@@ -317,7 +318,11 @@ it("F4: a frozen or cooling-off default account is not payable", () => {
   expect(
     payoutEligibilityReason({
       ...gate,
-      defaultAccount: { isVerified: true, payoutsFrozenAt: gate.now },
+      defaultAccount: {
+        isVerified: true,
+        nameCheck: "MATCHED",
+        payoutsFrozenAt: gate.now,
+      },
     }),
   ).toBe("PAYOUT_ACCOUNT_FROZEN");
 });

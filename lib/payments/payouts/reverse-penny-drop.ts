@@ -16,11 +16,22 @@
 
 import prisma from "@/lib/prisma";
 import { acquireLock, releaseLock } from "@/lib/redis";
-import { Refusal } from "@/lib/errors/refusal";
+import { isRefusal, Refusal } from "@/lib/errors/refusal";
 import { PaymentError } from "@/lib/payments/core/types";
 import { PaymentGateway, PayoutAccountType, Prisma } from "@prisma/client";
-import { PAYOUT_ACCOUNT_SAFE_SELECT } from "@/lib/data/consultant-payout-setup";
-import { saveExpertPayoutAccount } from "./payout-account-change";
+import {
+  expertAccountView,
+  PAYOUT_ACCOUNT_READ,
+  type ExpertPayoutAccount,
+} from "@/lib/data/consultant-payout-setup";
+import {
+  EXPERT_ERASED,
+  expertErasedRefusal,
+  recordAccountValidation,
+  saveExpertPayoutAccount,
+} from "./payout-account-change";
+import { recordVendorStep } from "@/lib/compliance/erasure/vendor-step";
+import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import {
   getRazorpayPayoutsService,
   isRazorpayPayoutsConfigured,
@@ -38,18 +49,7 @@ export interface ReversePennyDropStart {
 export type ReversePennyDropOutcome =
   | { status: "pending" }
   | { status: "failed"; reason: string }
-  | {
-      status: "verified";
-      account: {
-        id: string;
-        accountHolderName: string | null;
-        bankName: string | null;
-        accountNumberLast4: string | null;
-        ifscCode: string | null;
-        isVerified: boolean;
-        isDefault: boolean;
-      };
-    };
+  | { status: "verified"; account: ExpertPayoutAccount };
 
 function requireRazorpayX() {
   if (!isRazorpayPayoutsConfigured()) {
@@ -176,7 +176,7 @@ async function persistVerifiedAccount(
     where: { id: consultantProfileId },
     select: {
       userId: true,
-      user: { select: { name: true, email: true } },
+      user: { select: { name: true, email: true, erasedAt: true } },
       payoutAccounts: {
         select: { razorpayContactId: true },
         where: { razorpayContactId: { not: null } },
@@ -184,11 +184,14 @@ async function persistVerifiedAccount(
       },
     },
   });
+  // No vendor object is made for an erased expert.
+  if (profile.user.erasedAt) throw expertErasedRefusal();
   const holderName =
     validation.registeredName ?? profile.user.name ?? "Consultant";
 
+  const existingContactId = profile.payoutAccounts[0]?.razorpayContactId;
   const contactId =
-    profile.payoutAccounts[0]?.razorpayContactId ??
+    existingContactId ??
     (
       await razorpayX.createContact({
         name: holderName,
@@ -217,15 +220,98 @@ async function persistVerifiedAccount(
       razorpayFundAccId: fundAccount.id,
       fundAccountValidationId: validation.id,
     },
-    verified: true,
+    // The account that paid the ₹1 is checked against the PAN name like any other; the profile name never stands in.
+    validation: { valid: true, registeredName: validation.registeredName },
     // Otherwise a pending manual entry would keep payouts blocked after the expert proved a working account.
     replacesUnverifiedDefault: true,
+  }).catch(async (error: unknown) => {
+    // An erasure that won while the objects were made leaves them with no row to find, so they go now.
+    if (isRefusal(error) && error.code === EXPERT_ERASED) {
+      await retireVendorObjects(razorpayX, profile.userId, {
+        razorpayContactId: existingContactId ? null : contactId,
+        razorpayFundAccId: fundAccount.id,
+      });
+    }
+    throw error;
   });
   const account = await prisma.payoutAccount.findUniqueOrThrow({
     where: { id },
-    select: PAYOUT_ACCOUNT_SAFE_SELECT,
+    select: PAYOUT_ACCOUNT_READ,
   });
-  return { status: "verified", account };
+  return { status: "verified", account: expertAccountView(account) };
+}
+
+/**
+ * Deactivates RazorpayX objects made for an expert erased meanwhile. The step is first queued on the
+ * expert's erasure request, which the erasure retry sweep drains, so a failure here is retried.
+ */
+export async function retireVendorObjects(
+  razorpayX: ReturnType<typeof getRazorpayPayoutsService>,
+  userId: string,
+  objects: { razorpayContactId: string | null; razorpayFundAccId: string },
+): Promise<void> {
+  const now = new Date();
+  const request = await prisma.erasureRequest.findFirst({
+    where: { userId },
+    orderBy: { requestedAt: "desc" },
+    select: { id: true },
+  });
+  const key = request
+    ? {
+        erasureRequestId: request.id,
+        vendor: "RAZORPAY" as const,
+        vendorRef: objects.razorpayFundAccId,
+      }
+    : null;
+  if (key) {
+    await prisma.vendorErasureOutbox.createMany({
+      data: [
+        { ...key, payload: { customerId: null, payoutAccounts: [objects] } },
+      ],
+      skipDuplicates: true,
+    });
+  }
+  const failures: string[] = [];
+  const steps: [string, string | null, (id: string) => Promise<unknown>][] = [
+    [
+      "fund account",
+      objects.razorpayFundAccId,
+      (id) => razorpayX.deactivateFundAccount(id),
+    ],
+    [
+      "contact",
+      objects.razorpayContactId,
+      (id) => razorpayX.deactivateContact(id),
+    ],
+  ];
+  for (const [label, id, deactivate] of steps) {
+    if (!id) continue;
+    try {
+      await deactivate(id);
+    } catch (error) {
+      failures.push(
+        `razorpayx_${label.replace(" ", "_")}:${id}: ${String(error)}`,
+      );
+    }
+  }
+  if (key) {
+    await recordVendorStep(
+      prisma,
+      key,
+      failures.length > 0
+        ? { kind: "failed", error: failures.join("; ") }
+        : { kind: "sent" },
+      now,
+    );
+  } else if (failures.length > 0) {
+    await recordSystemErrorSafe({
+      category: "COMPLIANCE",
+      summary:
+        "RazorpayX objects made for an erased expert could not be deactivated",
+      err: new Error(failures.join("; ")),
+      context: { userId, ...objects },
+    });
+  }
 }
 
 async function accountForValidation(
@@ -237,9 +323,11 @@ async function accountForValidation(
       fundAccountValidationId: validationId,
       expertProfileId: consultantProfileId,
     },
-    select: PAYOUT_ACCOUNT_SAFE_SELECT,
+    select: PAYOUT_ACCOUNT_READ,
   });
-  return account ? { status: "verified", account } : null;
+  return account
+    ? { status: "verified", account: expertAccountView(account) }
+    : null;
 }
 
 interface ValidationWebhookEntity {
@@ -278,26 +366,61 @@ function resolveValidationSummary(
   });
 }
 
+/**
+ * Writes the bank's answer to the expert account waiting on this very validation, of an expert not
+ * erased; the typed holder name stays as typed. An answer redelivered after the wait ended writes nothing.
+ */
+async function answerAwaitingExpertAccount(
+  validationId: string,
+  fundAccountId: string,
+  referenceId: string | null,
+  answer: { valid: boolean; registeredName: string | null },
+  extra: { upiId?: string } = {},
+): Promise<void> {
+  const unanswered: Prisma.PayoutAccountWhereInput = {
+    pendingValidationId: validationId,
+    nameCheck: null,
+    razorpayFundAccId: fundAccountId,
+    expertProfile: { user: { erasedAt: null } },
+  };
+  const account = await prisma.payoutAccount.findFirst({
+    where: {
+      ...unanswered,
+      ...(referenceId ? { expertProfileId: referenceId } : {}),
+    },
+    select: { expertProfileId: true },
+  });
+  if (account) {
+    await recordAccountValidation(
+      account.expertProfileId,
+      unanswered,
+      answer,
+      extra,
+    );
+  }
+}
+
 async function applyVerifiedFundAccountUpdate(params: {
+  validationId: string;
   fundAccountId: string;
   referenceId: string | null;
   vpaAddress?: string;
+  registeredName: string | null;
 }): Promise<void> {
-  const { fundAccountId, referenceId, vpaAddress } = params;
-  const consultantWhere: Prisma.PayoutAccountWhereInput = {
-    isVerified: false,
-    razorpayFundAccId: fundAccountId,
-    ...(referenceId ? { expertProfileId: referenceId } : {}),
-  };
-
-  // Verification keeps the holder name the payee typed; the bank's registered name is never written over it.
-  await prisma.payoutAccount.updateMany({
-    where: consultantWhere,
-    data: {
-      isVerified: true,
-      ...(vpaAddress ? { upiId: vpaAddress } : {}),
-    },
-  });
+  const {
+    validationId,
+    fundAccountId,
+    referenceId,
+    vpaAddress,
+    registeredName,
+  } = params;
+  await answerAwaitingExpertAccount(
+    validationId,
+    fundAccountId,
+    referenceId,
+    { valid: true, registeredName },
+    vpaAddress ? { upiId: vpaAddress } : {},
+  );
 
   const orgWhere: Prisma.OrganizationPayoutAccountWhereInput = {
     status: { in: ["PENDING_VERIFICATION", "FAILED_VERIFICATION"] },
@@ -342,6 +465,31 @@ async function applyFailedFundAccountUpdate(
   }
 }
 
+/** A completed reverse penny drop the webhook reports first: saved under the same lock a poll takes. */
+async function settleFromWebhook(
+  validationId: string,
+  referenceId: string,
+  validation: FundAccountValidationSummary & {
+    bankAccount: NonNullable<FundAccountValidationSummary["bankAccount"]>;
+  },
+): Promise<"deferred" | void> {
+  const lockKey = `rpd:settle:${validationId}`;
+  const lockToken = await acquireLock(lockKey, SETTLE_LOCK_TTL_MS);
+  if (!lockToken) return "deferred";
+  try {
+    await persistVerifiedAccount(
+      getRazorpayPayoutsService(),
+      referenceId,
+      validation,
+    );
+  } catch (error) {
+    // An expert erased meanwhile has nothing saved, and the event is answered.
+    if (!(isRefusal(error) && error.code === EXPERT_ERASED)) throw error;
+  } finally {
+    await releaseLock(lockKey, lockToken);
+  }
+}
+
 export async function handleFundAccountValidationWebhook(
   eventType:
     "fund_account.validation.completed" | "fund_account.validation.failed",
@@ -366,31 +514,30 @@ export async function handleFundAccountValidationWebhook(
   if (isCompletedAndActive) {
     if (fundAccountId) {
       await applyVerifiedFundAccountUpdate({
+        validationId: entity.id,
         fundAccountId,
         referenceId,
         vpaAddress,
+        registeredName: summary.registeredName,
       });
     } else if (
       referenceId &&
       summary.bankAccount &&
       isRazorpayPayoutsConfigured()
     ) {
-      const lockKey = `rpd:settle:${entity.id}`;
-      const lockToken = await acquireLock(lockKey, SETTLE_LOCK_TTL_MS);
-      if (!lockToken) {
-        return "deferred";
-      }
-      try {
-        await persistVerifiedAccount(getRazorpayPayoutsService(), referenceId, {
-          ...summary,
-          bankAccount: summary.bankAccount,
-        });
-      } finally {
-        await releaseLock(lockKey, lockToken);
-      }
+      return settleFromWebhook(entity.id, referenceId, {
+        ...summary,
+        bankAccount: summary.bankAccount,
+      });
     }
     return;
   }
 
+  if (fundAccountId && summary.accountStatus === "invalid") {
+    await answerAwaitingExpertAccount(entity.id, fundAccountId, referenceId, {
+      valid: false,
+      registeredName: null,
+    });
+  }
   await applyFailedFundAccountUpdate(fundAccountId, referenceId);
 }

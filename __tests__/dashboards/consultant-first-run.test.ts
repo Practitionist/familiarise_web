@@ -20,11 +20,12 @@ const row = (patch: Partial<FirstRunRow> = {}): FirstRunRow => ({
   scheduleType: "WEEKLY",
   taxInfo: {
     panLast4: "1234",
+    panHolderName: "Asha Rao",
     gstin: null,
     taxEntityType: "INDIVIDUAL",
     isIndianResident: true,
   },
-  payoutAccounts: [{ isVerified: true }],
+  payoutAccounts: [{ isVerified: true, nameCheck: "MATCHED" }],
   _count: {
     subDomains: 1,
     tags: 0,

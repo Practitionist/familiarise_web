@@ -116,9 +116,11 @@ it("off-boards the payment vendors and keeps only references", async () => {
   expect(data).toEqual({
     accountHolderName: null,
     bankName: null,
+    bankRegisteredName: null,
     accountNumberLast4: null,
     ifscCode: null,
     upiId: null,
+    pendingValidationId: null,
   });
   expect(data).not.toHaveProperty("razorpayFundAccId");
   expect(result.vendorFailures).toEqual([]);

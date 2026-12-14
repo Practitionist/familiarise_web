@@ -267,7 +267,8 @@ export const COLUMNS: Record<string, Columns> = {
   PlatformFeedback: { row: byUser, cleared: "title description" },
   PayoutAccount: {
     row: byExpert,
-    cleared: "accountHolderName bankName accountNumberLast4 ifscCode upiId",
+    cleared:
+      "accountHolderName bankName accountNumberLast4 ifscCode upiId bankRegisteredName nameDecisionReason pendingValidationId",
     kept: {
       "razorpayContactId razorpayFundAccId fundAccountValidationId":
         "Payouts and tax records name these",
@@ -460,7 +461,7 @@ export const COLUMNS: Record<string, Columns> = {
   },
   ExpertTaxInfo: {
     row: byExpert,
-    deleted: "panEncrypted panLast4 gstin",
+    deleted: "panEncrypted panLast4 panHolderName gstin",
     kept: { country: "Goes with the row; a country" },
   },
   Invitation: {

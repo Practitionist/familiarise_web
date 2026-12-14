@@ -310,6 +310,7 @@ describe("the consultant rail", () => {
         accountType: "BANK_ACCOUNT",
         razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
         isVerified: true,
+        nameCheck: "MATCHED",
         isDefault: true,
       },
       select: { id: true },
