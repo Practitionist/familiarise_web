@@ -63,7 +63,12 @@ type EntryWhere = {
 
 function makeWorld() {
   const txns: Txn[] = [];
-  const refunds: { id: string; amountPaise: number; status: string }[] = [];
+  const refunds: {
+    id: string;
+    amountPaise: number;
+    status: string;
+    cascadedAt: Date | null;
+  }[] = [];
   const side = {
     id: SIDE,
     amountPaise: AMOUNT,
@@ -141,13 +146,16 @@ function makeWorld() {
   });
 
   const refund = async (id: string, amountPaise: number) => {
-    refunds.push({ id, amountPaise, status: "SUCCEEDED" });
+    const row = { id, amountPaise, status: "SUCCEEDED", cascadedAt: null };
+    refunds.push(row);
     await applyRefundCascade(txDouble(mockTx), {
       paymentId: SIDE,
       refundId: id,
       amountPaise,
       reason: "member asked",
     });
+    // The cascade's claim stamps the row, as the database would.
+    Object.assign(row, { cascadedAt: new Date() });
   };
   const nets = () => {
     const out: Record<string, number> = {};

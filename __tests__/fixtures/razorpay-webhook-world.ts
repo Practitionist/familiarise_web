@@ -70,6 +70,18 @@ export const paymentApi = {
     applyData(hit, args.data);
     return { ...hit };
   }),
+  // The refundable balance a new refund row is checked against: this world has no disputes.
+  findUniqueOrThrow: jest.fn(async (args: { where: Where }) => {
+    const hit = [...world.payments.values()].find((r) =>
+      matchesWhere(r, args.where),
+    );
+    if (!hit) throw new Error("No Payment found");
+    return {
+      ...hit,
+      refunds: world.refunds.filter((r) => r.paymentId === hit.id),
+      disputes: [],
+    };
+  }),
 };
 
 export const refundApi = {

@@ -49,9 +49,7 @@ const recordTdsReversal = jest.fn<
     {
       payoutId: string;
       expertProfileId: string;
-      earningsId: string;
-      refundAmountPaise: number;
-      paymentAmountPaise: number;
+      earning: { id: string; reversedSharePaise: number };
     },
   ]
 >();
@@ -278,6 +276,8 @@ function makeTxStub() {
       },
     },
     dispute: {
+      // The payment's other settled losses: none unless a test adds one.
+      findMany: async () => [],
       findUnique: async ({ where }: { where: { disputeId: string } }) => {
         const row = store.disputes.find((d) => d.disputeId === where.disputeId);
         if (!row) return null;
@@ -342,6 +342,8 @@ function makeTxStub() {
       update: async () => ({}),
       create: async () => ({}),
       aggregate: async () => ({ _sum: { amountPaise: 0 } }),
+      // The payment's settled refunds before a loss: none.
+      findMany: async () => [],
     },
     billingAccount: { findFirst: async () => null },
     ledgerTransaction: {

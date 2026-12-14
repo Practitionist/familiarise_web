@@ -132,8 +132,14 @@ import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import {
   REFUNDABLE_BALANCE_SELECT,
   RETURNED_DISPUTE_WHERE,
-  refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
+import {
+  latestLoss,
+  lateRefundMessage,
+  raiseLateRefund,
+  splitOnSale,
+  takenOffPaise,
+} from "@/lib/payments/dispute-taken-twice";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
   SESSION_ALREADY_REFUNDED_MESSAGE,
@@ -1301,14 +1307,23 @@ export async function applyRefundCascade(
       refunds: {
         select: {
           id: true,
+          refundId: true,
           amountPaise: true,
           status: true,
           cascadedAt: true,
           deletedAt: true,
           dedupeKey: true,
+          metadata: true,
         },
       },
-      disputes: REFUNDABLE_BALANCE_SELECT.disputes,
+      disputes: {
+        select: {
+          ...REFUNDABLE_BALANCE_SELECT.disputes.select,
+          id: true,
+          disputeId: true,
+          decidedAt: true,
+        },
+      },
     },
   });
   // The refund its owed marker waited on has settled, whoever settled it.
@@ -1321,16 +1336,38 @@ export async function applyRefundCascade(
     );
   }
 
-  // #1582 C-P0-03 — cumulative cap at cascade time closes the PENDING-then-LOST
-  // window: every other returned refund and every LOST/CHARGE_REFUNDED dispute
-  // bounds what this cascade may still reverse. Wallet credit, the *_REVERSAL
-  // legs, the `refund:<id>` journal and the org CN all consume the clamped figure.
-  const remaining = refundableBalancePaise(payment.amountPaise, {
-    refunds: payment.refunds.filter((r) => r.id !== rawInput.refundId),
-    disputes: payment.disputes,
+  // The cascade reverses only what the payment's settled facts (cascaded refunds,
+  // settled losses) have left of the sale; wallet credit, the *_REVERSAL legs, the
+  // `refund:<id>` journal and the org credit note all consume the clamped figure.
+  const takenBeforePaise = takenOffPaise(payment, {
+    refundRowId: rawInput.refundId,
   });
-  if (rawInput.amountPaise > remaining) {
-    input = { ...rawInput, amountPaise: Math.max(remaining, 0) };
+  const { appliedPaise: remaining, takenTwicePaise } = splitOnSale(
+    payment.amountPaise,
+    takenBeforePaise,
+    rawInput.amountPaise,
+  );
+  if (takenTwicePaise > 0) {
+    input = { ...rawInput, amountPaise: remaining };
+    // A refund the gateway paid after a loss took the rest: the customer has the excess twice.
+    const loss = latestLoss(payment.disputes);
+    if (loss) {
+      const gatewayRefundId = payment.refunds.find(
+        (r) => r.id === rawInput.refundId,
+      )?.refundId;
+      const refundId =
+        gatewayRefundId && !gatewayRefundId.startsWith("pending_")
+          ? gatewayRefundId
+          : rawInput.refundId;
+      await raiseLateRefund(tx, {
+        disputeRowId: loss.id,
+        disputeId: loss.disputeId,
+        paymentId: payment.id,
+        refundId,
+        takenTwicePaise,
+        message: lateRefundMessage(loss.disputeId, refundId, takenTwicePaise),
+      });
+    }
     await recordSystemEventSafe({
       db: tx,
       organizationId: payment.organizationId ?? null,
@@ -1425,10 +1462,15 @@ export async function applyRefundCascade(
 
   const proportion = (original: number): number =>
     prorate(original, input.amountPaise, payment.amountPaise);
-  // Floor share per refund; the refund that completes the payment takes the
-  // whole remainder, so a split refund still ends every share at exactly zero.
+  // A share's floored part of the sale reversed once this refund lands, with the
+  // earlier refunds and losses, less what it already gave back, so split events round as one.
+  const reversedAfterPaise =
+    Math.min(payment.amountPaise, takenBeforePaise) + input.amountPaise;
   const shareReversal = (total: number, reversed: number): number =>
-    completesFullRefund ? Math.max(0, total - reversed) : proportion(total);
+    Math.max(
+      0,
+      prorate(total, reversedAfterPaise, payment.amountPaise) - reversed,
+    );
 
   // -----------------------------------------------------------------------
   // Step 4: Reverse PaymentLegs proportionally with last-leg-absorbs-remainder.
@@ -1678,18 +1720,19 @@ export async function applyRefundCascade(
     // the dedup/cap against double-reversal, and the filed-aware FY/quarter
     // policy (pending CA sign-off).
     //
-    // Skipped when the CAS applied 0. The basis stays booking-level
-    // (`input.amountPaise / payment.amountPaise`): 26Q is filed per payout.
-    if (earnings.payoutId && reversal.reversedPaise > 0) {
-      await recordTdsReversal(tx, {
-        payoutId: earnings.payoutId,
-        expertProfileId: earnings.expertProfileId,
-        earningsId: earnings.id,
-        refundAmountPaise: input.amountPaise,
-        paymentAmountPaise: payment.amountPaise,
-        refundId: input.refundId,
-      });
-    }
+    // Skipped when the CAS applied 0; the tax given back is what the payout withheld on the slice applied.
+    const tdsBack =
+      earnings.payoutId && reversal.reversedPaise > 0
+        ? await recordTdsReversal(tx, {
+            payoutId: earnings.payoutId,
+            expertProfileId: earnings.expertProfileId,
+            earning: {
+              id: earnings.id,
+              reversedSharePaise: reversal.reversedPaise,
+            },
+            refundId: input.refundId,
+          })
+        : null;
 
     // Decided from the earning and its payout alone: whoever funded the
     // payment, a share already paid out is owed back by the consultant.
@@ -1697,6 +1740,7 @@ export async function applyRefundCascade(
       consultantClawbacks,
       earnings,
       reversal.reversedPaise,
+      tdsBack?.reversedPaise ?? 0,
     );
   }
 
@@ -2038,9 +2082,12 @@ export async function applyRefundCascade(
       // Past the s.34(2) cutoff the GST stays with the government and the platform bears it.
       const taxPaise = payment.taxAmountPaise ?? 0;
       const cutoffSourceDate = linkedOrgInvoice?.issuedAt ?? payment.createdAt;
-      const gstShare = completesFullRefund
-        ? Math.max(0, taxPaise - basis.gstReversedPaise)
-        : proportion(taxPaise);
+      // GST's floored part of the sale reversed once this refund lands, less what refunds and losses already reversed.
+      const gstShare = Math.max(
+        0,
+        prorate(taxPaise, reversedAfterPaise, payment.amountPaise) -
+          basis.gstReversedPaise,
+      );
       const gstRev =
         forgivenInvoice ||
         (taxPaise > 0 &&
