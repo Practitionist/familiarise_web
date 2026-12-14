@@ -1,6 +1,8 @@
 /**
  * A signed `fund_account.validation.completed` for a UPI account, through the real webhook route on Postgres: it
- * verifies the account it names on either rail and leaves its stored event processed with no error.
+ * records the answer for the account it names on either rail (an expert's typed UPI id whose name matches the
+ * confirmed PAN name waits for a person, since a typed id proves no control) and leaves its stored event
+ * processed with no error.
  */
 import "./booking/harness-capture-doors";
 import { randomUUID } from "node:crypto";
@@ -15,8 +17,11 @@ import {
 signWebhooksWithSuiteSecret();
 
 /** Delivers RazorpayX's confirmation of a UPI fund account and answers the stored event. */
-async function deliverUpiConfirmed(fundAccountId: string, referenceId: string) {
-  const validationId = gatewayId("fav");
+async function deliverUpiConfirmed(
+  fundAccountId: string,
+  referenceId: string,
+  validationId = gatewayId("fav"),
+) {
   await deliverSigned({
     entity: "event",
     account_id: "acc_dbtier",
@@ -49,26 +54,44 @@ async function deliverUpiConfirmed(fundAccountId: string, referenceId: string) {
   });
 }
 
-it("verifies an expert's UPI account", async () => {
+it("records the answer for an expert's typed UPI account held in the name on their confirmed PAN", async () => {
   const host = await seedHost();
+  await prisma.expertTaxInfo.create({
+    data: {
+      expertProfileId: host.expertProfileId,
+      panLast4: "234F",
+      panHolderName: "Asha Rao",
+      isPanVerified: true,
+    },
+  });
+  // The account waits on the validation the UPI id check started.
+  const validationId = gatewayId("fav");
   const account = await prisma.payoutAccount.create({
     data: {
       expertProfileId: host.expertProfileId,
       provider: "RAZORPAY",
       accountType: "UPI",
       razorpayFundAccId: gatewayId("fa"),
+      pendingValidationId: validationId,
     },
   });
 
   const event = await deliverUpiConfirmed(
     account.razorpayFundAccId ?? "",
     host.expertProfileId,
+    validationId,
   );
 
   expect(event).toEqual({ isProcessed: true, error: null });
   expect(
     await prisma.payoutAccount.findUniqueOrThrow({ where: { id: account.id } }),
-  ).toMatchObject({ isVerified: true, upiId: "asha@upi" });
+  ).toMatchObject({
+    isVerified: false,
+    nameCheck: "NEEDS_REVIEW",
+    nameMatchScore: 100,
+    bankRegisteredName: "Asha Rao",
+    upiId: "asha@upi",
+  });
 });
 
 it("verifies an organisation's UPI account", async () => {

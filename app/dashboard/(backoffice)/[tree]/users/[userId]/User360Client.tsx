@@ -131,6 +131,10 @@ function PanDoor({
         await callOpsDoor(`/api/admin/users/${userId}/tax-info/verify-pan`, {
           decision,
           reason,
+          // What this page showed, so a change since it loaded is refused, never attested.
+          reviewedPanLast4: pan.panLast4,
+          reviewedPanHolderName: pan.panHolderName,
+          reviewedPanVersion: pan.reviewVersion,
           ...(verify && override ? { overrideNameMismatch: true } : {}),
         });
         router.refresh();
@@ -610,6 +614,10 @@ export function User360Client({ data }: Readonly<{ data: User360 }>) {
                   hint: data.pan.panLast4
                     ? `Ending ${data.pan.panLast4}`
                     : undefined,
+                },
+                {
+                  label: "Name stated on PAN",
+                  value: data.pan.panHolderName ?? "Not stated",
                 },
                 {
                   label: "Payout account holder",

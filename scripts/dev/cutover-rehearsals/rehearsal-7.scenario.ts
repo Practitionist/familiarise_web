@@ -246,6 +246,7 @@ describe("rehearsal 7", () => {
         accountType: "BANK_ACCOUNT",
         razorpayFundAccId: `fa_rehearsal_${newId()}`,
         isVerified: true,
+        nameCheck: "MATCHED",
         isDefault: true,
       },
     });

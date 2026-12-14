@@ -1,6 +1,8 @@
 // schemas/payouts.ts
 import { z } from "zod";
 import { PayoutStatus } from "@prisma/client";
+import { normalisePanHolderName } from "@/lib/payments/payouts/holder-name-match";
+import { REVIEW_VERSION } from "@/lib/payments/payouts/review-versions";
 
 /** POST /api/admin/payouts — batch creation moves real money, so the id
  *  list is closed-shape: a non-empty array of id strings, capped so one
@@ -54,3 +56,38 @@ export const payoutAccountPatchSchema = z.object({
 });
 
 export type PayoutAccountPatchInput = z.infer<typeof payoutAccountPatchSchema>;
+
+/** PUT /api/consultant/tax-info — the expert's own tax details. */
+export const consultantTaxInfoSchema = z.object({
+  panNumber: z.string().length(10).optional(),
+  // Required with a PAN: once the PAN is verified this is the name every payout account must match.
+  panHolderName: z
+    .string()
+    .trim()
+    .min(2)
+    .max(100)
+    .transform(normalisePanHolderName)
+    .optional(),
+  gstin: z.string().length(15).optional(),
+  country: z.string().length(2).optional(),
+  // Nullable and read fail-closed: no declared entity type means no ₹5L 194-O exemption.
+  taxEntityType: z
+    .enum(["INDIVIDUAL", "HUF", "PARTNERSHIP", "LLP", "COMPANY"])
+    .optional(),
+  // The MSME declaration sets the payout deadline; the route checks the Udyam format.
+  msmeStatus: z.enum(["NONE", "MICRO", "SMALL", "MEDIUM"]).optional(),
+  udyamNumber: z.string().max(19).nullable().optional(),
+  msmeWrittenAgreement: z.boolean().optional(),
+});
+
+export type ConsultantTaxInfoInput = z.infer<typeof consultantTaxInfoSchema>;
+
+/** POST /api/admin/users/[userId]/tax-info/verify-pan — the decision, and the PAN ending and stated name the administrator reviewed. */
+export const verifyPanShape = {
+  decision: z.enum(["VERIFY", "REJECT"]),
+  reviewedPanLast4: z.string().length(4),
+  // Null when no name is stated beside the PAN; such a PAN can be rejected but not verified.
+  reviewedPanHolderName: z.string().nullable(),
+  // The stamp of the PAN record the page showed (`panReviewVersion`), so a replaced PAN is never attested.
+  reviewedPanVersion: z.string().regex(REVIEW_VERSION),
+};
