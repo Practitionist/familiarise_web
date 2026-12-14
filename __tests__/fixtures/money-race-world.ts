@@ -7,6 +7,11 @@
  */
 
 import { memTable, matchesWhere, type Row, type Where } from "./mem-db";
+import {
+  OPEN_CONTROLS_ROW,
+  TRUSTED_EXPERT_PAYOUTS,
+  UNPAUSED_EXPERT,
+} from "./payout-controls-open";
 
 export type { Row };
 
@@ -87,6 +92,8 @@ export const holdsTable = memTable(state.holds, "hold");
 const payoutsBase = memTable(state.payouts, "po");
 export const payoutsTable = {
   ...payoutsBase,
+  // The mint's risk gates read the expert's completed payouts; this world's expert is trusted.
+  aggregate: jest.fn(async () => TRUSTED_EXPERT_PAYOUTS),
   create: jest.fn(async (args: { data: Row }) =>
     payoutsBase.create({
       data: { retryCount: 0, createdAt: new Date(), ...args.data },
@@ -203,8 +210,19 @@ function removeRows(rows: Row[], gone: Row[]) {
   }
 }
 
+const expertProfileTable = {
+  findUnique: jest.fn(async () => ({
+    userId: "u-expert",
+    msmeStatus: "NONE",
+    writtenAgreementWithFamiliarise: false,
+    ...UNPAUSED_EXPERT,
+  })),
+};
+
 function buildTx(undo: Undo[]) {
   return {
+    platformPayoutConfig: { findUnique: async () => OPEN_CONTROLS_ROW },
+    expertProfile: expertProfileTable,
     expertEarnings: journaled(earningsTable, state.earnings, undo),
     organizationEarnings: memTable([], "oe"),
     earningsHold: journaled(holdsTable, state.holds, undo),
@@ -213,8 +231,20 @@ function buildTx(undo: Undo[]) {
     payment: paymentsTable,
     dispute: disputesTable,
     billingAccount: billingTable,
+    payoutAccount: payoutAccountTable,
   };
 }
+
+/** The expert's verified default account, which the mint reads in its transaction. */
+const payoutAccountTable = {
+  findFirst: jest.fn(async () => ({
+    id: "pa-1",
+    provider: "RAZORPAY",
+    accountType: "BANK_ACCOUNT",
+    payoutsAllowedFromAt: null,
+    payoutsFrozenAt: null,
+  })),
+};
 
 /** Commits as it goes; a throw undoes just the writes this transaction made. */
 async function transaction<T>(
@@ -232,22 +262,6 @@ async function transaction<T>(
 export const prismaStub = {
   ...buildTx([]),
   $transaction: jest.fn(transaction),
-  payoutAccount: {
-    findFirst: jest.fn(async () => ({
-      id: "pa-1",
-      provider: "RAZORPAY",
-      accountType: "BANK_ACCOUNT",
-      payoutsAllowedFromAt: null,
-      payoutsFrozenAt: null,
-    })),
-  },
-  expertProfile: {
-    findUnique: jest.fn(async () => ({
-      userId: "u-expert",
-      msmeStatus: "NONE",
-      writtenAgreementWithFamiliarise: false,
-    })),
-  },
 };
 
 export function resetRaceWorld() {
@@ -283,6 +297,8 @@ export function seedEarning(over: Row = {}): Row {
     expertProfileId: "cp-1",
     paymentId: payment.id,
     payment,
+    // The batch leaves out a paused expert by this relation.
+    expertProfile: UNPAUSED_EXPERT,
     status: "READY",
     payoutId: null,
     expertSharePaise: 400_000,

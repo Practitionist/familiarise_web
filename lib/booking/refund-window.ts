@@ -6,8 +6,8 @@ import {
 } from "@/lib/payments/operations/cancellation-policy";
 
 /**
- * #1780 row 2 — the host's free-cancellation window on a class or webinar
- * plan, in whole hours from 24 to 168; null clears it back to the default.
+ * The host's free-cancellation window on a webinar plan, in whole hours from
+ * 24 to 168; null clears it back to the default. A class seat has no window.
  */
 export const refundWindowHoursSchema = z
   .number()

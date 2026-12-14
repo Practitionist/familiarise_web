@@ -38,6 +38,7 @@ const TEXT_KEYS = new Set([
   "ReferralProgramConfig.id",
   "PlatformPricingConfig.id",
   "PlatformVideoConfig.id",
+  "PlatformPayoutConfig.id",
   "EmailSuppression.email",
 ]);
 
@@ -113,6 +114,7 @@ const TEXT_ID_COLUMNS: Record<string, string> = {
   "PayoutAccount.razorpayContactId": VENDOR,
   "PayoutAccount.razorpayFundAccId": VENDOR,
   "PayoutAccount.fundAccountValidationId": VENDOR,
+  "PayoutAccount.pendingValidationId": VENDOR,
   "WebhookEvent.eventId": VENDOR,
   "ModerationReport.streamMessageId": VENDOR,
   "SystemJobExecution.jobId": LABEL,

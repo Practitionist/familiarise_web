@@ -56,7 +56,7 @@ Journeys are owned elsewhere (CO-01, SU-23, WE-19, CL-27, TR-04, CO-25). These c
 - At purchase: one `Payment` `SUCCEEDED`; one placeholder `Appointment` linked to the `Subscription`; earnings `PENDING` with `holdUntil` anchored on capture (no occurrences yet) + 168 h, or null until sessions exist (record which).
 - After allocation: `holdUntil` moves to the **last live occurrence end** + 168 h (`computeHoldUntil`). Record the before and after values.
 
-**Cross-check:** H1 Earnings and the staff Earnings tab show the same release date; convert to IST.
+**Cross-check:** H1 Earnings and the back-office Earnings tab of Payouts (as AD) show the same release date; convert to IST.
 
 **Probe further:** after a session is returned (SU-68) or rescheduled later, does `holdUntil` follow the new last session? A hold that never moves is a P1 money finding.
 

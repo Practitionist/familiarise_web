@@ -25,6 +25,7 @@ import { appointmentTypeToServiceType } from "@/lib/payments/tax/tax-engine";
 import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
+import { normalizeDiscountCode } from "@/lib/payments/pricing/discount-code";
 import { planSaleRefusal } from "@/lib/api/plans/visibility";
 import { classEnrolmentFrom } from "@/lib/booking/class-enrolment";
 import {
@@ -404,7 +405,7 @@ export async function calculateAmountAndValidate(
     let appliedDiscount: CheckoutDiscountInput | null = null;
     if (validatedData.discountCode) {
       const discount = await tx.discountCode.findUnique({
-        where: { code: validatedData.discountCode.toUpperCase().trim() },
+        where: { code: normalizeDiscountCode(validatedData.discountCode) },
       });
 
       if (discount) {

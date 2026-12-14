@@ -46,7 +46,7 @@ Control D: a paid session whose call ran and ended 3 hours ago.
 
 **Expect:** A → `COMPLETED` (free, nothing to hold). B → `UNVERIFIED` with outcome `NOBODY_JOINED`, in the needs-human queue, earning held. C → `COMPLETED`, consultation `COMPLETED`, feedback prompts sent, once its call ended more than six hours ago and Stream's record is final. Six hours makes C eligible for a read, not certain to settle: if Stream's record is not final yet (a session missing from its stats, or counts that disagree), the sweep leaves C `SCHEDULED` and retries every 30 minutes, which is a deferral, not a failure. Before six hours C stays `SCHEDULED` too, which is correct. D untouched (its record is not read before six hours). Run 2: no change. History rows with reason `auto-complete`.
 
-**Aftermath:** B1's view of B: does it say anything ("we're checking what happened")? H1's view? Staff Money → booking ops shows B under session outcomes with **Set outcome**.
+**Aftermath:** B1's view of B: does it say anything ("we're checking what happened")? H1's view? The Needs decision tab of Appointments (`/dashboard/staff/appointments?tab=needs-decision`) shows B with **Set outcome**.
 
 ## SW-21 — A consultant no-show is proposed, then cancelled, refunded in full and struck once confirmed `[sweep]`
 
@@ -72,7 +72,7 @@ Control D: a paid session whose call ran and ended 3 hours ago.
 
 **Expect:** after 73 h: one Sentry warning / system event that a session newly passed 72 hours in the needs-human queue (not repeated inside the window). After 7 days: one standing finding per id per day, with the message "N session(s) waited over 7 days for an ops decision; M hold an ended plan's settlement". No money moves; the earning stays held (MO-49). Re-run the same day: no second finding.
 
-**Aftermath:** ST's stuck work or session outcomes list shows the item with its age; **Set outcome** offers the decisions (record them); after ST decides "delivered", the earning becomes releasable (SW-29).
+**Aftermath:** The Needs decision tab of Appointments shows the item with its age; **Set outcome** offers the decisions (record them); after ST decides "delivered", the earning becomes releasable (SW-29).
 
 ## SW-23 — Reminders at 24 h, 1 h and 15 minutes, once each, in each party's zone `[sweep]`
 

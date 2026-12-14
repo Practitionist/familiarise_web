@@ -10,6 +10,7 @@
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedConsultee, seedHost } from "./harness";
+import { openPayoutControlsForSuite } from "./harness-payout-controls";
 
 jest.mock("../../../lib/redis", () => ({
   ...jest.requireActual("../../../lib/redis"),
@@ -52,6 +53,7 @@ import {
   RazorpayXHttpError,
 } from "../../../lib/payments/payouts/razorpay-payouts";
 import {
+  approvePayout,
   createPayoutBatch,
   handlePayoutWebhook,
   markConsultantPayoutReversed,
@@ -97,6 +99,8 @@ beforeEach(() => {
   });
 });
 
+openPayoutControlsForSuite();
+
 async function seedPayee() {
   const host = await seedHost();
   const buyer = await seedConsultee();
@@ -107,6 +111,7 @@ async function seedPayee() {
       accountType: "BANK_ACCOUNT",
       razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
       isVerified: true,
+      nameCheck: "MATCHED",
       isDefault: true,
     },
   });
@@ -147,13 +152,19 @@ async function seedReadyEarning(consultantProfileId: string, userId: string) {
   return { paymentId: payment.id, earningId: row.id };
 }
 
-/** Batches the expert's READY earnings into one APPROVED payout. */
+/** Batches the expert's READY earnings into one payout; a first payout waits for a person, who approves it. */
 async function batch(consultantProfileId: string) {
   const run = await createPayoutBatch([consultantProfileId]);
   expect(run).toMatchObject({ minted: 1, failed: 0 });
-  return prisma.expertPayout.findFirstOrThrow({
+  const minted = await prisma.expertPayout.findFirstOrThrow({
     where: { expertProfileId: consultantProfileId, batchId: run.batchId },
   });
+  expect(minted).toMatchObject({
+    status: "PENDING",
+    holdGates: ["FIRST_PAYOUT"],
+  });
+  await approvePayout(minted.id, "admin_dbtier");
+  return prisma.expertPayout.findUniqueOrThrow({ where: { id: minted.id } });
 }
 
 /** The payout as a first send left it two days ago: claimed, staged, its reply lost. */
@@ -351,6 +362,7 @@ it("a payout the bank returns after it completed freezes the account it was sent
       accountType: "BANK_ACCOUNT",
       razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
       isVerified: true,
+      nameCheck: "MATCHED",
       isDefault: true,
     },
   });

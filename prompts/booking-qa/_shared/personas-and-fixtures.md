@@ -20,7 +20,7 @@ Passwords: non-operator seed users share the seed default password in `prisma/se
 | **OX** | `aarav.anderson@gmail.com` | EXPERT in LearnPro Academy (payout SELF): org-hosted offering | `Asia/Kolkata` |
 | **IL** | `rachel.anderson@hotmail.com` | IIT Madras LEARNER (HYBRID org): WALLET and CREDIT_POOL rails | `Asia/Kolkata` |
 | **ST** | `qa-staff-1@qa.familiarise.invalid` | STAFF: back office, parked sessions, refund views (refund issuing needs ADMIN plus step-up; staff get a quote but 403 `PLATFORM_CANCEL_DOOR_REQUIRED` on cancel) | — |
-| **AD** | `qa-admin-2@qa.familiarise.invalid` | ADMIN: maintenance mode, system jobs page (read), analytics | — |
+| **AD** | `qa-admin-2@qa.familiarise.invalid` | ADMIN: maintenance mode, System health page (read), analytics | — |
 
 Rules:
 
@@ -47,7 +47,7 @@ Every booking state change must agree across these surfaces. "Cross-check" in a 
 | Public expert page and checkout | `/explore/experts/[consultantId]`, `/explore/programs/plans/…`, `/checkout/plans/{consultation,subscription,webinar,class}/[planId]`, `/checkout/plans/trial/[trialId]` |
 | Org workspace / org dashboard | `/dashboard/org-workspace/[id]/…`, `/dashboard/organization/[orgId]/{home,my-program,compensation}` |
 | Staff back office | `/dashboard/staff/…` (fixed segment: bookings, refunds, parked sessions, support) |
-| Admin | `/dashboard/admin/…` (maintenance, system jobs, analytics) |
+| Admin | `/dashboard/admin/…` (maintenance, System health, analytics) |
 | Notifications | bell menu on each dashboard; outgoing mail rows in `NotificationOutbox` |
 
 ## 3. Base fixtures (folder `01-setup-and-smoke` creates them)

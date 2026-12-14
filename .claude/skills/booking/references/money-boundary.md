@@ -211,6 +211,18 @@ Webinar and class seats always use the platform ladder, because one shared
 and archives the old one under `withSerializableRetry`; nothing updates a version
 in place.
 
+A learner leaving a class is priced on that platform ladder before and after
+the first session alike (`classSeatQuote` in `lib/booking/seat-leave.ts`):
+each remaining session at its own notice, delivered sessions not at all. Only a
+webinar seat obeys the host's `refundWindowHours` (409 `REFUND_WINDOW_CLOSED`);
+a class seat neither reads nor stamps it. What a class seat is sold, live
+sessions ahead plus misses still owed a make-up whatever their time, is
+`classSessionsSold` in `lib/booking/class-enrolment.ts`, shared by the quote
+and the checkout, and the checkout stores the numbers on the seat
+(`AppointmentParticipant.sessionsSold`). Every refund and holding reader reads
+that list; a paid class seat with none is refused with `SEAT_SESSIONS_UNKNOWN`,
+never guessed from its join time.
+
 ## 5. Refunds travel on three rails, and the rail is named before the click
 
 `FundingRail` is `"GATEWAY" | "INTERNAL" | "CREDITS"`, decided from the payment
@@ -663,15 +675,15 @@ no-show claim, writes one reliability strike in the same transaction: a
 (`recordExpertStrike` in `lib/booking/expert-reliability.ts`). A platform-caused
 miss records nothing. Strikes never reach a public page: the expert reads their
 own through `GET /api/user/consultants/[id]/strikes` (`readOwnStrikes`), and ops
-reads them from `GET /api/admin/sessions/expert-strikes`, where 3 in 90 days
-(`EXPERT_STRIKE_THRESHOLD`) marks an expert for review. No money is taken from
-the expert.
+reads one expert's on User 360's Expert tab (the same `readOwnStrikes`), where 3
+in 90 days (`EXPERT_STRIKE_THRESHOLD`) marks the expert for review. No money is
+taken from the expert.
 
 No strike lands inside a declared platform incident. `classifySessionOutcome`
 returns `PLATFORM_OUTAGE` first when the booked interval overlaps a declared
 window at all (`overlapsDeclaredIncident` in `lib/booking/session-outcome.ts`);
 the no-show detector claims only `HOST_ABSENT`, and `countExpertStrikes` and
-`readExpertStrikeReview` drop any strike on an appointment that has a session
+`readOwnStrikes` drop any strike on an appointment that has a session
 overlapping a declared incident, even one recorded before the declaration.
 
 ## 12. A doubtful session holds its money for a human

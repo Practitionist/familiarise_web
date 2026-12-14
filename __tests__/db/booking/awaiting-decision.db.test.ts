@@ -144,7 +144,7 @@ import { deriveBookingPresentation } from "../../../lib/dashboard/money-state";
 import {
   staffStatus,
   staffStatusLine,
-} from "../../../components/dashboard/shared/OperatorAppointmentsClient";
+} from "../../../components/dashboard/shared/staff-appointment-status";
 import {
   rowStatus,
   type AppointmentRow,
@@ -632,10 +632,11 @@ async function labelsEverywhere(
     userId: b.learner.userId,
   });
   const orgRow = listed.items.find((a) => a.id === b.appointmentId);
+  // Found by its id: the list is ordered by session time, so a booking is not on the first page by being new.
   const staff = (
     await getStaffAppointments({
       scope: { kind: "all" },
-      limit: 100,
+      search: b.appointmentId,
     } as Parameters<typeof getStaffAppointments>[0])
   ).appointments.find((a) => a.id === b.appointmentId);
   // The org operator detail's status, from the same read and helpers its page uses.
@@ -787,28 +788,35 @@ describe("a plan with parked sessions", () => {
   });
 });
 
-describe("the staff list's Completed tab leaves out a booking waiting on a decision", () => {
+describe("the staff list's Completed status leaves out a booking waiting on a decision", () => {
   const staffView = async (status: string | null) => {
     const payload = await getStaffAppointments({
       scope: { kind: "all" },
       status,
-      limit: 100,
     });
-    return {
-      ids: payload.appointments.map((a) => a.id),
-      counts: payload.counts,
-    };
+    return { counts: payload.counts };
+  };
+  /** Whether the list holds the booking under a status; found by id, since the list is ordered by session time. */
+  const lists = async (status: string | null, appointmentId: string) => {
+    const payload = await getStaffAppointments({
+      scope: { kind: "all" },
+      status,
+      search: appointmentId,
+    });
+    return payload.appointments.some((a) => a.id === appointmentId);
   };
 
   it("lists it under All, not under Completed, and counts it only once it is decided", async () => {
     const before = await staffView(null);
+    // Under the Completed status filter, the All tab counts the completed bookings.
+    const completedBefore = await staffView("completed");
     const b = await parkedConsultation("COMPLETED", "NOBODY_JOINED", true);
     const all = await staffView(null);
     const completed = await staffView("completed");
-    expect(all.ids).toContain(b.appointmentId);
+    expect(await lists(null, b.appointmentId)).toBe(true);
     expect(all.counts.all).toBe(before.counts.all + 1);
-    expect(completed.ids).not.toContain(b.appointmentId);
-    expect(completed.counts.completed).toBe(before.counts.completed);
+    expect(await lists("completed", b.appointmentId)).toBe(false);
+    expect(completed.counts.all).toBe(completedBefore.counts.all);
 
     // Ops decide the session: the booking is Completed and counted.
     await prisma.appointmentOccurrence.updateMany({
@@ -816,7 +824,7 @@ describe("the staff list's Completed tab leaves out a booking waiting on a decis
       data: { completionStatus: "COMPLETED", outcome: "HELD" },
     });
     const decided = await staffView("completed");
-    expect(decided.ids).toContain(b.appointmentId);
-    expect(decided.counts.completed).toBe(before.counts.completed + 1);
+    expect(await lists("completed", b.appointmentId)).toBe(true);
+    expect(decided.counts.all).toBe(completedBefore.counts.all + 1);
   });
 });

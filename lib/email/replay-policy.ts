@@ -4,6 +4,9 @@ import { isErasedRecipient } from "./erased-recipient";
 import { HELD_PRE_LAUNCH } from "./held";
 import { providerWindowRefusal } from "@/lib/retry/provider-window";
 
+/** The most messages one replay request takes. */
+export const EMAIL_REPLAY_MAX = 200;
+
 export const emailReplayRefusalSchema = z.enum([
   "not_dead_letter",
   "credential",

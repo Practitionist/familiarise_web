@@ -332,7 +332,7 @@ Suppose **Arjun Anderson** (an individual with a PAN on file) has already passed
   - **Org-sponsored (`WALLET`, `INVOICE`, `LICENSE`) 1:1 & Subscription bookings**: The sponsoring org's published `CancellationPolicy` version snapshotted onto `Appointment.cancellationPolicyId` at checkout (falls back to platform ladder if org has none).
   - **Consultant-initiated cancellation**: Always **100% refund** regardless of notice window (note: an Org Admin cancelling via `appointments.actForOrg.cancel` acts on the _payer_ side and is subject to the notice tier).
   - **Subscriptions**: Prorated by undelivered sessions (`remaining / totalSessions × tierPct`).
-  - **Class Series**: Per-seat `unit = floor(seat.amount / sessionsPurchased)`. Leaving before `refundWindowHours` (or after a host reschedules `movedAt > seat.createdAt`, or after ≥ 3 host/outage misses) refunds undelivered units ([ADR 2026-09-25](../decisions/2026-09-25-class-series-money-rules.md)).
+  - **Class Series**: Per-seat `unit = floor(seat.amount / sessionsPurchased)`. Leaving refunds each remaining unit at its own notice on the platform ladder, before and after the first session alike; after a host re-time (until `retimeDeadlineAt`) or with the exit right it refunds every undelivered unit in full ([ADR 2026-09-25](../decisions/2026-09-25-class-series-money-rules.md)).
 
 #### B. Worked 50% Partial Refund Cascade (`applyRefundCascade` in `lib/payments/operations/refund.ts`)
 

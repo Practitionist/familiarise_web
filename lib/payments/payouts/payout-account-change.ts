@@ -8,7 +8,13 @@ import { sendSecurityNoticeEmail } from "@/lib/email/senders/security";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { EarningStatus, type Prisma } from "@prisma/client";
+import { Refusal } from "@/lib/errors/refusal";
 import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "./payout-requirements";
+import {
+  confirmedPanName,
+  validationFields,
+  type ValidationAnswer,
+} from "./payout-account-name-check";
 
 /** Earnings the payee is still owed: a new destination for them needs the cooling-off. */
 const ACCRUED_EARNING_STATUSES: EarningStatus[] = [
@@ -24,14 +30,38 @@ interface DefaultSwitchStamp {
 }
 
 /**
- * Serialises every change of one expert's default payout account behind the expert row,
- * so two switches cannot both set a default; `payout_account_one_default` is the backstop.
+ * Serialises every change of one expert's default payout account, and every name check, behind
+ * the expert row, so two switches cannot both set a default; `payout_account_one_default` is the backstop.
  */
 export async function lockExpertPayoutDefault(
   tx: Tx,
   expertProfileId: string,
 ): Promise<void> {
   await tx.$executeRaw`SELECT 1 FROM "ExpertProfile" WHERE id = ${expertProfileId} FOR UPDATE`;
+}
+
+/** Code of the refusal to save payout details for an expert erased meanwhile. */
+export const EXPERT_ERASED = "EXPERT_ERASED";
+
+/**
+ * The expert's user is not erased. Read under the payout lock: an erasure's own write to the
+ * expert row waits for it, so a write that passes lands before the erasure's scrub.
+ */
+async function requireLiveExpert(tx: Tx, expertProfileId: string) {
+  const live = await tx.expertProfile.count({
+    where: { id: expertProfileId, user: { erasedAt: null } },
+  });
+  if (live === 0) throw expertErasedRefusal();
+}
+
+/** The refusal to save payout details, or make vendor objects, for an erased expert. */
+export function expertErasedRefusal(): Refusal {
+  return new Refusal({
+    code: EXPERT_ERASED,
+    httpStatus: 410,
+    userMessage:
+      "This account has been deleted, so no payout details were saved.",
+  });
 }
 
 /**
@@ -82,12 +112,18 @@ interface ExpertAccountSubmission {
     Prisma.PayoutAccountUncheckedCreateInput,
     | "expertProfileId"
     | "isVerified"
+    | "bankRegisteredName"
+    | "nameCheck"
+    | "nameMatchScore"
+    | "pendingValidationId"
     | "isDefault"
     | "payoutsAllowedFromAt"
     | "payoutsFrozenAt"
   > & { razorpayFundAccId: string };
-  /** The bank's answer: confirmed, refused, or null when it has not answered. */
-  verified: boolean | null;
+  /** The bank's answer, or null when it has not answered. */
+  validation: ValidationAnswer | null;
+  /** With no answer yet, the validation (fav_…) whose answer the account waits for. */
+  pendingValidationId?: string | null;
   /** True when the account also takes the default slot from an unverified default. */
   replacesUnverifiedDefault: boolean;
 }
@@ -99,10 +135,11 @@ interface ExpertAccountSubmission {
 export async function saveExpertPayoutAccount(
   submission: ExpertAccountSubmission,
 ): Promise<string> {
-  const { expertProfileId, details, verified } = submission;
+  const { expertProfileId, details, validation } = submission;
   const validationId = details.fundAccountValidationId ?? null;
   const { id, submitted } = await prisma.$transaction(async (tx) => {
     await lockExpertPayoutDefault(tx, expertProfileId);
+    await requireLiveExpert(tx, expertProfileId);
     const saved = await tx.payoutAccount.findUnique({
       where: { razorpayFundAccId: details.razorpayFundAccId, expertProfileId },
       select: { id: true, fundAccountValidationId: true },
@@ -112,6 +149,17 @@ export async function saveExpertPayoutAccount(
       return { id: saved.id, submitted: false };
 
     const stamp = await consultantDefaultSwitchStamp(tx, expertProfileId, null);
+    // Only the ₹1 the expert sends from the account proves they control it.
+    const provenControl = Boolean(
+      validationId ?? saved?.fundAccountValidationId,
+    );
+    const nameFields = validation
+      ? validationFields(
+          await confirmedPanName(tx, expertProfileId),
+          validation,
+          provenControl,
+        )
+      : { pendingValidationId: submission.pendingValidationId ?? null };
     const accounts = await tx.payoutAccount.findMany({
       where: { expertProfileId },
       select: { isDefault: true, isVerified: true },
@@ -130,7 +178,7 @@ export async function saveExpertPayoutAccount(
           where: { id: saved.id },
           data: {
             ...stamp,
-            ...(verified === null ? {} : { isVerified: verified }),
+            ...nameFields,
             ...(validationId ? { fundAccountValidationId: validationId } : {}),
             ...(takesDefault ? { isDefault: true } : {}),
           },
@@ -140,8 +188,8 @@ export async function saveExpertPayoutAccount(
           data: {
             ...details,
             ...stamp,
+            ...nameFields,
             expertProfileId,
-            isVerified: verified ?? false,
             isDefault: takesDefault,
           },
           select: { id: true },
@@ -155,6 +203,104 @@ export async function saveExpertPayoutAccount(
     );
   }
   return id;
+}
+
+/** Writes the bank's answer for the accounts `where` names, scored under the expert's payout lock; never for an erased expert. */
+export function recordAccountValidation(
+  expertProfileId: string,
+  where: Prisma.PayoutAccountWhereInput,
+  answer: ValidationAnswer,
+  extra: Prisma.PayoutAccountUpdateManyMutationInput = {},
+): Promise<number> {
+  return prisma.$transaction(async (tx) => {
+    await lockExpertPayoutDefault(tx, expertProfileId);
+    const panName = await confirmedPanName(tx, expertProfileId);
+    const live = {
+      ...where,
+      expertProfileId,
+      expertProfile: { user: { erasedAt: null } },
+    };
+    // Each account by whether the ₹1 from it proved the expert controls it.
+    const accounts = await tx.payoutAccount.findMany({
+      where: live,
+      select: { id: true, fundAccountValidationId: true },
+    });
+    let written = 0;
+    for (const account of accounts) {
+      const { count } = await tx.payoutAccount.updateMany({
+        where: { ...live, id: account.id },
+        data: {
+          ...extra,
+          ...validationFields(
+            panName,
+            answer,
+            account.fundAccountValidationId !== null,
+          ),
+        },
+      });
+      written += count;
+    }
+    return written;
+  });
+}
+
+/**
+ * Starts a wait on `validationId` for the account `where` names, as it was read: no answer yet,
+ * so only that validation's answer is written. Under the expert's payout lock; never for an erased expert.
+ */
+export function awaitAccountValidation(
+  expertProfileId: string,
+  where: Prisma.PayoutAccountWhereInput,
+  validationId: string,
+): Promise<number> {
+  return prisma.$transaction(async (tx) => {
+    await lockExpertPayoutDefault(tx, expertProfileId);
+    const { count } = await tx.payoutAccount.updateMany({
+      where: {
+        ...where,
+        expertProfileId,
+        expertProfile: { user: { erasedAt: null } },
+      },
+      data: {
+        isVerified: false,
+        nameCheck: null,
+        nameMatchScore: null,
+        bankRegisteredName: null,
+        pendingValidationId: validationId,
+      },
+    });
+    return count;
+  });
+}
+
+/**
+ * Reads the awaited validation once, just after the wait on it began: an answer whose webhook
+ * landed before then found no wait, so it is written here as that webhook would have.
+ */
+export async function applyAwaitedAnswerIfReady(
+  readValidation: (validationId: string) => Promise<{
+    accountStatus: "valid" | "invalid" | "unknown";
+    registeredName: string | null;
+  }>,
+  expertProfileId: string,
+  accountId: string,
+  validationId: string,
+): Promise<void> {
+  try {
+    const current = await readValidation(validationId);
+    if (current.accountStatus === "unknown") return;
+    await recordAccountValidation(
+      expertProfileId,
+      { id: accountId, pendingValidationId: validationId },
+      {
+        valid: current.accountStatus === "valid",
+        registeredName: current.registeredName,
+      },
+    );
+  } catch (error) {
+    // The webhook still answers a validation that is not done; this read only covers an early one.
+    console.error("[payout-account] awaited validation read failed:", error);
+  }
 }
 
 /** True when an org adding its first payout account already has money accruing. */

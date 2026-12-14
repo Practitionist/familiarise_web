@@ -118,7 +118,7 @@ New when `first_paid` is null or after `now() - interval '30 days'`, or `lifetim
 
 **Setup:** an H1 earning in `PENDING` or `READY` (QA booking). AD signed in.
 
-**Steps:** in the back office find the earning (Money → Earnings, or the payment page) and place a hold if a door is offered; record the door and copy. Then try **Release hold** with a `PENDING` refund on the same payment (owner-approved status write, as MO-49 A), then without.
+**Steps:** in the back office find the earning (Money → Payouts, Earnings tab, or the payment page) and place a hold if a door is offered; record the door and copy. Then try **Release hold** with a `PENDING` refund on the same payment (owner-approved status write, as MO-49 A), then without.
 
 **Expect:** an `EarningsHold` row `reason = OPERATOR`, `releasedAt` null; earning `status = HELD` with `preHoldStatus` kept. Release with an open refund: refused with human copy. Release without: `releasedAt` set, status back to `preHoldStatus`. If no hold door exists in the UI, record that (holds are also placed by disputes, moderation, overages and support cases).
 

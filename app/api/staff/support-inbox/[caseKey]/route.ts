@@ -1,5 +1,5 @@
 /**
- * GET /api/staff/support-inbox/[caseKey] — #1527 one case's workspace: the
+ * GET /api/staff/support-inbox/[caseKey] — one case's workspace: the
  * person, booking, payment and org context, past cases, and the unified
  * timeline (private notes included — this route is staff-only). Email and
  * payment are shaped by the viewer's own grants; mutations stay on the
@@ -14,6 +14,7 @@ import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { parseCaseKey } from "@/lib/support/case-key";
 import { readCaseWorkspace } from "@/lib/support/case-workspace";
+import { isId } from "@/schemas/common/id";
 
 const ROUTE = "staff.support-inbox.case";
 
@@ -25,7 +26,7 @@ export async function GET(
   if (auth.error) return auth.error;
   const { caseKey } = await params;
   const ref = parseCaseKey(caseKey);
-  if (!ref || ref.kind === "booking") {
+  if (!ref || ref.kind === "booking" || !isId(ref.id)) {
     return supportError({
       status: 404,
       code: "NOT_FOUND",
@@ -37,6 +38,7 @@ export async function GET(
     const data = await readCaseWorkspace(ref, {
       showContact: hasBackofficePermission(role, "users.read"),
       showPayment: hasBackofficePermission(role, "payments.read"),
+      showErrors: hasBackofficePermission(role, "engineering.escalate"),
     });
     if (!data) {
       return supportError({

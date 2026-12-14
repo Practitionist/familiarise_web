@@ -1,6 +1,6 @@
 # ADR: The migration cutover tooling lands first, inert, and the baseline comes last
 
-- **Status**: Accepted (owner decisions 2026-12-07; the open questions decided 2026-12-08). The tooling is built; it does nothing until `prisma/migrations/migration_lock.toml` exists.
+- **Status**: Accepted (owner decisions 2026-12-07; the open questions decided 2026-12-08). The tooling is built and live; the build gate and the migrate workflow refuse a checkout without `prisma/migrations/migration_lock.toml`.
 - **Date**: 2026-12-08; rules 8 and 9 added 2026-12-11
 - **Author**: Platform engineering
 - **Related**: issue #3265 (the infrastructure tracker, Phase 4); issue #3257 (the infrastructure brief); pull request #2721 (the first cutover draft, whose tooling this rebuilds); `docs/prisma/02-schema-freeze-and-migration-cutover.md`; `.claude/skills/schema/references/migration-tooling-framework.md` (the portable recipe); `.claude/skills/schema/references/ci-migrations.md` (this repository's wiring); `.claude/skills/schema/references/runbook-cutover.md`
@@ -58,12 +58,12 @@ Four interpretations are deliberate, and the owner confirmed them on 2026-12-08:
   Previews warn because a pull request's own migration is applied only after it merges: refusing would mean no migration pull request could ever be previewed. Expand migrations only add, so on such a preview only the pages that read the new schema fail. Production and `dev` refuse because they serve users and the team, and must match their databases.
 
 - **The migration.** `.github/workflows/db-migrate.yml` runs by `workflow_dispatch` only. It has two jobs:
-  - A preflight job with no environment. It refuses while the lock file is absent, and picks the environment by ref: `prod` is `database-production`, `dev` is `database-dev`, and any other branch is refused.
+  - A preflight job with no environment. It refuses a checkout with no migration history (no lock file), and picks the environment by ref: `prod` is `database-production`, `dev` is `database-dev`, and any other branch is refused.
   - A migrate job in that environment. It checks that the project in `DIRECT_URL` equals the environment's `DATABASE_PROJECT_REF` variable (rule 9), because an environment secret falls back to the repository secret of the same name. Then it runs the gate, `migrate deploy`, `migrate status`, `check-db-sidecars.ts`, and the environment's `NETLIFY_BUILD_HOOK_URL`, so the refused build starts again.
 
 - **Expand and contract.** An empty dispatch input applies expand migrations only. Pending `_contract` folders apply only when the input names every one of them, because `migrate deploy` applies everything pending (owner-confirmed 2026-12-08). The DDL gate guarantees that an ordinary folder is expand-only. The meaning of the suffix, and a rename worked through three deploys, are in `migration-tooling-framework.md`, section 1.
 
-- **Inert today.** The Netlify command tests for the lock file in shell before it runs anything. `db-migrate.yml`'s preflight job refuses before anything is installed. Because that job has no environment, GitHub never creates an unprotected environment before the cutover.
+- **No history, no build.** The Netlify command always runs the gate, which refuses a checkout without the lock file. `db-migrate.yml`'s preflight job refuses before anything is installed, and has no environment, so GitHub creates none for a refused run.
 
 - **Approval environments (owner decision of 2026-12-08).** There are two, each with the owner as required reviewer. The repository is public, and GitHub offers required reviewers on public repositories on every plan, including Free.
 
@@ -176,6 +176,7 @@ The history itself, its generator, the `extensions` move and the CI switch lande
 
 ## Deprecated & Superseded Approaches
 
+- **Inert until the lock file exists.** The first build command skipped the gate with a shell test for `migration_lock.toml`, and `migrate-gate.ts --build` passed without it. Superseded after the cutover: a deleted lock file would have switched the gate off, so both now refuse.
 - **pgfence as the risk gate.** The design in `ci-migrations.md` proposed `npx @flvmnt/pgfence analyze` on the pending folders. The repository's own classification replaces it for compatibility, and Squawk for lock risk (rule 8). The classification is pinned by tests, needs no third-party binary in the job that holds the database secret, and its exceptions live in a reviewed file instead of inline ignores.
 - **pgfence as the lock linter, when it was compared again on 2026-12-11.** Rejected: it is young, with one maintainer, and Squawk accepted our file shape on the first run.
 - **Squawk for the row-change, grant and disabled-guard rules.** Rejected: it has no rule for the first two, its opt-in `ban-disable-trigger` knows neither `_contract` folders nor `DO` bodies, and it would not run on a push.

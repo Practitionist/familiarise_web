@@ -55,9 +55,8 @@ const state = {
 const stamp = jest.fn(async () => ({ count: 1 }));
 /** The where of every occurrence read, in order; the first is the 14-day cohort. */
 const occurrenceReads: unknown[] = [];
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
+jest.mock("../../lib/prisma", () => {
+  const client: Record<string, unknown> = {
     appointmentOccurrence: {
       findMany: async (args: { where?: unknown } = {}) => {
         occurrenceReads.push(args.where);
@@ -71,14 +70,18 @@ jest.mock("../../lib/prisma", () => ({
         args.where.appointment ? { count: 0 } : stamp(),
     },
     payment: {
-      findMany: async () =>
-        ["pay-a", "pay-b"].map((id) => ({
-          id,
-          amountPaise: 80_000,
-          currency: "INR",
-          userId: `u-${id}`,
-          createdAt: new Date("2026-08-01T00:00:00Z"),
-        })),
+      // The stamp's re-read asks only for payments captured since the seats were read.
+      findMany: async (args: { where?: { id?: { notIn?: string[] } } } = {}) =>
+        ["pay-a", "pay-b"]
+          .filter((id) => !args.where?.id?.notIn?.includes(id))
+          .map((id) => ({
+            id,
+            amountPaise: 80_000,
+            paymentIntent: `order_${id}`,
+            currency: "INR",
+            userId: `u-${id}`,
+            createdAt: new Date("2026-08-01T00:00:00Z"),
+          })),
       // Nothing refunded yet: the whole seat is still refundable.
       findUnique: async () => ({ refunds: [], disputes: [] }),
     },
@@ -96,6 +99,8 @@ jest.mock("../../lib/prisma", () => ({
               id: "seat-1",
               status: state.seatStatus,
               createdAt: new Date("2026-08-01T00:00:00Z"),
+              // The class seat was sold every session, session 5 among them.
+              sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8],
             },
     },
     bookingStatusHistory: {
@@ -121,8 +126,11 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: async ({ where }: { where: { dedupeKey: string } }) =>
         state.spent.has(where.dedupeKey) ? { status: "SUCCEEDED" } : null,
     },
-  },
-}));
+  };
+  // The stamp runs in its own transaction on the same rows.
+  client.$transaction = async (fn: (tx: unknown) => unknown) => fn(client);
+  return { __esModule: true, default: client };
+});
 
 import {
   settleCancelledSessionForOne,

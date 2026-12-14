@@ -146,7 +146,10 @@ it("returns history without any window's bypass secret or incident id", async ()
     bypassSecret: "active-secret",
     betterstackIncidentId: null,
   });
-  const body = await (await GET()).json();
+  const res = await GET();
+  // The body carries the active bypass secret, so no cache may keep it.
+  expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+  const body = await res.json();
   expect(body.history).toHaveLength(1);
   for (const row of body.history) {
     expect(row).not.toHaveProperty("bypassSecret");

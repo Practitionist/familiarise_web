@@ -441,6 +441,7 @@ model SupportCase {
   moderationReportId         String?                          @unique @db.Uuid
   moderationReport           ModerationReport?                @relation(fields: [moderationReportId], references: [id], onDelete: SetNull)
 
+  payoutAccountsAwaitingEvidence PayoutAccount[] @relation("PayoutAccountEvidenceCase")
   subjects SupportCaseSubject[]
   messages SupportCaseMessage[]
   events   SupportCaseEvent[]
@@ -619,6 +620,7 @@ model SupportCaseAttachment {
   completedAt       DateTime?                   @db.Timestamptz(3)
   deletedAt         DateTime?                   @db.Timestamptz(3)
   createdAt         DateTime                    @default(now()) @db.Timestamptz(3)
+  payoutAccounts    PayoutAccount[]
 
   @@index([caseId])
   @@index([messageId])
@@ -2226,6 +2228,8 @@ model OrganizationPayout {
   platformApprovalRequiredAt DateTime? @db.Timestamptz(3)
   /// A Familiarise hold: processing never sends this payout while set.
   platformHeldAt             DateTime? @db.Timestamptz(3)
+  /// When its latest gateway request started, marked after the stop switch was read under the send-start lock.
+  sendStartedAt              DateTime? @db.Timestamptz(3)
 
   /// A1: live RazorpayX submission response.
   /// `gatewayPayoutId` is the RazorpayX payout id. UTR — Unique Transaction Reference; the bank/RBI
@@ -3258,6 +3262,9 @@ model ExpertProfile {
   msmeStatus                      MsmeStatus      @default(NONE)
   udyamNumber                     String?         @db.VarChar(19)
   writtenAgreementWithFamiliarise Boolean         @default(false)
+
+  /// An administrator paused this expert's payouts: none is minted, approved or sent until it is cleared.
+  payoutsPausedAt DateTime? @db.Timestamptz(3)
 
   // #1778 — learners waiting on one of this consultant's held windows.
   windowBackupInterests WindowBackupInterest[]
@@ -4825,6 +4832,9 @@ model AppointmentParticipant {
 
   // #1819 — sessions this seat paid for; the refund unit is amount / this (null → derived).
   sessionsPurchased Int?
+  /// The class session numbers (`AppointmentOccurrence.ordinal`) this seat was sold, written with
+  /// `sessionsPurchased` at checkout; empty for every row that is not a class seat.
+  sessionsSold Int[] @default([])
 
   /// Who removed this seat (an organiser removal or a conduct removal); a set value blocks a rejoin.
   /// Cleared by compare-and-set when staff, the organiser or an overturn lifts it; Restrict keeps a remover's account from erasing it.
@@ -6641,6 +6651,17 @@ model ExpertPayout {
   /// The destination snapshotted at mint; processing sends to exactly this account.
   payoutAccountId String? @db.Uuid
 
+  /// Every risk gate that held this payout for a person at mint, in gate order; never cleared.
+  /// Empty means it was approved automatically or minted before the gates existed.
+  holdGates PayoutHoldGate[] @default([])
+  /// An administrator let this approved payout go out over the day's payout caps (who and when).
+  dailyCapBypassedAt DateTime? @db.Timestamptz(3)
+  dailyCapBypassedBy String?
+  /// The instant its send was admitted under the daily caps, set at the claim; an unstaged claim counts on that IST day only.
+  dailyCapAdmittedAt DateTime? @db.Timestamptz(3)
+  /// When its latest gateway request started, marked after the stop switch and the pause were read under the send-start lock.
+  sendStartedAt      DateTime? @db.Timestamptz(3)
+
   expertProfile ExpertProfile    @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payoutAccount     PayoutAccount?       @relation(fields: [payoutAccountId], references: [id], onDelete: SetNull)
   earnings          ExpertEarnings[]
@@ -6650,6 +6671,16 @@ model ExpertPayout {
   @@index([batchId])
   @@index([status])
   @@index([createdAt])
+  @@index([tdsDeductedAt])
+}
+
+/// Why a minted expert payout waits for a person instead of being approved automatically.
+enum PayoutHoldGate {
+  FIRST_PAYOUT
+  ACCOUNT_CHANGED
+  ABOVE_AUTO_LIMIT
+  THREE_TIMES_LARGEST
+  ABOVE_PAYOUT_CAP
 }
 
 enum PayoutMethod {
@@ -6678,10 +6709,27 @@ model PayoutAccount {
   razorpayFundAccId       String? @unique
   /// The RazorpayX reverse-penny-drop validation (fav_…) that proved this account; one account per validation.
   fundAccountValidationId String? @unique @db.VarChar(32)
+  /// The validation (fav_…) this account waits on; only that validation's answer is written, and the write clears it.
+  pendingValidationId     String? @db.VarChar(32)
 
-  // Verification
+  /// The one payout gate: the bank validated the account and its name check is MATCHED or APPROVED (`payout_account_verified_name_passed`).
   isVerified Boolean @default(false)
   isDefault  Boolean @default(false)
+
+  /// The holder name the bank registered for this account, from its last successful validation.
+  bankRegisteredName String?
+  /// How closely the bank's name matches the expert's confirmed PAN name, 0 to 100; null when not scored.
+  nameMatchScore     Int?                    @db.SmallInt
+  /// Null until a validation succeeds.
+  nameCheck          PayoutAccountNameCheck?
+  /// The administrator who approved or refused the name, when one did; an actor stamp.
+  nameDecidedById    String?                 @db.Uuid
+  nameDecidedAt      DateTime?               @db.Timestamptz(3)
+  nameDecisionReason String?
+  /// The cheque or statement the approval relied on.
+  nameDocumentId     String?                 @db.Uuid
+  /// The support case the expert opened for this account's document; an approval accepts only a file from it.
+  nameEvidenceCaseId String?                 @db.Uuid
 
   /// Mint skips this account as the default until then; stamped when the default changes.
   payoutsAllowedFromAt DateTime? @db.Timestamptz(3)
@@ -6692,9 +6740,21 @@ model PayoutAccount {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   expertProfile ExpertProfile  @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  nameDocument  SupportCaseAttachment? @relation(fields: [nameDocumentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  nameEvidenceCase SupportCase?        @relation("PayoutAccountEvidenceCase", fields: [nameEvidenceCaseId], references: [id], onUpdate: Cascade, onDelete: SetNull)
   payouts           ExpertPayout[]
 
   @@index([expertProfileId])
+  @@index([nameDocumentId])
+}
+
+/// Whether the bank's holder name matches the expert's confirmed PAN name.
+enum PayoutAccountNameCheck {
+  AWAITING_PAN_NAME
+  MATCHED
+  NEEDS_REVIEW
+  REFUSED
+  APPROVED
 }
 
 enum PayoutAccountType {
@@ -6710,6 +6770,8 @@ model ExpertTaxInfo {
   expertProfileId  String         @unique @db.Uuid
   panEncrypted     Bytes? // AES-256-GCM encrypted PAN. Format: [12B IV][ciphertext][16B auth tag]
   panLast4         String?        @db.VarChar(4) // Cleartext last 4 chars for masked display
+  /// The name the expert states is on the PAN; verifying the PAN attests it as the payout reference name.
+  panHolderName    String?
   isPanVerified      Boolean        @default(false)
   gstin            String? @db.VarChar(15) // GSTIN for registered consultants
   isGstinVerified    Boolean        @default(false)
@@ -7356,6 +7418,23 @@ enum VideoResolution {
   P480  @map("480p")
   P720  @map("720p")
   P1080 @map("1080p")
+}
+
+/// The administrator-set payout controls, one fixed row; a missing row reads as the starting values in
+/// lib/payments/payouts/constants.ts. A NULL cap means no cap.
+model PlatformPayoutConfig {
+  id                    String   @id @default("singleton")
+  /// Stops minting and sending on both payout rails; nothing is rejected.
+  payoutsStopped        Boolean
+  /// An expert payout above this waits for a person; 0 holds every payout.
+  autoApproveLimitPaise BigInt
+  perPayoutCapPaise     BigInt?
+  /// Money first sent on the expert rail per IST day, across all experts.
+  platformDailyCapPaise BigInt?
+  /// Money first sent to one expert per IST day.
+  expertDailyCapPaise   BigInt?
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(3)
 }
 
 enum ReferralStatus {

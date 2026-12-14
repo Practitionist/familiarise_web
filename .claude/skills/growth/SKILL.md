@@ -44,18 +44,18 @@ Growth follows the general repo-versus-Notion rule (root `README.md`, section "R
 
 ## Where things live
 
-| Concern                        | Path                                                                                                                               |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Newsletter service and consent | `lib/newsletter/service.ts`, `lib/newsletter/consent-link.ts`, `lib/newsletter/tokens.ts`, `lib/newsletter/notice.ts`              |
-| Broadcast                      | `app/api/admin/newsletter/broadcast/route.ts`, `lib/newsletter/broadcast-audience.ts`, `components/admin/NewsletterManagement.tsx` |
-| Public newsletter routes       | `app/api/newsletter/route.ts`, `app/api/newsletter/confirm/route.ts`, `app/api/newsletter/unsubscribe/route.ts`                    |
-| Appointment waitlist           | `lib/booking/event-waitlist.ts`, `app/api/scheduling/event-waitlist/route.ts`                                                      |
-| Slot backup interest           | `lib/booking/backup-interest.ts`                                                                                                   |
-| Shared lifecycle and keys      | `lib/booking/interest/lifecycle.ts`, `lib/booking/interest/query-keys.ts`, `schemas/interest.ts`                                   |
-| Capacity                       | `lib/events/capacity.ts`                                                                                                           |
-| Host counts and learner list   | `lib/offerings/stats.ts`, `components/booking/WaitingCountBadge.tsx`, `components/appointments/consultee/MyAlerts.tsx`             |
-| Referrals                      | `lib/referrals/**`, `app/api/referrals/**`, `app/api/admin/referrals/**`                                                           |
-| Sweep for expiry and purge     | `scripts/appointments/expire-stale-requests.ts`                                                                                    |
+| Concern                        | Path                                                                                                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Newsletter service and consent | `lib/newsletter/service.ts`, `lib/newsletter/consent-link.ts`, `lib/newsletter/tokens.ts`, `lib/newsletter/notice.ts`                                    |
+| Broadcast                      | `app/api/admin/newsletter/broadcast/route.ts`, `lib/newsletter/broadcast-audience.ts`, `components/dashboard/backoffice/growth/NewsletterManagement.tsx` |
+| Public newsletter routes       | `app/api/newsletter/route.ts`, `app/api/newsletter/confirm/route.ts`, `app/api/newsletter/unsubscribe/route.ts`                                          |
+| Appointment waitlist           | `lib/booking/event-waitlist.ts`, `app/api/scheduling/event-waitlist/route.ts`                                                                            |
+| Slot backup interest           | `lib/booking/backup-interest.ts`                                                                                                                         |
+| Shared lifecycle and keys      | `lib/booking/interest/lifecycle.ts`, `lib/booking/interest/query-keys.ts`, `schemas/interest.ts`                                                         |
+| Capacity                       | `lib/events/capacity.ts`                                                                                                                                 |
+| Host counts and learner list   | `lib/offerings/stats.ts`, `components/booking/WaitingCountBadge.tsx`, `components/appointments/consultee/MyAlerts.tsx`                                   |
+| Referrals                      | `lib/referrals/**`, `app/api/referrals/**`, `app/api/admin/referrals/**`                                                                                 |
+| Sweep for expiry and purge     | `scripts/appointments/expire-stale-requests.ts`                                                                                                          |
 
 ## Common tasks
 
@@ -63,7 +63,7 @@ Growth follows the general repo-versus-Notion rule (root `README.md`, section "R
 
 1. Add the field to `broadcastAudienceSchema` in `lib/newsletter/broadcast-audience.ts`.
 2. Apply it in `audienceWhere` (or `roleWhere`) in `lib/newsletter/service.ts`, so the preview and the send share one filter.
-3. Add the control to `components/admin/NewsletterManagement.tsx`; the send buttons stay off until a preview of the same filters has settled (`settledSendable`).
+3. Add the control to `components/dashboard/backoffice/growth/NewsletterManagement.tsx`; the send buttons stay off until a preview of the same filters has settled (`settledSendable`).
 4. Add a case to `__tests__/newsletter/broadcast-audience.test.ts`.
 5. Update the segments paragraph in `docs/growth/02-newsletter-and-announcements.md`.
 

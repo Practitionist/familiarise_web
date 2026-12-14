@@ -65,6 +65,7 @@ const mockPayment = {
   consumerInvoice: null,
   digitalProductPurchase: null,
   legs: [],
+  earnings: [],
   refunds: [mockRefund],
   disputes: [mockDispute],
   childPayments: [],
@@ -142,6 +143,8 @@ const mockModels: Record<string, Record<string, (a: Row) => unknown>> = {
       expertProfile: null,
       learnerProfile: { id: "cee-1" },
       orgMemberships: [],
+      erasureRequests: [],
+      payments: [mockPayment],
     }),
   },
   orgMembership: {
@@ -182,7 +185,7 @@ import {
   redactOrgDetailsForRole,
 } from "@/lib/data/org-details-include";
 import { getOperatorOrganizations } from "@/lib/data/org-workspace";
-import { readUser360 } from "@/lib/backoffice/user-360";
+import { readUser360, readUser360Section } from "@/lib/backoffice/user-360";
 
 /** The `currency` of each item, read off the JSON as a client reads it. */
 const currencies = (items: unknown) =>
@@ -192,7 +195,9 @@ const currencies = (items: unknown) =>
 
 it("the admin payment detail names INR on the payment, its refunds and its disputes", async () => {
   const res = await adminPaymentDetail(new NextRequest("http://x"), {
-    params: Promise.resolve({ paymentId: "pay-1" }),
+    params: Promise.resolve({
+      paymentId: "0193a8b2-0000-7000-8000-0000000000b2",
+    }),
   });
   const body = await res.json();
   expect(currencies([body])).toEqual(["INR"]);
@@ -233,5 +238,7 @@ it("the org's billing account names INR, redacted or not", async () => {
 
 it("the user 360 names INR on each payment", async () => {
   const view = await readUser360("u-l");
-  expect(currencies(view?.payments.rows)).toEqual(["INR"]);
+  expect(currencies([view?.overview.lastPayment])).toEqual(["INR"]);
+  const payments = await readUser360Section("u-l", "payments");
+  expect(currencies(payments?.rows)).toEqual(["INR"]);
 });

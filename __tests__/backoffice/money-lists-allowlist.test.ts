@@ -83,6 +83,9 @@ const paymentRow = {
   clientIdempotencyKey: "idem",
   user,
   appointment,
+  digitalProductPurchase: null,
+  refunds: [],
+  disputes: [],
   consumerInvoice: null,
 };
 const refundRow = {
@@ -96,9 +99,11 @@ const refundRow = {
   createdAt: new Date("2026-11-02T04:00:00Z"),
   metadata: { gateway: "raw" },
   failureReason: "BAD_REQUEST_ERROR",
+  supportRecommendation: null,
   payment: {
     id: "pay-1",
     paymentIntent: "order_1",
+    gatewayPaymentId: "pay_1",
     payerVpaHash: "a".repeat(64),
     user,
     appointment,
@@ -145,10 +150,10 @@ describe("payments list", () => {
     await call(paymentsGet, "/api/admin/payments?search=pay_1");
     // A complete id is matched exactly, on the unique column.
     expect(mockPaymentFindMany.mock.calls[0][0].where).toEqual({
-      gatewayPaymentId: "pay_1",
+      AND: [{ gatewayPaymentId: "pay_1" }],
     });
     expect(mockPaymentCount).toHaveBeenLastCalledWith({
-      where: { gatewayPaymentId: "pay_1" },
+      where: { AND: [{ gatewayPaymentId: "pay_1" }] },
     });
   });
 

@@ -45,8 +45,31 @@ const readyOnly = (where: { status: string; payoutId: null }) =>
 const mockPayoutCreate = jest.fn();
 const mockEarningsUpdateMany = jest.fn();
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => {
+  const controls = jest.requireActual("../fixtures/payout-controls-open");
+  const platformPayoutConfig = {
+    findUnique: async () => controls.OPEN_CONTROLS_ROW,
+  };
+  const expertProfile = {
+    findUnique: jest.fn().mockResolvedValue({
+      msmeStatus: "NONE",
+      writtenAgreementWithFamiliarise: false,
+      payoutsPausedAt: null,
+    }),
+  };
   const tx = {
+    platformPayoutConfig,
+    expertProfile,
+    payoutAccount: {
+      findFirst: async () => ({
+        id: "pa-1",
+        provider: "RAZORPAY",
+        accountType: "BANK_ACCOUNT",
+      }),
+    },
     expertEarnings: {
       findMany: jest.fn(
         async ({ where }: { where: { status: string; payoutId: null } }) =>
@@ -54,13 +77,17 @@ jest.mock("../../lib/prisma", () => {
       ),
       updateMany: (...a: unknown[]) => mockEarningsUpdateMany(...a),
     },
-    expertPayout: { create: (...a: unknown[]) => mockPayoutCreate(...a) },
+    expertPayout: {
+      aggregate: async () => controls.TRUSTED_EXPERT_PAYOUTS,
+      create: (...a: unknown[]) => mockPayoutCreate(...a),
+    },
     ledgerTransaction: { findMany: jest.fn(async () => []) },
     ledgerEntry: { groupBy: jest.fn(async () => []) },
   };
   return {
     __esModule: true,
     default: {
+      platformPayoutConfig,
       expertEarnings: {
         groupBy: jest.fn(
           async ({ where }: { where: { status: string; payoutId: null } }) => {
@@ -88,12 +115,7 @@ jest.mock("../../lib/prisma", () => {
           accountType: "BANK_ACCOUNT",
         }),
       },
-      expertProfile: {
-        findUnique: jest.fn().mockResolvedValue({
-          msmeStatus: "NONE",
-          writtenAgreementWithFamiliarise: false,
-        }),
-      },
+      expertProfile,
       $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) =>
         fn(tx),
       ),

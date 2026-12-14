@@ -1,33 +1,15 @@
 /**
- * Shared utilities for admin + staff ("operator") API routes.
- *
- * The goal is one source of truth for queries and aggregations that power
- * both the admin dashboard and the staff dashboard. Historically these
- * lived as duplicated code across ~13 route file pairs; see the canonical
- * enterprise design doc's follow-up section for the full migration plan.
- *
- * Current migrations:
- *   - [x] getOperatorDashboardStats  ← used by /api/admin/stats
- *   - [x] getOperatorInvoices        ← used by /api/admin/invoices (both dashboards)
- *   - [x] getOperatorPayouts         ← used by /api/admin/payouts
- *   - [x] getVerificationQueue       ← used by /api/admin/verification
- *   - [ ] getOperatorPayments        ← TODO: unify /api/admin/payments, /api/staff/payments
- *   - [ ] getOperatorDisputes        ← TODO
- *   - [ ] getOperatorFeedback        ← TODO
- *   - [ ] getOperatorSupportTickets  ← TODO
- *
- * The route handlers remain thin shells that call these utilities after
- * their back-office surface gate (`requireBackofficeSurface`).
+ * Readers behind the back-office routes both trees share: the expert payout
+ * list and the verification queue. A route handler calls one after its
+ * surface gate (`requireBackofficeSurface`).
  */
 
-export { getOperatorDashboardStats } from "./stats";
-export type { OperatorDashboardStats } from "./stats";
+export { exportOperatorPayouts, getOperatorPayouts } from "./payouts";
+export type {
+  OperatorPayout,
+  OperatorPayoutFilters,
+  OperatorPayoutResult,
+} from "./payouts";
 
-export { getOperatorInvoices } from "./invoices";
-export type { OperatorInvoice, OperatorInvoiceResult } from "./invoices";
-
-export { getOperatorPayouts } from "./payouts";
-export type { OperatorPayout, OperatorPayoutResult } from "./payouts";
-
-export { getVerificationQueue } from "./verification";
+export { getVerificationItem, getVerificationQueue } from "./verification";
 export type { OperatorVerificationResult } from "./verification";

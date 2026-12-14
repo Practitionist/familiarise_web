@@ -77,6 +77,7 @@ jest.mock("../../lib/prisma", () => ({
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/admin/payouts/[id]/route";
 import { payoutListWhere } from "../../lib/api/operators/payouts";
+import { PayoutExpertPausedError } from "../../lib/payments/payouts/payout-controls";
 import {
   ParkedPayoutGatewayCheckError,
   PayoutMakerCheckerError,
@@ -98,6 +99,17 @@ it("refuses an approval without a reason before touching the payout", async () =
   const res = await post({ action: "approve" });
   expect(res.status).toBe(400);
   expect(approvePayout).not.toHaveBeenCalled();
+});
+
+it("answers 409 EXPERT_PAYOUTS_PAUSED when the payout's expert is paused", async () => {
+  approvePayout.mockRejectedValueOnce(new PayoutExpertPausedError("cp_1"));
+  const res = await post({ action: "approve", reason: "verified bank proof" });
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({
+    code: "EXPERT_PAYOUTS_PAUSED",
+    error:
+      "This expert's payouts are paused. Resume them before approving a payout.",
+  });
 });
 
 it("approves with a reason and logs payout.approve once", async () => {
@@ -208,7 +220,17 @@ it.each([
 
 it("the operator list can show only the payouts parked for reconciliation", () => {
   expect(payoutListWhere({ needsReconciliation: true })).toEqual({
-    status: "PROCESSING",
-    needsReconciliationAt: { not: null },
+    AND: [{ status: "PROCESSING", needsReconciliationAt: { not: null } }],
   });
+});
+
+it("the parked filter narrows a chosen status or group and never replaces it", () => {
+  const parked = { status: "PROCESSING", needsReconciliationAt: { not: null } };
+  // Paid payouts that are parked: no row is both, so the list is empty, not the parked set.
+  expect(payoutListWhere({ group: "paid", needsReconciliation: true })).toEqual(
+    { status: "COMPLETED", AND: [parked] },
+  );
+  expect(
+    payoutListWhere({ status: "FAILED", needsReconciliation: true }),
+  ).toEqual({ status: "FAILED", AND: [parked] });
 });

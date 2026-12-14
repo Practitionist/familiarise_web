@@ -298,7 +298,7 @@ The live `default` call type, read on 2026-11-15, still grants `kick-user-owner`
 
 ## Video, Screen-Share & Recording Quality
 
-Call, screen-share and recording quality is a platform setting that staff and admin edit on the back-office "Video quality" page (`/dashboard/{admin|staff}/video-config`). It is stored as one `PlatformVideoConfig` row (`id = "singleton"`) and read by `getPlatformVideoConfig` in `lib/stream/video-config.ts`. A missing row reads as the defaults: 720p calls, 720p recordings and 1080p screen share. The allowed keys, their Stream values and the cost hints live in one module, `lib/stream/video-quality.ts`, and the `platform_video_config_values` CHECK in `prisma/sql/check-constraints.sql` mirrors the same keys.
+Call, screen-share and recording quality is a platform setting that an admin edits on the back-office "Video quality" page (`/dashboard/admin/video-config`, `videoConfig.manage`). It is stored as one `PlatformVideoConfig` row (`id = "singleton"`) and read by `getPlatformVideoConfig` in `lib/stream/video-config.ts`. A missing row reads as the defaults: 720p calls, 720p recordings and 1080p screen share. The allowed keys, their Stream values and the cost hints live in one module, `lib/stream/video-quality.ts`, and the `platform_video_config_values` CHECK in `prisma/sql/check-constraints.sql` mirrors the same keys.
 
 | Setting      | Allowed keys            | Stream field it sets                                                                                                        |
 | ------------ | ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |

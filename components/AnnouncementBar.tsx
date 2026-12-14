@@ -1,12 +1,95 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import {
+  forwardRef,
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  type ComponentPropsWithoutRef,
+} from "react";
 import { X, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { useAnnouncementBar } from "@/providers/AnnouncementBarProvider";
 import { useActiveAnnouncements } from "@/hooks/useActiveAnnouncements";
+import { cn } from "@/utils/tailwind";
 
 const STORAGE_KEY_PREFIX = "announcement_closed_";
+
+/** What the banner shows of an announcement. */
+export interface AnnouncementBannerContent {
+  content: string;
+  backgroundColor?: string | null;
+  textColor?: string | null;
+  linkUrl?: string | null;
+  linkText?: string | null;
+}
+
+type AnnouncementBannerProps = ComponentPropsWithoutRef<"div"> & {
+  announcement: AnnouncementBannerContent;
+  /** Absent in a preview: the link and the close button are then shown but do nothing. */
+  onClose?: () => void;
+};
+
+const LINK_CLASS =
+  "inline-flex items-center gap-1 ml-2 underline hover:no-underline";
+
+/** The banner itself, as every visitor sees it; the site bar positions it and the admin form previews it. */
+export const AnnouncementBanner = forwardRef<
+  HTMLDivElement,
+  AnnouncementBannerProps
+>(function AnnouncementBanner(
+  { announcement, onClose, className, ...rest },
+  ref,
+) {
+  const backgroundColor = announcement.backgroundColor || "#000000";
+  const textColor = announcement.textColor || "#FFFFFF";
+  const linkLabel = (
+    <>
+      {announcement.linkText || "Learn more"}
+      <ExternalLink className="w-3 h-3" />
+    </>
+  );
+  return (
+    <div
+      ref={ref}
+      {...rest}
+      className={cn(
+        "w-full text-center py-2.5 flex items-center justify-center gap-4 px-4",
+        className,
+      )}
+      style={{ backgroundColor, color: textColor }}
+    >
+      <span className="flex-1 text-center text-sm">
+        {announcement.content}
+        {announcement.linkUrl && onClose && (
+          <Link
+            href={announcement.linkUrl}
+            className={LINK_CLASS}
+            style={{ color: textColor }}
+          >
+            {linkLabel}
+          </Link>
+        )}
+        {announcement.linkUrl && !onClose && (
+          <span className={LINK_CLASS} style={{ color: textColor }}>
+            {linkLabel}
+          </span>
+        )}
+      </span>
+      <button
+        type="button"
+        onClick={onClose}
+        disabled={!onClose}
+        className="p-1 hover:bg-white/20 rounded transition-colors flex-shrink-0"
+        aria-label="Close announcement"
+        style={{ color: textColor }}
+      >
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  );
+});
 
 const AnnouncementBar = () => {
   const [closedIds, setClosedIds] = useState<Set<string>>(new Set());
@@ -80,38 +163,14 @@ const AnnouncementBar = () => {
 
   if (!announcement) return null;
 
-  const backgroundColor = announcement.backgroundColor || "#000000";
-  const textColor = announcement.textColor || "#FFFFFF";
-
   return (
-    <div
+    <AnnouncementBanner
       ref={barRef}
       data-announcement-bar
-      className="w-full text-center py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] fixed top-maintenance z-[1001] flex items-center justify-center gap-4 px-4"
-      style={{ backgroundColor, color: textColor }}
-    >
-      <span className="flex-1 text-center text-sm">
-        {announcement.content}
-        {announcement.linkUrl && (
-          <Link
-            href={announcement.linkUrl}
-            className="inline-flex items-center gap-1 ml-2 underline hover:no-underline"
-            style={{ color: textColor }}
-          >
-            {announcement.linkText || "Learn more"}
-            <ExternalLink className="w-3 h-3" />
-          </Link>
-        )}
-      </span>
-      <button
-        onClick={() => handleClose(announcement.id)}
-        className="p-1 hover:bg-white/20 rounded transition-colors flex-shrink-0"
-        aria-label="Close announcement"
-        style={{ color: textColor }}
-      >
-        <X className="w-4 h-4" />
-      </button>
-    </div>
+      announcement={announcement}
+      onClose={() => handleClose(announcement.id)}
+      className="pt-[max(0.625rem,env(safe-area-inset-top))] fixed top-maintenance z-[1001]"
+    />
   );
 };
 

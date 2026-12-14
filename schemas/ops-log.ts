@@ -11,12 +11,12 @@ const text = z.preprocess(
 const isoDate = z.string().date();
 const isoInstant = z.string().datetime({ offset: true });
 
-/** A `since` that names a whole day; the read starts it at IST midnight. */
-export function isDateOnlySince(value: string): boolean {
+/** A `since` or `until` that names a whole India day rather than an instant. */
+export function isDateOnly(value: string): boolean {
   return isoDate.safeParse(value).success;
 }
 
-/** An ISO instant, or a `YYYY-MM-DD` date (the start of that IST day); partial dates fail. */
+/** An ISO instant, or a `YYYY-MM-DD` India day; partial dates fail. */
 const instant = z.preprocess(
   blankToUndefined,
   z
@@ -31,31 +31,51 @@ const instant = z.preprocess(
     .optional(),
 );
 
-/** The Audit tab's filters, from its inputs, its URL or the API query. */
+/** One-click filter sets: `staff-refunds` is every refund action taken by a staff member. */
+const OPS_LOG_PRESETS = ["staff-refunds"] as const;
+export type OpsLogPreset = (typeof OPS_LOG_PRESETS)[number];
+
+/** The audit log's filters, from its URL or the API query. */
 export const OpsLogFiltersSchema = z.object({
   actorUserId: text,
   surface: text,
   targetKind: text,
   targetId: text,
   action: text,
+  /** A day starts at 00:00 IST; an instant is taken as given. */
   since: instant,
+  /** A day runs to its end in IST; an instant is included. */
+  until: instant,
+  preset: z.preprocess(blankToUndefined, z.enum(OPS_LOG_PRESETS).optional()),
 });
 
 export type OpsLogFilters = z.infer<typeof OpsLogFiltersSchema>;
 
-const FILTER_KEYS = OpsLogFiltersSchema.keyof().options;
+export const OPS_LOG_FILTER_KEYS = OpsLogFiltersSchema.keyof().options;
 
-/** Filters from a page URL: a bad value drops that filter rather than the page. */
+/**
+ * Filters from a page URL, read one key at a time: a bad value drops that
+ * filter rather than the page.
+ */
+export function opsLogFiltersFrom(
+  get: (key: keyof OpsLogFilters) => string | null | undefined,
+): OpsLogFilters {
+  const valid: Record<string, string> = {};
+  for (const key of OPS_LOG_FILTER_KEYS) {
+    const value = get(key)?.trim();
+    if (value && OpsLogFiltersSchema.shape[key].safeParse(value).success) {
+      valid[key] = value;
+    }
+  }
+  return OpsLogFiltersSchema.parse(valid);
+}
+
+/** Filters from a server page's `searchParams`. */
 export function opsLogFiltersFromSearchParams(
   searchParams: Record<string, string | string[] | undefined>,
 ): OpsLogFilters {
-  const filters: OpsLogFilters = {};
-  for (const key of FILTER_KEYS) {
+  return opsLogFiltersFrom((key) => {
     const raw = searchParams[key];
-    const parsed = OpsLogFiltersSchema.shape[key].safeParse(
-      Array.isArray(raw) ? raw[0] : raw,
-    );
-    if (parsed.success && parsed.data !== undefined) filters[key] = parsed.data;
-  }
-  return filters;
+    return Array.isArray(raw) ? raw[0] : raw;
+  });
 }

@@ -3,16 +3,29 @@
  * the page drives them all through one dialog.
  */
 
-/** Mirrors GET /api/admin/team/members. */
-export interface MemberRow {
-  id: string;
-  name: string | null;
-  email: string;
-  role: "STAFF" | "ADMIN";
-  banned: boolean | null;
-  twoFactorEnabled: boolean;
-  lastActiveAt: string | null;
-}
+import { z } from "zod";
+
+/** The body of GET /api/admin/team/members. */
+export const teamRosterSchema = z.object({
+  members: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string().nullable(),
+      email: z.string(),
+      role: z.enum(["STAFF", "ADMIN"]),
+      banned: z.boolean().nullable(),
+      twoFactorEnabled: z.boolean(),
+      lastActiveAt: z.string().nullable(),
+      /** Cases assigned to the member that are not resolved or closed. */
+      openCases: z.number().int().nonnegative(),
+      /** Audit rows since `actionsSince`; null when the viewer may not read them. */
+      recentActions: z.number().int().nonnegative().nullable(),
+    }),
+  ),
+  /** The India day (`YYYY-MM-DD`) the action counts start from. */
+  actionsSince: z.string(),
+});
+export type MemberRow = z.infer<typeof teamRosterSchema>["members"][number];
 
 export type RowAction = "setup-link" | "suspend" | "reactivate" | "reset-2fa";
 

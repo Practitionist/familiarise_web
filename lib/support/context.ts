@@ -97,6 +97,7 @@ export async function buildSupportContext(
         orderBy: { startsAt: "asc" },
         select: {
           id: true,
+          ordinal: true,
           startsAt: true,
           endsAt: true,
           isTentative: true,
@@ -165,6 +166,7 @@ export async function buildSupportContext(
   const nowMs = Date.now();
   const runs = liveOccurrencesOf(appt.occurrences).map((row) => ({
     id: row.id,
+    ordinal: row.ordinal,
     startsAt: new Date(row.startsAt),
     endsAt: new Date(row.endsAt),
   }));
@@ -187,7 +189,10 @@ export async function buildSupportContext(
     (run) =>
       !learnerSeat ||
       sessionHostUserIds(appt, run).includes(userId) ||
-      seatHeldSession(learnerSeat, run),
+      seatHeldSession(learnerSeat, {
+        ...run,
+        isClass: appt.appointmentType === "CLASS",
+      }),
   );
   // A named session is reportable only once it has ended; otherwise every reportable one is.
   const reportSessions = occurrenceId

@@ -96,7 +96,7 @@ The complication is that other code — notably the navbar and several dashboard
 
 ### 4.3 Recharts Lazy Loading
 
-The admin payouts page was the only consumer of `recharts` on a route that most administrators visit rarely. The chart was extracted into its own `PayoutsChart.tsx` component and loaded with `next/dynamic(..., { ssr: false })`, so the charting library now ships only when that page is actually opened.
+A chart is loaded with `next/dynamic(..., { ssr: false })` from its own component, so the charting library ships only when a page that draws one is opened. The admin payouts page, the first page split this way, no longer has a chart.
 
 ### 4.4 React Query Provider: Per-Request Client
 

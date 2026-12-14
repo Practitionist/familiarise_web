@@ -18,6 +18,10 @@ import {
   usePayoutSetupInvalidation,
   useRefusalToast,
 } from "./PayoutAccountForm";
+import {
+  nameCheckLine,
+  type NameReviewNote,
+} from "@/lib/payments/payouts/payout-requirements";
 
 /** RazorpayX completes within seconds of the UPI payment; poll gently, give up politely. */
 const POLL_MS = 3_000;
@@ -42,7 +46,11 @@ const APP_LINKS: Array<[keyof ReversePennyDropStartView["upiIntent"], string]> =
 export function verifiedAccountMessage(account: {
   accountNumberLast4: string | null;
   isDefault: boolean;
+  nameCheck: string | null;
+  nameReview: NameReviewNote | null;
 }): string {
+  const held = nameCheckLine(account);
+  if (held) return held;
   const tail = `•••• ${account.accountNumberLast4 ?? ""}`;
   return account.isDefault
     ? `Payouts will go to ${tail}.`
@@ -117,7 +125,9 @@ export function ReversePennyDrop({
         setPhase({ kind: "verified" });
         await invalidateRef.current();
         toastRef.current({
-          title: "Account verified",
+          title: outcome.account.isVerified
+            ? "Account verified"
+            : "Account saved",
           description: verifiedAccountMessage(outcome.account),
         });
         onVerifiedRef.current?.();

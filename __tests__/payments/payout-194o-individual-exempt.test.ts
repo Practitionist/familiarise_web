@@ -18,7 +18,7 @@ type PayoutRow = {
   gross: number;
 };
 type Where = Record<string, unknown> & {
-  id?: { not: string };
+  id?: { not?: string; in?: string[] };
   status?: unknown;
   payoutId?: unknown;
   OR?: Array<{ payout?: { tdsFinancialYear?: string | null } }>;
@@ -50,8 +50,17 @@ const sums = (gross: number) => ({
   },
 });
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => {
   const db = {
+    platformPayoutConfig: {
+      findUnique: async () =>
+        jest.requireActual("../fixtures/payout-controls-open")
+          .OPEN_CONTROLS_ROW,
+    },
+    expertProfile: { findUnique: async () => ({ payoutsPausedAt: null }) },
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
     overageEvent: { updateMany: async () => ({ count: 0 }) },
     expertPayout: {
@@ -63,6 +72,10 @@ jest.mock("../../lib/prisma", () => {
         throw new Error("zero-cash completion reached");
       },
       update: jest.fn(),
+      // The instant preview's risk gates: an established expert.
+      aggregate: async () =>
+        jest.requireActual("../fixtures/payout-controls-open")
+          .TRUSTED_EXPERT_PAYOUTS,
       updateMany: async (args: {
         where: { id: string };
         data: { tdsCatchUpFy?: string | null };
@@ -95,10 +108,23 @@ jest.mock("../../lib/prisma", () => {
       aggregate: async () => ({ _sum: { tdsAmountPaise: mockReversalsPaise } }),
     },
     expertEarnings: {
+      // The instant preview's selection: one READY earning of the ₹16,000 the send stages.
+      findMany: async () => [
+        {
+          id: "ce_instant",
+          expertSharePaise: 1_600_000,
+          refundedSharePaise: 0,
+        },
+      ],
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       findFirst: jest.fn().mockResolvedValue(null),
       aggregate: async ({ where }: { where: Where }) => {
-        if (typeof where.payoutId === "string" || where.status === "READY") {
+        // The payout's own earnings: by payout, READY, or the ones the instant preview picked.
+        if (
+          typeof where.payoutId === "string" ||
+          where.status === "READY" ||
+          where.id?.in !== undefined
+        ) {
           return sums(mockOwnGross);
         }
         const fy = where.OR?.[0]?.payout?.tdsFinancialYear ?? "";

@@ -37,10 +37,13 @@ jest.mock("../../../lib/cron/with-cron-lock", () => ({
 
 import { reconcilePendingRefunds } from "../../../scripts/refunds/reconcile-pending-refunds";
 
+/** The refunds this suite left PENDING; the reconcile job polls PENDING rows database-wide. */
+const created: string[] = [];
+
 /** A ₹10 refund of a captured ₹500 consultation, pending for two hours under `refundId`. */
 async function pendingRefund(refundId: string) {
   const { payment } = await seedCapturedConsultation();
-  return prisma.refund.create({
+  const refund = await prisma.refund.create({
     data: {
       paymentId: payment.id,
       amountPaise: BigInt(1_000),
@@ -50,7 +53,17 @@ async function pendingRefund(refundId: string) {
       createdAt: new Date(Date.now() - 2 * HOUR_MS),
     },
   });
+  created.push(refund.id);
+  return refund;
 }
+
+// CANCELLED, not FAILED: no sweep reads a cancelled refund, so no later suite's run meets these rows.
+afterAll(async () => {
+  await prisma.refund.updateMany({
+    where: { id: { in: created }, status: "PENDING" },
+    data: { status: "CANCELLED" },
+  });
+});
 
 const stateOf = (id: string) =>
   prisma.refund.findUniqueOrThrow({

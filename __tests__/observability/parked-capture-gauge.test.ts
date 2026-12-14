@@ -51,6 +51,7 @@ const mockDb = {
   webhookEvent: mockEmpty(),
   emailOutbox: mockEmpty(),
   notificationOutbox: mockEmpty(),
+  walletTopUp: mockEmpty(),
   // The single gauge statement's row.
   $queryRaw: jest.fn(async () => [
     {
@@ -118,8 +119,8 @@ it("carries the age of the queue's first row, read through the queue's own where
   );
 
   expect(ages.parkedCaptures).toBe(90);
-  expect(queue?.items?.oldest[0]).toMatchObject({ id: parkedRow.id });
-  expect(Math.round((queue?.items?.oldest[0].ageMs ?? 0) / SEC)).toBe(
+  expect(queue?.items?.rows[0]).toMatchObject({ id: parkedRow.id });
+  expect(Math.round((queue?.items?.rows[0].ageMs ?? 0) / SEC)).toBe(
     ages.parkedCaptures,
   );
   const pageWhere = mockPayment.findMany.mock.calls

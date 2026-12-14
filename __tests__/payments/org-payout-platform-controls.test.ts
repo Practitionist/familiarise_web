@@ -31,6 +31,9 @@ function matches(row: Row, where: Where): boolean {
 let payout: Row;
 let actorId = "admin_1";
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("@sentry/nextjs", () => ({
   captureException: jest.fn(),
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -129,6 +132,7 @@ jest.mock("../../lib/payments/payouts", () => ({
 }));
 
 const db = {
+  platformPayoutConfig: { findUnique: async () => OPEN_CONTROLS_ROW },
   organizationPayout: {
     findFirst: jest.fn(async () => payout),
     findUnique: jest.fn(async (): Promise<Row | null> => payout),
@@ -199,6 +203,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { NextRequest } from "next/server";
+import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 import { PATCH as tenantPatch } from "../../app/api/organizations/[orgId]/payouts/[payoutId]/route";
 import { POST as approve } from "../../app/api/admin/org-payouts/[id]/approve/route";
 import { POST as hold } from "../../app/api/admin/org-payouts/[id]/hold/route";

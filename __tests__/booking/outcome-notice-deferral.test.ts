@@ -70,6 +70,10 @@ jest.mock("../../lib/prisma", () => {
       })),
     },
     appointmentParticipant: { updateMany: jest.fn(async () => ({ count: 0 })) },
+    // The session's number, which a class seat's stored list is read against.
+    appointmentOccurrence: {
+      findUnique: jest.fn(async () => ({ ordinal: 1 })),
+    },
     notificationOutbox: { createManyAndReturn: jest.fn(async () => []) },
     emailOutbox: {
       createManyAndReturn: (...a: unknown[]) =>

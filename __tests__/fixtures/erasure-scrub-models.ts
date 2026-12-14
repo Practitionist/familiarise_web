@@ -1,7 +1,8 @@
-/** The booking models `scrubUser` counts and updates, answering as for a user with nothing held. */
+/** The booking and payout-account models `scrubUser` counts and updates, answering as for a user with nothing held. */
 export function quietBookingModels() {
   const none = () => jest.fn(async () => ({ count: 0 }));
   return {
+    payoutAccount: { updateMany: none() },
     learnerProfile: { updateMany: none() },
     trial: { updateMany: none(), count: jest.fn(async () => 0) },
     consultation: { updateMany: none(), count: jest.fn(async () => 0) },

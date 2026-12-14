@@ -1,9 +1,9 @@
 /**
- * POST /api/consultant/payouts/instant (#1771 row 6).
+ * POST /api/consultant/payouts/instant
  *
- * Pays the signed-in expert's READY earnings now, free and at most once per
- * IST day. At or below the auto-approve cap the payout is sent at once; above
- * it the payout waits for admin approval and the response says so.
+ * Pays the signed-in expert's READY earnings now, up to the cap per payout, free and at most once per
+ * IST day. A payout no risk gate holds is sent at once; otherwise it waits for a person. The answer says
+ * only where the payout is (`status`), never which gate or cap holds it.
  */
 
 import { NextResponse } from "next/server";
@@ -17,8 +17,7 @@ import {
   InstantPayoutError,
 } from "@/lib/payments/payouts/payout-service";
 import { requireFreshSession } from "@/lib/auth/step-up";
-
-const NO_STORE = { "Cache-Control": "no-store" };
+import { instantPayoutRefusal, NO_STORE } from "./refusal";
 
 export async function POST() {
   try {
@@ -44,12 +43,7 @@ export async function POST() {
     const outcome = await createInstantPayout(profile.id);
     return NextResponse.json(outcome, { headers: NO_STORE });
   } catch (error) {
-    if (error instanceof InstantPayoutError) {
-      return NextResponse.json(
-        { error: error.userMessage, code: error.code, reason: error.reason },
-        { status: error.httpStatus, headers: NO_STORE },
-      );
-    }
+    if (error instanceof InstantPayoutError) return instantPayoutRefusal(error);
     if (error instanceof CronLockUnavailableError) {
       return NextResponse.json(
         {

@@ -1,6 +1,6 @@
 /**
- * An unknown money section (a retired one such as class-series included)
- * 404s; a known section outside the viewer's surfaces lands on their first.
+ * An unknown money section 404s, a retired one such as class-series or
+ * earnings included; a section the viewer holds renders.
  */
 
 const mockNotFound = jest.fn(() => {
@@ -24,22 +24,19 @@ jest.mock("@/components/dashboard/backoffice/money/MoneyTabBody", () => ({
 import { renderMoneyTab } from "@/components/dashboard/backoffice/money/money-page";
 
 describe("renderMoneyTab", () => {
-  it.each(["class-series", "nope"])(
-    "404s the unknown section %s",
-    async (tab) => {
-      mockRole = "ADMIN";
-      await expect(
-        renderMoneyTab({ tab, tree: "admin", searchParams: {} }),
-      ).rejects.toThrow("NEXT_NOT_FOUND");
-      expect(mockRedirect).not.toHaveBeenCalled();
-    },
-  );
-
-  it("sends staff on an admin-only section to their first section", async () => {
-    mockRole = "STAFF";
+  it.each([
+    "class-series",
+    "nope",
+    "earnings",
+    "org-payouts",
+    "approvals",
+    "support-spend",
+  ])("404s the unknown section %s", async (tab) => {
+    mockRole = "ADMIN";
     await expect(
-      renderMoneyTab({ tab: "earnings", tree: "staff", searchParams: {} }),
-    ).rejects.toThrow("NEXT_REDIRECT /dashboard/staff/money/payments");
+      renderMoneyTab({ tab, tree: "admin", searchParams: {} }),
+    ).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mockRedirect).not.toHaveBeenCalled();
   });
 
   it("renders a section the viewer holds", async () => {

@@ -1,6 +1,7 @@
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import { recordPartialCreditTx } from "./partial-credit";
 import {
   recordSystemEvent,
   recordSystemEventsTx,
@@ -58,6 +59,7 @@ import {
   classEndRefundPaise,
   CLASS_END_REFUND_KEY_PREFIX,
   ADMIN_EVENT_REFUND_KEY_PREFIX,
+  storedSessionsSold,
   type SeatLedger,
 } from "@/lib/booking/class-series";
 import { settleTopUpsIntoSeatSharesTx } from "@/lib/backoffice/top-up-hold";
@@ -718,10 +720,11 @@ export async function classSeriesLedgers(
       userId: { in: payments.map((p) => p.userId) },
     },
     select: {
+      id: true,
       userId: true,
       createdAt: true,
       holdStartedAt: true,
-      sessionsPurchased: true,
+      sessionsSold: true,
     },
   });
   const placed = payments.flatMap((p) =>
@@ -735,6 +738,7 @@ export async function classSeriesLedgers(
     const seat = seats.find((s) => s.userId === p.userId);
     const { N, occurrences } = sessions.get(p.appointmentId) ?? {
       N: 0,
+      isClass: true,
       occurrences: [],
     };
     ledgers.set(
@@ -745,7 +749,8 @@ export async function classSeriesLedgers(
         joinedAt: seat ? seatJoinedAt(seat, p) : p.createdAt,
         occurrences,
         now,
-        sessionsPurchased: seat?.sessionsPurchased,
+        // A paid class seat is sized only from the sessions it stores.
+        sessionsSold: storedSessionsSold(seat ?? {}),
       }),
     );
   }
@@ -902,29 +907,6 @@ export async function releasedSeatSharesTx(
   return shares;
 }
 
-/** The one operator item for a credit seat a person returns in part, written in the caller's commit. */
-export async function recordPartialCreditTx(
-  tx: Tx,
-  context: {
-    paymentId: string;
-    appointmentId: string;
-    delivered: number;
-    cause: string;
-    /** An operator already returned part of the credit. */
-    partlyReturned?: true;
-  },
-): Promise<void> {
-  await recordSystemEvent({
-    db: tx,
-    strict: true,
-    category: "BOOKING",
-    severity: "WARN",
-    message: `Credit seat ${context.paymentId} needs a partial credit return`,
-    context,
-    correlationId: `partial-credit:${context.paymentId}`,
-  });
-}
-
 /** Locks the payments' rows in one statement; the statement's ORDER BY takes the locks in id order. */
 async function lockPaymentsTx(tx: Tx, paymentIds: readonly string[]) {
   const ids = [...new Set(paymentIds)];
@@ -952,11 +934,13 @@ type ReleasedSeatFacts = {
 type ReleasedSeatsFacts = {
   byPayment: Map<string, ReleasedSeatFacts>;
   seats: {
+    id: string;
     appointmentId: string;
     userId: string;
     createdAt: Date;
     holdStartedAt: Date | null;
     sessionsPurchased: number | null;
+    sessionsSold: number[];
   }[];
   sessions: Awaited<ReturnType<typeof seatSessionsByAppointment>>;
 };
@@ -1002,11 +986,13 @@ async function loadReleasedSeatFacts(
       userId: { in: [...new Set(seats.map((s) => s.userId))] },
     },
     select: {
+      id: true,
       appointmentId: true,
       userId: true,
       createdAt: true,
       holdStartedAt: true,
       sessionsPurchased: true,
+      sessionsSold: true,
     },
   });
   const sessions = await seatSessionsByAppointment(db, appointmentIds);
@@ -1071,6 +1057,7 @@ function sizeReleasedSeatFrom(
   );
   const sessions = facts.sessions.get(args.appointmentId) ?? {
     N: 0,
+    isClass: false,
     occurrences: [],
   };
   const joinedAt = seat ? seatJoinedAt(seat, payment) : payment.createdAt;
@@ -1078,7 +1065,8 @@ function sizeReleasedSeatFrom(
     ...sessions,
     amountPaise: payment.amountPaise,
     joinedAt,
-    sessionsPurchased: seat?.sessionsPurchased,
+    id: seat?.id,
+    sessionsSold: seat?.sessionsSold,
     releasedAt: args.releasedAt,
   });
   const refundPaise = args.undeliveredPaise ?? Number(unitsPaise);
@@ -1132,6 +1120,7 @@ function sizeReleasedSeatFrom(
     marker: sessionMarker,
     occurrences: sessions.occurrences,
     joinedAt,
+    sessionsSold: sessions.isClass ? storedSessionsSold(seat ?? {}) : null,
     releasedAt: args.releasedAt,
   });
   // Every door that releases a seat computes its share here.

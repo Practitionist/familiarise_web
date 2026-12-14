@@ -7,9 +7,10 @@ and what is specific to Netlify, Supabase and this repository. The decisions are
 in `docs/decisions/2026-12-08-migration-cutover-tooling.md`.
 
 Every piece below is live: `prisma/migrations/migration_lock.toml` exists on
-every branch since the cutover (11 and 12 December 2026). Each still prints
-"inert" and exits 0 in a checkout that has no history, which no longer happens
-on a real branch.
+every branch since the cutover (11 and 12 December 2026). The build check and
+the migrate workflow refuse a checkout without it, in every context. The
+history gate (`check-migrations.ts`) still prints "inert" and exits 0 when
+`prisma/migrations` is absent.
 
 | Piece                   | File                                                                                                                    |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -135,10 +136,11 @@ The container holds only the history, so a prerendered page reads zero rows or i
 `netlify.toml`:
 
 ```toml
-command = "if [ -f prisma/migrations/migration_lock.toml ]; then node_modules/.bin/tsx scripts/ci/migrate-gate.ts --build; fi && npm run build"
+command = "node_modules/.bin/tsx scripts/ci/migrate-gate.ts --build && npm run build"
 ```
 
-The gate reads Netlify's `CONTEXT`:
+The gate runs on every build and refuses, in every context, a checkout without
+`prisma/migrations/migration_lock.toml`. It reads Netlify's `CONTEXT`:
 
 | `CONTEXT`        | Builds from                | Pending or failed migration    |
 | ---------------- | -------------------------- | ------------------------------ |

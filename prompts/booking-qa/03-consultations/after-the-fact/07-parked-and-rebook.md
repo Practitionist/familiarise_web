@@ -64,9 +64,9 @@ SELECT r."dedupeKey", r."amountPaise", r.status FROM "Refund" r JOIN "Payment" p
 
 **Why it matters:** parked is a confusing state; each side must know what's happening and the deadline.
 
-**Steps:** for P-2 before aging, read B2's home, appointments, detail; H1's home ("Needs you"), Requests, appointments; staff stuck-work (`/dashboard/staff/stuck-work`).
+**Steps:** for P-2 before aging, read B2's home, appointments, detail; H1's home ("Needs you"), Requests, appointments; the Needs decision tab of Appointments as ST (`/dashboard/staff/appointments?tab=needs-decision`).
 
-**Expect:** B2 sees that a new time is pending and the date it will be cancelled and refunded if none is placed (MISSED-OPPORTUNITY if the deadline isn't stated). H1 sees an action with urgency. Staff stuck-work lists it (parked for ops more than 7 days is escalated; record whether a fresh park appears). No page shows it as a normal upcoming session.
+**Expect:** B2 sees that a new time is pending and the date it will be cancelled and refunded if none is placed (MISSED-OPPORTUNITY if the deadline isn't stated). H1 sees an action with urgency. The Needs decision tab is where the back office lists a session waiting on a person's decision (one waiting more than 7 days is escalated); record whether a fresh park appears there. No page shows it as a normal upcoming session.
 
 ## CO-92 — Free rebook of an outage-voided session
 

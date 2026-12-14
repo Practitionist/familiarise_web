@@ -78,6 +78,7 @@ async function seatFreeBuyer(cls: { appointmentId: string }) {
       status: "CONFIRMED",
       paymentId: payment.id,
       sessionsPurchased: SHAPE.sessions,
+      sessionsSold: Array.from({ length: SHAPE.sessions }, (_, i) => i + 1),
       createdAt: boughtAt,
     },
   });

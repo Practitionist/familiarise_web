@@ -6,7 +6,7 @@ jest.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
-import { slaStatusBadge } from "@/lib/support/sla-hint";
+import { nearestDeadlineChip } from "@/lib/support/sla-hint";
 import {
   inboxCaseWhere,
   compareCasesBySla,
@@ -16,7 +16,7 @@ import type { SlaState } from "@/lib/support/sla";
 import {
   deriveCreditState,
   type ReferralCreditItem,
-} from "@/components/dashboard/backoffice/referrals/ReferralCreditsPageClient";
+} from "@/components/dashboard/backoffice/referrals/referral-shared";
 
 describe("support SLA status badges and sla-at-risk inbox query", () => {
   const baseSla: SlaState = {
@@ -26,23 +26,42 @@ describe("support SLA status badges and sla-at-risk inbox query", () => {
     msToResolutionDue: 96 * 3_600_000,
   };
 
-  it("maps SLA states to Breached (critical), Due soon (warning), and On track (neutral)", () => {
-    expect(slaStatusBadge({ ...baseSla, ackBreached: true })).toEqual({
-      label: "Breached",
-      tone: "critical",
-    });
-    expect(slaStatusBadge({ ...baseSla, resolutionBreached: true })).toEqual({
-      label: "Breached",
-      tone: "critical",
-    });
-    expect(slaStatusBadge({ ...baseSla, msToAckDue: 2 * 3_600_000 })).toEqual({
-      label: "Due soon",
-      tone: "warning",
-    });
-    expect(slaStatusBadge(baseSla)).toEqual({
-      label: "On track",
+  it("shows one chip for the nearest deadline: past (critical), near (warning) or ahead (neutral)", () => {
+    expect(
+      nearestDeadlineChip({
+        ...baseSla,
+        ackBreached: true,
+        msToAckDue: -3_600_000,
+      }),
+    ).toEqual({ label: "Reply past by 1h", tone: "critical" });
+    expect(
+      nearestDeadlineChip({
+        ...baseSla,
+        msToAckDue: null,
+        resolutionBreached: true,
+        msToResolutionDue: -5 * 3_600_000,
+      }),
+    ).toEqual({ label: "Resolution past by 5h", tone: "critical" });
+    expect(
+      nearestDeadlineChip({ ...baseSla, msToAckDue: 2 * 3_600_000 }),
+    ).toEqual({ label: "Reply in 2h", tone: "warning" });
+    expect(nearestDeadlineChip(baseSla)).toEqual({
+      label: "Reply in 10h",
       tone: "neutral",
     });
+    // A removal's decision clock wins when it is the nearest.
+    expect(nearestDeadlineChip(baseSla, 3 * 3_600_000)).toEqual({
+      label: "Decide in 3h",
+      tone: "warning",
+    });
+    expect(
+      nearestDeadlineChip({
+        ...baseSla,
+        msToAckDue: null,
+        paused: true,
+      }),
+    ).toEqual({ label: "Waiting on customer", tone: "neutral" });
+    expect(nearestDeadlineChip(null)).toBeNull();
   });
 
   it("defaults sort to sla (ackDueAt ASC) when view is sla-at-risk", () => {
