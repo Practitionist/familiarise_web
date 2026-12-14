@@ -433,11 +433,14 @@ interface EarningsReadPlan {
   known?: { payoutsPausedAt: Date | null };
 }
 
-/** Whether the stop switch or the expert's pause holds every payout, as one fact the page never splits. */
-async function readPayoutHalt(
+/**
+ * Whether the stop switch or the expert's pause holds every payout, as one fact the page never splits,
+ * and the cap per payout the batch applies, so the schedule dates each earning as the batch takes it.
+ */
+async function readPayoutControlFacts(
   consultantProfileId: string,
   known: { payoutsPausedAt: Date | null } | undefined,
-): Promise<{ payoutsPaused: boolean }> {
+): Promise<{ payoutsPaused: boolean; perPayoutCapPaise: number | null }> {
   const controls = await readPayoutControls(prisma);
   const pausedAt = known
     ? known.payoutsPausedAt
@@ -447,7 +450,10 @@ async function readPayoutHalt(
           select: { payoutsPausedAt: true },
         })
       )?.payoutsPausedAt ?? null);
-  return { payoutsPaused: controls.payoutsStopped || pausedAt !== null };
+  return {
+    payoutsPaused: controls.payoutsStopped || pausedAt !== null,
+    perPayoutCapPaise: controls.perPayoutCapPaise,
+  };
 }
 
 /** Every read the earnings payload can need, each run once. */
@@ -493,10 +499,13 @@ async function readEarningsParts(
   const attribution = plan.monthly
     ? await readAttributionAndRepeatStats(consultantProfileId, organizationId)
     : noAttribution();
-  const halt = await readPayoutHalt(consultantProfileId, plan.known);
+  const controls = await readPayoutControlFacts(
+    consultantProfileId,
+    plan.known,
+  );
 
   return {
-    ...halt,
+    ...controls,
     summary,
     eligibility,
     history,
@@ -539,6 +548,7 @@ function shapeEarningsPayload(
     feeWaiver: view.accountExtras ? parts.feeWaiver : null,
     tdsRecords: view.accountExtras ? parts.tdsRecords : [],
     payoutsPaused: parts.payoutsPaused,
+    perPayoutCapPaise: parts.perPayoutCapPaise,
     ...attribution,
     pagination: {
       total: parts.history.total,

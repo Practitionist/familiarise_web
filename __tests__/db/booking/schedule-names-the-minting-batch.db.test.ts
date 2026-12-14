@@ -3,7 +3,8 @@
  * the payout, on real Postgres: a READY ₹300 earning is dated to the next
  * batch window, and a batch slice run for that window mints its payout; a
  * READY ₹200 earning names no Tuesday, and the same slice mints nothing; nor
- * does it while payouts are stopped or the expert is paused.
+ * does it while payouts are stopped or the expert is paused. Under a cap per
+ * payout each earning names the window whose payout takes it.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -103,6 +104,7 @@ async function pageSchedule(expertProfileId: string, now: Date) {
       batchPayoutsCreatedAt: batchPayoutTimes(earnings.payouts),
       payoutBlocked: isPayoutBlocked(earnings.eligibility.reason),
       payoutsPaused: earnings.payoutsPaused,
+      perPayoutCapPaise: earnings.perPayoutCapPaise,
     },
   );
 }
@@ -275,6 +277,57 @@ it("while the expert is paused, or payouts are stopped, the page names no day an
         where: { expertProfileId: stopped.expertProfileId },
       }),
     ).toBe(0);
+  } finally {
+    await prisma.platformPayoutConfig.deleteMany();
+  }
+});
+
+it("under the cap per payout each earning names the window whose payout takes it, oldest first", async () => {
+  const now = new Date();
+  const window = nextPayoutBatchAt(now);
+  const nextWindow = new Date(window.getTime() + 7 * 86_400_000);
+  await prisma.platformPayoutConfig.deleteMany();
+  await prisma.platformPayoutConfig.create({
+    data: {
+      id: "singleton",
+      payoutsStopped: false,
+      autoApproveLimitPaise: 0,
+      perPayoutCapPaise: 500_000,
+      platformDailyCapPaise: null,
+      expertDailyCapPaise: null,
+    },
+  });
+  try {
+    // ₹3,000, ₹2,000 and ₹3,000, oldest first, under a ₹5,000 cap.
+    const expertProfileId = await seedExpert();
+    const ids: string[] = [];
+    for (const share of [300_000, 200_000, 300_000]) {
+      ids.push(await addReadyEarning(expertProfileId, share));
+    }
+    const { groups } = await pageSchedule(expertProfileId, now);
+    expect(
+      groups
+        .flatMap((g) => g.lines)
+        .map((l) => [l.amountPaise, l.expectedPayoutOn?.getTime()])
+        .sort((a, b) => Number(a[1]) - Number(b[1])),
+    ).toEqual([
+      [500_000, window.getTime()],
+      [300_000, nextWindow.getTime()],
+    ]);
+
+    const takenBy = async () =>
+      (
+        await prisma.expertEarnings.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, payout: { select: { amountPaise: true } } },
+        })
+      )
+        .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+        .map((e) => e.payout?.amountPaise ?? null);
+    await runWindow(window);
+    expect(await takenBy()).toEqual([500_000, 500_000, null]);
+    await runWindow(nextWindow);
+    expect(await takenBy()).toEqual([500_000, 500_000, 300_000]);
   } finally {
     await prisma.platformPayoutConfig.deleteMany();
   }

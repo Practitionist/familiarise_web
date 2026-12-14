@@ -111,6 +111,7 @@ export function EarningsSummaryPanel({
           batchPayoutsCreatedAt={batchPayoutsCreatedAt}
           payoutBlocked={isPayoutBlocked(data.eligibility.reason)}
           payoutsPaused={data.payoutsPaused}
+          perPayoutCapPaise={data.perPayoutCapPaise}
         />
         <EarningsActivity
           consultantId={consultantId}

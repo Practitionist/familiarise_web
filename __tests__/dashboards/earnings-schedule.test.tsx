@@ -21,26 +21,40 @@ const PART = 240_000;
 const WEEK_ONE_DATED = "2027-01-13T14:00:00.000Z"; // Wed; week one ended Wed 6 Jan 14:00 UTC
 const TUE_19_JAN_BATCH = new Date("2027-01-18T20:00:00.000Z");
 
-const row = (over: Partial<EarningsScheduleRow>): EarningsScheduleRow => ({
-  planType: "subscription",
-  planId: "plan_1",
-  title: "Career mentorship",
-  appointmentId: "appt_1",
-  startedOn: "2027-01-06T13:00:00.000Z",
-  ordinal: null,
-  status: "PENDING",
-  holdUntilAt: null,
-  wasPaid: false,
-  payoutStatus: null,
-  payoutSubmitted: false,
-  disputeHold: false,
-  refundTiming: null,
-  moneyOwed: false,
-  sharePaise: PART,
-  refundedPaise: 0,
-  paidAt: null,
-  ...over,
-});
+let lastOrder = 0;
+/** A row of one earning, each newer than the last, unless `earnings` is given. */
+const row = (over: Partial<EarningsScheduleRow>): EarningsScheduleRow => {
+  const base: Omit<EarningsScheduleRow, "earnings"> = {
+    planType: "subscription",
+    planId: "plan_1",
+    title: "Career mentorship",
+    appointmentId: "appt_1",
+    startedOn: "2027-01-06T13:00:00.000Z",
+    ordinal: null,
+    status: "PENDING",
+    holdUntilAt: null,
+    wasPaid: false,
+    payoutStatus: null,
+    payoutSubmitted: false,
+    disputeHold: false,
+    refundTiming: null,
+    moneyOwed: false,
+    sharePaise: PART,
+    refundedPaise: 0,
+    paidAt: null,
+    ...over,
+  };
+  lastOrder += 1;
+  return {
+    ...base,
+    earnings: over.earnings ?? [
+      {
+        order: lastOrder,
+        netPaise: Math.max(0, base.sharePaise - base.refundedPaise),
+      },
+    ],
+  };
+};
 
 const mentorship = (week1: Partial<EarningsScheduleRow>) => [
   row({ ordinal: 0, holdUntilAt: WEEK_ONE_DATED, ...week1 }),
@@ -56,15 +70,51 @@ const derive = (
   batchPayoutsCreatedAt: string[] = [],
   payoutBlocked = false,
   payoutsPaused = false,
+  perPayoutCapPaise: number | null = null,
 ) =>
   deriveEarningsSchedule(
     { rows, livePayoutsEnabled },
-    { now: new Date(now), batchPayoutsCreatedAt, payoutBlocked, payoutsPaused },
+    {
+      now: new Date(now),
+      batchPayoutsCreatedAt,
+      payoutBlocked,
+      payoutsPaused,
+      perPayoutCapPaise,
+    },
   );
 
 const PAUSED =
   "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.";
 const MON_14_DEC = "2026-12-14T10:00:00Z";
+const CAP = 500_000;
+const ON_15_DEC =
+  "Goes into the weekly payout on Tue 15 Dec, or use Get paid now.";
+const ON_22_DEC =
+  "Goes into the weekly payout on Tue 22 Dec, or use Get paid now.";
+const ON_29_DEC =
+  "Goes into the weekly payout on Tue 29 Dec, or use Get paid now.";
+
+/** Mon 14 Dec: each booking's lines as [amount, line], by appointment. */
+const linesByBooking = (
+  rows: EarningsScheduleRow[],
+  perPayoutCapPaise: number | null,
+) =>
+  Object.fromEntries(
+    derive(
+      rows,
+      MON_14_DEC,
+      true,
+      [],
+      false,
+      false,
+      perPayoutCapPaise,
+    ).groups.map((g) => [
+      g.key.split(":")[2],
+      g.lines.map((l) => [l.amountPaise, l.line]),
+    ]),
+  );
+const ready = (appointmentId: string, sharePaise: number) =>
+  row({ appointmentId, status: "READY", sharePaise });
 
 describe("deriveEarningsSchedule", () => {
   it("dates a delivered week's hold and its Tuesday batch; later weeks carry no date", () => {
@@ -480,12 +530,96 @@ describe("deriveEarningsSchedule", () => {
   });
 });
 
+describe("under the cap per payout", () => {
+  it("each Tuesday takes the oldest earnings that fit and the rest waits a week", () => {
+    // ₹3,000, ₹2,000 and ₹3,000 available, oldest first, under a ₹5,000 cap.
+    const rows = [
+      ready("a1", 300_000),
+      ready("a2", 200_000),
+      ready("a3", 300_000),
+    ];
+    expect(linesByBooking(rows, CAP)).toEqual({
+      a1: [[300_000, ON_15_DEC]],
+      a2: [[200_000, ON_15_DEC]],
+      a3: [[300_000, ON_22_DEC]],
+    });
+    // With no cap the one payout takes all three.
+    expect(linesByBooking(rows, null)).toEqual({
+      a1: [[300_000, ON_15_DEC]],
+      a2: [[200_000, ON_15_DEC]],
+      a3: [[300_000, ON_15_DEC]],
+    });
+  });
+
+  it("a payout never crosses the cap: ₹12,000 goes ₹4,000 a Tuesday, even inside one booking", () => {
+    const six = ["a1", "a2", "a3", "a4", "a5", "a6"].map((id) =>
+      ready(id, 200_000),
+    );
+    expect(linesByBooking(six, CAP)).toEqual({
+      a1: [[200_000, ON_15_DEC]],
+      a2: [[200_000, ON_15_DEC]],
+      a3: [[200_000, ON_22_DEC]],
+      a4: [[200_000, ON_22_DEC]],
+      a5: [[200_000, ON_29_DEC]],
+      a6: [[200_000, ON_29_DEC]],
+    });
+    // Six ₹2,000 seats of one class, read as one row.
+    const seats = row({
+      appointmentId: "class",
+      status: "READY",
+      sharePaise: 1_200_000,
+      earnings: [1, 2, 3, 4, 5, 6].map((order) => ({
+        order,
+        netPaise: 200_000,
+      })),
+    });
+    expect(linesByBooking([seats], CAP)).toEqual({
+      class: [
+        [400_000, ON_15_DEC],
+        [400_000, ON_22_DEC],
+        [400_000, ON_29_DEC],
+      ],
+    });
+  });
+
+  it("one earning above the cap names this Tuesday, as the batch mints it over the cap for a person to decide", () => {
+    expect(linesByBooking([ready("a1", 600_000)], CAP)).toEqual({
+      a1: [[600_000, ON_15_DEC]],
+    });
+  });
+
+  it("money leaving its hold waits behind the remainder the cap carried", () => {
+    // ₹3,000 and ₹3,000 available, then ₹3,000 leaving its hold on Thu 17 Dec.
+    const rows = [
+      ready("a1", 300_000),
+      ready("a2", 300_000),
+      row({
+        appointmentId: "a3",
+        status: "PENDING",
+        holdUntilAt: "2026-12-17T10:00:00.000Z",
+        sharePaise: 300_000,
+      }),
+    ];
+    expect(linesByBooking(rows, CAP)).toEqual({
+      a1: [[300_000, ON_15_DEC]],
+      a2: [[300_000, ON_22_DEC]],
+      a3: [
+        [
+          300_000,
+          "Available on Thu 17 Dec. Goes into the weekly payout on Tue 29 Dec.",
+        ],
+      ],
+    });
+  });
+});
+
 it("renders the section with each line's state, amount and sentence", () => {
   const html = renderToStaticMarkup(
     <EarningsScheduleView
       batchPayoutsCreatedAt={[]}
       payoutBlocked={false}
       payoutsPaused={false}
+      perPayoutCapPaise={null}
       read={{
         rows: mentorship({}).map((r) => ({
           ...r,

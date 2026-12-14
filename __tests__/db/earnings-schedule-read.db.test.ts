@@ -1,8 +1,9 @@
 /**
  * The "When you get paid" read on real Postgres: a 20-seat class and a
  * four-week mentorship come back as one grouped row per booking, part and
- * state whose sums equal the rows', money as safe numbers, paid rows older
- * than 90 days left out, in two statements.
+ * state whose sums equal the rows', money as safe numbers, each unsettled
+ * earning listed in the batch's order, paid rows older than 90 days left out,
+ * in two statements.
  */
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -180,6 +181,15 @@ it("groups a class and a mentorship by booking, part and state in one statement"
   });
   expect(classRows[0].startedOn).toEqual(firstStart);
   expect(Number.isSafeInteger(classRows[0].sharePaise)).toBe(true);
+  // Each seat in the order it was created, the first one net of its refund.
+  const seats = classRows[0].earnings;
+  expect(seats.map((e) => e.netPaise)).toEqual([
+    SEAT_SHARE - 100_000,
+    ...Array.from({ length: 19 }, () => SEAT_SHARE),
+  ]);
+  expect(seats.every((e, i) => i === 0 || e.order > seats[i - 1].order)).toBe(
+    true,
+  );
 
   const weeks = rows
     .filter((r) => r.planType === "subscription")
@@ -284,4 +294,6 @@ it("keeps an earning paid long ago while its refund is recent", async () => {
     [1, "REFUNDED", true, 80_000, "after"],
     [2, "PAID", true, 20_000, "after"],
   ]);
+  // Settled money waits for no batch.
+  expect(rows.every((r) => r.earnings.length === 0)).toBe(true);
 });

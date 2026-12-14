@@ -120,6 +120,7 @@ const data: EarningsResponse = {
   ),
   pagination: { total: 3, limit: 200, offset: 0, hasMore: false },
   payoutsPaused: false,
+  perPayoutCapPaise: null,
   livePayoutsEnabled: false,
 };
 

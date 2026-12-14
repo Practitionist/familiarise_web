@@ -36,6 +36,7 @@ const read: EarningsScheduleRead = {
       sharePaise: 300_000,
       refundedPaise: 0,
       paidAt: null,
+      earnings: [{ order: 1, netPaise: 300_000 }],
     },
   ],
 };
@@ -104,6 +105,7 @@ it("dates a retried read from the response, not from the failed first request", 
           batchPayoutsCreatedAt={[]}
           payoutBlocked={false}
           payoutsPaused={false}
+          perPayoutCapPaise={null}
         />
       </QueryClientProvider>,
     );

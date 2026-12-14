@@ -27,12 +27,14 @@ export function EarningsScheduleView({
   batchPayoutsCreatedAt,
   payoutBlocked,
   payoutsPaused,
+  perPayoutCapPaise,
 }: Readonly<{
   read: EarningsScheduleRead;
   now: Date;
   batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
   payoutBlocked: boolean;
   payoutsPaused: boolean;
+  perPayoutCapPaise: number | null;
 }>) {
   const schedule = useMemo(
     () =>
@@ -41,8 +43,16 @@ export function EarningsScheduleView({
         batchPayoutsCreatedAt,
         payoutBlocked,
         payoutsPaused,
+        perPayoutCapPaise,
       }),
-    [read, now, batchPayoutsCreatedAt, payoutBlocked, payoutsPaused],
+    [
+      read,
+      now,
+      batchPayoutsCreatedAt,
+      payoutBlocked,
+      payoutsPaused,
+      perPayoutCapPaise,
+    ],
   );
   if (schedule.groups.length === 0) return null;
   return (
@@ -111,6 +121,7 @@ export function EarningsSchedule({
   batchPayoutsCreatedAt,
   payoutBlocked,
   payoutsPaused,
+  perPayoutCapPaise,
 }: Readonly<{
   consultantId: string;
   isOwnDashboard: boolean;
@@ -120,6 +131,8 @@ export function EarningsSchedule({
   payoutBlocked: boolean;
   /** From the same read (`payoutsPaused`). */
   payoutsPaused: boolean;
+  /** From the same read (`perPayoutCapPaise`). */
+  perPayoutCapPaise: number | null;
 }>) {
   const { data, dataUpdatedAt, isLoading, error, refetch } =
     useQuery<EarningsScheduleRead>({
@@ -152,6 +165,7 @@ export function EarningsSchedule({
       batchPayoutsCreatedAt={batchPayoutsCreatedAt}
       payoutBlocked={payoutBlocked}
       payoutsPaused={payoutsPaused}
+      perPayoutCapPaise={perPayoutCapPaise}
     />
   );
 }

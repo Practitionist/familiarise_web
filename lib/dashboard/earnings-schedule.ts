@@ -1,8 +1,8 @@
 /**
  * The "When you get paid" section of the consultant Earnings page: every
  * earning, grouped by booking and part, with the state it is in and the day it
- * goes out. Pure and Prisma-free (type-only imports), so the client and a jest
- * pin both run it; `lib/data/consultant-earnings-schedule.ts` reads its input.
+ * goes out. Pure, with no database read, so the client and a jest pin both run
+ * it; `lib/data/consultant-earnings-schedule.ts` reads its input.
  */
 
 import type { EarningStatus, PayoutStatus } from "@prisma/client";
@@ -24,6 +24,7 @@ import {
   PAYOUT_CONSTANTS,
   PAYOUTS_PAUSED_MESSAGE,
 } from "@/lib/payments/payouts/constants";
+import { earningsWithinPayoutCap } from "@/lib/payments/payouts/payout-risk-gates";
 
 export const SCHEDULE_PLAN_TYPES = [
   "class",
@@ -37,6 +38,12 @@ export type SchedulePlanType = (typeof SCHEDULE_PLAN_TYPES)[number];
 
 /** When a paid earning's refunds reached it: all after the payout, all before, or some of each (or unknown). */
 type RefundTiming = "before" | "after" | "mixed";
+
+/** One earning of a row: its place in the batch's order (`createdAt`, then `id`) and its share less refunds. */
+export interface ScheduleEarning {
+  order: number;
+  netPaise: number;
+}
 
 /** One grouped row of the read: earnings of one booking, part and state, summed. */
 export interface EarningsScheduleRow {
@@ -65,6 +72,8 @@ export interface EarningsScheduleRow {
   sharePaise: number;
   refundedPaise: number;
   paidAt: Date | string | null;
+  /** The row's unsettled earnings, one by one, so a cap per payout can split the row. */
+  earnings: ScheduleEarning[];
 }
 
 export interface EarningsScheduleRead {
@@ -179,8 +188,6 @@ type WordOptions = {
   batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
   payoutBlocked: boolean;
   payoutsPaused: boolean;
-  /** The batch that mints money seen by the batch starting at that instant; null when none does. */
-  paidBy: (batch: Date) => Date | null;
 };
 
 /** The earning row's own words (`deriveEarningPresentation`), with no payout date. */
@@ -208,8 +215,12 @@ function rowWords(
   return { label: p.label, tone: p.tone, line: p.line, expectedPayoutOn: null };
 }
 
-/** Money in its hold: the day it becomes available, then the batch that mints it, when one does. */
-function inHoldWords(row: EarningsScheduleRow, opts: WordOptions): Words {
+/** Money in its hold: the day it becomes available, then the batch that mints it (`paidOn`), when one does. */
+function inHoldWords(
+  row: EarningsScheduleRow,
+  opts: WordOptions,
+  paidOn: Date | null,
+): Words {
   const on = toDate(row.holdUntilAt);
   if (!on || on <= opts.now) return rowWords("PENDING", row, opts);
   const available = `Available on ${payoutDay(on)}.`;
@@ -217,7 +228,6 @@ function inHoldWords(row: EarningsScheduleRow, opts: WordOptions): Words {
   if (!opts.live || opts.payoutBlocked || opts.payoutsPaused || row.moneyOwed) {
     return { ...pending, line: available, expectedPayoutOn: null };
   }
-  const paidOn = opts.paidBy(takingBatchAt(on, opts.batchPayoutsCreatedAt));
   if (!paidOn) {
     return {
       ...pending,
@@ -232,8 +242,12 @@ function inHoldWords(row: EarningsScheduleRow, opts: WordOptions): Words {
   };
 }
 
-/** Available money: reserved while payouts are off, no day while a gate refuses or payouts are paused, else the batch that mints it. */
-function availableWords(row: EarningsScheduleRow, opts: WordOptions): Words {
+/** Available money: reserved while payouts are off, no day while a gate refuses or payouts are paused, else the batch that mints it (`paidOn`). */
+function availableWords(
+  row: EarningsScheduleRow,
+  opts: WordOptions,
+  paidOn: Date | null,
+): Words {
   if (!opts.live) return rowWords("READY", row, opts);
   const available = { label: "Available", tone: "info" as const };
   if (opts.payoutBlocked) {
@@ -249,13 +263,10 @@ function availableWords(row: EarningsScheduleRow, opts: WordOptions): Words {
   if (row.moneyOwed) {
     return { ...available, line: MONEY_OWED_LINE, expectedPayoutOn: null };
   }
-  const batch = opts.paidBy(
-    takingBatchAt(opts.now, opts.batchPayoutsCreatedAt),
-  );
   return {
     ...available,
-    line: weeklyPayoutLine(batch),
-    expectedPayoutOn: batch,
+    line: weeklyPayoutLine(paidOn),
+    expectedPayoutOn: paidOn,
   };
 }
 
@@ -297,14 +308,15 @@ function wordsFor(
   row: EarningsScheduleRow,
   partLabel: string | null,
   opts: WordOptions,
+  paidOn: Date | null,
 ): Words {
   switch (state) {
     case "NOT_DELIVERED":
       return undeliveredWords(row, partLabel, opts);
     case "IN_HOLD":
-      return inHoldWords(row, opts);
+      return inHoldWords(row, opts, paidOn);
     case "AVAILABLE":
-      return availableWords(row, opts);
+      return availableWords(row, opts, paidOn);
     case "IN_REVIEW":
       return { ...UNSENT_PAYOUT_WORDS.PENDING, expectedPayoutOn: null };
     case "APPROVED":
@@ -344,49 +356,91 @@ function addLine(group: ScheduleGroup, line: ScheduleLine): void {
 const netPaise = (row: EarningsScheduleRow) =>
   Math.max(0, row.sharePaise - row.refundedPaise);
 
+const WEEK_MS = 7 * 24 * 60 * 60_000;
+
+/** An earning waiting for a batch: the batch it first reaches, and its place in the batch's order. */
+type Queued = { earning: ScheduleEarning; netPaise: number; batchMs: number };
+
+/** The first batch a row's money reaches; null when the batch would not take it yet. */
+function firstBatchMs(
+  row: EarningsScheduleRow,
+  now: Date,
+  batchPayoutsCreatedAt: ReadonlyArray<Date | string>,
+): number | null {
+  if (row.moneyOwed) return null;
+  const state = scheduleStateOf(row);
+  if (state === "AVAILABLE") {
+    return takingBatchAt(now, batchPayoutsCreatedAt).getTime();
+  }
+  const on = toDate(row.holdUntilAt);
+  if (state !== "IN_HOLD" || !on || on <= now) return null;
+  return takingBatchAt(on, batchPayoutsCreatedAt).getTime();
+}
+
 /**
- * The batches in date order, as the mint runs them: each sees what is available
- * plus what has left its hold by then; one that reaches the minimum mints all it
- * sees, so the next starts from nothing.
+ * The batches in date order, as the mint runs them: each takes, oldest first,
+ * what `earningsWithinPayoutCap` picks from what is available and what has left
+ * its hold by then, and mints only when that reaches the minimum; what it leaves
+ * waits for the next Tuesday. Gives each earning the batch that mints it.
  */
 function payingBatches(
   rows: ReadonlyArray<EarningsScheduleRow>,
   now: Date,
   batchPayoutsCreatedAt: ReadonlyArray<Date | string>,
-): { availablePaise: number; paidBy: (batch: Date) => Date | null } {
+  perPayoutCapPaise: number | null,
+): { availablePaise: number; paidOn: ReadonlyMap<ScheduleEarning, Date> } {
   // Only what the batch would take: nothing owed on the payment.
   const availablePaise = rows
     .filter((row) => scheduleStateOf(row) === "AVAILABLE" && !row.moneyOwed)
     .reduce((sum, row) => sum + netPaise(row), 0);
-  const seen = new Map<number, number>([
-    [takingBatchAt(now, batchPayoutsCreatedAt).getTime(), availablePaise],
-  ]);
-  for (const row of rows) {
-    const on = toDate(row.holdUntilAt);
-    if (scheduleStateOf(row) !== "IN_HOLD" || row.moneyOwed) continue;
-    if (!on || on <= now) continue;
-    const batchMs = takingBatchAt(on, batchPayoutsCreatedAt).getTime();
-    seen.set(batchMs, (seen.get(batchMs) ?? 0) + netPaise(row));
-  }
-  const paying = new Set<number>();
-  let carried = 0;
-  for (const batchMs of [...seen.keys()].sort((a, b) => a - b)) {
-    carried += seen.get(batchMs) ?? 0;
-    if (carried >= PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT) {
-      paying.add(batchMs);
-      carried = 0;
+  const arrivals: Queued[] = rows
+    .flatMap((row) => {
+      const batchMs = firstBatchMs(row, now, batchPayoutsCreatedAt);
+      if (batchMs === null) return [];
+      return row.earnings.map((earning) => ({
+        earning,
+        netPaise: earning.netPaise,
+        batchMs,
+      }));
+    })
+    .sort((a, b) => a.batchMs - b.batchMs);
+  const paidOn = new Map<ScheduleEarning, Date>();
+  let waiting: Queued[] = [];
+  let next = 0;
+  let batchMs: number | undefined = arrivals[0]?.batchMs;
+  while (batchMs !== undefined) {
+    while (next < arrivals.length && arrivals[next].batchMs <= batchMs) {
+      waiting.push(arrivals[next]);
+      next += 1;
     }
+    waiting.sort((a, b) => a.earning.order - b.earning.order);
+    const picked = earningsWithinPayoutCap(waiting, perPayoutCapPaise);
+    const mints = picked.amountPaise >= PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT;
+    if (mints) {
+      for (const q of picked.chosen) paidOn.set(q.earning, new Date(batchMs));
+      waiting = waiting.slice(picked.chosen.length);
+    }
+    // A batch below the minimum leaves everything for the next arrival; one that minted leaves the rest a week.
+    batchMs =
+      mints && waiting.length > 0 ? batchMs + WEEK_MS : arrivals[next]?.batchMs;
   }
-  return {
-    availablePaise,
-    // Money a batch below the minimum leaves carries to the next batch that mints.
-    paidBy: (batch: Date) => {
-      const paidMs = [...paying]
-        .sort((a, b) => a - b)
-        .find((ms) => ms >= batch.getTime());
-      return paidMs === undefined ? null : new Date(paidMs);
-    },
-  };
+  return { availablePaise, paidOn };
+}
+
+/** A row's money by the batch that mints it, oldest batch first; null where none does. */
+function partsByBatch(
+  row: EarningsScheduleRow,
+  paidOn: ReadonlyMap<ScheduleEarning, Date>,
+): Array<{ paidOn: Date | null; amountPaise: number }> {
+  const parts = new Map<number, { paidOn: Date | null; amountPaise: number }>();
+  for (const earning of row.earnings) {
+    const on = paidOn.get(earning) ?? null;
+    const key = on?.getTime() ?? Number.POSITIVE_INFINITY;
+    const part = parts.get(key) ?? { paidOn: on, amountPaise: 0 };
+    part.amountPaise += earning.netPaise;
+    parts.set(key, part);
+  }
+  return [...parts.entries()].sort(([a], [b]) => a - b).map(([, p]) => p);
 }
 
 /** The booking a row belongs to, created on its first row. */
@@ -410,17 +464,32 @@ function groupOf(
 }
 
 /**
- * A row's lines. A reversal line shows the amount reversed; a paid earning
- * refunded in part also shows its reversal, and was paid in full only when
- * every refund came after the payout.
+ * A row's lines. Waiting money gets one line per batch that mints part of it;
+ * a reversal line shows the amount reversed; a paid earning refunded in part
+ * also shows its reversal, and was paid in full only when every refund came
+ * after the payout.
  */
 function addRowLines(
   group: ScheduleGroup,
   row: EarningsScheduleRow,
   opts: WordOptions,
+  paidOn: ReadonlyMap<ScheduleEarning, Date>,
 ): void {
   const state = scheduleStateOf(row);
   const partLabel = row.ordinal === null ? null : `Week ${row.ordinal + 1}`;
+  if (state === "AVAILABLE" || state === "IN_HOLD") {
+    for (const part of partsByBatch(row, paidOn)) {
+      addLine(group, {
+        ordinal: row.ordinal,
+        partLabel,
+        state,
+        ...wordsFor(state, row, partLabel, opts, part.paidOn),
+        amountPaise: part.amountPaise,
+        availableOn: state === "IN_HOLD" ? toDate(row.holdUntilAt) : null,
+      });
+    }
+    return;
+  }
   const partReversal = state === "PAID" && row.refundedPaise > 0;
   const reversedAfterPayout = partReversal && row.refundTiming === "after";
   let amountPaise = netPaise(row);
@@ -433,9 +502,9 @@ function addRowLines(
     ordinal: row.ordinal,
     partLabel,
     state,
-    ...wordsFor(state, row, partLabel, opts),
+    ...wordsFor(state, row, partLabel, opts, null),
     amountPaise,
-    availableOn: state === "IN_HOLD" ? toDate(row.holdUntilAt) : null,
+    availableOn: null,
   });
   if (!partReversal) return;
   const reversal = reversedAfterPayout ? "CLAWED_BACK" : "REFUNDED";
@@ -443,7 +512,7 @@ function addRowLines(
     ordinal: row.ordinal,
     partLabel,
     state: reversal,
-    ...wordsFor(reversal, row, partLabel, opts),
+    ...wordsFor(reversal, row, partLabel, opts, null),
     amountPaise: row.refundedPaise,
     availableOn: null,
   });
@@ -538,14 +607,17 @@ export function deriveEarningsSchedule(
     payoutBlocked: boolean;
     /** The stop switch is on or the expert is paused (`payoutsPaused` on the earnings read). */
     payoutsPaused: boolean;
+    /** The cap per payout the batch applies (`perPayoutCapPaise` on the earnings read); null when off. */
+    perPayoutCapPaise: number | null;
   },
 ): EarningsSchedule {
   const { now, batchPayoutsCreatedAt, payoutBlocked, payoutsPaused } = opts;
   const live = read.livePayoutsEnabled;
-  const { availablePaise, paidBy } = payingBatches(
+  const { availablePaise, paidOn } = payingBatches(
     read.rows,
     now,
     batchPayoutsCreatedAt,
+    opts.perPayoutCapPaise,
   );
   const wordOpts: WordOptions = {
     now,
@@ -554,7 +626,6 @@ export function deriveEarningsSchedule(
     batchPayoutsCreatedAt,
     payoutBlocked,
     payoutsPaused,
-    paidBy,
   };
   const groups = new Map<string, ScheduleGroup>();
   const lastPaidMs = new Map<string, number>();
@@ -567,7 +638,7 @@ export function deriveEarningsSchedule(
         toDate(row.paidAt)?.getTime() ?? 0,
       ),
     );
-    addRowLines(group, row, wordOpts);
+    addRowLines(group, row, wordOpts, paidOn);
   }
   const ordered = orderGroups(groups.values(), lastPaidMs);
   return {

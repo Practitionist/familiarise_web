@@ -31,14 +31,17 @@ const rawRowSchema = z.object({
   sharePaise: z.bigint(),
   refundedPaise: z.bigint(),
   paidAt: z.date().nullable(),
+  earningOrders: z.array(z.number().int()),
+  earningNets: z.array(z.bigint()),
 });
 
 /**
  * Every earning of one expert, personal and organisation-funded (one payout
  * carries both), summed per booking, part and state: every unsettled earning,
- * and those paid or refunded in the last 90 days. Two statements: the earnings
- * the batch would leave for money owed on their payment, by the batch's own
- * predicate, then the grouped read that marks them.
+ * and those paid or refunded in the last 90 days, each unsettled one also
+ * listed in the batch's order. Two statements: the earnings the batch would
+ * leave for money owed on their payment, by the batch's own predicate, then
+ * the grouped read that marks them.
  */
 export async function readEarningsSchedule(
   expertProfileId: string,
@@ -83,8 +86,26 @@ export async function readEarningsSchedule(
       (e."id" = ANY(${owedIds}::uuid[]))                     AS "moneyOwed",
       SUM(e."expertSharePaise")::bigint                      AS "sharePaise",
       SUM(e."refundedSharePaise")::bigint                    AS "refundedPaise",
-      MAX(e."paidAt")                                        AS "paidAt"
-    FROM "ExpertEarnings" e
+      MAX(e."paidAt")                                        AS "paidAt",
+      COALESCE(array_agg(e."batchOrder"::int ORDER BY e."batchOrder")
+               FILTER (WHERE e."status" IN ('READY', 'PENDING', 'BATCHED')),
+               '{}'::int[])                                  AS "earningOrders",
+      COALESCE(array_agg(GREATEST(e."expertSharePaise" - e."refundedSharePaise", 0)
+                         ORDER BY e."batchOrder")
+               FILTER (WHERE e."status" IN ('READY', 'PENDING', 'BATCHED')),
+               '{}'::bigint[])                               AS "earningNets"
+    FROM (
+      -- The batch takes an expert's earnings oldest first: createdAt, then id.
+      SELECT x.*, ROW_NUMBER() OVER (ORDER BY x."createdAt", x."id") AS "batchOrder"
+      FROM "ExpertEarnings" x
+      WHERE x."expertProfileId" = ${expertProfileId}::uuid
+        AND (x."status" NOT IN ('PAID', 'REFUNDED')
+             -- A refund leaves paidAt as it was, so a refunded row counts from its last write.
+             OR CASE WHEN x."status" = 'REFUNDED' OR x."refundedSharePaise" > 0
+                     THEN x."updatedAt"
+                     ELSE COALESCE(x."paidAt", x."updatedAt") END
+                >= ${now}::timestamptz - make_interval(days => ${SCHEDULE_SETTLED_DAYS}::int))
+    ) e
     JOIN "Payment" pay                ON pay."id" = e."paymentId"
     LEFT JOIN "Appointment" a         ON a."id" = pay."appointmentId"
     LEFT JOIN "Class" c               ON c."id" = a."classId"
@@ -122,20 +143,17 @@ export async function readEarningsSchedule(
       WHERE r."paymentId" = pay."id"
         AND r."cascadedAt" IS NOT NULL
     ) rf ON TRUE
-    WHERE e."expertProfileId" = ${expertProfileId}::uuid
-      AND (e."status" NOT IN ('PAID', 'REFUNDED')
-           -- A refund leaves paidAt as it was, so a refunded row counts from its last write.
-           OR CASE WHEN e."status" = 'REFUNDED' OR e."refundedSharePaise" > 0
-                   THEN e."updatedAt"
-                   ELSE COALESCE(e."paidAt", e."updatedAt") END
-              >= ${now}::timestamptz - make_interval(days => ${SCHEDULE_SETTLED_DAYS}::int))
     GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14`;
   return raw.map((value) => {
-    const row = rawRowSchema.parse(value);
+    const { earningOrders, earningNets, ...row } = rawRowSchema.parse(value);
     return {
       ...row,
       sharePaise: sumPaise(row.sharePaise),
       refundedPaise: sumPaise(row.refundedPaise),
+      earnings: earningOrders.map((order, i) => ({
+        order,
+        netPaise: sumPaise(earningNets[i]),
+      })),
     };
   });
 }
