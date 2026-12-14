@@ -170,9 +170,11 @@ async function assertSessionOnPayment(
       appointment: { select: { classId: true } },
     },
   });
+  const onBooking =
+    !!payment?.appointmentId &&
+    occurrence?.appointmentId === payment.appointmentId;
   const seatOf = (live: boolean) =>
-    payment?.appointmentId &&
-    occurrence?.appointmentId === payment.appointmentId
+    onBooking && payment?.appointmentId
       ? prisma.appointmentParticipant.findFirst({
           where: {
             appointmentId: payment.appointmentId,
@@ -192,6 +194,7 @@ async function assertSessionOnPayment(
   let seat = await seatOf(true);
   if (
     !seat &&
+    onBooking &&
     (await failedSessionRefundPaise(prisma, { paymentId, key: dedupeKey })) !==
       null
   ) {
