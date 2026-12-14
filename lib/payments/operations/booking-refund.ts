@@ -71,6 +71,10 @@ import {
   reverseCreditsForPayment,
 } from "@/lib/referrals/service";
 import { seatLedger } from "@/lib/booking/class-series";
+import {
+  SESSION_ALREADY_REFUNDED_MESSAGE,
+  sessionKeyAlreadyReturned,
+} from "@/lib/booking/session-number-refunds";
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
@@ -1462,6 +1466,19 @@ async function refundInternalFundedPayment(
           throw new RefundValidationError(
             `Refund amount ${requested} exceeds refundable ${refundable} on payment ${payment.id}`,
             "AMOUNT_EXCEEDS_REFUNDABLE",
+          );
+        }
+        // A class session goes back once per payment, as on the gateway rail; asked inside this Serializable reversal.
+        if (
+          input.dedupeKey &&
+          (await sessionKeyAlreadyReturned(tx, {
+            paymentId: payment.id,
+            key: input.dedupeKey,
+          }))
+        ) {
+          throw new RefundValidationError(
+            SESSION_ALREADY_REFUNDED_MESSAGE,
+            "SESSION_ALREADY_REFUNDED",
           );
         }
         const settledOwed = await claimOwedMarker(tx, payment.id, input, {
