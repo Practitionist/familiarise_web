@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { z } from "zod";
 import type { PrismaLike } from "@/lib/prisma";
 import {
   incidentSessionOf,
@@ -6,6 +7,7 @@ import {
   type SessionRefund,
 } from "./class-series";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
+import { SESSION_REFUND_FAILED_PREFIX } from "@/lib/payments/operations/owed-refund-failure";
 
 const SESSION_KEY = /^occ:([^:]+):pay:([^:]+)$/;
 const keyBase = (key: string) => key.split(":restored:")[0];
@@ -95,13 +97,43 @@ export function paymentReturnsSession(
   );
 }
 
+const FAILED_ITEM = z.object({ unitPaise: z.number().int().positive() });
+
+/** The largest refund under `key` on this payment that failed at the bank after its door was answered, as its person item records it; else null. */
+export async function failedSessionRefundPaise(
+  db: PrismaLike,
+  args: { paymentId: string; key: string },
+): Promise<number | null> {
+  const items = await db.systemEvent.findMany({
+    where: {
+      correlationId: { startsWith: SESSION_REFUND_FAILED_PREFIX },
+      AND: [
+        { context: { path: ["paymentId"], equals: args.paymentId } },
+        { context: { path: ["dedupeKey"], equals: keyBase(args.key) } },
+      ],
+    },
+    select: { context: true },
+  });
+  const paise = items.flatMap((i) => {
+    const item = FAILED_ITEM.safeParse(i.context);
+    return item.success ? [item.data.unitPaise] : [];
+  });
+  return paise.length > 0 ? Math.max(...paise) : null;
+}
+
 /**
  * A seat that left settled every session it still held, so a session's own key is not sent on it afterwards; only
- * the drive of the owed marker under that key, which the leave counted, still runs.
+ * the drive of the owed marker under that key, which the leave counted, still runs, and a person's retry of a
+ * refund under it that failed at the bank after the leave counted it, up to that refund's amount.
  */
 async function seatLeftBeforeSessionKey(
   db: PrismaLike,
-  args: { appointmentId: string; paymentId: string; key: string },
+  args: {
+    appointmentId: string;
+    paymentId: string;
+    key: string;
+    amountPaise?: number;
+  },
 ): Promise<boolean> {
   const payment = await db.payment.findUnique({
     where: { id: args.paymentId },
@@ -120,10 +152,15 @@ async function seatLeftBeforeSessionKey(
     select: { id: true },
   });
   if (live) return false;
-  return !(
+  if (
     payment.refundOwedKey &&
     keyBase(payment.refundOwedKey) === keyBase(args.key)
-  );
+  ) {
+    return false;
+  }
+  if (args.amountPaise === undefined) return true;
+  const failed = await failedSessionRefundPaise(db, args);
+  return failed === null || args.amountPaise > failed;
 }
 
 /** The refusal a door gets for a class session its payment already got back or owes under another key. */
@@ -137,7 +174,7 @@ export const SESSION_ALREADY_REFUNDED_MESSAGE =
  */
 export async function sessionKeyAlreadyReturned(
   db: PrismaLike,
-  args: { paymentId: string; key: string },
+  args: { paymentId: string; key: string; amountPaise?: number },
 ): Promise<boolean> {
   const occurrenceId = sessionKeyOccurrence(args.key, args.paymentId);
   if (!occurrenceId) return false;
@@ -153,9 +190,8 @@ export async function sessionKeyAlreadyReturned(
   if (
     SESSION_KEY.test(keyBase(args.key)) &&
     (await seatLeftBeforeSessionKey(db, {
+      ...args,
       appointmentId: occurrence.appointmentId,
-      paymentId: args.paymentId,
-      key: args.key,
     }))
   ) {
     return true;

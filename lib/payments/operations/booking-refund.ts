@@ -1474,6 +1474,7 @@ async function refundInternalFundedPayment(
           (await sessionKeyAlreadyReturned(tx, {
             paymentId: payment.id,
             key: input.dedupeKey,
+            amountPaise: requested,
           }))
         ) {
           throw new RefundValidationError(

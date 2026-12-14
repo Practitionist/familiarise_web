@@ -668,6 +668,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             (await sessionKeyAlreadyReturned(tx, {
               paymentId: input.paymentId,
               key: input.dedupeKey,
+              amountPaise: requested,
             }))
           ) {
             const err = new RefundValidationError(

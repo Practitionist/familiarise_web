@@ -6,7 +6,10 @@
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { storedSessionsSold } from "@/lib/booking/class-series";
 import { reportSeatSessionsUnknown } from "@/lib/booking/seat-sessions-unknown";
-import { sessionNumberRefunded } from "@/lib/booking/session-number-refunds";
+import {
+  failedSessionRefundPaise,
+  sessionNumberRefunded,
+} from "@/lib/booking/session-number-refunds";
 
 import prisma from "@/lib/prisma";
 import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
@@ -142,7 +145,7 @@ export async function refundInFlightOr(
   };
 }
 
-/** #1834 — the occurrence must sit on the payment's booking under a live seat it funds. */
+/** The occurrence must sit on the payment's booking under a live seat it funds, or one a failed session refund names. */
 async function assertSessionOnPayment(
   paymentId: string,
   occurrenceId: string,
@@ -167,14 +170,14 @@ async function assertSessionOnPayment(
       appointment: { select: { classId: true } },
     },
   });
-  const seat =
+  const seatOf = (live: boolean) =>
     payment?.appointmentId &&
     occurrence?.appointmentId === payment.appointmentId
-      ? await prisma.appointmentParticipant.findFirst({
+      ? prisma.appointmentParticipant.findFirst({
           where: {
             appointmentId: payment.appointmentId,
             userId: payment.userId,
-            status: { in: LIVE_PARTICIPANT_STATUSES },
+            ...(live ? { status: { in: LIVE_PARTICIPANT_STATUSES } } : {}),
             OR: [{ paymentId }, { paymentId: null }],
           },
           select: {
@@ -185,6 +188,15 @@ async function assertSessionOnPayment(
           },
         })
       : null;
+  // A seat that left still takes the retry of its session refund that failed at the bank; the writer caps it.
+  let seat = await seatOf(true);
+  if (
+    !seat &&
+    (await failedSessionRefundPaise(prisma, { paymentId, key: dedupeKey })) !==
+      null
+  ) {
+    seat = await seatOf(false);
+  }
   if (!seat || !payment || !occurrence) {
     throw new OpsRefusal(
       "SESSION_NOT_ON_PAYMENT",
