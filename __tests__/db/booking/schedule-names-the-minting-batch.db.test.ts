@@ -48,6 +48,8 @@ async function seedExpert(isVerified = true) {
       accountType: "BANK_ACCOUNT",
       razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
       isVerified,
+      // A verified account has passed its name check.
+      nameCheck: isVerified ? "MATCHED" : null,
       isDefault: true,
     },
   });
