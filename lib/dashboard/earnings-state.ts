@@ -437,10 +437,16 @@ export const batchPayoutTimes = (
   payouts.filter((p) => !p.isInstant).map((p) => p.createdAt);
 
 /** The Available tile's subtitle: flag-aware, so the page never implies money is moving when it is not. */
-export function nextPayoutCopy(now: Date, livePayoutsEnabled: boolean): string {
+export function nextPayoutCopy(
+  now: Date,
+  livePayoutsEnabled: boolean,
+  payoutBlocked: boolean,
+): string {
   if (!livePayoutsEnabled) {
     return "Payouts begin at launch — your balance is safe with us";
   }
+  // A gate before the minimum refuses every batch, so no Tuesday is named.
+  if (payoutBlocked) return BLOCKED_PAYOUT_LINE;
   // The Monday 20:00 UTC window opens at 01:30 on Tuesday in the payout zone.
   return `Weekly payouts go out on Tuesday, or get paid now once a day · next: ${payoutDay(nextPayoutBatchAt(now))}`;
 }

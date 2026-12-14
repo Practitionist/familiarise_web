@@ -240,3 +240,18 @@ it("an Available row names no Tuesday while a gate refuses every payout", () => 
   );
   expect(html).not.toContain("Goes into the weekly payout on");
 });
+
+it("the Summary's next-payout line names no Tuesday while a gate refuses every payout", () => {
+  // The fixture's expert has no verified payout account (NO_ACCOUNT).
+  const html = render(
+    <EarningsSummary
+      consultantId="c_1"
+      data={{ ...data, livePayoutsEnabled: true }}
+      now={NOW}
+    />,
+  );
+  expect(html).toContain(
+    "Goes into a weekly payout once payouts on your account are active.",
+  );
+  expect(html).not.toContain("next: Tue");
+});

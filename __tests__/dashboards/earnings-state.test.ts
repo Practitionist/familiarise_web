@@ -226,19 +226,19 @@ describe("derivePayoutPresentation — every PayoutStatus has one label and one 
 
 describe("nextPayoutCopy and the tile sums", () => {
   it("is flag-aware: safe-with-us when off, the next Tuesday in the payout zone when on", () => {
-    expect(nextPayoutCopy(NOW, false)).toBe(
+    expect(nextPayoutCopy(NOW, false, false)).toBe(
       "Payouts begin at launch — your balance is safe with us",
     );
     // The Monday 20:00 UTC batch is Tuesday 01:30 IST.
-    expect(nextPayoutCopy(new Date("2026-09-21T10:00:00Z"), true)).toBe(
+    expect(nextPayoutCopy(new Date("2026-09-21T10:00:00Z"), true, false)).toBe(
       "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 22 Sep",
     );
     // A Monday after 20:00 UTC rolls to the following week.
     // The window stays open until 23:00 UTC (04:30 IST), so it still names this Tuesday.
-    expect(nextPayoutCopy(new Date("2026-09-21T20:00:01Z"), true)).toBe(
+    expect(nextPayoutCopy(new Date("2026-09-21T20:00:01Z"), true, false)).toBe(
       "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 22 Sep",
     );
-    expect(nextPayoutCopy(new Date("2026-09-21T23:00:01Z"), true)).toBe(
+    expect(nextPayoutCopy(new Date("2026-09-21T23:00:01Z"), true, false)).toBe(
       "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 29 Sep",
     );
   });
@@ -269,15 +269,24 @@ describe("nextPayoutCopy and the tile sums", () => {
     ).toBe("Goes into the weekly payout on Tue 26 Jan, or use Get paid now.");
   });
 
+  it("names no Tuesday while a gate refuses every payout", () => {
+    // ₹500 available with a frozen payout account.
+    expect(
+      nextPayoutCopy(NOW, true, isPayoutBlocked("PAYOUT_ACCOUNT_FROZEN")),
+    ).toBe(
+      "Goes into a weekly payout once payouts on your account are active.",
+    );
+  });
+
   it("names this Tuesday's batch until its window closes at 04:30 IST", () => {
     // 01:31 IST on Tue 19 Jan 2027 is 20:01 UTC on Monday: the window is open.
-    expect(nextPayoutCopy(new Date("2027-01-18T20:01:00Z"), true)).toMatch(
-      /next: Tue 19 Jan$/,
-    );
+    expect(
+      nextPayoutCopy(new Date("2027-01-18T20:01:00Z"), true, false),
+    ).toMatch(/next: Tue 19 Jan$/);
     // 04:31 IST is 23:01 UTC: the window has closed.
-    expect(nextPayoutCopy(new Date("2027-01-18T23:01:00Z"), true)).toMatch(
-      /next: Tue 26 Jan$/,
-    );
+    expect(
+      nextPayoutCopy(new Date("2027-01-18T23:01:00Z"), true, false),
+    ).toMatch(/next: Tue 26 Jan$/);
   });
 
   it("Available nets refunds, Pending gathers the waiting states, trust-parked money has its own sum, Paid out is net of TDS", () => {

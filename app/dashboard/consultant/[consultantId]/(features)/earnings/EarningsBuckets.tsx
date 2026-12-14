@@ -443,7 +443,7 @@ export function EarningsSummary({
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-foreground">
           <span className="font-medium">Next payout: </span>
-          {nextPayoutCopy(now, live)}
+          {nextPayoutCopy(now, live, payoutBlocked)}
         </p>
         {isOwnDashboard && live && sums.available > 0 && (
           <GetPaidNowSheet consultantId={consultantId} />
