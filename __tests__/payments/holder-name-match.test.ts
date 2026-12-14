@@ -283,3 +283,20 @@ it.each([
   expect(holderNameScore(pan, bank)).toBe(95);
   expect(decideHolderNameCheck(pan, bank).nameCheck).toBe("MATCHED");
 });
+
+it.each([
+  ["Amir Khan", "AAMIR KHAN"],
+  ["Aamir Khan", "AMIR KHAN"],
+  ["Asha Rao", "AASHA RAO"],
+  ["Aasha Rao", "ASHA RAO"],
+  ["Anand Rao", "AANAND RAO"],
+  ["Aanand Rao", "ANAND RAO"],
+])(
+  "PAN %s against bank %s, a doubled first vowel, is the same name and verifies with the ₹1",
+  (pan, bank) => {
+    expect(holderNameScore(pan, bank)).toBe(95);
+    expect(
+      validationFields(pan, { valid: true, registeredName: bank }, true),
+    ).toMatchObject({ nameCheck: "MATCHED", isVerified: true });
+  },
+);

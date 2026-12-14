@@ -127,12 +127,13 @@ function isSpellingVariant(short: string, long: string): boolean {
 
 /**
  * True when `long` is `short` with one vowel added at the front or the end, as AMITA and AMIT, or
- * ANIL and NIL: often another person's name.
+ * ANIL and NIL: often another person's name. A doubled first vowel (AAMIR, AMIR) is a spelling.
  */
 function isEdgeVowelVariant(short: string, long: string): boolean {
   if (long.length !== short.length + 1) return false;
   const atEnd = long.startsWith(short) && VOWELS.has(long.at(-1) ?? "");
-  const atFront = long.endsWith(short) && VOWELS.has(long[0]);
+  const atFront =
+    long.endsWith(short) && VOWELS.has(long[0]) && long[0] !== long[1];
   return atEnd || atFront;
 }
 
