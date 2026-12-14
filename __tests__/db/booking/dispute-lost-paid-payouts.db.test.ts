@@ -1315,6 +1315,33 @@ it.each<
   },
 );
 
+it("a loss an earlier runtime settled with no figure, replayed with ₹800 taken on its ₹600 dispute, lists the ₹200 above the dispute once", async () => {
+  const sale = await seedPlan(100_000, [
+    { grossPaise: 100_000, feePaise: 20_000, sharePaise: 80_000, payout: null },
+  ]);
+  const disputeId = `disp_dbtier_${randomUUID()}`;
+  await deliverOpened(disputeId, sale.gatewayPaymentId, 60_000);
+  // The earlier runtime moved the row to lost without a decision stamp or a figure.
+  await prisma.dispute.update({
+    where: { disputeId },
+    data: { status: "LOST", decidedAt: null, deductedAmountPaise: null },
+  });
+  await deliverLost(disputeId, `evt_dbtier_${randomUUID()}`, 80_000);
+  await deliverLost(disputeId, `evt_dbtier_${randomUUID()}`, 80_000);
+
+  const rows = await prisma.systemEvent.findMany({
+    where: {
+      correlationId: `${DISPUTE_FIGURE_MISMATCH_PREFIX}${sale.paymentId}:${disputeId}`,
+    },
+    select: { context: true },
+  });
+  expect(
+    rows.map(
+      (r) => (r.context as { overDeductedPaise?: number }).overDeductedPaise,
+    ),
+  ).toEqual([20_000]);
+});
+
 describe("money taken twice is what settled refunds and losses took beyond the payment, listed once against the event that crossed the line", () => {
   it("a ₹4,000 refund found at the gateway after a ₹3,000 loss books the ₹3,000 the sale had left and lists only the ₹1,000 over it", async () => {
     const plan = await seedPlan(600_000, HALF_PAID_WEEKS);

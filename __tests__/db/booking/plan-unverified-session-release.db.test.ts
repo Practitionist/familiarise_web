@@ -28,6 +28,7 @@ import {
   seedHost,
   seedPaidSubscription,
 } from "./harness";
+import { declareOver } from "./harness-incident";
 
 const DAY_MS = 24 * HOUR_MS;
 
@@ -268,10 +269,29 @@ async function seedTwoHeldWeeks() {
     return id;
   };
   const mondayEndsAt = new Date(Date.now() - PLAN_HOLD_MS + 2 * HOUR_MS);
-  const sunday = await held(1, new Date(mondayEndsAt.getTime() - DAY_MS));
+  const sundayEndsAt = new Date(mondayEndsAt.getTime() - DAY_MS);
+  const sunday = await held(1, sundayEndsAt);
   await held(2, mondayEndsAt);
-  return { paymentId: payment.id, operator, sunday, mondayEndsAt };
+  return {
+    paymentId: payment.id,
+    operator,
+    sunday,
+    sundayStartsAt: new Date(sundayEndsAt.getTime() - HOUR_MS),
+    mondayEndsAt,
+  };
 }
+
+type HeldWeeks = Awaited<ReturnType<typeof seedTwoHeldWeeks>>;
+
+/** The ops outcome door giving Sunday's session `outcome`. */
+const ruled = (outcome: OccurrenceOutcome) => (plan: HeldWeeks) =>
+  prisma.$transaction((tx) =>
+    setSessionOutcome(tx, {
+      occurrenceId: plan.sunday,
+      outcome,
+      actorUserId: plan.operator.userId,
+    }),
+  );
 
 const weeks = async (paymentId: string) =>
   (
@@ -282,20 +302,18 @@ const weeks = async (paymentId: string) =>
     })
   ).map((w) => ({ status: w.status, holdUntilAt: w.holdUntilAt?.getTime() }));
 
-it.each<[string, OccurrenceOutcome]>([
-  ["voided as a platform outage", "PLATFORM_OUTAGE"],
-  ["sent back unverified as nobody joined", "NOBODY_JOINED"],
+it.each<[string, (plan: HeldWeeks) => Promise<unknown>]>([
+  ["voided as a platform outage by an operator", ruled("PLATFORM_OUTAGE")],
+  ["sent back unverified as nobody joined", ruled("NOBODY_JOINED")],
+  [
+    "voided by a declared incident",
+    (plan) => declareOver(plan.sundayStartsAt, plan.operator.userId),
+  ],
 ])(
   "Sunday's held session %s before release: week one is dated from Monday's session, week two waits, and nothing releases on Sunday's clock",
-  async (_case, outcome) => {
+  async (_case, voidSunday) => {
     const plan = await seedTwoHeldWeeks();
-    await prisma.$transaction((tx) =>
-      setSessionOutcome(tx, {
-        occurrenceId: plan.sunday,
-        outcome,
-        actorUserId: plan.operator.userId,
-      }),
-    );
+    await voidSunday(plan);
     await releaseEarningsFromHold();
 
     expect(await weeks(plan.paymentId)).toEqual([
@@ -312,13 +330,7 @@ it("a week released before Sunday's session is voided keeps its date", async () 
   const plan = await seedTwoHeldWeeks();
   await releaseEarningsFromHold();
   const [released] = await weeks(plan.paymentId);
-  await prisma.$transaction((tx) =>
-    setSessionOutcome(tx, {
-      occurrenceId: plan.sunday,
-      outcome: "PLATFORM_OUTAGE",
-      actorUserId: plan.operator.userId,
-    }),
-  );
+  await ruled("PLATFORM_OUTAGE")(plan);
 
   expect(await weeks(plan.paymentId)).toEqual([
     released,
