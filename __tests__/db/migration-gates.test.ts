@@ -23,6 +23,7 @@ import {
   buildRefusal,
   contractRefusal,
   judgeStatus,
+  lockFileRefusal,
   unmigratedRefusal,
 } from "@/scripts/ci/migrate-gate";
 
@@ -145,6 +146,14 @@ describe("deploy to a database that was never migrated", () => {
     expect(
       unmigratedRefusal([], { hasHistory: false, hasTables: true }),
     ).toBeNull();
+  });
+});
+
+describe("a checkout without migration history", () => {
+  it("is refused, in build and deploy mode alike", () => {
+    expect(lockFileRefusal(false)).toMatch(/no migration history/);
+    expect(lockFileRefusal(false)).toMatch(/migration_lock\.toml/);
+    expect(lockFileRefusal(true)).toBeNull();
   });
 });
 
