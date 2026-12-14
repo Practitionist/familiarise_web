@@ -308,6 +308,14 @@ export async function readPayoutControlsForMint(
   return readPayoutControls(tx);
 }
 
+/** The database's clock now, not the process's: a claim's admission instant, read in the claim's own transaction. */
+export async function databaseNow(db: Pick<Tx, "$queryRaw">): Promise<Date> {
+  const [row] = await db.$queryRaw<
+    Array<{ now: Date }>
+  >`SELECT clock_timestamp() AS now`;
+  return row.now;
+}
+
 /** The expert row's share lock, which a pause's write and an account change's lock wait for; third in the order above. */
 export async function lockExpertRowForShare(
   tx: Pick<Tx, "$executeRaw">,

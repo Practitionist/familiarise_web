@@ -90,6 +90,8 @@ jest.mock("../../../lib/payments/payouts/payout-controls", () => {
       await beforeRead();
       return actual.readPayoutControls(db);
     },
+    // The suite moves the IST day with a faked process clock, so the claim's database clock follows it here.
+    databaseNow: async () => new Date(),
     readPayoutControlsForMint: async (db: unknown) => {
       await beforeRead();
       const controls = await actual.readPayoutControlsForMint(db);
@@ -1022,7 +1024,7 @@ describe("the daily caps", () => {
     ]);
   });
 
-  it("one instant decides the day a payout is checked against and the day it is recorded on", async () => {
+  it("a ₹6,000 claimed after IST midnight counts on the new day although its send began before it: a ₹5,000 then waits on the ₹10,000 cap", async () => {
     atTime(BEFORE_IST_MIDNIGHT);
     await setControls({
       autoApproveLimitPaise: rupees(1_00_000),
@@ -1030,11 +1032,9 @@ describe("the daily caps", () => {
       expertDailyCapPaise: rupees(10_000),
     });
     const a = await trustedExpert();
-    expect(await processPayoutById(await approved(a, 6_000))).toMatchObject({
-      success: true,
-    });
-    const second = await approved(a, 6_000);
-    // The clock passes IST midnight after the send picked its instant and before its cap check.
+    const six = await approved(a, 6_000);
+    const five = await approved(a, 5_000);
+    // The send starts at 23:59:59 IST and its claim is written after midnight.
     mockBeforeControlsRead = {
       skip: 0,
       run: async () => {
@@ -1042,16 +1042,36 @@ describe("the daily caps", () => {
       },
     };
 
-    expect(await processPayoutById(second)).toMatchObject({
+    expect(await processPayoutById(six)).toMatchObject({ success: true });
+    const sent = await payoutOf(six);
+    expect(sent.dailyCapAdmittedAt!.getTime()).toBeGreaterThanOrEqual(
+      AFTER_IST_MIDNIGHT.getTime(),
+    );
+    expect(sent.tdsDeductedAt).toEqual(sent.dailyCapAdmittedAt);
+    expect(await sentTodayPaise(prisma, new Date(), a)).toBe(rupees(6_000));
+
+    expect(await processPayoutById(five)).toMatchObject({
       skipped: true,
       capWait: { caps: ["EXPERT_DAILY_CAP"] },
     });
-    expect(await status(second)).toBe("APPROVED");
-    // On the new day it is checked against the new day, and goes.
-    expect(await processPayoutById(second)).toMatchObject({ success: true });
-    expect(
-      (await payoutOf(second)).tdsDeductedAt!.getTime(),
-    ).toBeGreaterThanOrEqual(AFTER_IST_MIDNIGHT.getTime());
+    expect(await status(five)).toBe("APPROVED");
+  });
+
+  it("the admission instant is the database's clock, not the process's", async () => {
+    atTime(TEN_AM_IST);
+    const { databaseNow } = jest.requireActual<
+      typeof import("../../../lib/payments/payouts/payout-controls")
+    >("../../../lib/payments/payouts/payout-controls");
+    const [db] = await prisma.$queryRaw<
+      Array<{ now: Date }>
+    >`SELECT clock_timestamp() AS now`;
+
+    const admitted = await databaseNow(prisma);
+
+    expect(Math.abs(admitted.getTime() - db.now.getTime())).toBeLessThan(
+      60_000,
+    );
+    expect(admitted.getTime()).toBeLessThan(TEN_AM_IST.getTime());
   });
 
   it("an unstaged claim counts on the IST day of its claim only, and the stuck-payout job's re-arm gives its place back", async () => {

@@ -46,6 +46,7 @@ import {
   PayoutCreationStoppedError,
   PayoutExpertPausedError,
   readPayoutControls,
+  databaseNow,
   lockExpertRowForShare,
   readPayoutControlsForMint,
   SEND_START_REASONS,
@@ -1723,7 +1724,7 @@ type ClaimGateOutcome =
   /** Sending it would cross a daily cap: it stays APPROVED for a later IST day. */
   | { kind: "cap_held"; caps: DailyPayoutCap[] }
   | { kind: "already_claimed" }
-  | { kind: "claimed" };
+  | { kind: "claimed"; admittedAt: Date };
 
 /** The consultant rail's platform hold: the stop switch, or an administrator's pause of the expert. */
 async function consultantSendHeld(
@@ -1746,8 +1747,6 @@ type ClaimCandidate = {
   amountPaise: number;
   /** An administrator let it go over the day's caps. */
   dailyCapBypassed: boolean;
-  /** The first-submission instant: the caps check its IST day, and the payout is recorded on it. */
-  admittedAt: Date;
 };
 
 async function runConsultantPayoutClaimGate(
@@ -1789,12 +1788,15 @@ async function runConsultantPayoutClaimGate(
     };
   }
 
+  // The admission instant is the database's clock in the claim's own transaction: the caps check its IST day,
+  // the claim records it, and the first send is dated on it.
+  const admittedAt = await databaseNow(db);
   if (!payout.dailyCapBypassed) {
     const caps = await dailyCapsCrossed(db, {
       expertProfileId: payout.expertProfileId,
       amountPaise: amount,
       controls,
-      now: payout.admittedAt,
+      now: admittedAt,
     });
     if (caps.length > 0) return { kind: "cap_held", caps };
   }
@@ -1804,20 +1806,20 @@ async function runConsultantPayoutClaimGate(
     where: { id: payoutId, status: PayoutStatus.APPROVED },
     data: {
       status: PayoutStatus.PROCESSING,
-      dailyCapAdmittedAt: payout.admittedAt,
+      dailyCapAdmittedAt: admittedAt,
     },
   });
   if (claimed.count === 0) {
     casMiss();
     return { kind: "already_claimed" };
   }
-  return { kind: "claimed" };
+  return { kind: "claimed", admittedAt };
 }
 
 async function claimConsultantPayoutForDisbursement(
   payout: ClaimCandidate,
   failures: RunFailureReporter,
-): Promise<PayoutResult | null> {
+): Promise<{ blocked: PayoutResult } | { admittedAt: Date }> {
   const { id: payoutId, amountPaise: amount } = payout;
   const claimOutcome =
     typeof prisma.$transaction === "function"
@@ -1843,7 +1845,7 @@ async function claimConsultantPayoutForDisbursement(
       { payoutId },
       { expected: true },
     );
-    return { payoutId, success: false, skipped: true };
+    return { blocked: { payoutId, success: false, skipped: true } };
   }
   if (claimOutcome.kind === "refund_blocked") {
     console.warn(
@@ -1857,7 +1859,7 @@ async function claimConsultantPayoutForDisbursement(
       { payoutId },
       { expected: true },
     );
-    return { payoutId, success: false, skipped: true };
+    return { blocked: { payoutId, success: false, skipped: true } };
   }
   if (claimOutcome.kind === "member_overage_blocked") {
     console.warn(
@@ -1871,21 +1873,23 @@ async function claimConsultantPayoutForDisbursement(
       { payoutId },
       { expected: true },
     );
-    return { payoutId, success: false, skipped: true };
+    return { blocked: { payoutId, success: false, skipped: true } };
   }
   if (claimOutcome.kind === "held") {
     console.warn(`[Payouts] Payout ${payoutId} held — ${claimOutcome.reason}`);
-    return { payoutId, success: false, skipped: true };
+    return { blocked: { payoutId, success: false, skipped: true } };
   }
   if (claimOutcome.kind === "cap_held") {
     console.warn(
       `[Payouts] Payout ${payoutId} waits — it would cross ${claimOutcome.caps.join(" and ")}`,
     );
     return {
-      payoutId,
-      success: false,
-      skipped: true,
-      capWait: { caps: claimOutcome.caps, amountPaise: amount },
+      blocked: {
+        payoutId,
+        success: false,
+        skipped: true,
+        capWait: { caps: claimOutcome.caps, amountPaise: amount },
+      },
     };
   }
   if (claimOutcome.kind === "shortfall") {
@@ -1902,9 +1906,11 @@ async function claimConsultantPayoutForDisbursement(
       { level: "error" },
     );
     return {
-      payoutId,
-      success: false,
-      error: claimOutcome.shortfallReason,
+      blocked: {
+        payoutId,
+        success: false,
+        error: claimOutcome.shortfallReason,
+      },
     };
   }
   if (claimOutcome.kind === "already_claimed") {
@@ -1917,9 +1923,9 @@ async function claimConsultantPayoutForDisbursement(
       { payoutId },
       { expected: true },
     );
-    return { payoutId, success: false, skipped: true };
+    return { blocked: { payoutId, success: false, skipped: true } };
   }
-  return null;
+  return { admittedAt: claimOutcome.admittedAt };
 }
 
 async function handleProcessSinglePayoutError(
@@ -2118,9 +2124,6 @@ async function processSinglePayout(
   const markSubmitted = () => {
     submittedToGateway = true;
   };
-  // The deduction date is this first submission, whenever the bank confirms it; the planning year and the daily caps' IST day are read from the same instant.
-  const tdsDeductedAt = new Date();
-  const financialYear = getIndianFinancialYear(tdsDeductedAt);
   try {
     // A row that was claimed before is asked about once more, ahead of any path that could fail and release it.
     if ((payout.retryCount ?? 0) > 0) {
@@ -2129,19 +2132,20 @@ async function processSinglePayout(
       const held = await holdRetriedPayoutTheGatewayHolds(payout.id);
       if (held) return held;
     }
-    const blockedResult = await claimConsultantPayoutForDisbursement(
+    const claim = await claimConsultantPayoutForDisbursement(
       {
         id: payout.id,
         expertProfileId: payout.expertProfileId,
         amountPaise: payout.amountPaise,
         dailyCapBypassed: Boolean(payout.dailyCapBypassedAt),
-        admittedAt: tdsDeductedAt,
       },
       failures,
     );
-    if (blockedResult) {
-      return blockedResult;
-    }
+    if ("blocked" in claim) return claim.blocked;
+    // The deduction date is the claim's admission instant, just before this first submission; the planning year and
+    // the daily caps' IST day are read from it.
+    const tdsDeductedAt = claim.admittedAt;
+    const financialYear = getIndianFinancialYear(tdsDeductedAt);
 
     const consultantTaxInfo = await prisma.expertTaxInfo.findUnique({
       where: { expertProfileId: payout.expertProfileId },
