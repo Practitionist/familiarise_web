@@ -262,7 +262,7 @@ const REQUIREMENT_LABEL: Record<RequirementCode, string> = {
   ACCOUNT_VERIFICATION: "Verify your bank account",
   ACCOUNT_NAME_REVIEW: "The name on your bank account is being checked",
   ACCOUNT_NAME_MISMATCH:
-    "The name on your bank account does not match your PAN",
+    "We couldn't confirm that your bank account is in the name on your PAN",
   PAN: "Add your PAN",
   PAN_NAME: "Add your name exactly as it is on your PAN",
   PAN_CONFIRMATION: "Your PAN is not confirmed yet",

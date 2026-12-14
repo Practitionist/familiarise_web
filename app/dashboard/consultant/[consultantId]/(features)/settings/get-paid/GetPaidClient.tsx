@@ -51,7 +51,7 @@ const ACCOUNT_FACE: Record<AccountFace, { label: string; tone: Tone }> = {
   FAILED: { label: "Verification failed", tone: "warning" },
   AWAITING_PAN_NAME: { label: "Waiting for your PAN", tone: "info" },
   NEEDS_REVIEW: { label: "Name under review", tone: "info" },
-  REFUSED: { label: "Name does not match", tone: "warning" },
+  REFUSED: { label: "Name not confirmed", tone: "warning" },
 };
 
 /** What the first failing gate means for the person reading it. */
@@ -69,7 +69,7 @@ const REASON_LINE: Record<PayoutEligibilityReason, string> = {
   NAME_UNDER_REVIEW:
     "Payouts start once our team has checked the name on your account.",
   NAME_MISMATCH:
-    "The name on your account doesn't match your PAN, so payouts cannot go to it.",
+    "We couldn't confirm that your account is in the name on your PAN, so payouts cannot go to it.",
   PAYOUT_ACCOUNT_FROZEN:
     "Payouts are frozen on your account. Contact support to lift the freeze.",
   PAYOUT_ACCOUNT_COOLING_OFF:

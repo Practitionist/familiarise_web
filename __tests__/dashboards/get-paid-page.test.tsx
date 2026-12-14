@@ -236,7 +236,7 @@ describe("Y2-2 Get-paid page faces", () => {
   it.each([
     ["AWAITING_PAN_NAME", "Waiting for your PAN", "PAN_NOT_CONFIRMED"],
     ["NEEDS_REVIEW", "Name under review", "NAME_UNDER_REVIEW"],
-    ["REFUSED", "Name does not match", "NAME_MISMATCH"],
+    ["REFUSED", "Name not confirmed", "NAME_MISMATCH"],
   ] as const)(
     "an account held at %s shows its badge and its line, never the bank's name, and no Check again",
     (nameCheck, badge, eligibilityReason) => {
@@ -265,6 +265,14 @@ describe("Y2-2 Get-paid page faces", () => {
     expect(html).toContain(
       "We couldn&#x27;t confirm that this account is in the name on your PAN. Add an account in your own name, or send a cancelled cheque or bank statement for this account to support so our team can review it.",
     );
+    expect(html).toContain("Name not confirmed");
+    expect(html).toContain(
+      "We couldn&#x27;t confirm that your account is in the name on your PAN, so payouts cannot go to it.",
+    );
+    expect(html).toContain(
+      "We couldn&#x27;t confirm that your bank account is in the name on your PAN",
+    );
+    expect(html).not.toMatch(/does(n&#x27;t| not) match/);
   });
 
   it("an account the bank gave no name for says so, not that the names are close", () => {
