@@ -57,6 +57,7 @@ import {
   type PaymentSuccessPayload,
   type PayoutInput,
   type PayoutPayload,
+  type EarningsAvailablePayload,
   type RecordingFailedPayload,
   type RecordingRemovedPayload,
   type RecordingExpiringPayload,
@@ -755,6 +756,49 @@ export async function stagePreparedBells(
     return [];
   }
   return staged;
+}
+
+/**
+ * The day's "earnings available" bell for each expert a release run made money
+ * available to, staged inside the releasing transaction in one policy read and
+ * one insert; a bell already staged for that expert and IST day inserts nothing.
+ */
+export async function stageEarningsAvailableBells(
+  tx: Pick<Tx, "notificationOutbox" | "user">,
+  released: ReadonlyArray<{
+    userId: string;
+    expertProfileId: string;
+    amountPaise: number;
+  }>,
+  opts: { dayKey: string; dashboardUrl: string },
+): Promise<StagedTrigger[]> {
+  const workflowId = W.EARNINGS_AVAILABLE;
+  const { allowedRecipients } = await resolveRecipientBellPolicy(
+    workflowId,
+    released.map((r) => r.userId),
+    { tx },
+  );
+  const allowed = new Set(allowedRecipients);
+  return stagePreparedBells(
+    tx,
+    released
+      .filter((r) => allowed.has(r.userId))
+      .map((r) => {
+        const payload: EarningsAvailablePayload = {
+          amount: formatNotificationMoney(r.amountPaise, "INR"),
+          amountPaise: r.amountPaise,
+          currency: "INR",
+          dashboardUrl: opts.dashboardUrl,
+        };
+        return {
+          workflowId,
+          kind: "SINGLE" as const,
+          recipients: [r.userId],
+          payload,
+          dedupeKey: `earnings-available:${r.expertProfileId}:${opts.dayKey}`,
+        };
+      }),
+  );
 }
 
 export const notifyTrialCompleted = defineZonedMultiNotifier(

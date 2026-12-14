@@ -229,7 +229,7 @@ describe("Y2-2 Get-paid page faces", () => {
     expect(verified).toContain("PAN XXXXXX234F");
     expect(verified).toContain("Individual");
     expect(verified).not.toContain("Section 194-O");
-    expect(verified).toContain("reaches the minimum");
+    expect(verified).toContain("reaches ₹250.");
     expect(verified).not.toContain(FULL_ACCOUNT);
   });
 

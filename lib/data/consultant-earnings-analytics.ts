@@ -14,6 +14,7 @@ import {
 } from "@/lib/payments/payouts";
 import {
   getConsultantPayouts,
+  nextBatchTakesPaise,
   type ConsultantPayoutRow,
 } from "@/lib/payments/payouts/payout-service";
 import { isSponsoredPayment } from "@/lib/appointments/payment-display";
@@ -30,6 +31,7 @@ import {
   clawbackRecoveredByPayout,
   RECOVERY_RELEASING_STATUSES,
 } from "@/lib/payments/payouts/clawback-recovery";
+import { readPayoutControls } from "@/lib/payments/payouts/payout-controls";
 
 export interface MonthlyEarning {
   /** Calendar month bucket, "YYYY-MM". */
@@ -96,6 +98,8 @@ export interface ConsultantEarningsPayloadOptions {
    * explicitly, since an omitted key defaults to personal instead.
    */
   organizationId?: string | null;
+  /** The expert's pause, when the caller has already read the profile; read here otherwise. */
+  known?: { payoutsPausedAt: Date | null };
 }
 
 type EarningRecord = Awaited<
@@ -427,6 +431,41 @@ interface EarningsReadPlan {
   monthly: boolean;
   feeSchedule: boolean;
   accountExtras: boolean;
+  known?: { payoutsPausedAt: Date | null };
+}
+
+/**
+ * Whether the stop switch or the expert's pause holds every payout, as one fact the page never splits;
+ * the cap per payout the batch applies, so the schedule dates each earning as the batch takes it; and
+ * what this week's batch takes when the cap leaves part of the balance for later.
+ */
+async function readPayoutControlFacts(
+  consultantProfileId: string,
+  known: { payoutsPausedAt: Date | null } | undefined,
+  readyPaise: number,
+): Promise<{
+  payoutsPaused: boolean;
+  perPayoutCapPaise: number | null;
+  nextBatchTakesPaise: number | null;
+}> {
+  const controls = await readPayoutControls(prisma);
+  const pausedAt = known
+    ? known.payoutsPausedAt
+    : ((
+        await prisma.expertProfile.findUnique({
+          where: { id: consultantProfileId },
+          select: { payoutsPausedAt: true },
+        })
+      )?.payoutsPausedAt ?? null);
+  return {
+    payoutsPaused: controls.payoutsStopped || pausedAt !== null,
+    perPayoutCapPaise: controls.perPayoutCapPaise,
+    nextBatchTakesPaise: await nextBatchTakesPaise(
+      consultantProfileId,
+      controls.perPayoutCapPaise,
+      readyPaise,
+    ),
+  };
 }
 
 /** Every read the earnings payload can need, each run once. */
@@ -472,8 +511,14 @@ async function readEarningsParts(
   const attribution = plan.monthly
     ? await readAttributionAndRepeatStats(consultantProfileId, organizationId)
     : noAttribution();
+  const controls = await readPayoutControlFacts(
+    consultantProfileId,
+    plan.known,
+    eligibility.readyAmount,
+  );
 
   return {
+    ...controls,
     summary,
     eligibility,
     history,
@@ -515,6 +560,9 @@ function shapeEarningsPayload(
     feeSchedule: parts.feeSchedule,
     feeWaiver: view.accountExtras ? parts.feeWaiver : null,
     tdsRecords: view.accountExtras ? parts.tdsRecords : [],
+    payoutsPaused: parts.payoutsPaused,
+    perPayoutCapPaise: parts.perPayoutCapPaise,
+    nextBatchTakesPaise: parts.nextBatchTakesPaise,
     ...attribution,
     pagination: {
       total: parts.history.total,
@@ -556,6 +604,7 @@ export async function buildConsultantEarningsPayload(
     monthly: includeMonthly,
     feeSchedule: hasExplicitScope || includeMonthly,
     accountExtras,
+    known: options.known,
   });
   return shapeEarningsPayload(parts, {
     limit,

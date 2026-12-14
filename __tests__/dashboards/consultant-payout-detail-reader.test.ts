@@ -22,6 +22,7 @@ const ROWS = [
     tdsRateAppliedBps: 100,
     tdsFinancialYear: "2026-27",
     gatewayUtr: "UTR123",
+    providerPayoutId: "pout_owner",
     failureReason: null,
     createdAt: T,
     approvedAt: T,
@@ -44,10 +45,18 @@ const ROWS = [
     ],
   },
 ];
+// Claimed for sending, with no reply from the gateway yet.
+const CLAIMED = {
+  ...ROWS[0],
+  id: "po-claimed",
+  status: "PROCESSING",
+  gatewayUtr: null,
+  providerPayoutId: null,
+};
 
 const findFirst = jest.fn(async ({ where }: { where: Where }) => {
   return (
-    ROWS.find(
+    [...ROWS, CLAIMED].find(
       (r) => r.id === where.id && r.expertProfileId === where.expertProfileId,
     ) ?? null
   );
@@ -88,4 +97,23 @@ it("never returns another consultant's payout", async () => {
   };
   expect(call.where.expertProfileId).toBe("cp-intruder");
   expect(call.select.earnings.where.expertProfileId).toBe("cp-intruder");
+});
+
+it("a claimed payout the gateway has not acknowledged is being sent, and no gateway id leaves the server", async () => {
+  const claimed = await readConsultantPayoutDetail({
+    payoutId: "po-claimed",
+    expertProfileId: "cp-owner",
+  });
+  expect(claimed?.submitted).toBe(false);
+  expect(claimed?.timeline.map((step) => step.label)).toEqual([
+    "Queued",
+    "Approved",
+    "Being sent",
+  ]);
+  const paid = await readConsultantPayoutDetail({
+    payoutId: "po-1",
+    expertProfileId: "cp-owner",
+  });
+  expect(paid?.submitted).toBe(true);
+  expect(JSON.stringify([claimed, paid])).not.toMatch(/pout_|providerPayoutId/);
 });
