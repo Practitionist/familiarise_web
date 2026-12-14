@@ -6,7 +6,11 @@
 import { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "../../../lib/prisma";
 import { applyCappedEarningReversal } from "../../../lib/payments/payouts/earning-reversal-cas";
-import { changeWithNoRow, seedEarning, split } from "./harness-earning-reversal";
+import {
+  changeWithNoRow,
+  seedEarning,
+  split,
+} from "./harness-earning-reversal";
 
 /** The writer as a caller runs it, the earning read in the caller's transaction. */
 async function writer(

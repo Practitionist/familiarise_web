@@ -160,7 +160,7 @@ Now suppose the folder merges into `dev` at 14:00 IST on a Monday. The `dev` bra
 ## 10. Glossary
 
 - **Baseline.** The first fourteen folders, which build every table and rule from nothing.
-- **Expand and contract.** An expand migration only adds and ships before the code that uses it. A contract migration removes or narrows and ships only after no running code uses what it removes; its folder ends `_contract`.
+- **Expand and contract.** An expand migration only adds and ships before the code that uses it. A contract migration removes or narrows and ships only after no running code uses what it removes; its folder ends `_contract`. A new rule that would refuse the previous build's writes is a contract too: it ships alone, after the code that satisfies it is live, and its author names the folder `_contract` because the history gate cannot see that a trigger narrows anything.
 - **Sidecar.** The old name for a CHECK, trigger, partial index, view or function that Prisma's schema cannot hold. They are now ordinary migrations.
 - **CAS.** Compare-and-set: an `UPDATE` whose `WHERE` names the expected previous status.
 - **Constraint trigger.** A trigger that runs at commit, so a transaction may pass through an invalid state as long as it ends valid.

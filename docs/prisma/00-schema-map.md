@@ -1255,8 +1255,9 @@ erDiagram
 > earning's `refundedSharePaise`, carrying the earning's total after it, the status the change
 > pinned and the `Refund` or `Dispute` behind it. `fromStatus = PAID` is what says the money had
 > been paid: a reversal may name no payout, and a BATCHED earning names its payout before any money
-> is sent. When the
-> rows' amounts sum to less than `refundedSharePaise`, the difference was changed with no row. `gatewayStatus` on
+> is sent. At commit, `expert_earnings_reversal_recorded` refuses a change to `refundedSharePaise` that
+> falls or has no row from the old total to the new one. When the rows' amounts sum to less than
+> `refundedSharePaise`, the difference was changed with no row before that rule applied. `gatewayStatus` on
 > `ExpertPayout` and `OrganizationPayout` is RazorpayX's own last status, stored only forward
 > (see `docs/finance/40-payouts/04-razorpayx.md`).
 

@@ -132,6 +132,14 @@ migration has made a required column nullable) and deploy that everywhere, then
 merge the `_contract` drop and dispatch it. The three-deploy rename is worked
 through in `references/migration-tooling-framework.md`, section 1.
 
+A new rule that would refuse a write the previous build makes (a trigger or
+constraint the old code does not satisfy) is a contract too: ship the code that
+satisfies it first, then the rule alone, applied only once that code is live on
+every host. The history gate reads such a trigger as an addition, so the author
+names the folder `_contract` to get the named-dispatch step. Here:
+`expert_earnings_reversal_recorded` (each change to `refundedSharePaise` has its
+reversal row) shipped after the writer that records the rows.
+
 ## Where to start
 
 If you are about to change a schema, read `references/change-catalog.md` first

@@ -29,10 +29,13 @@ therefore work with both. Changes fall into two kinds:
   are safe to apply as soon as they merge, **before** the code that uses them.
 - A **contract** migration removes or narrows. It drops a table, column,
   default, constraint or index, renames anything, changes a column's type, or
-  adds `NOT NULL`. Code that still uses the old shape breaks. A contract is safe
-  only **after** every running copy of the code has stopped using what it
-  removes: every host, every queued job, every instance that could still be
-  serving the previous release.
+  adds `NOT NULL`, or adds a rule that would refuse a write the previous release
+  makes (a trigger or constraint the old code does not satisfy). Code that still
+  uses the old shape breaks. A contract is safe only **after** every running copy
+  of the code has stopped using what it removes, or has started satisfying the
+  new rule: every host, every queued job, every instance that could still be
+  serving the previous release. A gate cannot tell such a rule from an addition,
+  so its author gives the folder the suffix.
 
 So contracts run separately and later. A contract migration's folder name ends
 in `_contract`, for example `20270115090000_drop_customer_full_name_contract`.

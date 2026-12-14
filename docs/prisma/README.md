@@ -72,7 +72,10 @@ migration in the same pull request. The shared `.mcp.json.example` entry stays
 2. **Classify it.** An expand migration only adds and ships with the code that
    uses it. A contract migration drops, renames or narrows; its folder ends
    `_contract`, and it merges only after every running copy of the code stopped
-   using what it removes. A backfill is a batched script after the expand
+   using what it removes. A new rule that would refuse the previous build's
+   writes, such as a trigger, is a contract too: it ships alone after the code
+   that satisfies it is live, and the folder is named `_contract` by hand,
+   because the history gate does not read a trigger as narrowing. A backfill is a batched script after the expand
    migration, never an `UPDATE` in it.
 3. **Check its screen before it merges.** A migration and the code that uses it
    are one unit, and the migration is never applied to the dev project before
