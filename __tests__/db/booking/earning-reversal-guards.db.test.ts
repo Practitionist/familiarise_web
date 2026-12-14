@@ -4,6 +4,7 @@
  * A ₹1,000 earning (100,000 paise): ₹200 reversed while READY, paid in a payout, then
  * ₹100 reversed. The split is read the way the expert's schedule reads it.
  */
+import { randomUUID } from "node:crypto";
 import type { EarningStatus } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { payOut, seedEarning, split } from "./harness-earning-reversal";
@@ -88,6 +89,44 @@ it("₹200 refunded while unpaid, paid ₹800, ₹100 taken back: two rows, the 
     recorded: 30_000,
     complete: true,
     unrecorded: 0,
+  });
+});
+
+it("an earning reversed while BATCHED names its payout and still counts as refunded before payout", async () => {
+  const { host, earningId, refund } = await seedEarning();
+  const payout = await prisma.expertPayout.create({
+    data: {
+      expertProfileId: host.expertProfileId,
+      provider: "RAZORPAY",
+      amountPaise: BigInt(100_000),
+      status: "PROCESSING",
+      method: "BANK_TRANSFER",
+      idempotencyKey: `payout_dbtier_${randomUUID()}`,
+    },
+    select: { id: true },
+  });
+  await prisma.expertEarnings.update({
+    where: { id: earningId },
+    data: { status: "BATCHED", payoutId: payout.id },
+  });
+  const r1 = await refund(25_000);
+  await reverse(earningId, {
+    from: 0,
+    to: 20_000,
+    fromStatus: "BATCHED",
+    refundId: r1.id,
+  });
+
+  expect(
+    await prisma.expertEarningsReversal.findMany({
+      where: { expertEarningsId: earningId },
+      select: { fromStatus: true, payoutId: true },
+    }),
+  ).toMatchObject([{ fromStatus: "BATCHED", payoutId: payout.id }]);
+  expect(await split(earningId)).toMatchObject({
+    takenBack: 0,
+    refundedUnpaid: 20_000,
+    complete: true,
   });
 });
 

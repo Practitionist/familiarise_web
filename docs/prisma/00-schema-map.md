@@ -1248,12 +1248,14 @@ erDiagram
     Payout ||--o{ ExpertEarnings : "batches"
     Payout ||--o{ TDSRecord : "triggers TDS"
     ExpertEarnings ||--o{ ExpertEarningsReversal : "each reversal"
-    Payout ||--o{ ExpertEarningsReversal : "paid it, for a reversal after payout"
+    Payout |o--o{ ExpertEarningsReversal : "the payout the earning was in when it was reversed"
 ```
 
 > **Earning reversals.** `ExpertEarningsReversal` is append-only: one row per change to an
 > earning's `refundedSharePaise`, carrying the earning's total after it, the status the change
-> pinned (PAID means taken back after payout) and the `Refund` or `Dispute` behind it. When the
+> pinned and the `Refund` or `Dispute` behind it. `fromStatus = PAID` is what says the money had
+> been paid: a reversal may name no payout, and a BATCHED earning names its payout before any money
+> is sent. When the
 > rows' amounts sum to less than `refundedSharePaise`, the difference was changed with no row. `gatewayStatus` on
 > `ExpertPayout` and `OrganizationPayout` is RazorpayX's own last status, stored only forward
 > (see `docs/finance/40-payouts/04-razorpayx.md`).
