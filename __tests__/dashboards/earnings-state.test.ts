@@ -74,6 +74,7 @@ const payout = (
   processedAt: "2026-09-14T20:05:00Z",
   gatewayUtr: "UTR123",
   submitted: true,
+  gatewayStatus: null,
   failureReason: null,
   createdAt: "2026-09-14T20:00:00Z",
   ...over,
@@ -216,6 +217,89 @@ describe("derivePayoutPresentation — every PayoutStatus has one label and one 
       "Being sent to your bank.",
     ]);
   });
+
+  it.each([
+    [
+      "no status yet, claimed with no reply",
+      null,
+      false,
+      "Being sent",
+      "Being sent to your bank.",
+    ],
+    [
+      "PENDING",
+      "PENDING",
+      true,
+      "Approved",
+      "Approved and waiting to be sent.",
+    ],
+    ["QUEUED", "QUEUED", true, "Approved", "Approved and waiting to be sent."],
+    [
+      "SCHEDULED",
+      "SCHEDULED",
+      true,
+      "Approved",
+      "Approved and waiting to be sent.",
+    ],
+    ["PROCESSING", "PROCESSING", true, "On its way", "Sent to your bank"],
+    [
+      "PROCESSED before the local row catches up",
+      "PROCESSED",
+      true,
+      "On its way",
+      "Sent to your bank",
+    ],
+    [
+      "no status, submitted before the status was kept",
+      null,
+      true,
+      "On its way",
+      "Sent to your bank",
+    ],
+    [
+      "REVERSED, submitted",
+      "REVERSED",
+      true,
+      "Being checked",
+      "We're checking this payout with the bank.",
+    ],
+    [
+      "REJECTED, submitted",
+      "REJECTED",
+      true,
+      "Being checked",
+      "We're checking this payout with the bank.",
+    ],
+    [
+      "CANCELLED, submitted",
+      "CANCELLED",
+      true,
+      "Being checked",
+      "We're checking this payout with the bank.",
+    ],
+    [
+      "FAILED, submitted",
+      "FAILED",
+      true,
+      "Being checked",
+      "We're checking this payout with the bank.",
+    ],
+    [
+      "FAILED, never submitted",
+      "FAILED",
+      false,
+      "Being sent",
+      "Being sent to your bank.",
+    ],
+  ] as const)(
+    "a PROCESSING payout with RazorpayX %s",
+    (_, gatewayStatus, submitted, label, line) => {
+      const p = derivePayoutPresentation(
+        payout("PROCESSING", { gatewayStatus, submitted }),
+      );
+      expect([p.label, p.line]).toEqual([label, line]);
+    },
+  );
 
   it("a failure reason is plain words, never the gateway's text or its ids", () => {
     const raw = "Gateway accepted (pout_ABC123); post-submit DB write failed";

@@ -23,6 +23,7 @@ const ROWS = [
     tdsFinancialYear: "2026-27",
     gatewayUtr: "UTR123",
     providerPayoutId: "pout_owner",
+    gatewayStatus: "PROCESSED",
     failureReason: null,
     createdAt: T,
     approvedAt: T,
@@ -52,11 +53,25 @@ const CLAIMED = {
   status: "PROCESSING",
   gatewayUtr: null,
   providerPayoutId: null,
+  gatewayStatus: null,
 };
+// Sent, with RazorpayX's own status as each case sets it.
+const SENT = (id: string, gatewayStatus: string | null) => ({
+  ...CLAIMED,
+  id,
+  providerPayoutId: `pout_${id}`,
+  gatewayStatus,
+});
+const GATEWAY_ROWS = [
+  SENT("po-queued", "QUEUED"),
+  SENT("po-processing", "PROCESSING"),
+  SENT("po-failed", "FAILED"),
+  SENT("po-legacy", null),
+];
 
 const findFirst = jest.fn(async ({ where }: { where: Where }) => {
   return (
-    [...ROWS, CLAIMED].find(
+    [...ROWS, CLAIMED, ...GATEWAY_ROWS].find(
       (r) => r.id === where.id && r.expertProfileId === where.expertProfileId,
     ) ?? null
   );
@@ -116,4 +131,35 @@ it("a claimed payout the gateway has not acknowledged is being sent, and no gate
   });
   expect(paid?.submitted).toBe(true);
   expect(JSON.stringify([claimed, paid])).not.toMatch(/pout_|providerPayoutId/);
+});
+
+it("a sent payout's last step follows RazorpayX's status, and reads sent only once RazorpayX is processing it", async () => {
+  const read = (payoutId: string) =>
+    readConsultantPayoutDetail({ payoutId, expertProfileId: "cp-owner" });
+  const steps = async (payoutId: string) =>
+    (await read(payoutId))?.timeline.map((s) => [s.label, s.at]);
+  expect(await steps("po-queued")).toEqual([
+    ["Queued", T],
+    ["Approved", T],
+  ]);
+  expect((await steps("po-processing"))?.map(([label]) => label)).toEqual([
+    "Queued",
+    "Approved",
+    "Sent to your bank",
+  ]);
+  expect((await steps("po-failed"))?.map(([label]) => label)).toEqual([
+    "Queued",
+    "Approved",
+    "Being checked",
+  ]);
+  expect((await steps("po-legacy"))?.map(([label]) => label)).toEqual([
+    "Queued",
+    "Approved",
+    "Sent to your bank",
+  ]);
+  expect((await read("po-queued"))?.gatewayStatus).toBe("QUEUED");
+  const call = findFirst.mock.calls.at(-1)?.[0] as unknown as {
+    select: Record<string, unknown>;
+  };
+  expect(call.select).toMatchObject({ gatewayStatus: true });
 });
