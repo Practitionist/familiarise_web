@@ -1401,7 +1401,7 @@ t=call     Meeting on Stream -> reconcile-orphaned-sessions (`25,55 * * * *`, tw
                             attendance predicate (`lib/booking/attendance.ts`) so a booking in the no-show shape
                             is never completed out from under the detector
 t+7d       release-earnings (`17 * * * *`, hourly) moves ConsultantEarnings/OrganizationEarnings past their hold window to READY
-             create-payout-batch (`0 20 * * 1`, Mondays) batches READY earnings into a ConsultantPayout
+             create-payout-batch (Mondays from 20:00 UTC, Tuesday 01:30 IST) batches READY earnings into a ConsultantPayout
 cancel     Refund row PENDING (reserves the amount) -> gateway -> refund.processed webhook
              gateway slow or the webhook is lost -> reconcile-pending-refunds (`11-59/15 * * * *`, ~15 min)
              earnings not yet clawed back -> cascade-refund-earnings (`1-59/15 * * * *`, ~15 min)

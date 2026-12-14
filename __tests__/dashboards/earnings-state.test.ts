@@ -14,6 +14,10 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { EarningStatus, PayoutStatus } from "@prisma/client";
 import {
+  PAYOUTS_PAUSED_MESSAGE,
+  PAYOUTS_PAUSED_SHORT,
+} from "@/lib/payments/payouts/constants";
+import {
   deriveEarningPresentation,
   derivePayoutPresentation,
   moneyWalk,
@@ -24,12 +28,27 @@ import {
   type EarningRowInput,
   type PayoutRowInput,
   shownToExpert,
+  takingBatchAt,
+  batchPayoutTimes,
+  isPayoutBlocked,
+  withSubmittedFlag,
 } from "@/lib/dashboard/earnings-state";
 
 const NOW = new Date("2026-09-20T09:12:00Z"); // a Sunday
 const IN_5D = new Date("2026-09-25T09:12:00Z");
-const LIVE = { now: NOW, livePayoutsEnabled: true };
-const OFF = { now: NOW, livePayoutsEnabled: false };
+const LIVE = {
+  now: NOW,
+  livePayoutsEnabled: true,
+  readyPaise: 80_000,
+  batchPayoutsCreatedAt: [],
+  payoutBlocked: false,
+  payoutsPaused: false,
+  nextBatchTakesPaise: null,
+};
+const OFF = { ...LIVE, livePayoutsEnabled: false };
+const PAUSED =
+  "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.";
+const PAUSED_ROW = "Payouts are paused at the moment.";
 
 const earning = (
   status: EarningStatus,
@@ -54,6 +73,7 @@ const payout = (
   tdsRateAppliedBps: 10,
   processedAt: "2026-09-14T20:05:00Z",
   gatewayUtr: "UTR123",
+  submitted: true,
   failureReason: null,
   createdAt: "2026-09-14T20:00:00Z",
   ...over,
@@ -61,7 +81,12 @@ const payout = (
 
 describe("deriveEarningPresentation — every EarningStatus lands in one bucket", () => {
   it.each<[EarningStatus, string, string, RegExp]>([
-    ["READY", "AVAILABLE", "Available", /next payout/],
+    [
+      "READY",
+      "AVAILABLE",
+      "Available",
+      /^Goes into the weekly payout on Tue 22 Sep, or use Get paid now\.$/,
+    ],
     ["BATCHED", "AVAILABLE", "In this week's payout", /this week/],
     ["PENDING", "PENDING", "Pending", /^available on 25 Sep$/],
     ["HELD", "PENDING", "On hold", /account review/],
@@ -72,7 +97,7 @@ describe("deriveEarningPresentation — every EarningStatus lands in one bucket"
       /Acme's first paid invoice/,
     ],
     ["PAID", "PAID_OUT", "Paid", /bank/],
-    ["REFUNDED", "REFUNDED", "Refunded", /client/],
+    ["REFUNDED", "REFUNDED", "Refunded", /^Refunded to the learner\.$/],
   ])("%s → %s", (status, bucket, label, line) => {
     const p = deriveEarningPresentation(
       earning(status, { sponsorOrgName: "Acme" }),
@@ -107,6 +132,44 @@ describe("deriveEarningPresentation — every EarningStatus lands in one bucket"
     ).toBe("releasing shortly");
   });
 
+  it("a READY row names no Tuesday while the whole ready balance is below ₹250", () => {
+    const below = deriveEarningPresentation(earning("READY"), {
+      ...LIVE,
+      readyPaise: 24_999,
+    });
+    expect(below.line).toBe(
+      "Goes into a weekly payout once your available balance reaches ₹250.",
+    );
+  });
+
+  it("a READY row names no Tuesday while a gate refuses every payout", () => {
+    // ₹300 ready on Mon 18 Jan with no verified payout account.
+    expect(
+      deriveEarningPresentation(earning("READY"), {
+        ...LIVE,
+        readyPaise: 30_000,
+        payoutBlocked: isPayoutBlocked("NO_ACCOUNT"),
+      }).line,
+    ).toBe(
+      "Goes into a weekly payout once payouts on your account are active.",
+    );
+    expect(
+      (
+        [
+          "NO_ACCOUNT",
+          "UNVERIFIED",
+          "PAYOUT_ACCOUNT_FROZEN",
+          "PAYOUT_ACCOUNT_COOLING_OFF",
+          "CLAWBACK_RECOVERY_PAUSE",
+          "NON_INDIA",
+          "BELOW_MINIMUM",
+          "LIVE_PAYOUTS_OFF",
+          null,
+        ] as const
+      ).map(isPayoutBlocked),
+    ).toEqual([true, true, true, true, true, true, false, false, false]);
+  });
+
   it("with disbursement off, a batched row is reserved, not in transit", () => {
     const p = deriveEarningPresentation(earning("BATCHED"), OFF);
     expect(p.label).toBe("Available");
@@ -116,15 +179,20 @@ describe("deriveEarningPresentation — every EarningStatus lands in one bucket"
 
 describe("derivePayoutPresentation — every PayoutStatus has one label and one line", () => {
   it.each<[PayoutStatus, string, string, RegExp]>([
-    ["PENDING", "Queued", "neutral", /next payout run/],
-    ["APPROVED", "Queued", "neutral", /next payout run/],
+    [
+      "PENDING",
+      "Being reviewed",
+      "neutral",
+      /^Our team is checking this payout before it's sent\.$/,
+    ],
+    ["APPROVED", "Approved", "neutral", /^Approved and waiting to be sent\.$/],
     ["PROCESSING", "On its way", "info", /Sent to your bank/],
     ["COMPLETED", "Paid", "success", /^Paid 15 Sep · UTR UTR123$/], // 20:05 UTC is the 15th in IST
     [
       "FAILED",
       "Failed",
       "warning",
-      /^We couldn't send this payout; we retry on Monday$/,
+      /^We couldn't send this payout; it goes out with the next weekly payout$/,
     ],
     ["CANCELLED", "Cancelled", "neutral", /stays in your balance/],
     ["REVERSED", "Returned by your bank", "critical", /account details/],
@@ -137,6 +205,16 @@ describe("derivePayoutPresentation — every PayoutStatus has one label and one 
 
   it("covers the whole enum", () => {
     expect(Object.values(PayoutStatus)).toHaveLength(7);
+  });
+
+  it("a claimed payout the gateway has not acknowledged is being sent, not sent", () => {
+    const p = derivePayoutPresentation(
+      payout("PROCESSING", { submitted: false }),
+    );
+    expect([p.label, p.line]).toEqual([
+      "Being sent",
+      "Being sent to your bank.",
+    ]);
   });
 
   it("a failure reason is plain words, never the gateway's text or its ids", () => {
@@ -156,17 +234,135 @@ describe("derivePayoutPresentation — every PayoutStatus has one label and one 
 });
 
 describe("nextPayoutCopy and the tile sums", () => {
-  it("is flag-aware: safe-with-us when off, the next Monday when on", () => {
-    expect(nextPayoutCopy(NOW, false)).toBe(
+  it("is flag-aware: safe-with-us when off, the next Tuesday in the payout zone when on", () => {
+    expect(nextPayoutCopy(NOW, false, false, false)).toBe(
       "Payouts begin at launch — your balance is safe with us",
     );
-    expect(nextPayoutCopy(NOW, true)).toBe(
-      "Paid every Monday, or get paid now once a day · next: Mon 21 Sep",
+    // The Monday 20:00 UTC batch is Tuesday 01:30 IST.
+    expect(
+      nextPayoutCopy(new Date("2026-09-21T10:00:00Z"), true, false, false),
+    ).toBe(
+      "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 22 Sep",
     );
     // A Monday after 20:00 UTC rolls to the following week.
-    expect(nextPayoutCopy(new Date("2026-09-21T20:00:01Z"), true)).toBe(
-      "Paid every Monday, or get paid now once a day · next: Mon 28 Sep",
+    // The window stays open until 23:00 UTC (04:30 IST), so it still names this Tuesday.
+    expect(
+      nextPayoutCopy(new Date("2026-09-21T20:00:01Z"), true, false, false),
+    ).toBe(
+      "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 22 Sep",
     );
+    expect(
+      nextPayoutCopy(new Date("2026-09-21T23:00:01Z"), true, false, false),
+    ).toBe(
+      "Weekly payouts go out on Tuesday, or get paid now once a day · next: Tue 29 Sep",
+    );
+  });
+
+  it("a window that already minted the expert's batch payout names the next Tuesday", () => {
+    // 02:00 IST on Tue 19 Jan, inside the window; a batch payout was minted at 01:45 IST.
+    const inWindow = new Date("2027-01-18T20:30:00Z");
+    const minted = ["2027-01-18T20:15:00Z"];
+    expect(takingBatchAt(inWindow, [])).toEqual(
+      new Date("2027-01-18T20:00:00Z"),
+    );
+    expect(takingBatchAt(inWindow, minted)).toEqual(
+      new Date("2027-01-25T20:00:00Z"),
+    );
+    // An instant payout does not spend the window.
+    expect(
+      batchPayoutTimes([
+        { isInstant: true, createdAt: "2027-01-18T20:10:00Z" },
+        { isInstant: false, createdAt: minted[0] },
+      ]),
+    ).toEqual(minted);
+    expect(
+      deriveEarningPresentation(earning("READY"), {
+        ...LIVE,
+        now: inWindow,
+        batchPayoutsCreatedAt: minted,
+      }).line,
+    ).toBe("Goes into the weekly payout on Tue 26 Jan, or use Get paid now.");
+  });
+
+  it("names no Tuesday while a gate refuses every payout", () => {
+    // ₹500 available with a frozen payout account.
+    expect(
+      nextPayoutCopy(
+        NOW,
+        true,
+        isPayoutBlocked("PAYOUT_ACCOUNT_FROZEN"),
+        false,
+      ),
+    ).toBe(
+      "Goes into a weekly payout once payouts on your account are active.",
+    );
+  });
+
+  it("names no day while payouts are stopped or the expert is paused, and never says which", () => {
+    // ₹1,200 available on Sun 20 Sep while payouts are paused.
+    const paused = { ...LIVE, readyPaise: 120_000, payoutsPaused: true };
+    expect(deriveEarningPresentation(earning("READY"), paused).line).toBe(
+      PAUSED_ROW,
+    );
+    expect(nextPayoutCopy(NOW, true, false, true)).toBe(PAUSED);
+    // A gate the expert can fix is named before the pause.
+    expect(nextPayoutCopy(NOW, true, true, true)).toBe(
+      "Goes into a weekly payout once payouts on your account are active.",
+    );
+    expect(
+      deriveEarningPresentation(earning("READY"), {
+        ...paused,
+        payoutBlocked: true,
+      }).line,
+    ).toBe(
+      "Goes into a weekly payout once payouts on your account are active.",
+    );
+    expect(nextPayoutCopy(NOW, false, false, true)).toBe(
+      "Payouts begin at launch — your balance is safe with us",
+    );
+  });
+
+  it("above the cap per payout an available row names no day and points to the schedule", () => {
+    // ₹8,000 available; under a ₹5,000 cap Tuesday's payout takes ₹5,000.
+    const aboveCap = {
+      ...LIVE,
+      readyPaise: 800_000,
+      nextBatchTakesPaise: 500_000,
+    };
+    expect(deriveEarningPresentation(earning("READY"), aboveCap).line).toBe(
+      "Goes into a weekly payout, or use Get paid now. When you get paid shows the day.",
+    );
+    // At or under the cap the row keeps its day.
+    expect(
+      deriveEarningPresentation(earning("READY"), {
+        ...aboveCap,
+        nextBatchTakesPaise: null,
+      }).line,
+    ).toBe("Goes into the weekly payout on Tue 22 Sep, or use Get paid now.");
+    // A pause is named first.
+    expect(
+      deriveEarningPresentation(earning("READY"), {
+        ...aboveCap,
+        payoutsPaused: true,
+      }).line,
+    ).toBe(PAUSED_ROW);
+  });
+
+  it("the full paused sentence is the short row line and the rest, unchanged", () => {
+    expect(PAYOUTS_PAUSED_SHORT).toBe(PAUSED_ROW);
+    expect(PAYOUTS_PAUSED_MESSAGE.startsWith(PAYOUTS_PAUSED_SHORT)).toBe(true);
+    expect(PAYOUTS_PAUSED_MESSAGE).toBe(PAUSED);
+  });
+
+  it("names this Tuesday's batch until its window closes at 04:30 IST", () => {
+    // 01:31 IST on Tue 19 Jan 2027 is 20:01 UTC on Monday: the window is open.
+    expect(
+      nextPayoutCopy(new Date("2027-01-18T20:01:00Z"), true, false, false),
+    ).toMatch(/next: Tue 19 Jan$/);
+    // 04:31 IST is 23:01 UTC: the window has closed.
+    expect(
+      nextPayoutCopy(new Date("2027-01-18T23:01:00Z"), true, false, false),
+    ).toMatch(/next: Tue 26 Jan$/);
   });
 
   it("Available nets refunds, Pending gathers the waiting states, trust-parked money has its own sum, Paid out is net of TDS", () => {
@@ -245,14 +441,30 @@ describe("nextPayoutCopy and the tile sums", () => {
 });
 
 describe("the consultant payout read never names gateway internals", () => {
-  it("getConsultantPayouts selects the money walk, the dates and the UTR only", () => {
+  it("selects the money walk, the dates and the UTR, and turns the gateway id into a flag", () => {
     const src = readFileSync(
       join(process.cwd(), "lib/payments/payouts/payout-service.ts"),
       "utf8",
     );
-    const block = src.slice(src.indexOf("CONSULTANT_PAYOUT_SELECT"));
-    expect(block).toContain("gatewayUtr: true");
-    expect(block).not.toMatch(/providerPayoutId|idempotencyKey|batchId/);
+    const start = src.indexOf("export const CONSULTANT_PAYOUT_SELECT");
+    const select = src.slice(start, src.indexOf("} as const;", start));
+    expect(select).toContain("gatewayUtr: true");
+    expect(select).not.toMatch(/providerPayoutId|idempotencyKey|batchId/);
+    const reader = src.slice(
+      src.indexOf("export async function getConsultantPayouts"),
+    );
+    expect(reader.slice(0, reader.indexOf("\n}\n"))).toContain(
+      "withSubmittedFlag",
+    );
+  });
+
+  it("keeps whether the gateway holds the payout, never its id", () => {
+    const row = withSubmittedFlag({ id: "po-1", providerPayoutId: "pout_ABC" });
+    expect(row).toEqual({ id: "po-1", submitted: true });
+    expect(withSubmittedFlag({ id: "po-2", providerPayoutId: null })).toEqual({
+      id: "po-2",
+      submitted: false,
+    });
   });
 });
 

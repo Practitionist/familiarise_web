@@ -11,7 +11,10 @@ import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { NO_PAN_BPS_194O } from "@/lib/compliance/tds";
 import { toneBadge, type Tone } from "@/lib/dashboard/money-state";
-import { newExpertHoldCopy } from "@/lib/dashboard/hold-copy";
+import {
+  MINIMUM_PAYOUT_TEXT,
+  newExpertHoldCopy,
+} from "@/lib/dashboard/hold-copy";
 import {
   heldNameCheck,
   nameCheckLine,
@@ -76,8 +79,7 @@ const REASON_LINE: Record<PayoutEligibilityReason, string> = {
     "Your payout account details were submitted recently, so payouts start 48 hours after that.",
   CLAWBACK_RECOVERY_PAUSE:
     "Payouts are paused while a refunded or charged-back amount you were already paid is recovered — support can tell you more.",
-  BELOW_MINIMUM:
-    "Payouts go out once your available balance reaches the minimum.",
+  BELOW_MINIMUM: `Payouts go out once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`,
 };
 
 export function accountFaceOf(

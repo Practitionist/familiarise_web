@@ -31,7 +31,7 @@ import {
   withSerializableRetry,
 } from "@/lib/db/serializable-retry";
 import { Refusal } from "@/lib/errors/refusal";
-import { PAYOUT_CONSTANTS } from "./constants";
+import { PAYOUT_CONSTANTS, PAYOUTS_PAUSED_MESSAGE } from "./constants";
 import {
   payoutAccountChangedAt,
   payoutAccountHold,
@@ -42,7 +42,6 @@ import {
 import {
   dailyCapsCrossed,
   plannedDailyCapWaits,
-  PAYOUTS_PAUSED_MESSAGE,
   markExpertSendStarting,
   PayoutCreationStoppedError,
   PayoutExpertPausedError,
@@ -124,7 +123,10 @@ import {
   type StagedRecipientEmail,
 } from "@/lib/email/send-to-recipients";
 import { getAppUrl } from "@/lib/url";
-import { PAYOUT_ACCOUNT_PAUSED_NOTICE } from "@/lib/dashboard/earnings-state";
+import {
+  PAYOUT_ACCOUNT_PAUSED_NOTICE,
+  withSubmittedFlag,
+} from "@/lib/dashboard/earnings-state";
 import { goHref } from "@/lib/dashboard/go";
 import { formatNotificationMoney } from "@/lib/novu/humanize";
 import { sumPaise } from "@/lib/payments/utils/money";
@@ -597,6 +599,28 @@ async function payoutEarningsSelection(
   if (picked.amountPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT) return null;
   const readyPaise = earnings.reduce((sum, e) => sum + e.netPaise, 0);
   return { ...picked, leftPaise: readyPaise - picked.amountPaise };
+}
+
+/**
+ * What this week's batch takes, by the mint's own selection, when the cap per payout leaves part of the
+ * available balance for later payouts; null when it takes all of it, nothing, or one earning over the cap.
+ */
+export async function nextBatchTakesPaise(
+  expertProfileId: string,
+  perPayoutCapPaise: number | null,
+  readyPaise: number,
+): Promise<number | null> {
+  // At or under the cap the batch takes everything, so nothing is read.
+  if (perPayoutCapPaise === null || readyPaise <= perPayoutCapPaise) {
+    return null;
+  }
+  const picked = await payoutEarningsSelection(
+    prisma,
+    expertProfileId,
+    perPayoutCapPaise,
+  );
+  if (!picked || picked.overPayoutCap || picked.leftPaise === 0) return null;
+  return picked.amountPaise;
 }
 
 /** The risk gates that hold a payout of these earnings minted now; empty when it is approved without a person. */
@@ -4075,6 +4099,7 @@ export const CONSULTANT_PAYOUT_SELECT = {
   gatewayUtr: true,
   failureReason: true,
   mustPayByAt: true,
+  isInstant: true,
   createdAt: true,
 } as const;
 
@@ -4083,12 +4108,13 @@ export async function getConsultantPayouts(
   options: { take?: number } = {},
 ) {
   const { take = 50 } = options;
-  return prisma.expertPayout.findMany({
+  const rows = await prisma.expertPayout.findMany({
     where: { expertProfileId: consultantProfileId },
-    select: CONSULTANT_PAYOUT_SELECT,
+    select: { ...CONSULTANT_PAYOUT_SELECT, providerPayoutId: true },
     orderBy: { createdAt: "desc" },
     take,
   });
+  return rows.map(withSubmittedFlag);
 }
 
 export type ConsultantPayoutRow = Awaited<
