@@ -135,6 +135,34 @@ Before a batch, `assertPayoutBalance` reads the balance and holds the batch unle
 
 For example, a run has two approved payouts of ₹3,000 and ₹2,000. With ₹4,000 available, neither is sent, and the page says `RAZORPAYX_BALANCE_INSUFFICIENT`. If Razorpay answers 401, neither is sent either, and the page says `RAZORPAYX_BALANCE_UNKNOWN`: the read uses the same host and keys a payout would, so a payout would have failed too. RazorpayX's own `queue_if_low_balance` remains the backstop for a balance that drops after the read.
 
+## RazorpayX's own status on the row
+
+The local status above folds RazorpayX's in-flight states into one. Each payout row on both rails also keeps RazorpayX's own word: `gatewayStatus` (the enum `GatewayPayoutStatus`: `PENDING`, `QUEUED`, `SCHEDULED`, `PROCESSING`, `PROCESSED`, `REVERSED`, `REJECTED`, `CANCELLED`, `FAILED`) and `gatewayStatusAt`, the moment the row moved into that status. Both are null until RazorpayX first answers. Nothing on a screen reads them yet.
+
+`recordGatewayPayoutStatus` (`lib/payments/payouts/gateway-payout-status.ts`) is the one writer. It parses RazorpayX's spelling through `razorpayXPayoutStatusSchema` (a `z.enum` of the nine documented values; any other value writes nothing) and stores it with one conditional statement: the row takes the status only when it holds none, or one earlier in RazorpayX's order:
+
+| Rank | Statuses                                      |
+| ---- | --------------------------------------------- |
+| 1    | `pending` (awaiting approval in RazorpayX)    |
+| 2    | `queued` (low balance), `scheduled`           |
+| 3    | `processing`                                  |
+| 4    | `processed`                                   |
+| 5    | `reversed`, `rejected`, `cancelled`, `failed` |
+
+A later rank replaces an earlier one, so `reversed` is stored after `processed`. Within rank 5 only `failed` becomes `reversed` (RazorpayX reverses a failed payout once the debited money is credited back); `reversed` never becomes `failed`, which RazorpayX does only on its own current accounts. A repeated or late report changes nothing, so `gatewayStatusAt` stays the time the row moved into the status: a payout queued on Monday and read again as queued on Wednesday still says Monday. For example, a payout reported `queued`, then `processing`, then a delayed `queued`, then `processed` ends `PROCESSED`, and the delayed `queued` wrote nothing. The statement is raw SQL so it leaves `updatedAt` alone, because the stuck-payout job and the organisation re-drive pick payouts by `updatedAt`.
+
+Every path that reads RazorpayX's answer about a payout records it:
+
+| Path                                                       | Where                                                                                                                          |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| The submission reply, first send and retry in place        | `processRazorpayPayout`'s callers in `payout-service.ts`; `submitOrgPayoutToGateway` in `org-payout-service.ts`                |
+| The payout webhooks                                        | `handleRazorpayPayoutWebhook`: an organisation payout by its id after the reference bind, an expert payout by its RazorpayX id |
+| `reconcile-payout-status` (in-flight and completed checks) | `scripts/payouts/reconcile-payout-status.ts`                                                                                   |
+| `handle-stuck-payouts`, both rails                         | `scripts/payouts/handle-stuck-payouts.ts`                                                                                      |
+| The organisation run's re-drive of stale PROCESSING rows   | `redriveSingleOrgPayoutRow` in `org-payout-service.ts`                                                                         |
+
+The jobs record the raw answer before `classifyPayoutStatusRead` classifies it, so `scheduled`, which the classifier holds as unknown, is still stored. A failed write is reported once per run (`payout.gateway-status-unrecorded`) or logged, and never fails a send, a webhook delivery or a money transition; the next read records the status. Two reads record nothing: an operator's check of a RazorpayX id typed to resolve a parked payout (the id is not the payout's until it is bound), and a webhook for an expert payout whose submission reply was lost, until a later read finds it bound.
+
 ## Rules and their enforcers
 
 | Rule                                                  | Enforcer                                                          | Test                                                         | Repair                                           |
@@ -146,6 +174,7 @@ For example, a run has two approved payouts of ₹3,000 and ₹2,000. With ₹4,
 | Live payouts run only on RazorpayX settings           | `missingLivePayoutSettings`, the webhook route                    | `__tests__/payments/razorpayx-live-settings.test.ts`         | Set what the page names                          |
 | A reverse penny drop settles once                     | The Redis lock `rpd:settle:<validationId>`                        | none                                                         | Re-poll the validation                           |
 | Only a name-checked account is verified               | `payout_account_verified_name_passed`, `validationFields`         | `__tests__/db/payout-account-name-check.db.test.ts`          | An administrator decides on Name checks          |
+| RazorpayX's status on a row only moves forward        | `recordGatewayPayoutStatus` (conditional statement)               | `__tests__/db/booking/gateway-payout-status.db.test.ts`      | None needed; a late report writes nothing        |
 
 ## Where in code
 
