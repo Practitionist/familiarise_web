@@ -47,9 +47,11 @@ import {
   PayoutExpertPausedError,
   readPayoutControls,
   databaseNow,
+  lastBrakeCheck,
   lockExpertRowForShare,
   readPayoutControlsForMint,
   SEND_START_REASONS,
+  SendRefusedBeforeRequest,
   sendStartOrConflict,
   type SendStartRefusal,
   type DailyPayoutCap,
@@ -2373,6 +2375,7 @@ async function processSinglePayout(
         payoutForGateway,
         staged.account,
         markSubmitted,
+        lastBrakeCheck(prisma, payout.expertProfileId),
         undefined,
         signal,
       );
@@ -2391,6 +2394,11 @@ async function processSinglePayout(
       providerPayoutId,
     };
   } catch (error) {
+    // Stopped, paused or unreadable just before the request: nothing was sent, so the claim is released.
+    if (error instanceof SendRefusedBeforeRequest) {
+      await releaseUnsentClaim(payout.id, sendStartedAt);
+      return sendNotStarted(payout.id, error.why, failures);
+    }
     // The transport refused to start the request: nothing was sent, so the claim is released.
     if (signal?.aborted && error === signal.reason) {
       await releaseUnsentClaim(payout.id, sendStartedAt);
@@ -3087,6 +3095,7 @@ export async function retryStagedConsultantPayout(
       { ...row, amountPaise: netAmount },
       account,
       () => {},
+      lastBrakeCheck(prisma, row.expertProfileId),
       opts.deadlineAt,
       opts.signal,
     );
@@ -3096,6 +3105,11 @@ export async function retryStagedConsultantPayout(
     });
     return { kind: "sent", providerPayoutId };
   } catch (error) {
+    // Stopped, paused or unreadable just before the request: nothing was sent, so the attempt is handed back.
+    if (error instanceof SendRefusedBeforeRequest) {
+      await handBack();
+      return { kind: "held", reason: error.message, hold: "PLATFORM_HOLD" };
+    }
     if (providerPayoutId) {
       await handleProcessSinglePayoutError(
         payoutId,
@@ -3138,6 +3152,7 @@ async function processRazorpayPayout(
     accountType: string;
   },
   onSubmit: () => void,
+  beforeSend: () => Promise<void>,
   deadlineAt?: number,
   signal?: AbortSignal,
 ): Promise<string> {
@@ -3180,6 +3195,7 @@ async function processRazorpayPayout(
     },
     ...(deadlineAt === undefined ? {} : { deadlineAt }),
     signal,
+    beforeSend,
   });
 
   return result.id;

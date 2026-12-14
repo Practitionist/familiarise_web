@@ -34,8 +34,10 @@ import {
   markOrgSendStarting,
   PayoutCreationStoppedError,
   readPayoutControls,
+  lastBrakeCheck,
   readPayoutControlsForMint,
   SEND_START_REASONS,
+  SendRefusedBeforeRequest,
   sendStartOrConflict,
 } from "./payout-controls";
 import { debitAccountFingerprint } from "./razorpay-payouts";
@@ -1073,15 +1075,26 @@ async function processOrgPayoutClaim(
       claimed: true,
     };
   } catch (err) {
-    // The transport refused to start the request after the lease was lost: the claimed payout stays unsent.
-    if (signal?.aborted && err === signal.reason) {
+    // Refused just before the request, or the transport refused to start it after the lease was lost: nothing was
+    // sent, and the claimed payout stays unsent for the stuck-payout job.
+    if (
+      err instanceof SendRefusedBeforeRequest ||
+      (signal?.aborted && err === signal.reason)
+    ) {
       if (sendStartedAt) {
         await prisma.organizationPayout.updateMany({
           where: { id: payoutId, ...ORG_PROCESSING_UNSENT, sendStartedAt },
           data: { sendStartedAt: null },
         });
       }
-      return { status: "PROCESSING", submittedToGateway: false, claimed: true };
+      return {
+        status: "PROCESSING",
+        submittedToGateway: false,
+        claimed: true,
+        ...(err instanceof SendRefusedBeforeRequest
+          ? { heldAtSend: err.message }
+          : {}),
+      };
     }
     const cls = classifyGatewaySubmissionError(err);
     if (cls === "PERMANENT_4XX") {
@@ -1385,6 +1398,7 @@ async function submitOrgPayoutToGateway(
   signal?: AbortSignal,
 ): Promise<string> {
   const idempotencyKey = sdk.generateIdempotencyKey(payoutId);
+  // The stop switch is read once more immediately before the request; stopped or unreadable sends nothing.
   const mode = sdk.determinePayoutMode(destination.amountPaise, "bank_account");
 
   const response = await sdk.createPayout({
@@ -1399,6 +1413,7 @@ async function submitOrgPayoutToGateway(
     idempotencyKey,
     ...(deadlineAt === undefined ? {} : { deadlineAt }),
     signal,
+    beforeSend: lastBrakeCheck(prisma, null),
   });
 
   await prisma.organizationPayout.update({
@@ -1726,6 +1741,11 @@ export async function retryStagedOrgPayout(
     );
     return { kind: "sent", providerPayoutId };
   } catch (error) {
+    // Stopped or unreadable just before the request: nothing was sent, so the attempt is handed back.
+    if (error instanceof SendRefusedBeforeRequest) {
+      await handBack();
+      return { kind: "held", reason: error.message, hold: "PLATFORM_HOLD" };
+    }
     // The transport refused to start the request after the lease was lost: nothing was sent, so the attempt is handed back.
     if (opts.signal?.aborted && error === opts.signal.reason) {
       await handBack();

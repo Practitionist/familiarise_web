@@ -33,6 +33,8 @@ jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
   assertPayoutBalance: jest.fn(async () => ({ ok: true })),
 }));
 const createPayout = jest.fn();
+/** Runs once, after a send's start mark committed and before its last check and request. */
+let mockBeforeRequest: (() => Promise<void>) | null = null;
 /** Only these references get the gateway's "no payout"; any other row in the shared database reads as a lookup error. */
 const mockListable = new Set<string>();
 jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
@@ -46,7 +48,14 @@ jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
       }
       return { entity: "collection", items: [] };
     },
-    createPayout: (...a: unknown[]) => createPayout(...a),
+    // As the real client does: the caller's last check runs just before the request, and a throw sends nothing.
+    createPayout: async (body: { beforeSend?: () => Promise<void> }) => {
+      const hook = mockBeforeRequest;
+      mockBeforeRequest = null;
+      await hook?.();
+      await body.beforeSend?.();
+      return createPayout(body);
+    },
     fetchPayout: async () => {
       throw new Error("not called in this suite");
     },
@@ -222,6 +231,7 @@ beforeEach(async () => {
   mockMarkAborts = false;
   mockBeforeMark = null;
   mockAfterMintControls = null;
+  mockBeforeRequest = null;
   createPayout.mockImplementation(async () => ({ id: `pout_${randomUUID()}` }));
   await setControls();
 });
@@ -1546,7 +1556,7 @@ describe("the stop switch", () => {
     }
   });
 
-  it("Stop racing a send's start, the start first: Stop waits for it and lists the payout it lets go", async () => {
+  it("Stop racing a send's start, the start first: Stop waits for it and lists it, and the last check before the request then holds it", async () => {
     const { cp, id } = await readyToSend();
     const watch = await holder();
     const { rows } = await watch.client.query<{ pid: number }>(
@@ -1560,23 +1570,96 @@ describe("the stop switch", () => {
         `SELECT 1 FROM "ExpertProfile" WHERE id = $1 FOR NO KEY UPDATE`,
         [cp],
       );
+      let stopReturned!: () => void;
+      const stopDone = new Promise<void>((resolve) => {
+        stopReturned = resolve;
+      });
+      // The worker reaches its request only after Stop has returned.
+      mockBeforeRequest = () => stopDone;
       const sending = processPayoutById(id);
       await watch.queuesBehind(holderPid, "the send's start behind the row");
-      const stopping = stop();
+      const stopping = stop().finally(stopReturned);
       await watch.queuesTwoBehind(holderPid, "Stop behind the send's start");
       await watch.client.query("COMMIT");
 
-      expect(await sending).toMatchObject({ success: true });
       const listed = await stopping;
-      expect(createPayout.mock.calls.map(([body]) => body.referenceId)).toEqual(
-        [id],
-      );
+      expect(await sending).toMatchObject({ skipped: true });
+      expect(createPayout).not.toHaveBeenCalled();
+      // Stop names the payouts that were starting; this one did not go.
       expect(listed.expertPayoutIds).toContain(id);
       expect(listed.notice).toMatch(/on (its|their) way to the bank/);
+      expect(await payoutOf(id)).toMatchObject(RELEASED);
     } finally {
       await watch.client.query("ROLLBACK").catch(() => undefined);
       await watch.end();
     }
+  });
+
+  /** The worker is held after its send-start mark commits; Stop commits and returns; then the worker goes on. */
+  const stopAfterTheMark = () => {
+    mockBeforeRequest = async () => {
+      await stop();
+    };
+  };
+
+  it("Stop returning after an expert payout's start mark: the last check before the request sends nothing, and the payout waits APPROVED", async () => {
+    const { id } = await readyToSend();
+    stopAfterTheMark();
+
+    expect(await processPayoutById(id)).toMatchObject({ skipped: true });
+
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(await payoutOf(id)).toMatchObject(RELEASED);
+  });
+
+  it("Stop returning after an expert payout's retry marked its attempt: nothing is sent and the attempt is handed back", async () => {
+    const { id } = await stagedYesterday();
+    stopAfterTheMark();
+
+    expect(
+      await retryStagedConsultantPayout(
+        id,
+        createRunFailureReporter("payments"),
+      ),
+    ).toMatchObject({ kind: "held", hold: "PLATFORM_HOLD" });
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(await payoutOf(id)).toMatchObject({
+      status: "PROCESSING",
+      retryCount: 0,
+      sendStartedAt: null,
+    });
+  });
+
+  it("Stop returning after an organisation payout's start mark: nothing is sent and the payout stays for the stuck-payout job", async () => {
+    const id = await orgPayout(false);
+    stopAfterTheMark();
+
+    expect(await processOrgPayout(id)).toMatchObject({
+      status: "PROCESSING",
+      submittedToGateway: false,
+    });
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(await orgPayoutOf(id)).toMatchObject({
+      status: "PROCESSING",
+      gatewayPayoutId: null,
+      sendStartedAt: null,
+    });
+  });
+
+  it("Stop returning after an organisation payout's retry marked its attempt: nothing is sent and the attempt is handed back", async () => {
+    const id = await orgPayout(true);
+    stopAfterTheMark();
+
+    expect(await retryStagedOrgPayout(id)).toMatchObject({
+      kind: "held",
+      hold: "PLATFORM_HOLD",
+    });
+    expect(createPayout).not.toHaveBeenCalled();
+    expect(await orgPayoutOf(id)).toMatchObject({
+      status: "PROCESSING",
+      retryCount: 0,
+      sendStartedAt: null,
+    });
   });
 
   /** A brake that can make a staged payout's destination unpayable: the account's freeze, on either rail. */

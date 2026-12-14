@@ -341,7 +341,7 @@ async function lockOutSendStarts(tx: Pick<Tx, "$executeRaw">): Promise<void> {
 
 /** Why a gateway request did not start; the payout stays where it was and a later pass sends it. */
 export type SendStartRefusal =
-  "STOPPED" | "PAUSED" | "DESTINATION" | "CONFLICT" | "MOVED";
+  "STOPPED" | "PAUSED" | "DESTINATION" | "CONFLICT" | "UNREADABLE" | "MOVED";
 
 export type SendStart =
   { kind: "start"; at: Date } | { kind: "refused"; why: SendStartRefusal };
@@ -352,8 +352,51 @@ export const SEND_START_REASONS: Record<SendStartRefusal, string> = {
   PAUSED: "this expert's payouts are paused",
   DESTINATION: "its destination account can no longer be paid",
   CONFLICT: "its start kept conflicting with another transaction",
+  UNREADABLE:
+    "the stop switch or the pause could not be read just before the request",
   MOVED: "it moved or was held before its gateway request started",
 };
+
+/** A bank request refused just before it was sent: nothing left, so the payout is released or its attempt handed back. */
+export class SendRefusedBeforeRequest extends Error {
+  constructor(
+    readonly why: Extract<
+      SendStartRefusal,
+      "STOPPED" | "PAUSED" | "UNREADABLE"
+    >,
+    cause?: unknown,
+  ) {
+    super(SEND_START_REASONS[why], cause === undefined ? undefined : { cause });
+    this.name = "SendRefusedBeforeRequest";
+  }
+}
+
+/**
+ * The brakes read once more immediately before a bank request, without a lock: stopped, paused (expert rail) or
+ * unreadable throws, so nothing is sent.
+ */
+export function lastBrakeCheck(
+  db: Pick<Db, "platformPayoutConfig" | "expertProfile">,
+  expertProfileId: string | null,
+): () => Promise<void> {
+  return async () => {
+    let refusal: "STOPPED" | "PAUSED" | null = null;
+    try {
+      if ((await readPayoutControls(db)).payoutsStopped) {
+        refusal = "STOPPED";
+      } else if (expertProfileId !== null) {
+        const expert = await db.expertProfile.findUnique({
+          where: { id: expertProfileId },
+          select: { payoutsPausedAt: true },
+        });
+        if (expert?.payoutsPausedAt) refusal = "PAUSED";
+      }
+    } catch (err) {
+      throw new SendRefusedBeforeRequest("UNREADABLE", err);
+    }
+    if (refusal) throw new SendRefusedBeforeRequest(refusal);
+  };
+}
 
 /** A start whose short transaction kept aborting started no request: it is refused, so the payout stays retryable. */
 export async function sendStartOrConflict(
