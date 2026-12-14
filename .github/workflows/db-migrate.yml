@@ -1,17 +1,22 @@
 name: DB Migrate
 
 # Applies merged migrations with `prisma migrate deploy`, then fires the Netlify build hook
-# so the build's own migrate-status check passes. Run by hand from `prod` (environment
-# database-production) or `dev` (database-dev); each environment holds its own DIRECT_URL
-# and build hook and waits for the owner's approval. The preflight job refuses a checkout
-# with no migration history (prisma/migrations/migration_lock.toml missing). An empty input
-# applies expand migrations only; pending `_contract` folders apply only when the input names
-# every one of them. Never retried automatically: a half-applied migration is recovered by a
-# person (runbook-cutover.md).
+# so the build's own migrate-status check passes. A push to `dev` or `prod` that changes
+# prisma/migrations starts it; a hand-started run reruns it or names `_contract` folders.
+# The migrate job runs in database-production (prod) or database-dev (dev), each holding its
+# own DIRECT_URL and build hook, and waits for the owner's approval. One run applies every
+# folder pending at its commit. The preflight job holds no database secret: it refuses a
+# checkout with no migration history, and ends a push run that adds a `_contract` folder
+# before any approval is asked, because an empty input applies expand migrations only and
+# pending `_contract` folders apply only when the input names every one of them. Never
+# retried automatically: a half-applied migration is recovered by a person (runbook-cutover.md).
 permissions:
   contents: read
 
 on:
+  push:
+    branches: [dev, prod]
+    paths: ["prisma/migrations/**"]
   workflow_dispatch:
     inputs:
       migration:
@@ -19,7 +24,8 @@ on:
         required: false
         default: ""
 
-# One run per database at a time, and a queued run never cancels one mid-migration.
+# One run per database at a time; a run waiting for approval holds the group, and of the runs
+# queued behind it only the newest is kept, which applies everything the cancelled ones would.
 concurrency:
   group: db-migrate-${{ github.ref_name }}
   cancel-in-progress: false
@@ -35,10 +41,13 @@ jobs:
     outputs:
       environment: ${{ steps.pick.outputs.environment }}
       base: ${{ steps.base.outputs.base }}
+      contracts: ${{ steps.contracts.outputs.contracts }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
+          # The pushed range may span several commits.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Pick the environment by ref
@@ -61,18 +70,46 @@ jobs:
           echo "environment=$environment" >> "$GITHUB_OUTPUT"
 
       - name: Find the commit this branch last migrated from
-        # The base for the applied-history check. The first run has none and compares with
-        # the previous commit.
+        # The base for the applied-history check: the newest successful run whose migrate job
+        # succeeded, since a run ended for a pushed contract also succeeds. None: the previous commit.
         id: base
         env:
           GH_TOKEN: ${{ github.token }}
           REF_NAME: ${{ github.ref_name }}
         run: |
-          base=$(gh run list --workflow db-migrate.yml --branch "$REF_NAME" --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          base=""
+          for run in $(gh run list --workflow db-migrate.yml --branch "$REF_NAME" --status success --limit 30 --json databaseId,headSha --jq '.[] | "\(.databaseId),\(.headSha)"'); do
+            migrated=$(gh run view "${run%%,*}" --json jobs --jq '[.jobs[] | select(.name == "migrate" and .conclusion == "success")] | length')
+            if [ "$migrated" = 1 ]; then base="${run#*,}"; break; fi
+          done
           echo "base=${base:-HEAD^1}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        if: github.event_name == 'push'
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        if: github.event_name == 'push'
+        run: npm ci --ignore-scripts
+
+      - name: Stop for a pushed _contract folder
+        # An automatic run has no input, so the gate would refuse it after approval; this job
+        # holds no database secret, and the notice says which run to start by hand.
+        if: github.event_name == 'push'
+        id: contracts
+        env:
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+        run: node_modules/.bin/tsx scripts/ci/pushed-contracts.ts
 
   migrate:
     needs: preflight
+    # Skipped, with no approval requested, when the push adds a _contract folder.
+    if: needs.preflight.outputs.contracts == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Required reviewers and a deployment-branch rule live on the environment.
