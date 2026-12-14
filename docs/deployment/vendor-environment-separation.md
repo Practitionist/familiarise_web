@@ -99,7 +99,7 @@ Verify:
 1. List the buckets: the Cloudflare dashboard (R2) or `GET /accounts/{account_id}/r2/buckets` shows the four names.
 2. Read the contexts of `R2_BUCKET` and `R2_DIGITAL_PRODUCTS_BUCKET` with the command above: neither lists `all`, and `R2_DIGITAL_PRODUCTS_BUCKET` is set on `branch-deploy` and `dev` as well. After the owner step, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` pass the same check.
 3. After the owner step, list the account's tokens (`GET /accounts/{account_id}/tokens`): each of the two R2 tokens names only its own pair of buckets, and no token holds "Workers R2 Storage Bucket Item Write" on the whole account.
-4. Run `expire-recordings` on production from System Jobs: it completes with zero orphans and a 403 from R2 does not appear in the run's error log. Upload a file from a deploy preview: it is absent from the production bucket.
+4. Run `expire-recordings` on production from the All jobs tab of System health: it completes with zero orphans and a 403 from R2 does not appear in the run's error log. Upload a file from a deploy preview: it is absent from the production bucket.
 5. Stream's external-storage entry `r2-recordings` is dormant and names the original recordings bucket; no code references it. Confirm nothing in use points at it before revoking the old tokens.
 
 ### 3.2 Upstash Redis: one database per environment

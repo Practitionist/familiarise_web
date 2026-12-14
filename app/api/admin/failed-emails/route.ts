@@ -2,24 +2,20 @@
  * GET  /api/admin/failed-emails
  * POST /api/admin/failed-emails
  *
- * #474 — operator surface for the transactional-email dead-letter queue.
+ *  - `GET` lists stored emails, most recent first, optionally one `status`.
  *
- *  - `GET` lists EmailOutbox rows (most recent first), optionally filtered to
- *    a single `status` (e.g. DEAD_LETTER) for triage.
+ *  - `POST { ids: [...], reason }` puts emails that gave up back in line through
+ *    the audited ops action: status → PENDING, nextRetryAt → now, attempts reset
+ *    to 0 so the backoff schedule restarts. The next retry run sends the stored
+ *    html/text as it was rendered. Credential mail, holds, accepted rows,
+ *    recipient refusals and rows past the provider window are refused
+ *    (lib/email/replay-policy.ts), as is a recipient whose current preferences
+ *    or suppression would stop the send. One refused id refuses the whole
+ *    request and names that id; the prior failure reason stays on the row and in
+ *    the audit record.
  *
- *  - `POST { ids: [...], reason }` requeues DEAD_LETTER rows through the
- *    audited ops door: status → PENDING, nextRetryAt → now, attempts reset to
- *    0 so the backoff schedule restarts. The worker
- *    (jobs/email/retry-failed-emails.ts) replays the stored html/text VERBATIM
- *    on its next tick — no re-render, no dispatcher. Credential mail, holds,
- *    accepted rows, recipient refusals and rows past the provider window are
- *    refused (lib/email/replay-policy.ts), as is a recipient whose current
- *    preferences or suppression would stop the send. The prior failure reason
- *    stays on the row and in the audit record.
- *
- * Access: `compliance.manage` (admin only, #1527 Q5 — tightened from
- * privileged, which admitted staff). The rendered bodies can carry
- * payment/PII detail, so this never reaches an org UI.
+ * Access: `compliance.manage` (admin only). The rendered bodies can carry
+ * payment and personal detail, so this never reaches an org UI.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -38,6 +34,7 @@ import {
 import {
   emailReplayRefusal,
   EMAIL_REPLAY_EXPLANATIONS,
+  EMAIL_REPLAY_MAX,
 } from "@/lib/email/replay-policy";
 import { findSuppressed, normaliseEmail } from "@/lib/email/suppression";
 
@@ -102,7 +99,7 @@ export async function GET(req: NextRequest) {
 export const POST = withOpsAction(
   "compliance.manage",
   "email.retry",
-  { ids: z.array(z.string().min(1)).min(1).max(200) },
+  { ids: z.array(z.string().min(1)).min(1).max(EMAIL_REPLAY_MAX) },
   {
     mode: "tx",
     async run(tx, { body }) {

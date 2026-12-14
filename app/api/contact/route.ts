@@ -1,9 +1,8 @@
 /**
  * POST /api/contact
  *
- * #1132 — the lead-capture endpoint the /contactus form never had. Both
- * /enterprise CTAs point at that form, so until this existed every enterprise
- * lead was discarded by the browser's default form submit.
+ * The lead-capture endpoint behind the /contactus form, which both /enterprise
+ * CTAs point at.
  *
  * Public and unauthenticated by necessity — a prospect has no account yet — so
  * it carries the same protections as the other public write endpoints: a

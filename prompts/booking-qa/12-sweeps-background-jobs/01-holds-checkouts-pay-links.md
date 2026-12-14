@@ -23,7 +23,7 @@ GROUP BY "jobName" ORDER BY "jobName";
 
 **Expect:** record, per job, whether it ran in the last hour (production ticker active) and the page's view of the same. If runs are recent, every SW case must read "before" state immediately after its shift, and its "after" may come from production. If no runs, every SW case is NEEDS-OWNER-RUN.
 
-**Probe further:** does the system jobs page show the deploy/commit each run used? If not, MISSED-OPPORTUNITY (QA and ops can't tell which code ran).
+**Probe further:** does System health (All jobs tab, a job's runs) show the deploy/commit each run used? If not, MISSED-OPPORTUNITY (QA and ops can't tell which code ran).
 
 ## SW-02 — The abandoned sweep expires only the lapsed buyer, once `[sweep]`
 

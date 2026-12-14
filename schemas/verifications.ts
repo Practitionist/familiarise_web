@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { VerificationDocumentIssue } from "@prisma/client";
 
+import { linkedinProfileUrlSchema } from "@/schemas/user";
+
 export const ReviewVerificationSchema = z.object({
   status: z.enum(["APPROVED", "REJECTED", "NEEDS_INFO"]),
   reviewNotes: z.string().optional(),
@@ -34,7 +36,17 @@ export const ReviewVerificationSchema = z.object({
  */
 export const VerificationSubmitSchema = z
   .object({
-    linkedinUrl: z.string().max(2048).optional(),
+    // A LinkedIn profile link, stored in its canonical https form; "" reads as none.
+    linkedinUrl: z
+      .string()
+      .max(2048)
+      .pipe(
+        z.union([
+          linkedinProfileUrlSchema,
+          z.literal("").transform(() => undefined),
+        ]),
+      )
+      .optional(),
     notes: z.string().max(2000).optional(),
     documentIds: z.array(z.string().min(1)).max(10).optional(),
   })

@@ -4,9 +4,10 @@ name: DB Migrate
 # so the build's own migrate-status check passes. Run by hand from `prod` (environment
 # database-production) or `dev` (database-dev); each environment holds its own DIRECT_URL
 # and build hook and waits for the owner's approval. The preflight job refuses a checkout
-# without prisma/migrations/migration_lock.toml. An empty input applies expand migrations only; pending `_contract`
-# folders apply only when the input names every one of them. Never retried automatically:
-# a half-applied migration is recovered by a person (runbook-cutover.md).
+# with no migration history (prisma/migrations/migration_lock.toml missing). An empty input
+# applies expand migrations only; pending `_contract` folders apply only when the input names
+# every one of them. Never retried automatically: a half-applied migration is recovered by a
+# person (runbook-cutover.md).
 permissions:
   contents: read
 
@@ -25,7 +26,7 @@ concurrency:
 
 jobs:
   preflight:
-    name: Refuse before the cutover, pick the environment
+    name: Pick the environment
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -46,7 +47,7 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           test -f prisma/migrations/migration_lock.toml || {
-            echo "::error title=DB migrate::prisma/migrations/migration_lock.toml does not exist in this checkout"
+            echo "::error title=DB migrate::this checkout has no migration history (prisma/migrations/migration_lock.toml is missing)"
             exit 1
           }
           case "$REF" in

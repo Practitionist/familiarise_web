@@ -28,7 +28,7 @@ Quote every finding verbatim with its route and the element.
 | Settings | availability editor (weekly, custom), booking mode ("Review requests first"), account zone select and convert prompt, notification preferences |
 | Plan editors | subscription, webinar (with the host's single-time picker), class (first session picker, late join, window) |
 | Dashboards | consultant Home, Requests inbox (tabs, rows, batch approve bar), Appointments list and calendar, appointment detail (both sides), earnings, consultee Home, Payments and payment detail, org appointments, requests, my program, compensation |
-| Back office | staff appointments, payment detail, refunds, stuck work, class-series doors, admin maintenance and system jobs |
+| Back office | staff appointments, payment detail, refunds, class-series doors, admin maintenance and System health (with its Backlog tab) |
 | Messages | bell, emails (via `FailedEmail.htmlBody`), toasts |
 
 **Expect:** every row visited, or marked BLOCKED with the reason.
@@ -129,7 +129,7 @@ Quote every finding verbatim with its route and the element.
 
 ## UX-13 — Back-office booking surfaces
 
-**Steps:** as ST, read the appointment list, a payment detail, the refunds queue, stuck work, the class-series doors, the platform cancel form.
+**Steps:** as ST, read the appointment list, a payment detail, the refunds queue, the class-series doors, the platform cancel form; as AD, read the Backlog tab of System health.
 
 **Expect:** operators may see codes and enums next to labels, but every action says what it will do to the customer and their money before the click.
 

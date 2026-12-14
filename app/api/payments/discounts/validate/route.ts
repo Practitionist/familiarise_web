@@ -9,6 +9,7 @@ import {
   computeDiscountPaise,
   isWellFormedDiscount,
 } from "@/lib/payments/pricing/derive-checkout-amount";
+import { normalizeDiscountCode } from "@/lib/payments/pricing/discount-code";
 import { platformFundedCapPaise } from "@/lib/payments/pricing/platform-funded-cap";
 import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
 import { isRefusal } from "@/lib/errors/refusal";
@@ -20,8 +21,8 @@ import {
   parseViaToken,
 } from "@/lib/referrals/attribution-token-shape";
 
-// CodeRabbit on #1753 — the preview shares checkout's arithmetic, so it also
-// refuses the inputs checkout would: a non-integer or negative amount. Zero is allowed (a free plan previews a zero discount).
+// The preview shares checkout's arithmetic, so it also refuses the inputs checkout
+// would: a non-integer or negative amount. Zero is allowed (a free plan previews a zero discount).
 const validateDiscountRequestSchema = z
   .object({
     code: z.string().min(1, "Discount code is required"),
@@ -117,7 +118,7 @@ export async function POST(request: NextRequest) {
     } = parsed.data;
 
     const discountCode = await prisma.discountCode.findUnique({
-      where: { code: code.toUpperCase().trim() },
+      where: { code: normalizeDiscountCode(code) },
     });
 
     if (!discountCode) {

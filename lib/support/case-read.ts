@@ -18,8 +18,13 @@ import {
   countSlaBreaches,
   inboxBadgeFilters,
   inboxCaseWhere,
+  inboxPaymentKey,
+  inboxViewFilters,
   slaCandidateWhere,
+  type InboxCountedView,
+  type InboxCounts,
   type InboxFilters,
+  type InboxView,
 } from "./inbox-query";
 import { slaStateOf } from "./sla";
 export { extractCallbackInfo } from "./callback-info";
@@ -34,9 +39,32 @@ function statutoryStillBinds(): Prisma.SupportCaseWhereInput {
   };
 }
 
-/** The inbox predicate both the page and its nav badge read. */
-function inboxWhere(filters: InboxFilters): Prisma.SupportCaseWhereInput {
-  return inboxCaseWhere(filters, new Date(), statutoryStillBinds());
+/** The inbox predicate the page, its tab and chip counts and its nav badge all read. */
+function inboxWhere(
+  filters: InboxFilters,
+  searchPaymentId: string | null = null,
+): Prisma.SupportCaseWhereInput {
+  return inboxCaseWhere(
+    filters,
+    new Date(),
+    statutoryStillBinds(),
+    searchPaymentId,
+  );
+}
+
+/** The payment a search term names: one exact read on a unique column, or the row id as typed. */
+async function searchedPaymentId(q: string | null): Promise<string | null> {
+  const key = inboxPaymentKey(q);
+  if (!key) return null;
+  if ("id" in key) return key.id;
+  const payment = await prisma.payment.findUnique({
+    where:
+      "gatewayPaymentId" in key
+        ? { gatewayPaymentId: key.gatewayPaymentId }
+        : { paymentIntent: key.paymentIntent },
+    select: { id: true },
+  });
+  return payment?.id ?? null;
 }
 
 export const SLA_SELECT = {
@@ -101,7 +129,7 @@ export async function readInboxPage(
     (Math.max(1, page) - 1) * INBOX_PAGE_SIZE,
     INBOX_MAX_DEPTH,
   );
-  const where = inboxWhere(filters);
+  const where = inboxWhere(filters, await searchedPaymentId(filters.q));
   const totalRead = prisma.supportCase.count({ where });
   const depth = skip + INBOX_PAGE_SIZE;
   const keySelect = {
@@ -224,6 +252,53 @@ export function inboxBadgeCountReads(viewerId: string) {
       where: inboxWhere(inboxBadgeFilters(viewerId)),
     }),
   ] as const;
+}
+
+/** Every tab and chip count in one read, each as its `?view=` link lists it. */
+export async function readInboxCounts(viewerId: string): Promise<InboxCounts> {
+  const count = (view: InboxCountedView) =>
+    prisma.supportCase.count({
+      where: inboxWhere(inboxViewFilters(viewerId, view)),
+    });
+  const [needsReply, mine, unassigned, all, atRisk, evidence, appeals, money] =
+    await Promise.all([
+      count("needs-reply"),
+      count("mine"),
+      count("unassigned"),
+      count("all"),
+      count("sla-at-risk"),
+      count("evidence-overdue"),
+      count("appeals"),
+      count("financial-pending"),
+    ]);
+  return {
+    "needs-reply": needsReply,
+    mine,
+    unassigned,
+    all,
+    "sla-at-risk": atRisk,
+    "evidence-overdue": evidence,
+    appeals,
+    "financial-pending": money,
+  };
+}
+
+/** Every account a case can be assigned to, unpaged: the rule the case update checks. */
+export function readAssignableOperators() {
+  return prisma.user.findMany({
+    where: { role: { in: ["ADMIN", "STAFF"] } },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    select: { id: true, name: true },
+  });
+}
+
+/** One inbox view's count and its oldest case, in one statement; Home's tile for that view reads it. */
+export function inboxViewQueueRead(viewerId: string, view: InboxView) {
+  return prisma.supportCase.aggregate({
+    where: inboxWhere(inboxViewFilters(viewerId, view)),
+    _count: { _all: true },
+    _min: { createdAt: true },
+  });
 }
 
 export async function readInboxStats(now = new Date()): Promise<InboxStats> {

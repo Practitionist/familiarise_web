@@ -6,23 +6,23 @@ import {
 const APPT = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
 
 describe("bookingHref", () => {
-  it("opens the console's Appointments page on the booking", () => {
+  it("opens the booking's own page in the console", () => {
     expect(bookingHref("/dashboard/staff", "a b")).toBe(
-      "/dashboard/staff/appointments?open=a%20b",
+      "/dashboard/staff/appointments/a%20b",
     );
   });
 });
 
 describe("operatorOpsHref", () => {
-  it("sends an ADMIN who is not a party to the admin console's Ops panel", () => {
+  it("sends an ADMIN who is not a party to the booking's page in the admin console", () => {
     expect(operatorOpsHref({ role: "ADMIN" }, false, APPT)).toBe(
-      `/dashboard/admin/appointments?open=${APPT}`,
+      `/dashboard/admin/appointments/${APPT}`,
     );
   });
 
   it("sends STAFF who is not a party to the staff console", () => {
     expect(operatorOpsHref({ role: "STAFF" }, false, APPT)).toBe(
-      `/dashboard/staff/appointments?open=${APPT}`,
+      `/dashboard/staff/appointments/${APPT}`,
     );
   });
 

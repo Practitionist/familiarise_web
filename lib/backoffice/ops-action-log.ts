@@ -28,6 +28,7 @@ import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { withEventSeatLock } from "@/lib/booking/event-seat-lock";
 import { UserRoleEnum } from "@/schemas/user";
+import { CSV_EXPORT_ROW_CAP } from "./csv-export";
 import { OpsRefusal, refusalCode, refusalResponse } from "./ops-refusal";
 import { opsReasonSchema } from "./ops-reason";
 import {
@@ -85,6 +86,52 @@ export function opsActorOf(session: Session): OpsActor {
     userId: session.user.id,
     role: String(session.user.role ?? "UNKNOWN"),
   };
+}
+
+/** The back-office lists that export as CSV, and the record kind each export's audit row names. */
+const CSV_EXPORT_TARGET_KIND = {
+  payments: "PaymentsExport",
+  refunds: "RefundsExport",
+  disputes: "DisputesExport",
+  payouts: "PayoutsExport",
+  invoices: "InvoicesExport",
+  tds: "TdsExport",
+  auditLog: "AuditLogExport",
+} as const;
+
+export interface CsvExportAudit {
+  actor: OpsActor;
+  /** The surface the list's route is gated on. */
+  surface: BackofficeSurface;
+  list: keyof typeof CSV_EXPORT_TARGET_KIND;
+  /** Statuses, tabs, dates and ids as given. A search term may be an email or a phone number: pass only whether one was applied. */
+  filters: Prisma.InputJsonObject;
+  /** Rows read for the file; it holds at most `CSV_EXPORT_ROW_CAP` of them. */
+  rowsRead: number;
+  /** For a list whose read is capped before its rows are counted: the file is incomplete. */
+  truncated?: boolean;
+}
+
+/**
+ * The one audit row a CSV export leaves. A route awaits it before it answers
+ * the file, so an export that cannot be recorded sends none.
+ */
+export async function recordCsvExport(input: CsvExportAudit): Promise<void> {
+  const pastRowCap = input.rowsRead > CSV_EXPORT_ROW_CAP;
+  await recordOpsAction(prisma, {
+    actorUserId: input.actor.userId,
+    actorRole: input.actor.role,
+    surface: input.surface,
+    action: `${input.list}.export`,
+    targetKind: CSV_EXPORT_TARGET_KIND[input.list],
+    targetId: "csv",
+    reason: "CSV export",
+    after: {
+      filters: input.filters,
+      rows: pastRowCap ? CSV_EXPORT_ROW_CAP : input.rowsRead,
+      truncated: pastRowCap || input.truncated === true,
+    },
+  });
 }
 
 export interface OpsDoorContext<B> {
@@ -169,7 +216,12 @@ interface OpsActionOptions<B> {
   }) => Promise<void>;
   /** Old body key → current key, applied only to a stored proposal's body before its replay re-parses it. */
   renamedBodyKeys?: Readonly<Record<string, keyof B & string>>;
+  /** Whether this body must carry a reason; a body that need not, and sends none, is logged with NO_REASON_GIVEN. Absent: every body must. */
+  reasonRequired?: (body: B) => boolean;
 }
+
+/** The audit row's reason when a door did not require one and none was sent. */
+export const NO_REASON_GIVEN = "No reason given";
 
 const SERIALIZABLE_TX = {
   isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -235,6 +287,16 @@ export function withOpsAction<S extends z.ZodRawShape>(
   type Ctx = OpsDoorContext<Body<S>>;
   const actionFor = (body: Body<S>) =>
     typeof actionOf === "string" ? actionOf : actionOf(body);
+
+  /** Adds NO_REASON_GIVEN to a body that sends no reason and need not; a reason that is sent is left for the schema to judge. */
+  const withDefaultReason = (raw: unknown): unknown => {
+    if (!options.reasonRequired || !isJsonObject(raw) || "reason" in raw) {
+      return raw;
+    }
+    const body = z.object(shape).safeParse(raw);
+    if (!body.success || options.reasonRequired(body.data)) return raw;
+    return { ...raw, reason: NO_REASON_GIVEN };
+  };
 
   /** Runs the door and writes its audit row; a replayed proposal is linked and marked EXECUTED. */
   const execute = async (
@@ -325,7 +387,9 @@ export function withOpsAction<S extends z.ZodRawShape>(
       const stale = requireFreshSession(auth.session);
       if (stale) return stale;
     }
-    const parsed = schema.safeParse(await req.json().catch(() => ({})));
+    const parsed = schema.safeParse(
+      withDefaultReason(await req.json().catch(() => ({}))),
+    );
     if (!parsed.success) {
       return NextResponse.json(
         {

@@ -48,11 +48,11 @@ export async function GET() {
   const warnings: string[] = [];
   if (calls.unverified > 0)
     warnings.push(
-      `${calls.unverified} open room(s) could not be checked with Stream and are counted as active`,
+      `${calls.unverified} open room(s) could not be checked with the video service and are counted as active`,
     );
   if (!calls.streamChecked)
     warnings.push(
-      "Stream could not be fully checked, so a live call whose room is already closed may be missing",
+      "The video service could not be fully checked, so a live call whose room is already closed may be missing",
     );
   if (activeCalls > 0)
     warnings.push(`${activeCalls} active video call(s) in progress`);

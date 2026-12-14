@@ -149,6 +149,11 @@ async function resolveSource(
   return owned?.source ?? "MARKETPLACE";
 }
 
+/** The platform's take on `grossPaise` at `bps`, rounded down as every settlement rounds it. */
+export function platformFeePaise(grossPaise: number, bps: number): number {
+  return prorate(grossPaise, bps, 10_000);
+}
+
 /** Pre-transaction estimate of the B2C platform fee (no waiver is spent here). */
 export async function planB2cPlatformFeePaise(
   db: PrismaLike,
@@ -162,7 +167,7 @@ export async function planB2cPlatformFeePaise(
       await readActiveFeeSchedule(db),
       await resolveSource(db, payment, consultantProfileId),
     );
-  return prorate(grossAmount, bps, 10_000);
+  return platformFeePaise(grossAmount, bps);
 }
 
 /**
@@ -198,7 +203,7 @@ export async function settleB2cPlatformFeePaise(
       );
     }
   }
-  return prorate(grossAmount, bps, 10_000);
+  return platformFeePaise(grossAmount, bps);
 }
 
 /** A sole ADMIN may approve their own fee schedule once it has stood this long. */

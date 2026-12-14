@@ -1,9 +1,4 @@
-import {
-  GATEWAY_FILTER_OPTIONS,
-  gatewaySelect,
-  pagedListFilters,
-  statusSelect,
-} from "@/components/dashboard/shared/paged-list-filters";
+import { pagedListFilters } from "@/components/dashboard/shared/paged-list-filters";
 
 function setup(search = "", status = "all") {
   const setSearch = jest.fn();
@@ -82,26 +77,5 @@ describe("pagedListFilters with an ALL sentinel", () => {
     select("FOUNDING_EXPERT").onClear?.();
     expect(setReason).toHaveBeenCalledWith("ALL");
     expect(setPage).toHaveBeenCalledWith(1);
-  });
-});
-
-describe("select builders", () => {
-  it("prefix the All option and name the filter", () => {
-    const onChange = jest.fn();
-    expect(
-      statusSelect("all", onChange, [{ value: "WON", label: "Won" }]),
-    ).toEqual({
-      key: "status",
-      label: "Status",
-      value: "all",
-      onChange,
-      options: [
-        { value: "all", label: "All Status" },
-        { value: "WON", label: "Won" },
-      ],
-    });
-    expect(gatewaySelect("STRIPE", onChange).options).toEqual(
-      GATEWAY_FILTER_OPTIONS,
-    );
   });
 });

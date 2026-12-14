@@ -24,13 +24,13 @@ Three manually-created test accounts (`owner-test`, `learner-test`, `a@gmail.com
 
 ## Platform Roles (PlatformRole)
 
-| Role           | Dashboard                         | Description                                                                            |
-| -------------- | --------------------------------- | -------------------------------------------------------------------------------------- |
-| `ADMIN`        | `/dashboard/admin/…`              | Full platform control — maintenance mode, TDS, everything STAFF can do                 |
-| `STAFF`        | `/dashboard/staff/[id]/…`         | Day-to-day ops — payments, refunds, disputes, moderation, support tickets, system jobs |
-| `CONSULTANT`   | `/dashboard/consultant/[id]/…`    | Expert who creates services, manages availability, earns money                         |
-| `LEARNER`      | `/dashboard/consultee/[id]/…`     | Client who books sessions, attends calls, leaves reviews                               |
-| `ORG_OPERATOR` | `/dashboard/org-workspace/[id]/…` | Enterprise org administrator — manages orgs, no booking/consulting                     |
+| Role           | Dashboard                         | Description                                                                         |
+| -------------- | --------------------------------- | ----------------------------------------------------------------------------------- |
+| `ADMIN`        | `/dashboard/admin/…`              | Full platform control — maintenance mode, TDS, system jobs, everything STAFF can do |
+| `STAFF`        | `/dashboard/staff/[id]/…`         | Day-to-day ops — payments, refunds, disputes, moderation, support tickets           |
+| `CONSULTANT`   | `/dashboard/consultant/[id]/…`    | Expert who creates services, manages availability, earns money                      |
+| `LEARNER`      | `/dashboard/consultee/[id]/…`     | Client who books sessions, attends calls, leaves reviews                            |
+| `ORG_OPERATOR` | `/dashboard/org-workspace/[id]/…` | Enterprise org administrator — manages orgs, no booking/consulting                  |
 
 ---
 

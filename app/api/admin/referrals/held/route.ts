@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { HELD_REFERRAL_WHERE } from "@/lib/backoffice/queue-predicates";
 
 const QuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest) {
     );
   }
   const { page, limit } = parsed.data;
-  const where = { status: "HELD" as const };
+  const where = HELD_REFERRAL_WHERE;
   const [rows, total] = await Promise.all([
     prisma.referral.findMany({
       where,

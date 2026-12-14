@@ -71,24 +71,24 @@ The repository holds mechanisms, invariants, configuration field names and the t
 
 ## Where things live
 
-| Concern                                  | Location                                                                                                                                             |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Newsletter sign-up, confirm, unsubscribe | `lib/newsletter/service.ts`, `app/api/newsletter/**`                                                                                                 |
-| Newsletter consent and lock order        | `lib/newsletter/consent-link.ts`, `lib/newsletter/notice.ts`                                                                                         |
-| Signed links                             | `lib/auth/link-signing.ts`, `lib/newsletter/tokens.ts`                                                                                               |
-| Broadcast and audience                   | `app/api/admin/newsletter/broadcast/route.ts`, `lib/newsletter/broadcast-audience.ts`, `components/admin/NewsletterManagement.tsx`                   |
-| Email delivery and the guard             | `lib/email/deliver.ts`, `lib/email/delivery-guard.ts`, [`docs/email/README.md`](../email/README.md)                                                  |
-| Announcements                            | `schemas/announcements.ts`, `components/dashboard/shared/AnnouncementsPage.tsx`, [notifications workflows](../notifications/02-workflows-and-api.md) |
-| Appointment waitlist                     | `lib/booking/event-waitlist.ts`, `app/api/scheduling/event-waitlist/route.ts`                                                                        |
-| Slot backup interest                     | `lib/booking/backup-interest.ts`                                                                                                                     |
-| Shared interest lifecycle                | `lib/booking/interest/lifecycle.ts`, `lib/booking/interest/query-keys.ts`, `schemas/interest.ts`                                                     |
-| Event capacity                           | `lib/events/capacity.ts`, the two `crud-with-plan` routes under `app/api/bookings/`                                                                  |
-| Host demand counts and the `demand` view | `lib/offerings/stats.ts`, `components/booking/WaitingCountBadge.tsx`, `prisma/sql/analytics-views.sql`                                               |
-| Learner "My alerts"                      | `components/appointments/consultee/MyAlerts.tsx`                                                                                                     |
-| Referral engine                          | `lib/referrals/**`, [`docs/referrals/`](../referrals/00-overview.md)                                                                                 |
-| Backoffice review queue                  | `app/api/admin/referrals/held/route.ts`, `components/dashboard/backoffice/referrals/HeldReferralsPanel.tsx`                                          |
-| The sweep that purges and re-notices     | `scripts/appointments/expire-stale-requests.ts`, registered as `expire-stale-requests` in `lib/cron/cleanup-registry.ts`                             |
-| Erasure                                  | `lib/compliance/erasure/scrub-user.ts`, `lib/compliance/erasure/mail-footprint.ts`                                                                   |
+| Concern                                  | Location                                                                                                                                                 |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Newsletter sign-up, confirm, unsubscribe | `lib/newsletter/service.ts`, `app/api/newsletter/**`                                                                                                     |
+| Newsletter consent and lock order        | `lib/newsletter/consent-link.ts`, `lib/newsletter/notice.ts`                                                                                             |
+| Signed links                             | `lib/auth/link-signing.ts`, `lib/newsletter/tokens.ts`                                                                                                   |
+| Broadcast and audience                   | `app/api/admin/newsletter/broadcast/route.ts`, `lib/newsletter/broadcast-audience.ts`, `components/dashboard/backoffice/growth/NewsletterManagement.tsx` |
+| Email delivery and the guard             | `lib/email/deliver.ts`, `lib/email/delivery-guard.ts`, [`docs/email/README.md`](../email/README.md)                                                      |
+| Announcements                            | `schemas/announcements.ts`, `components/dashboard/shared/AnnouncementsPage.tsx`, [notifications workflows](../notifications/02-workflows-and-api.md)     |
+| Appointment waitlist                     | `lib/booking/event-waitlist.ts`, `app/api/scheduling/event-waitlist/route.ts`                                                                            |
+| Slot backup interest                     | `lib/booking/backup-interest.ts`                                                                                                                         |
+| Shared interest lifecycle                | `lib/booking/interest/lifecycle.ts`, `lib/booking/interest/query-keys.ts`, `schemas/interest.ts`                                                         |
+| Event capacity                           | `lib/events/capacity.ts`, the two `crud-with-plan` routes under `app/api/bookings/`                                                                      |
+| Host demand counts and the `demand` view | `lib/offerings/stats.ts`, `components/booking/WaitingCountBadge.tsx`, `prisma/sql/analytics-views.sql`                                                   |
+| Learner "My alerts"                      | `components/appointments/consultee/MyAlerts.tsx`                                                                                                         |
+| Referral engine                          | `lib/referrals/**`, [`docs/referrals/`](../referrals/00-overview.md)                                                                                     |
+| Backoffice review queue                  | `app/api/admin/referrals/held/route.ts`, `components/dashboard/backoffice/referrals/HeldReferralsPanel.tsx`                                              |
+| The sweep that purges and re-notices     | `scripts/appointments/expire-stale-requests.ts`, registered as `expire-stale-requests` in `lib/cron/cleanup-registry.ts`                                 |
+| Erasure                                  | `lib/compliance/erasure/scrub-user.ts`, `lib/compliance/erasure/mail-footprint.ts`                                                                       |
 
 ## Related issues
 

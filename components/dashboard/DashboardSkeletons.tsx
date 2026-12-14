@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /**
- * Root of every skeleton (#1527): announced as loading, and no outer padding
+ * Root of every skeleton: announced as loading, and no outer padding
  * of its own because the shell owns the gutter — the loaded page then lands
  * without a layout shift.
  */
@@ -43,16 +43,11 @@ export function PageSkeleton() {
 /**
  * Chat loading state.
  *
- * Sized to the same box the real chat surface occupies. It previously had NO
- * height — just `flex-1 flex m-4` — which only fills the viewport if the parent
- * is a flex container with a height. `loading.tsx` renders it as the whole
- * route, outside the `.h-dashboard-fill` wrapper the live `MessagesTab`
- * applies, so it collapsed to content height and covered a fraction of the
- * screen. The height calc here mirrors that wrapper: full viewport minus the
- * context bar, and minus the mobile tab bar below `md`.
- *
- * Colours are theme tokens rather than the hardcoded indigo it used to carry,
- * so it stops being the one light-only surface in a dark dashboard.
+ * Sized to the same box the real chat surface occupies. `loading.tsx` renders
+ * it as the whole route, outside the `.h-dashboard-fill` wrapper the live
+ * `MessagesTab` applies, so it sets its own height: full viewport minus the
+ * context bar, and minus the mobile tab bar below `md`. Colours are theme
+ * tokens, so it follows the dark theme.
  */
 export function ChatSkeleton() {
   return (
@@ -229,9 +224,8 @@ export function RequestsSkeleton() {
 /**
  * `withHeader={false}` when the caller already rendered the real header. Note
  * that a skeleton is made of `Skeleton` boxes with no text, image or SVG, so it
- * cannot trigger First Contentful Paint — measured on #1102, where the shell
- * HTML arrived at 458ms but FCP still waited ~6s for real text. If a surface
- * needs an early FCP, it has to render actual text, not a placeholder for it.
+ * cannot trigger First Contentful Paint. If a surface needs an early FCP, it
+ * has to render actual text, not a placeholder for it.
  */
 export function HomeSkeleton({
   withHeader = true,
@@ -501,6 +495,40 @@ export function AppointmentDetailSkeleton() {
           <Skeleton className="h-32 rounded-2xl" />
           <Skeleton className="h-40 rounded-2xl" />
         </div>
+      </div>
+    </LoadingRegion>
+  );
+}
+
+/** A record page with tabs: back link, title with its facts and actions, the tab strip, then the first tab's cards. */
+export function TabbedDetailSkeleton() {
+  return (
+    <LoadingRegion className="block w-full space-y-6">
+      <div className="space-y-3" data-skeleton="header">
+        <Skeleton className="h-4 w-28" />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-2">
+            <Skeleton className="h-7 w-64" />
+            <div className="flex flex-wrap gap-3">
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="h-4 w-20 rounded-full" />
+              <Skeleton className="h-4 w-40" />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-8 w-8" />
+          </div>
+        </div>
+      </div>
+      <div className="flex gap-2" data-skeleton="tabs">
+        {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+          <Skeleton key={i} className="h-9 w-24" />
+        ))}
+      </div>
+      <div className="space-y-4">
+        <Skeleton className="h-40 rounded-xl" />
+        <Skeleton className="h-28 rounded-xl" />
       </div>
     </LoadingRegion>
   );

@@ -12,6 +12,8 @@ import { AppointmentsType } from "@prisma/client";
 
 const mockCount = jest.fn(async (_args: unknown) => 1);
 const mockFindMany = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
+// No booking has a session to order by, so the list is the undated bookings.
+const mockGroupBy = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
 
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -19,6 +21,9 @@ jest.mock("../../lib/prisma", () => ({
     appointment: {
       findMany: (args: unknown) => mockFindMany(args),
       count: (args: unknown) => mockCount(args),
+    },
+    appointmentOccurrence: {
+      groupBy: (args: unknown) => mockGroupBy(args),
     },
     user: {
       findMany: async () => [
@@ -42,14 +47,12 @@ import {
   staffAppointmentSchema,
   staffAppointmentsPayloadSchema,
 } from "../../lib/data/staff-appointments-schema";
-import {
-  buildStatusWhere,
-  getStaffAppointments,
-} from "../../lib/data/staff-appointments";
+import { getStaffAppointments } from "../../lib/data/staff-appointments";
+import { buildStatusWhere } from "../../lib/data/staff-appointment-filters";
 import {
   staffStatus,
   TYPE_OPTIONS,
-} from "../../components/dashboard/shared/OperatorAppointmentsClient";
+} from "../../components/dashboard/shared/staff-appointment-status";
 
 const base = {
   createdAt: new Date("2026-11-11T17:19:08Z"),
@@ -111,9 +114,13 @@ const removedWrapper = {
   trial: null,
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockFindMany.mockReset();
+  mockFindMany.mockResolvedValue([]);
+});
 
-it("gives every tab a trial arm", () => {
+it("gives every status a trial arm", () => {
   expect(buildStatusWhere("scheduled")?.OR).toContainEqual({
     trial: { status: "SCHEDULED" },
   });
@@ -122,19 +129,24 @@ it("gives every tab a trial arm", () => {
   expect(JSON.stringify(completed)).toContain(
     JSON.stringify({ trial: { status: "COMPLETED" } }),
   );
-  const issue = buildStatusWhere("issue")?.OR ?? [];
-  expect(issue).toContainEqual({ trial: { status: "CANCELLED" } });
-  expect(issue).toContainEqual({
+  const cancelled = buildStatusWhere("cancelled")?.OR ?? [];
+  expect(cancelled).toContainEqual({ trial: { status: "CANCELLED" } });
+  expect(cancelled).toContainEqual({
     appointmentType: "TRIAL",
     trial: { is: null },
   });
-  expect(issue).toContainEqual({ deletedAt: { not: null } });
+  expect(cancelled).toContainEqual({ deletedAt: { not: null } });
+  expect(buildStatusWhere("awaiting-payment")?.OR).toContainEqual({
+    trial: { status: "AWAITING_PAYMENT" },
+  });
 });
 
 it("searches a trial's plan, expert and learner", async () => {
   await getStaffAppointments({ scope: { kind: "all" }, search: "ravi" });
-  const where = (mockCount.mock.calls[0][0] as { where: { OR: unknown[] } })
-    .where;
+  // The All tab's count: the filters alone, the search among them.
+  type AllCount = { where: { AND: [{ AND: [{ OR: unknown[] }] }] } };
+  const where = (mockCount.mock.calls.at(-1)?.[0] as AllCount).where.AND[0]
+    .AND[0];
   const people = {
     OR: [
       { name: { contains: "ravi", mode: "insensitive" } },
@@ -156,7 +168,7 @@ it("searches a trial's plan, expert and learner", async () => {
   );
   // The plan's author is not the trial's expert.
   expect(JSON.stringify(where.OR)).not.toContain(
-    '"subscriptionPlan":{"expertProfile"',
+    '"trial":{"mentorshipPlan":{"expertProfile"',
   );
 });
 
@@ -166,13 +178,13 @@ it("filters by the Trial type the picker sends", async () => {
   const sent = trial!.value.toUpperCase();
   expect(Object.values(AppointmentsType)).toContain(sent);
   await getStaffAppointments({ scope: { kind: "all" }, type: sent });
-  expect(mockCount.mock.calls[0][0]).toEqual({
-    where: { appointmentType: "TRIAL" },
+  expect(mockCount.mock.calls.at(-1)?.[0]).toEqual({
+    where: { AND: [{ AND: [{ appointmentType: "TRIAL" }] }] },
   });
 });
 
 it("prices a trial from what the buyer agreed to, not the plan's later price", async () => {
-  mockFindMany.mockResolvedValueOnce([pricedTrial]);
+  mockFindMany.mockResolvedValue([pricedTrial]);
   const { appointments } = await getStaffAppointments({
     scope: { kind: "all" },
   });
@@ -189,7 +201,7 @@ it("prices a trial from what the buyer agreed to, not the plan's later price", a
 });
 
 it("lists the reported removed trial as removed and cancelled, never scheduled", async () => {
-  mockFindMany.mockResolvedValueOnce([removedWrapper]);
+  mockFindMany.mockResolvedValue([removedWrapper]);
   const { appointments } = await getStaffAppointments({
     scope: { kind: "all" },
   });
@@ -210,17 +222,17 @@ it("clamps the route's page size to 100 and falls back on junk", async () => {
     ["abc", 20],
     ["0", 20],
   ] as const) {
-    mockFindMany.mockClear();
+    mockGroupBy.mockClear();
     const res = await GET(
       new NextRequest(`http://test/api/staff/appointments?limit=${raw}`),
     );
     expect(res.status).toBe(200);
-    expect(mockFindMany.mock.calls[0][0]).toMatchObject({ take });
+    expect(mockGroupBy.mock.calls[0][0]).toMatchObject({ take });
   }
 });
 
 it("the reader's own payload parses, and a misspelt enum does not", async () => {
-  mockFindMany.mockResolvedValueOnce([pricedTrial, removedWrapper]);
+  mockFindMany.mockResolvedValue([pricedTrial, removedWrapper]);
   const payload = await getStaffAppointments({ scope: { kind: "all" } });
   expect(staffAppointmentsPayloadSchema.safeParse(payload).success).toBe(true);
 

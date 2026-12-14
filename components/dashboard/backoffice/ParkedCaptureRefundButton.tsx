@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { z } from "zod";
 
@@ -83,16 +82,16 @@ function buttonCopy(action: ParkedCaptureRefundAction) {
 }
 
 /**
- * "Refund to source" on a parked capture's Stuck work row, or "Send refund again" for a request the gateway never
- * answered; disabled while the row is waiting for the gateway.
+ * "Refund to source" on a parked capture's Backlog row, or "Send refund again" for a request the gateway never
+ * answered; disabled while the row is waiting for the gateway. `onSettled` re-reads the list after any answer.
  */
 export function ParkedCaptureRefundButton({
   action,
-}: Readonly<{ action: ParkedCaptureRefundAction }>) {
+  onSettled,
+}: Readonly<{ action: ParkedCaptureRefundAction; onSettled?: () => void }>) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const { toast } = useToast();
-  const router = useRouter();
   const copy = buttonCopy(action);
   const confirm = async (reason: string) => {
     setPending(true);
@@ -107,7 +106,7 @@ export function ParkedCaptureRefundButton({
       toast(refundRefusedToast(err));
     } finally {
       setPending(false);
-      router.refresh();
+      onSettled?.();
     }
   };
   return (

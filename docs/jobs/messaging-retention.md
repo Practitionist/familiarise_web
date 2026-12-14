@@ -1,6 +1,6 @@
 # Job history and messaging retention
 
-`pruneSystemJobExecutions` in `scripts/cleanup/prune-system-job-executions.ts` owns job-history retention and messaging payload/history cleanup. The registered `prune-system-job-executions` cleanup route, driven by the ticker, and the admin System Jobs door call this same implementation. This worker does not deliver messages or replay dead letters. The windows it enforces are listed in [the retention table](../compliance/02-dpdp-and-privacy.md#retention-windows).
+`pruneSystemJobExecutions` in `scripts/cleanup/prune-system-job-executions.ts` owns job-history retention and messaging payload/history cleanup. The registered `prune-system-job-executions` cleanup route, driven by the ticker, and the admin Run door on System health call this same implementation. This worker does not deliver messages or replay dead letters. The windows it enforces are listed in [the retention table](../compliance/02-dpdp-and-privacy.md#retention-windows).
 
 | Cohort                                             | Existing policy                                 | Write condition                                                                |
 | -------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------ |

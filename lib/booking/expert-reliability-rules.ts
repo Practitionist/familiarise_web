@@ -27,13 +27,6 @@ export const EXPERT_STRIKE_CAUSES = [
 ] as const;
 export type ExpertStrikeCause = (typeof EXPERT_STRIKE_CAUSES)[number];
 
-export interface ExpertStrikeReviewRow {
-  expertProfileId: string;
-  name: string | null;
-  strikes: number;
-  lastStrikeAt: string | null;
-}
-
 /** The expert's own record, read only by its owner: the window's count and its latest strikes. */
 export const ownStrikesSchema = z.object({
   windowDays: z.number().int(),

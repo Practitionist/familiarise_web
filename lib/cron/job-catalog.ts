@@ -3,9 +3,10 @@ import {
   getCleanupJobHandlers,
 } from "@/lib/cron/cleanup-registry";
 import { FINANCIAL_JOB_NAMES } from "@/lib/cron/financial-jobs";
-import type { JobCategory, SystemJobCard } from "@/lib/cron/job-categories";
+import type { JobCategory, SystemJobRow } from "@/lib/cron/job-categories";
 import {
   isWindowedTarget,
+  jobNameFor,
   latestWindowStart,
   scheduleFor,
   type JobSchedule,
@@ -66,7 +67,7 @@ function describeSchedule(
   shiftMinutes: number,
   zone: "IST" | "UTC",
 ): string {
-  if (!schedule) return "GitHub Actions (currently budget-blocked)";
+  if (!schedule) return "Not on a schedule";
   const every = cadence(schedule.everyMinutes);
   const w = schedule.window;
   if (!w) return every;
@@ -103,24 +104,38 @@ export function scheduleLabelUtc(schedule: JobSchedule | undefined): string {
 /** A windowed job repeats its latest due window by hand, so it cannot run before its first window. */
 function runBlocked(id: string, now: Date): string | null {
   return isWindowedTarget(id) && !latestWindowStart(id, now)
-    ? "No calendar window has come due yet, so there is no slice to repeat."
+    ? "This job has not had a scheduled window yet, so there is nothing to run again."
     : null;
 }
 
-/** The serialisable job list the System Jobs page hands its client panel. */
-export function systemJobCards(now = new Date()): SystemJobCard[] {
-  return Object.entries(CLEANUP_JOB_BUILDERS).map(([id, { meta }]) => ({
-    id,
-    title: meta.title,
-    description: meta.description,
-    category: meta.category,
-    schedule: scheduleLabel(scheduleFor(id)),
-    scheduleUtc: scheduleLabelUtc(scheduleFor(id)),
-    confirmPhrase: runConfirmPhrase({
+/**
+ * The name a job's run rows carry. A ticker target whose runs are recorded
+ * under another name is read by that name, as the schedule reads it; any other
+ * job by the name its handlers run under.
+ */
+function runRowName(id: string): string {
+  const target = scheduleFor(id)?.name;
+  const recorded = target ? jobNameFor(target) : id;
+  return recorded === id ? (getCleanupJobHandlers(id)?.job ?? id) : recorded;
+}
+
+/** The serialisable job list the System health page hands its client panel. */
+export function systemJobRows(now = new Date()): SystemJobRow[] {
+  return Object.entries(CLEANUP_JOB_BUILDERS).map(([id, { meta }]) => {
+    const jobName = runRowName(id);
+    return {
       id,
-      jobName: getCleanupJobHandlers(id)?.job ?? id,
-      category: meta.category,
-    }),
-    runBlocked: runBlocked(id, now),
-  }));
+      jobName,
+      title: meta.title,
+      operatorDescription: meta.operatorDescription ?? null,
+      schedule: scheduleLabel(scheduleFor(id)),
+      scheduleUtc: scheduleLabelUtc(scheduleFor(id)),
+      confirmPhrase: runConfirmPhrase({
+        id,
+        jobName,
+        category: meta.category,
+      }),
+      runBlocked: runBlocked(id, now),
+    };
+  });
 }

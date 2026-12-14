@@ -33,13 +33,14 @@ export function Stat({
 }: Readonly<StatProps>) {
   const body = (
     <>
-      <div className="flex items-center justify-between gap-2">
-        <p className="min-w-0 truncate text-sm font-medium text-muted-foreground">
+      {/* The label wraps onto a second line: a narrow tile never cuts it short. */}
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 break-words text-sm font-medium text-muted-foreground">
           {label}
         </p>
         {Icon && (
           <Icon
-            className="h-4 w-4 shrink-0 text-muted-foreground"
+            className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
             aria-hidden
           />
         )}
