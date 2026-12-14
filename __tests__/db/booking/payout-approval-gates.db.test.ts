@@ -246,6 +246,7 @@ async function seedExpert(opts: { changedDaysAgo?: number } = {}) {
       accountType: "BANK_ACCOUNT",
       razorpayFundAccId: `fa_dbtier_${randomUUID()}`,
       isVerified: true,
+      nameCheck: "MATCHED",
       isDefault: true,
       payoutsAllowedFromAt:
         opts.changedDaysAgo === undefined
