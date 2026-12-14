@@ -33,6 +33,7 @@ import { earningsGrossPaise } from "../../../lib/payments/payouts/consultant-tds
 import { prorate } from "../../../lib/payments/utils/money";
 import { DISPUTE_FIGURE_MISMATCH_PREFIX } from "../../../lib/payments/dispute-status";
 import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
+import { refundNeedsSchema } from "../../../components/dashboard/backoffice/refunds/refund-needs";
 import {
   balancePaise,
   clawback,
@@ -1080,9 +1081,11 @@ it("a refund found at the gateway after the bank took the whole sale books nothi
 });
 
 /** The Refunds "needs a person" rows for one payment, as an administrator's list reads them. */
+/** The sale's rows as the Refunds screen parses them from the needs-human route. */
 const listedFor = async (plan: SeededPlan) =>
-  (await readRefundNeedsHuman())
-    .filter((item) => item.paymentId === plan.paymentId)
+  refundNeedsSchema
+    .parse(JSON.parse(JSON.stringify({ items: await readRefundNeedsHuman() })))
+    .items.filter((item) => item.paymentId === plan.paymentId)
     .map((item) => item.message)
     .sort();
 
@@ -1289,6 +1292,7 @@ it.each<
     expect(row.message).toBe(
       `Dispute ${disputeId}: Razorpay deducted ₹800.00 on a dispute for ₹600.00, ₹200.00 more than the dispute. Check it with Razorpay; on an international payment the difference can be the exchange rate.`,
     );
+    expect(await listedFor(sale)).toContain(row.message);
 
     const earning = await prisma.expertEarnings.findFirstOrThrow({
       where: { paymentId: sale.paymentId },
