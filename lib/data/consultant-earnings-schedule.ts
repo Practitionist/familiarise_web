@@ -13,6 +13,7 @@ import {
 } from "@/lib/dashboard/earnings-schedule";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
+import { MAX_PAYOUT_ATTEMPTS } from "@/lib/payments/payouts/constants";
 
 /** Paid and refunded earnings stay on the schedule this long after they settled. */
 export const SCHEDULE_SETTLED_DAYS = 90;
@@ -30,6 +31,8 @@ const rawRowSchema = z.object({
   payoutStatus: z.nativeEnum(PayoutStatus).nullable(),
   payoutSubmitted: z.boolean(),
   payoutGatewayStatus: z.nativeEnum(GatewayPayoutStatus).nullable(),
+  payoutAttempt: z.number().int().nullable(),
+  retryPaise: z.bigint().nullable(),
   disputeHold: z.boolean(),
   refundTiming: z.enum(["before", "after", "mixed"]).nullable(),
   reversalsRecorded: z.boolean(),
@@ -88,6 +91,8 @@ export async function readEarningsSchedule(
       po."status"::text                                      AS "payoutStatus",
       (po."providerPayoutId" IS NOT NULL)                    AS "payoutSubmitted",
       po."gatewayStatus"::text                               AS "payoutGatewayStatus",
+      po."attempt"::int                                      AS "payoutAttempt",
+      rt."paise"::bigint                                     AS "retryPaise",
       (dh."held" IS NOT NULL)                                AS "disputeHold",
       CASE WHEN e."refundedSharePaise" = 0 OR e."paidAt" IS NULL THEN NULL
            WHEN rf."first" > e."paidAt" THEN 'after'
@@ -136,6 +141,24 @@ export async function readEarningsSchedule(
     LEFT JOIN "DigitalProductPurchase" dpp ON dpp."paymentId" = pay."id"
     LEFT JOIN "DigitalProduct" dp     ON dp."id" = dpp."productId"
     LEFT JOIN "ExpertPayout" po       ON po."id" = e."payoutId"
+    -- A READY earning a transient failure released, while that failure's retry can still be minted.
+    LEFT JOIN LATERAL (
+      SELECT rp."amountPaise" AS "paise"
+      FROM "ExpertPayout" rp
+      JOIN "PayoutAccount" pa ON pa."id" = rp."payoutAccountId"
+      WHERE rp."id" = e."releasedFromPayoutId"
+        AND e."status" = 'READY'
+        AND e."payoutId" IS NULL
+        AND rp."status" IN ('FAILED', 'REVERSED')
+        AND rp."processedAt" IS NULL
+        AND rp."failureClass" = 'TRANSIENT'
+        AND rp."failureCode" IS NOT NULL
+        AND rp."providerPayoutId" IS NOT NULL
+        AND rp."attempt" < ${MAX_PAYOUT_ATTEMPTS}::int
+        AND NOT EXISTS (SELECT 1 FROM "ExpertPayout" s WHERE s."retryOfPayoutId" = rp."id")
+        AND pa."isVerified" AND pa."isDefault" AND pa."payoutsFrozenAt" IS NULL
+        AND (pa."payoutsAllowedFromAt" IS NULL OR pa."payoutsAllowedFromAt" <= ${now}::timestamptz)
+    ) rt ON TRUE
     LEFT JOIN LATERAL (
       SELECT MIN(o."startsAt") AS "startedOn"
       FROM "AppointmentOccurrence" o
@@ -166,7 +189,7 @@ export async function readEarningsSchedule(
       FROM "ExpertEarningsReversal" r
       WHERE r."expertEarningsId" = e."id"
     ) rv ON TRUE
-    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16`;
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18`;
   return raw.map((value) => {
     const {
       earningOrders,
@@ -174,10 +197,12 @@ export async function readEarningsSchedule(
       reversalsRecorded,
       refundedBeforePayoutPaise,
       takenBackAfterPayoutPaise,
+      retryPaise,
       ...row
     } = rawRowSchema.parse(value);
     return {
       ...row,
+      retryPendingPaise: retryPaise === null ? null : sumPaise(retryPaise),
       sharePaise: sumPaise(row.sharePaise),
       refundedPaise: sumPaise(row.refundedPaise),
       refundedBeforePayoutPaise: reversalsRecorded

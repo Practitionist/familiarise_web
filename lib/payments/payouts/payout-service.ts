@@ -4596,6 +4596,22 @@ export const CONSULTANT_PAYOUT_SELECT = {
   createdAt: true,
 } as const;
 
+/** What a failed or returned payout's line is read from (`payoutFailureLines`); stripped before a row leaves the server. */
+export const PAYOUT_FAILURE_FACTS_SELECT = {
+  failureClass: true,
+  failureCode: true,
+  attempt: true,
+  retriedBy: { select: { id: true } },
+  payoutAccount: {
+    select: {
+      isVerified: true,
+      isDefault: true,
+      payoutsFrozenAt: true,
+      payoutsAllowedFromAt: true,
+    },
+  },
+} as const satisfies Prisma.ExpertPayoutSelect;
+
 export async function getConsultantPayouts(
   consultantProfileId: string,
   options: { take?: number } = {},
@@ -4603,9 +4619,14 @@ export async function getConsultantPayouts(
   const { take = 50 } = options;
   const rows = await prisma.expertPayout.findMany({
     where: { expertProfileId: consultantProfileId },
-    select: { ...CONSULTANT_PAYOUT_SELECT, providerPayoutId: true },
+    select: {
+      ...CONSULTANT_PAYOUT_SELECT,
+      providerPayoutId: true,
+      ...PAYOUT_FAILURE_FACTS_SELECT,
+    },
     orderBy: { createdAt: "desc" },
     take,
+    relationLoadStrategy: "join",
   });
   return rows.map(withSubmittedFlag);
 }

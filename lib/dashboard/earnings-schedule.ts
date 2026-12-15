@@ -31,6 +31,7 @@ import {
   PAYOUTS_PAUSED_SHORT,
 } from "@/lib/payments/payouts/constants";
 import { earningsWithinPayoutCap } from "@/lib/payments/payouts/payout-risk-gates";
+import { payoutFailureMessage } from "@/lib/dashboard/payout-failure-words";
 
 export const SCHEDULE_PLAN_TYPES = [
   "class",
@@ -73,6 +74,10 @@ export interface EarningsScheduleRow {
   payoutSubmitted: boolean;
   /** RazorpayX's own last status for the payout; null until it answers or with no payout. */
   payoutGatewayStatus: GatewayPayoutStatus | null;
+  /** The payout's attempt: 1, or 2 and 3 for a retry; null with no payout. */
+  payoutAttempt?: number | null;
+  /** Available money a transient failure released while its retry can still be minted: that failed payout's amount; null otherwise. */
+  retryPendingPaise?: number | null;
   disputeHold: boolean;
   /**
    * For a paid earning with refunds: whether every refund of its payment reached
@@ -177,6 +182,7 @@ const processingStage = (row: EarningsScheduleRow) =>
   processingPayoutStage({
     gatewayStatus: row.payoutGatewayStatus,
     submitted: row.payoutSubmitted,
+    attempt: row.payoutAttempt,
   });
 
 export function scheduleStateOf(row: EarningsScheduleRow): ScheduleState {
@@ -288,6 +294,13 @@ function availableWords(
   }
   if (row.moneyOwed) {
     return { ...available, line: MONEY_OWED_LINE, expectedPayoutOn: null };
+  }
+  if (row.retryPendingPaise) {
+    return {
+      ...available,
+      line: payoutFailureMessage("RETRYING", row.retryPendingPaise),
+      expectedPayoutOn: null,
+    };
   }
   return {
     ...available,

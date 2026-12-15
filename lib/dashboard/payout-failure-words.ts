@@ -4,6 +4,7 @@
  * paise, shown as "₹4,000" (or "₹4,000.50" when there are paise).
  */
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
+import { MAX_PAYOUT_ATTEMPTS } from "@/lib/payments/payouts/constants";
 
 /** Which approved failure sentence a payout's notice carries. */
 export type PayoutFailureNoticeKind =
@@ -88,4 +89,41 @@ const owedNow = (paise: number) => (paise > 0 ? rupees(paise) : "nothing");
 /** The Earnings page's one line while the expert owes the platform money. */
 export function expertOwesLine(owedPaise: number): string {
   return `You owe ${rupees(owedPaise)} from a session that was refunded after you were paid. We take it from your next payouts, and each payout still sends you at least ₹250.`;
+}
+
+/** What a failed or returned payout row needs to say which approved sentence is still true of it. */
+export interface FailedPayoutFacts {
+  status: string;
+  amountPaise: number;
+  failureClass: "BAD_ACCOUNT" | "TRANSIENT" | "OTHER" | null;
+  failureCode: string | null;
+  attempt: number;
+  /** It completed before the bank returned it. */
+  completedBeforeReturn: boolean;
+  /** A successor payout retries it. */
+  retried: boolean;
+  /** Earnings it released are still in the balance, unclaimed by any payout. */
+  moneyWaiting: boolean;
+  /** A retry can still be minted: the account is the verified default out of any hold, and no stop switch or pause holds payouts. */
+  retryPossible: boolean;
+}
+
+/**
+ * The line a failed or returned payout shows: its whole approved notice while the money still waits for the
+ * step that notice names, otherwise only the notice's first sentence, which stays true. Null keeps the
+ * row's existing words (an OTHER failure, or no class).
+ */
+export function payoutFailureLine(f: FailedPayoutFacts): string | null {
+  if (f.status !== "FAILED" && f.status !== "REVERSED") return null;
+  const line = (kind: PayoutFailureNoticeKind, whole: boolean) =>
+    whole
+      ? payoutFailureMessage(kind, f.amountPaise, f.failureCode)
+      : payoutFailureFirstSentence(kind, f.amountPaise, f.failureCode);
+  if (f.failureClass === "BAD_ACCOUNT") return line("BAD_ACCOUNT", f.moneyWaiting);
+  if (f.failureClass !== "TRANSIENT" || f.completedBeforeReturn) return null;
+  if (f.retried) return line("RETRYING", false);
+  if (f.attempt >= MAX_PAYOUT_ATTEMPTS) {
+    return line("RETRIES_EXHAUSTED", f.moneyWaiting);
+  }
+  return line("RETRYING", f.moneyWaiting && f.retryPossible);
 }
