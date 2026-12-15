@@ -7,6 +7,31 @@ import pluginNext from "@next/eslint-plugin-next";
 import pluginJest from "eslint-plugin-jest";
 import pluginUnusedImports from "eslint-plugin-unused-imports";
 
+/** The files that may not touch the session return ledger, and the one that writes it. */
+const SESSION_RETURN_GUARDED = "{lib,app,scripts,jobs,utils,actions}/**/*.ts";
+const SESSION_RETURN_WRITER = "lib/booking/session-returns.ts";
+
+const SESSION_RETURN_SELECTORS = [
+  {
+    selector:
+      "MemberExpression[object.name=/^(tx|db|prisma|client)$/][property.name=/^sessionReturn(Entry)?$/]",
+    message:
+      "Only lib/booking/session-returns.ts writes or reads the session return ledger. Return a class session through a refund rail with its sessionReturn scope, a session-keyed owed marker, or a seat release.",
+  },
+  {
+    selector: 'TemplateElement[value.raw=/"SessionReturn/]',
+    message:
+      "Only lib/booking/session-returns.ts writes or reads the session return ledger in SQL.",
+  },
+];
+
+const HISTORY_STATE_SELECTOR = {
+  selector:
+    "CallExpression[callee.property.name=/^(pushState|replaceState)$/][arguments.0.type='MemberExpression'][arguments.0.property.name='state']",
+  message:
+    "Do not pass history.state to pushState/replaceState: Next skips its router sync for state carrying __NA, so useSearchParams never sees the URL. Use replaceUrl()/pushUrl() from @/lib/navigation/history.",
+};
+
 /** @type {import('eslint').Linter.Config[]} */
 export default [
   // Ignore patterns
@@ -243,23 +268,10 @@ export default [
 
   // The class session return ledger has one writer, so its once-only rule has one implementation.
   {
-    files: ["{lib,app,scripts,jobs,utils,actions}/**/*.ts"],
-    ignores: ["lib/booking/session-returns.ts"],
+    files: [SESSION_RETURN_GUARDED],
+    ignores: [SESSION_RETURN_WRITER],
     rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector:
-            "MemberExpression[object.name=/^(tx|db|prisma|client)$/][property.name=/^sessionReturn(Entry)?$/]",
-          message:
-            "Only lib/booking/session-returns.ts writes or reads the session return ledger. Return a class session through a refund rail with its sessionReturn scope, a session-keyed owed marker, or a seat release.",
-        },
-        {
-          selector: 'TemplateElement[value.raw=/"SessionReturn/]',
-          message:
-            "Only lib/booking/session-returns.ts writes or reads the session return ledger in SQL.",
-        },
-      ],
+      "no-restricted-syntax": ["error", ...SESSION_RETURN_SELECTORS],
     },
   },
 
@@ -270,14 +282,19 @@ export default [
   {
     files: ["**/*.tsx", "**/hooks/**/*.ts"],
     rules: {
+      "no-restricted-syntax": ["error", HISTORY_STATE_SELECTOR],
+    },
+  },
+
+  // A later block replaces a rule's options, so hook files under the guarded trees carry both restrictions.
+  {
+    files: ["{lib,app,scripts,jobs,utils,actions}/**/hooks/**/*.ts"],
+    ignores: [SESSION_RETURN_WRITER],
+    rules: {
       "no-restricted-syntax": [
         "error",
-        {
-          selector:
-            "CallExpression[callee.property.name=/^(pushState|replaceState)$/][arguments.0.type='MemberExpression'][arguments.0.property.name='state']",
-          message:
-            "Do not pass history.state to pushState/replaceState: Next skips its router sync for state carrying __NA, so useSearchParams never sees the URL. Use replaceUrl()/pushUrl() from @/lib/navigation/history.",
-        },
+        HISTORY_STATE_SELECTOR,
+        ...SESSION_RETURN_SELECTORS,
       ],
     },
   },
