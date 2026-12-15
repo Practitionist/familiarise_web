@@ -24,7 +24,7 @@ export type ConsultantTdsInput = {
   payoutId: string | null;
   netSharePaise: number;
   grossThisPayoutPaise: number;
-  /** The most this payout can withhold: its amount less clawback recovery. */
+  /** The most this payout can withhold: its whole amount, as tax comes before any debt recovery. */
   capacityPaise: number;
   financialYear: string;
   /** FY sum of COMPLETED net-share payouts; read only by the LEGACY engine. */

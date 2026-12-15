@@ -89,7 +89,8 @@ async function sendFigures(payoutId: string) {
   createPayout.mockClear();
   expect(await processPayoutById(payoutId)).toMatchObject({ success: true });
   const row = await payoutOf(payoutId);
-  const call = createPayout.mock.calls[0]?.[0] as { amount: number } | undefined;
+  const call = createPayout.mock.calls[0]?.[0] as
+    { amount: number } | undefined;
   return {
     providerPayoutId: row.providerPayoutId ?? "",
     tax: Number(row.tdsAmountPaise),
@@ -223,8 +224,8 @@ describe("debt recovery gives way to tax and the ₹250", () => {
     await deliverFailure(failed.providerPayoutId, { code: "imps_not_allowed" });
     expect(await owed(second.expertProfileId)).toBe(1_500_000);
     expect(await clawbackRecoveredPaise(prisma, failing.id)).toBe(0);
-    expect((await readExpertDebt(prisma, second.expertProfileId)).owedPaise).toBe(
-      1_500_000,
-    );
+    expect(
+      (await readExpertDebt(prisma, second.expertProfileId)).owedPaise,
+    ).toBe(1_500_000);
   });
 });

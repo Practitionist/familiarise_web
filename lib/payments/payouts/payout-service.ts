@@ -81,6 +81,7 @@ import {
   recoverClawbackOnPayout,
   recoverablePaise,
   releaseClawbackRecovery,
+  releaseClawbackRecoveryAbove,
   retakeClawbackRecovery,
   voidClawbacksRaisedOnPayout,
 } from "./clawback-recovery";
@@ -807,6 +808,14 @@ async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
         timeout: 15_000,
       },
     ),
+  );
+}
+
+/** What a payout's recovery keeps once tax is withheld in full and the expert keeps ₹250 of `cashPaise`. */
+function recoveryAfterTaxPaise(recoveredPaise: number, cashPaise: number) {
+  return Math.min(
+    recoveredPaise,
+    recoverablePaise(cashPaise, PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT, 0),
   );
 }
 
@@ -1946,8 +1955,8 @@ export async function previewInstantPayout(
     rail: "CONSULTANT",
     expertProfileId: consultantProfileId,
   });
-  // The mint's own ceiling, so the preview matches what the payout gives to the debt.
-  const recoveryPaise =
+  // The mint's own ceiling; the send then gives back what tax and the ₹250 need.
+  const mintRecoveryPaise =
     picked && owedPaise > 0
       ? Math.min(
           owedPaise,
@@ -1973,7 +1982,7 @@ export async function previewInstantPayout(
           { id: { in: picked.chosen.map((e) => e.id) } },
           payoutPaise,
         ),
-        capacityPaise: payoutPaise - recoveryPaise,
+        capacityPaise: payoutPaise,
         financialYear: getIndianFinancialYear(now),
         cumulativeBeforePayout: await getCurrentFYCumulativePayments(
           consultantProfileId,
@@ -1985,6 +1994,10 @@ export async function previewInstantPayout(
       })
     : null;
   const tdsEstimatePaise = plan?.withholdPaise ?? 0;
+  const recoveryPaise = recoveryAfterTaxPaise(
+    mintRecoveryPaise,
+    payoutPaise - tdsEstimatePaise + (plan?.creditPaise ?? 0),
+  );
   const awaitingApproval =
     picked !== null &&
     account !== null &&
@@ -2382,7 +2395,7 @@ async function handleProcessSinglePayoutError(
 
 /** What the staging transaction at the send boundary decided. */
 type ConsultantStageOutcome =
-  | { kind: "staged"; account: PayoutDestination }
+  | { kind: "staged"; account: PayoutDestination; netPaise: number }
   /** Money became owed after the claim: nothing staged, nothing sent, the row left claimed. */
   | { kind: "held"; reason: string }
   /** The earnings no longer cover the payout: failed with its earnings returned. */
@@ -2467,12 +2480,6 @@ async function processSinglePayout(
       payout.expertProfileId,
       financialYear,
     );
-    const recoveredPaise = await clawbackRecoveredPaise(prisma, payout.id);
-    if (payout.amountPaise - recoveredPaise <= 0) {
-      throw new Error(
-        `Payout ${payout.id} nets to ${payout.amountPaise - recoveredPaise} paise after clawback recovery`,
-      );
-    }
     const tdsInput: ConsultantTdsInput = {
       expertProfileId: payout.expertProfileId,
       payoutId: payout.id,
@@ -2482,7 +2489,7 @@ async function processSinglePayout(
         { payoutId: payout.id },
         payout.amountPaise,
       ),
-      capacityPaise: payout.amountPaise - recoveredPaise,
+      capacityPaise: payout.amountPaise,
       financialYear,
       cumulativeBeforePayout,
       taxInfo: consultantTaxInfo,
@@ -2494,8 +2501,6 @@ async function processSinglePayout(
       allowCatchUp: true,
     };
     let plan = await planConsultantPayoutTds(prisma, tdsInput);
-    const netAfter = (p: ConsultantTdsPlan) =>
-      payout.amountPaise - recoveredPaise - p.withholdPaise + p.creditPaise;
 
     // Stage TDS fields before gateway submission so an immediate completion webhook posts the net cash leg.
     // The send boundary, in one transaction with the staging write: the money gate is read again
@@ -2535,12 +2540,17 @@ async function processSinglePayout(
           await lockMemberOveragesForSend(tx, {
             earnings: { some: { payoutId: payout.id } },
           });
+          const recoveredPaise = await clawbackRecoveredPaise(tx, payout.id);
+          const cashPaise =
+            payout.amountPaise - p.withholdPaise + p.creditPaise;
+          // Tax is withheld in full, then the expert keeps ₹250, then the debt takes what is left.
+          const keptPaise = recoveryAfterTaxPaise(recoveredPaise, cashPaise);
           const written = await tx.expertPayout.updateMany({
             where: { id: payout.id, status: PayoutStatus.PROCESSING },
             data: {
               tdsDeductedAt,
               tdsAmountPaise: p.withholdPaise,
-              netAmountPaise: netAfter(p),
+              netAmountPaise: cashPaise - keptPaise,
               tdsRateAppliedBps: p.rateAppliedBps,
               tdsFinancialYear: financialYear,
               tdsCatchUpFy: p.catchUpFy,
@@ -2549,8 +2559,11 @@ async function processSinglePayout(
             },
           });
           if (written.count === 0) return { kind: "moved" };
+          if (keptPaise < recoveredPaise) {
+            await releaseClawbackRecoveryAbove(tx, payout.id, keptPaise);
+          }
           await stampFirstSend(tx.expertPayout, payout.id, account);
-          return { kind: "staged", account };
+          return { kind: "staged", account, netPaise: cashPaise - keptPaise };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
@@ -2606,7 +2619,6 @@ async function processSinglePayout(
         "The payout's account is missing, unverified, frozen or cooling off",
       );
     }
-    const payoutAmountAfterTDS = netAfter(plan);
 
     if (
       plan.withholdPaise > 0 ||
@@ -2627,7 +2639,7 @@ async function processSinglePayout(
           tdsCatchUpFy: plan.catchUpFy,
           tdsRateAppliedBps: plan.rateAppliedBps,
           tdsSection: plan.tdsSection,
-          netAmountPaise: payoutAmountAfterTDS,
+          netAmountPaise: staged.kind === "staged" ? staged.netPaise : null,
           financialYear,
           reason: plan.reason,
           timestamp: new Date().toISOString(),
@@ -2648,6 +2660,7 @@ async function processSinglePayout(
       return { payoutId: payout.id, success: false, skipped: true };
     }
 
+    const payoutAmountAfterTDS = staged.netPaise;
     if (payoutAmountAfterTDS === 0) {
       await completeZeroCashConsultantPayout(payout.id);
       return { payoutId: payout.id, success: true };
