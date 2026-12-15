@@ -4,24 +4,10 @@
  * replayed failure changes nothing; a return after completion unverifies on a bad-account code and
  * freezes otherwise; an unknown code, a rejection and a refused send are OTHER and never retried.
  */
+// First: the payout doubles must be registered before any module below loads.
+import "./harness-payout-mock-setup";
 import prisma from "../../../lib/prisma";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
-
-jest.mock("../../../lib/redis", () =>
-  jest.requireActual("./harness-payout-mocks").redisOpenMock(),
-);
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-payout-mocks").cronLeaseMock(),
-);
-jest.mock("../../../lib/feature-flags", () =>
-  jest.requireActual("./harness-payout-mocks").livePayoutsMock(),
-);
-jest.mock("../../../lib/payments/payouts/balance-preflight", () =>
-  jest.requireActual("./harness-payout-mocks").balanceCoversMock(),
-);
-jest.mock("../../../lib/payments/payouts/razorpay-payouts", () =>
-  jest.requireActual("./harness-payout-mocks").razorpayXMock(),
-);
 
 import { RazorpayXHttpError } from "../../../lib/payments/payouts/razorpay-payouts";
 import { processPayoutById } from "../../../lib/payments/payouts/payout-service";

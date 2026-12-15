@@ -4,25 +4,11 @@
  * attempts; the successor carries the earnings still owed, inherits the approval, counts once against the
  * day's caps, and never makes the weekly batch skip the expert's other earnings.
  */
+// First: the payout doubles must be registered before any module below loads.
+import "./harness-payout-mock-setup";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
-
-jest.mock("../../../lib/redis", () =>
-  jest.requireActual("./harness-payout-mocks").redisOpenMock(),
-);
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-payout-mocks").cronLeaseMock(),
-);
-jest.mock("../../../lib/feature-flags", () =>
-  jest.requireActual("./harness-payout-mocks").livePayoutsMock(),
-);
-jest.mock("../../../lib/payments/payouts/balance-preflight", () =>
-  jest.requireActual("./harness-payout-mocks").balanceCoversMock(),
-);
-jest.mock("../../../lib/payments/payouts/razorpay-payouts", () =>
-  jest.requireActual("./harness-payout-mocks").razorpayXMock(),
-);
 
 import { handleRazorpayPayoutWebhook } from "../../../app/api/webhooks/utils";
 import { readEarningsSchedule } from "../../../lib/data/consultant-earnings-schedule";

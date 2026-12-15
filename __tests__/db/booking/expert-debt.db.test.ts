@@ -4,6 +4,8 @@
  * writes a debt off, never past what is owed, with one administrator or, above ₹25,000 with two active,
  * a second one; a payout that fails after a write-off owes its released recovery again.
  */
+// First: the payout doubles must be registered before any module below loads.
+import "./harness-payout-mock-setup";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
@@ -16,22 +18,6 @@ jest.mock("../../../lib/auth-helpers", () =>
 jest.mock("../../../lib/backoffice/money-limit", () =>
   jest.requireActual("./harness-edges").moneyBudgetMock(),
 );
-jest.mock("../../../lib/redis", () =>
-  jest.requireActual("./harness-payout-mocks").redisOpenMock(),
-);
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-payout-mocks").cronLeaseMock(),
-);
-jest.mock("../../../lib/feature-flags", () =>
-  jest.requireActual("./harness-payout-mocks").livePayoutsMock(),
-);
-jest.mock("../../../lib/payments/payouts/balance-preflight", () =>
-  jest.requireActual("./harness-payout-mocks").balanceCoversMock(),
-);
-jest.mock("../../../lib/payments/payouts/razorpay-payouts", () =>
-  jest.requireActual("./harness-payout-mocks").razorpayXMock(),
-);
-
 import { NextRequest } from "next/server";
 import {
   checkPayoutEligibility,
