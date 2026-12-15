@@ -24,7 +24,7 @@ jest.mock("../../../lib/feature-flags", () => ({
   ENABLE_LIVE_PAYOUTS: true,
 }));
 jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
-  __esModule: true,
+  ...jest.requireActual("../../../lib/payments/payouts/balance-preflight"),
   assertPayoutBalance: jest.fn(async () => ({ ok: true })),
 }));
 const createPayout = jest.fn();
@@ -134,10 +134,12 @@ it("₹4,000 failed with gateway_timeout: process-payouts an hour later mints at
     holdGates: first.holdGates,
     status: "PROCESSING",
   });
-  expect(createPayout).toHaveBeenCalledTimes(2);
-  expect(createPayout.mock.calls[1][0]).toMatchObject({
-    referenceId: second!.id,
-  });
+  // The run also sends any other suite's approved payouts; this expert's money went out under two references.
+  const references = createPayout.mock.calls.map(
+    ([req]: [{ referenceId: string }]) => req.referenceId,
+  );
+  expect(references.filter((r) => r === first.id)).toHaveLength(1);
+  expect(references.filter((r) => r === second!.id)).toHaveLength(1);
   expect(
     await prisma.expertEarnings.findUniqueOrThrow({
       where: { id: earning.id },
@@ -285,11 +287,12 @@ it("a successor minted during the Monday window does not make the batch skip the
   const { host, buyer, first } = await transientlyFailed();
   await seedReadyEarning(host.expertProfileId, buyer.userId, 200_000);
   await failedAgo(first.id, 61);
-  const windowStart = new Date(Date.now() - 60_000);
+  // The window opens after the failed payout's own batch.
+  const windowStart = new Date();
 
   await mintTransientRetries({ limit: 5 });
   expect(await successorOf(first.id)).toMatchObject({ amountPaise: SHARE });
-  const slice = await createPayoutBatchSlice({ limit: 50, windowStart });
+  const slice = await createPayoutBatchSlice({ limit: 1_000, windowStart });
 
   expect(slice.minted).toBeGreaterThanOrEqual(1);
   const batched = await prisma.expertPayout.findFirst({

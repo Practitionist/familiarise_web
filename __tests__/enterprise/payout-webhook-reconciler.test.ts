@@ -243,6 +243,7 @@ describe("handleRazorpayPayoutWebhook — OrganizationPayout reconciliation", ()
       undefined,
       "X",
       "cpo_1",
+      undefined,
     );
   });
 
@@ -302,6 +303,7 @@ describe("handleRazorpayPayoutWebhook — OrganizationPayout reconciliation", ()
       "pout_consultant",
       "FAILED",
       "Insufficient bank balance",
+      undefined,
       undefined,
       undefined,
     );

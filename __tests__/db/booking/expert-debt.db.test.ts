@@ -28,7 +28,7 @@ jest.mock("../../../lib/feature-flags", () => ({
   ENABLE_LIVE_PAYOUTS: true,
 }));
 jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
-  __esModule: true,
+  ...jest.requireActual("../../../lib/payments/payouts/balance-preflight"),
   assertPayoutBalance: jest.fn(async () => ({ ok: true })),
 }));
 const createPayout = jest.fn();
