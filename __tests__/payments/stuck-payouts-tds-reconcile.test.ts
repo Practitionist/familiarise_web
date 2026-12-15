@@ -183,6 +183,8 @@ describe("PM-15 — stuck-payout reconcile delegates to handlePayoutWebhook", ()
       "FAILED",
       "bounced",
       undefined,
+      undefined,
+      { code: null, source: null, gatewayStatus: "reversed" },
     );
   });
 
@@ -206,6 +208,8 @@ describe("PM-15 — stuck-payout reconcile delegates to handlePayoutWebhook", ()
       "FAILED",
       "account closed",
       undefined,
+      undefined,
+      { code: null, source: null, gatewayStatus: "failed" },
     );
     expect(result.skippedCount).toBe(0);
   });

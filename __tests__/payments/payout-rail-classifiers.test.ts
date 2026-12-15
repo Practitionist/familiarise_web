@@ -162,6 +162,10 @@ it.each(ANSWERS)(
               CONSULTANT_STATUS_FOR_READ[kind],
               undefined,
               kind === "COMPLETED" ? "UTR1" : undefined,
+              undefined,
+              kind === "FAILED" || kind === "REVERSED"
+                ? { code: null, source: null, gatewayStatus: _label }
+                : undefined,
             ],
           ],
     );
@@ -192,6 +196,7 @@ it("an unknown id, a failed read and a payout not in INR are doubt of different 
     kind: "FAILED",
     gatewayStatus: "failed",
     gatewayReason: "beneficiary bank offline",
+    gatewayFailure: { code: null, source: null, gatewayStatus: "failed" },
   });
 });
 

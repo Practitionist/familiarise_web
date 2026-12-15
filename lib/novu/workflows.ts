@@ -572,6 +572,8 @@ export type PayoutPayload = {
   accountPaused?: boolean;
   /** Nothing failed: the payout is delayed while a person checks it with the bank. */
   delayed?: boolean;
+  /** The approved sentence for this failure; the bell shows it in place of the generic body. */
+  message?: string;
   dashboardUrl: string;
 };
 

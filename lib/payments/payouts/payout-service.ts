@@ -31,7 +31,11 @@ import {
   withSerializableRetry,
 } from "@/lib/db/serializable-retry";
 import { Refusal } from "@/lib/errors/refusal";
-import { PAYOUT_CONSTANTS, PAYOUTS_PAUSED_MESSAGE } from "./constants";
+import {
+  MAX_PAYOUT_ATTEMPTS,
+  PAYOUT_CONSTANTS,
+  PAYOUTS_PAUSED_MESSAGE,
+} from "./constants";
 import {
   payoutAccountChangedAt,
   payoutAccountHold,
@@ -168,6 +172,19 @@ import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
 import { recordGatewayPayoutStatus } from "./gateway-payout-status";
 import { isId } from "@/schemas/common/id";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import {
+  classifyPayoutFailure,
+  LOCAL_FAILURE,
+  type ClassifiedFailure,
+  type GatewayFailure,
+} from "./payout-failure-class";
+import {
+  payoutFailureFirstSentence,
+  payoutFailureMessage,
+  type PayoutFailureNoticeKind,
+} from "@/lib/dashboard/payout-failure-words";
+import { lockExpertPayoutDefault } from "./payout-account-change";
+import { validationFields } from "./payout-account-name-check";
 
 export { PayoutMakerCheckerError };
 
@@ -890,6 +907,8 @@ type StagedConsultantPayoutNotice = {
   currency: string;
   method?: string | null;
   reason?: string | null;
+  /** The approved sentence for this failure; when set it replaces the generic wording. */
+  message?: string;
   withheldText?: string;
   bell: StagedTrigger | null;
   emails: StagedRecipientEmail[];
@@ -910,6 +929,8 @@ async function stageConsultantPayoutNotice(
     withheldText?: string;
     /** The returned payout's account was frozen in this transaction. */
     accountPaused?: boolean;
+    /** The approved sentence for this failure; when set it replaces the generic wording. */
+    message?: string;
   },
 ): Promise<StagedConsultantPayoutNotice> {
   const dashboardUrl = `${getAppUrl()}${goHref("expert", "earnings")}`;
@@ -954,6 +975,7 @@ async function stageConsultantPayoutNotice(
           kind: params.status === "REVERSED" ? "REVERSED" : "FAILED",
           ...(params.reason ? { reason: params.reason } : {}),
           ...(params.accountPaused ? { accountPaused: true } : {}),
+          ...(params.message ? { message: params.message } : {}),
           dashboardUrl,
         },
         {
@@ -978,6 +1000,7 @@ async function stageConsultantPayoutNotice(
       currency: params.currency,
       method: params.method,
       reason: params.reason,
+      message: params.message,
       withheldText: params.withheldText,
       dashboardUrl,
     });
@@ -991,6 +1014,7 @@ async function stageConsultantPayoutNotice(
     currency: params.currency,
     method: params.method,
     reason: params.reason,
+    message: params.message,
     withheldText: params.withheldText,
     bell,
     emails,
@@ -1031,6 +1055,7 @@ async function flushConsultantPayoutNotice(
             payoutId: notice.payoutId,
             ...(notice.status === "REVERSED" ? { kind: "REVERSED" } : {}),
             ...(notice.reason ? { reason: notice.reason } : {}),
+            ...(notice.message ? { message: notice.message } : {}),
             dashboardUrl,
           }),
       ...(notice.emails.length > 0
@@ -1052,6 +1077,7 @@ async function flushConsultantPayoutNotice(
                 currency: notice.currency,
                 method: notice.method,
                 reason: notice.reason,
+                message: notice.message,
                 withheldText: notice.withheldText,
                 dashboardUrl,
               }).then((rows) =>
@@ -2060,6 +2086,8 @@ async function handleProcessSinglePayoutError(
         status: PayoutStatus.FAILED,
         failureReason: errorMessage.slice(0, 500),
         retryCount: { increment: 1 },
+        // A refused send can still complete at the gateway, so it is never retried as a new payout.
+        ...failureFields(LOCAL_FAILURE),
       },
     });
     if (failed.count === 0) return;
@@ -2091,6 +2119,7 @@ async function handleProcessSinglePayoutError(
         currency: SETTLEMENT_CURRENCY,
         method: row.method,
         reason: errorMessage.slice(0, 500),
+        message: payoutFailureMessage("OTHER", Number(row.amountPaise)),
       });
     }
   });
@@ -2616,6 +2645,7 @@ async function failUnsentConsultantPayoutTx(
       status: PayoutStatus.FAILED,
       failureReason: reason.slice(0, 500),
       needsReconciliationAt: null,
+      ...failureFields(LOCAL_FAILURE),
     },
   });
   if (failed.count === 0) return null;
@@ -3535,6 +3565,161 @@ async function completeConsultantPayoutInTx(
   }
 }
 
+/** The columns the failing update writes for a classified failure, so the class and its date land together. */
+function failureFields(failure: ClassifiedFailure) {
+  return {
+    failureClass: failure.cls,
+    failureCode: failure.code,
+    failureSource: failure.source,
+    failedAt: new Date(),
+  } satisfies Prisma.ExpertPayoutUpdateManyMutationInput;
+}
+
+/** Which approved notice a failure of this attempt carries. */
+function failureNoticeKind(
+  failure: ClassifiedFailure,
+  attempt: number,
+): PayoutFailureNoticeKind {
+  if (failure.cls === "BAD_ACCOUNT") return "BAD_ACCOUNT";
+  if (failure.cls === "TRANSIENT") {
+    return attempt >= MAX_PAYOUT_ATTEMPTS ? "RETRIES_EXHAUSTED" : "RETRYING";
+  }
+  return "OTHER";
+}
+
+/**
+ * The approved sentence for a failure. While the stop switch or the expert's pause holds every payout no
+ * retry is coming, so a transient failure's notice then carries only its first sentence.
+ */
+async function failureNoticeMessage(
+  tx: Tx,
+  input: {
+    failure: ClassifiedFailure;
+    attempt: number;
+    amountPaise: number;
+    expertProfileId: string;
+  },
+): Promise<string> {
+  const kind = failureNoticeKind(input.failure, input.attempt);
+  if (
+    kind === "RETRYING" &&
+    (await consultantSendHeld(tx, input.expertProfileId))
+  ) {
+    return payoutFailureFirstSentence(kind, input.amountPaise);
+  }
+  return payoutFailureMessage(kind, input.amountPaise, input.failure.code);
+}
+
+/**
+ * The account the bank refused is left as an invalid validation answer leaves it: unverified, with its name
+ * check and any administrator's decision cleared, so the expert's next validation is scored from the start.
+ * A validation already waiting keeps its slot. The caller holds the expert's payout lock.
+ */
+async function unverifyAccountTheBankRefused(
+  tx: Tx,
+  input: {
+    payoutId: string;
+    expertProfileId: string;
+    payoutAccountId: string | null;
+    failureCode: string | null;
+  },
+): Promise<void> {
+  if (!input.payoutAccountId) {
+    await recordSystemEventSafe({
+      db: tx,
+      category: "PAYOUT",
+      severity: "WARN",
+      message: `PAYOUT_BAD_ACCOUNT_NO_ACCOUNT_SNAPSHOT: payout ${input.payoutId} failed for a bad account and names no payout account, so none was made unverified`,
+      context: { ...input },
+    });
+    return;
+  }
+  const { count } = await tx.payoutAccount.updateMany({
+    where: { id: input.payoutAccountId, isVerified: true },
+    data: {
+      ...validationFields(
+        null,
+        { valid: false, registeredName: null },
+        false,
+      ),
+      pendingValidationId: undefined,
+    },
+  });
+  if (count === 0) return;
+  await recordSystemEventSafe({
+    db: tx,
+    category: "PAYOUT",
+    severity: "INFO",
+    message: `PAYOUT_ACCOUNT_UNVERIFIED_BY_BANK: the bank refused payout ${input.payoutId} (${input.failureCode ?? "no code"}); account ${input.payoutAccountId} is unverified until the expert verifies it again`,
+    context: { ...input },
+  });
+}
+
+/**
+ * What a failure RazorpayX reported means, applied in the failing transaction after its compare-and-set:
+ * a bad account is made unverified, a third transient failure ends the retries, an unknown code is recorded.
+ */
+async function applyFailureClassInTx(
+  tx: Tx,
+  input: {
+    payoutId: string;
+    expertProfileId: string;
+    payoutAccountId: string | null;
+    attempt: number;
+    failure: ClassifiedFailure;
+  },
+): Promise<void> {
+  const { failure } = input;
+  if (!failure.known) {
+    await recordSystemEventSafe({
+      db: tx,
+      category: "PAYOUT",
+      severity: "WARN",
+      message: `PAYOUT_FAILURE_CODE_UNKNOWN: payout ${input.payoutId} failed with RazorpayX reason "${failure.code}" (${failure.source ?? "no source"}), not in the classification table; treated as OTHER`,
+      context: {
+        payoutId: input.payoutId,
+        failureCode: failure.code,
+        failureSource: failure.source,
+      },
+    });
+  }
+  if (failure.cls === "BAD_ACCOUNT") {
+    await unverifyAccountTheBankRefused(tx, {
+      payoutId: input.payoutId,
+      expertProfileId: input.expertProfileId,
+      payoutAccountId: input.payoutAccountId,
+      failureCode: failure.code,
+    });
+  }
+  if (failure.cls === "TRANSIENT" && input.attempt >= MAX_PAYOUT_ATTEMPTS) {
+    await recordSystemEventSafe({
+      db: tx,
+      category: "PAYOUT",
+      severity: "WARN",
+      message: `PAYOUT_RETRIES_EXHAUSTED: payout ${input.payoutId} failed transiently on attempt ${input.attempt}; its earnings wait for the weekly batch`,
+      context: {
+        payoutId: input.payoutId,
+        attempt: input.attempt,
+        failureCode: failure.code,
+      },
+    });
+  }
+}
+
+/** The class of a failure the caller reports; with no report it is RazorpayX's failure with no reason code. */
+function classifyReported(
+  failure: GatewayFailure | undefined,
+  status: "FAILED" | "CANCELLED",
+): ClassifiedFailure {
+  return classifyPayoutFailure(
+    failure ?? {
+      code: null,
+      source: null,
+      gatewayStatus: status === "CANCELLED" ? "cancelled" : "failed",
+    },
+  );
+}
+
 async function failOrCancelConsultantPayoutInTx(
   tx: Tx,
   payoutId: string,
@@ -3675,6 +3860,8 @@ export async function handlePayoutWebhook(
   failureReason?: string,
   gatewayUtr?: string,
   referenceId?: string,
+  /** RazorpayX's reason code and source for a failure, rejection or cancellation. */
+  failure?: GatewayFailure,
 ): Promise<string | null> {
   let payout = await prisma.expertPayout.findFirst({
     where: { providerPayoutId },
@@ -3718,6 +3905,14 @@ export async function handlePayoutWebhook(
 
   const stampWhere = stampProviderId ? { providerPayoutId: null } : {};
   const stampData = stampProviderId ? { providerPayoutId } : {};
+  const failed =
+    payoutStatus === PayoutStatus.FAILED ||
+    payoutStatus === PayoutStatus.CANCELLED
+      ? classifyReported(
+          failure,
+          payoutStatus === PayoutStatus.CANCELLED ? "CANCELLED" : "FAILED",
+        )
+      : null;
 
   async function backfillCompletedPayoutUtr(tx: Tx): Promise<void> {
     if (!gatewayUtr) return;
@@ -3739,6 +3934,10 @@ export async function handlePayoutWebhook(
     bound = !stampProviderId;
     return prisma.$transaction(
       async (tx) => {
+        // A bad account is unverified under the expert's payout lock, taken before the payout row as every account writer does.
+        if (failed?.cls === "BAD_ACCOUNT") {
+          await lockExpertPayoutDefault(tx, matched.expertProfileId);
+        }
         const terminalIncoming =
           payoutStatus === PayoutStatus.COMPLETED ||
           payoutStatus === PayoutStatus.FAILED ||
@@ -3770,6 +3969,7 @@ export async function handlePayoutWebhook(
               payoutStatus === PayoutStatus.COMPLETED && gatewayUtr
                 ? gatewayUtr
                 : undefined,
+            ...(failed ? failureFields(failed) : {}),
             ...stampData,
           },
         });
@@ -3827,10 +4027,18 @@ export async function handlePayoutWebhook(
         }
 
         if (
-          payoutStatus === PayoutStatus.FAILED ||
-          payoutStatus === PayoutStatus.CANCELLED
+          failed &&
+          (payoutStatus === PayoutStatus.FAILED ||
+            payoutStatus === PayoutStatus.CANCELLED)
         ) {
           await failOrCancelConsultantPayoutInTx(tx, matched.id, payoutStatus);
+          await applyFailureClassInTx(tx, {
+            payoutId: matched.id,
+            expertProfileId: matched.expertProfileId,
+            payoutAccountId: matched.payoutAccountId,
+            attempt: matched.attempt,
+            failure: failed,
+          });
           stagedNotice = await stageConsultantPayoutNotice(tx, {
             expertProfileId: matched.expertProfileId,
             payoutId: matched.id,
@@ -3839,6 +4047,12 @@ export async function handlePayoutWebhook(
             currency: SETTLEMENT_CURRENCY,
             method: matched.method,
             reason: failureReason,
+            message: await failureNoticeMessage(tx, {
+              failure: failed,
+              attempt: matched.attempt,
+              amountPaise: Number(matched.amountPaise),
+              expertProfileId: matched.expertProfileId,
+            }),
           });
         }
         return true;
@@ -3855,7 +4069,15 @@ export async function markConsultantPayoutReversed(
   providerPayoutId: string,
   reason: string,
   referenceId?: string,
+  /** RazorpayX's reason code and source for the return. */
+  failure?: GatewayFailure,
 ): Promise<{ wasNoOp: boolean; payoutId?: string }> {
+  const returned = classifyPayoutFailure(
+    failure ?? { code: null, source: null, gatewayStatus: "reversed" },
+  );
+  // After completion the money is back, so nothing is retried: a bad account is unverified, anything else freezes.
+  const returnedAfterCompletion: ClassifiedFailure =
+    returned.cls === "BAD_ACCOUNT" ? returned : { ...returned, cls: "OTHER" };
   let stagedNotice: StagedConsultantPayoutNotice | null = null;
   const result = await withSerializableRetry(() => {
     stagedNotice = null;
@@ -3871,6 +4093,7 @@ export async function markConsultantPayoutReversed(
           tdsFinancialYear: true,
           method: true,
           payoutAccountId: true,
+          attempt: true,
         } as const;
         let payout = await tx.expertPayout.findFirst({
           where: { providerPayoutId },
@@ -3903,6 +4126,9 @@ export async function markConsultantPayoutReversed(
 
         const stampWhere = stampProviderId ? { providerPayoutId: null } : {};
         const stampData = stampProviderId ? { providerPayoutId } : {};
+        if (returned.cls === "BAD_ACCOUNT") {
+          await lockExpertPayoutDefault(tx, payout.expertProfileId);
+        }
 
         // 1. Post-settlement reversal (COMPLETED → REVERSED): post inverse journal and reopen PAID → READY.
         const claimCompleted = await tx.expertPayout.updateMany({
@@ -3914,6 +4140,7 @@ export async function markConsultantPayoutReversed(
           data: {
             status: PayoutStatus.REVERSED,
             failureReason: reason.slice(0, 500),
+            ...failureFields(returnedAfterCompletion),
             ...stampData,
           },
         });
@@ -3987,6 +4214,31 @@ export async function markConsultantPayoutReversed(
             });
           }
 
+          await applyFailureClassInTx(tx, {
+            payoutId: payout.id,
+            expertProfileId: payout.expertProfileId,
+            payoutAccountId: payout.payoutAccountId,
+            attempt: payout.attempt,
+            failure: returnedAfterCompletion,
+          });
+          if (returnedAfterCompletion.cls === "BAD_ACCOUNT") {
+            stagedNotice = await stageConsultantPayoutNotice(tx, {
+              expertProfileId: payout.expertProfileId,
+              payoutId: payout.id,
+              status: "REVERSED",
+              amountPaise: Number(payout.amountPaise),
+              currency: SETTLEMENT_CURRENCY,
+              method: payout.method,
+              reason,
+              message: payoutFailureMessage(
+                "BAD_ACCOUNT",
+                Number(payout.amountPaise),
+                returnedAfterCompletion.code,
+              ),
+            });
+            return { wasNoOp: false, payoutId: payout.id };
+          }
+
           // The account this payout was sent to returned the money: nothing is sent there again until an admin lifts the freeze.
           const accountPaused = payout.payoutAccountId !== null;
           if (payout.payoutAccountId) {
@@ -4038,11 +4290,19 @@ export async function markConsultantPayoutReversed(
             status: PayoutStatus.REVERSED,
             failureReason: reason.slice(0, 500),
             needsReconciliationAt: null,
+            ...failureFields(returned),
             ...stampData,
           },
         });
         if (claimPreSettlement.count > 0) {
           await failOrCancelConsultantPayoutInTx(tx, payout.id, "REVERSED");
+          await applyFailureClassInTx(tx, {
+            payoutId: payout.id,
+            expertProfileId: payout.expertProfileId,
+            payoutAccountId: payout.payoutAccountId,
+            attempt: payout.attempt,
+            failure: returned,
+          });
           stagedNotice = await stageConsultantPayoutNotice(tx, {
             expertProfileId: payout.expertProfileId,
             payoutId: payout.id,
@@ -4051,6 +4311,12 @@ export async function markConsultantPayoutReversed(
             currency: SETTLEMENT_CURRENCY,
             method: payout.method,
             reason,
+            message: await failureNoticeMessage(tx, {
+              failure: returned,
+              attempt: payout.attempt,
+              amountPaise: Number(payout.amountPaise),
+              expertProfileId: payout.expertProfileId,
+            }),
           });
           console.log(
             `↩️  Consultant payout ${payout.id} reversed prior to completion (provider=${providerPayoutId}): ${reason.slice(0, 200)}`,

@@ -78,6 +78,7 @@ import {
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { noteUnknownFailureCode } from "@/lib/payments/payouts/payout-failure-class";
 import { istDayWindow } from "@/lib/payments/payouts/payout-controls";
 import { formatNotificationMoney } from "@/lib/novu/humanize";
 
@@ -660,6 +661,11 @@ async function handleStuckPayoutsUnlocked(
       const mappedStatus = CONSULTANT_STATUS_FOR_READ[read.kind];
       console.log(`   Gateway status: ${read.gatewayStatus}`);
       if (mappedStatus !== payout.status) {
+        const gatewayFailure =
+          read.kind === "FAILED" || read.kind === "REVERSED"
+            ? read.gatewayFailure
+            : undefined;
+        noteUnknownFailureCode(failures, payout.id, gatewayFailure);
         await handlePayoutWebhook(
           payout.provider,
           providerPayoutId,
@@ -668,6 +674,8 @@ async function handleStuckPayoutsUnlocked(
             ? read.gatewayReason
             : undefined,
           read.kind === "COMPLETED" ? read.utr : undefined,
+          undefined,
+          gatewayFailure,
         );
 
         console.log(

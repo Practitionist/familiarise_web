@@ -5,6 +5,7 @@
  * Source: RazorpayX's payout status-details reference (razorpay.com/docs/errors/x/payout-status-details).
  */
 import type { PayoutFailureClass } from "@prisma/client";
+import type { RunFailureReporter } from "@/lib/observability/run-failures";
 
 /** What RazorpayX said about one failed, rejected, cancelled or returned payout. */
 export interface GatewayFailure {
@@ -100,3 +101,20 @@ export const LOCAL_FAILURE: ClassifiedFailure = {
   code: null,
   source: null,
 };
+
+/** A status read's failure code this table does not list joins the run's one report, never one per payout. */
+export function noteUnknownFailureCode(
+  failures: Pick<RunFailureReporter, "add">,
+  payoutId: string,
+  failure: GatewayFailure | undefined,
+): void {
+  if (!failure) return;
+  const classified = classifyPayoutFailure(failure);
+  if (classified.known) return;
+  failures.add(
+    "payout.failure-code-unknown",
+    new Error("RazorpayX reported a payout failure code this table does not list"),
+    { payoutId, failureCode: classified.code, failureSource: classified.source },
+    { level: "warning" },
+  );
+}

@@ -44,6 +44,13 @@ export const PAYOUT_CONSTANTS = {
   LARGEST_COMPLETED_MULTIPLE: 3,
 } as const;
 
+/**
+ * How long after each failed attempt a transient failure waits before its retry: attempt 2 an hour after
+ * attempt 1 failed, attempt 3 six hours after attempt 2 failed. Three attempts in all, held by `expert_payout_attempt_chain`.
+ */
+export const TRANSIENT_RETRY_DELAYS_MS = [60 * 60_000, 6 * 60 * 60_000] as const;
+export const MAX_PAYOUT_ATTEMPTS = TRANSIENT_RETRY_DELAYS_MS.length + 1;
+
 /** The administrator-set payout controls; a null cap is no cap. */
 export interface PayoutControlValues {
   payoutsStopped: boolean;
