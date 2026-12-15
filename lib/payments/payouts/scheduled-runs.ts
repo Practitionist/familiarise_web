@@ -5,6 +5,7 @@ import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import {
   APPROVED_PAYOUT_WHERE,
   createPayoutBatchSlice,
+  mintTransientRetries,
   processApprovedPayouts,
   REQUEST_PAYOUT_RUN_BOUNDS,
 } from "./payout-service";
@@ -120,12 +121,15 @@ export interface ProcessPayoutsRun {
   failed: number;
   orgAdvanced: number;
   orgErrors: number;
+  /** Successor payouts minted this run for transient failures whose retry was due. */
+  retriesMinted: number;
   notice: string | null;
   errors: string[];
 }
 
 /**
- * The scheduled disbursement run, consultant then org, `limit` units per rail.
+ * The scheduled disbursement run, consultant then org, `limit` units per rail. Transient failures whose
+ * retry is due get their successor first, so a successor minted in a run is sent in that run.
  * `success` is false only when APPROVED rows wait behind a held lock or a balance hold;
  * row failures are counted in `failed` and `orgErrors`.
  */
@@ -138,6 +142,10 @@ export async function runProcessPayouts(opts: {
     { failMode: "closed" },
     async ({ signal }) => {
       const payoutsStopped = (await readPayoutControls(prisma)).payoutsStopped;
+      const retries = await mintTransientRetries({
+        limit: opts.limit,
+        signal,
+      });
       const results = await processApprovedPayouts({
         ...REQUEST_PAYOUT_RUN_BOUNDS,
         limit: opts.limit,
@@ -193,6 +201,7 @@ export async function runProcessPayouts(opts: {
         failed: counted.length - succeeded,
         orgAdvanced: org.advanced,
         orgErrors: org.errors.length,
+        retriesMinted: retries.minted,
         notice,
         errors,
       };

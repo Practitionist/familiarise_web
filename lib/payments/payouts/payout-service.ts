@@ -35,6 +35,7 @@ import {
   MAX_PAYOUT_ATTEMPTS,
   PAYOUT_CONSTANTS,
   PAYOUTS_PAUSED_MESSAGE,
+  TRANSIENT_RETRY_DELAYS_MS,
 } from "./constants";
 import {
   payoutAccountChangedAt,
@@ -464,6 +465,8 @@ async function runPayoutBatch(
                 payouts: {
                   none: {
                     isInstant: false,
+                    // A retry of a failed payout is not this window's batch payout.
+                    retryOfPayoutId: null,
                     createdAt: { gte: opts.windowStart },
                   },
                 },
@@ -784,14 +787,11 @@ async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
           },
         });
 
-        await recoverClawbackOnPayout(tx, {
-          payee: { rail: "CONSULTANT", expertProfileId: consultantProfileId },
+        await recoverDebtOnPayout(tx, {
+          expertProfileId: consultantProfileId,
           payoutId: payout.id,
-          recoverablePaise: recoverablePaise(
-            amount,
-            PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
-            false,
-          ),
+          amountPaise: amount,
+          earningIds: picked.chosen.map((e) => e.id),
         });
 
         // Claim earnings READY → BATCHED; PAID transition only occurs at COMPLETED webhook.
@@ -825,6 +825,187 @@ async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
       },
     ),
   );
+}
+
+/** Nets the expert's debt from a payout being built, inside its creation transaction. */
+async function recoverDebtOnPayout(
+  tx: Tx,
+  input: {
+    expertProfileId: string;
+    payoutId: string;
+    amountPaise: number;
+    earningIds: string[];
+  },
+): Promise<number> {
+  return recoverClawbackOnPayout(tx, {
+    payee: { rail: "CONSULTANT", expertProfileId: input.expertProfileId },
+    payoutId: input.payoutId,
+    recoverablePaise: recoverablePaise(
+      input.amountPaise,
+      PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
+      false,
+    ),
+  });
+}
+
+/** A failed payout RazorpayX itself failed transiently, still without a retry, and its earliest retry time has passed. */
+function transientRetryDueWhere(now: Date): Prisma.ExpertPayoutWhereInput {
+  return {
+    failureClass: "TRANSIENT",
+    // Failed, or returned before it completed: no money reached the payee.
+    status: { in: [PayoutStatus.FAILED, PayoutStatus.REVERSED] },
+    processedAt: null,
+    providerPayoutId: { not: null },
+    failureCode: { not: null },
+    retriedBy: null,
+    OR: TRANSIENT_RETRY_DELAYS_MS.map((delayMs, i) => ({
+      attempt: i + 1,
+      failedAt: { lte: new Date(now.getTime() - delayMs) },
+    })),
+  };
+}
+
+export interface TransientRetryRun {
+  minted: number;
+  /** Due failures no successor was minted for: their earnings were taken, are below the minimum, or the account or the expert cannot be paid now. */
+  skipped: number;
+  /** The stop switch was on, so the step minted nothing more. */
+  stopped: boolean;
+}
+
+/**
+ * The one retry rule for a transient failure: a payout RazorpayX failed, or returned before it completed,
+ * with a transient code gets one successor payout an hour after attempt 1 failed and six hours after
+ * attempt 2 failed, never more than three attempts. Each successor is minted in its own Serializable
+ * transaction from the READY earnings the failure released, to the same account, approved as its
+ * predecessor was; the send then passes every gate a first send passes.
+ */
+export async function mintTransientRetries(opts: {
+  limit: number;
+  signal?: AbortSignal;
+  now?: Date;
+}): Promise<TransientRetryRun> {
+  const now = opts.now ?? new Date();
+  const due = await prisma.expertPayout.findMany({
+    where: transientRetryDueWhere(now),
+    select: { id: true },
+    orderBy: [{ failedAt: "asc" }, { id: "asc" }],
+    take: opts.limit,
+  });
+  const run: TransientRetryRun = { minted: 0, skipped: 0, stopped: false };
+  for (const { id } of due) {
+    if (opts.signal?.aborted) break;
+    let outcome: "minted" | "skipped" | "stopped";
+    try {
+      outcome = await withSerializableRetry(() =>
+        prisma.$transaction((tx) => mintTransientRetryTx(tx, id, now), {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          maxWait: 10_000,
+          timeout: 15_000,
+        }),
+      );
+    } catch (err) {
+      // Another run minted this payout's one retry first.
+      if (
+        !isUniqueViolationOn(err, "retryOfPayoutId") &&
+        !isUniqueViolationOn(err, "idempotencyKey")
+      ) {
+        throw err;
+      }
+      outcome = "skipped";
+    }
+    if (outcome === "stopped") {
+      run.stopped = true;
+      break;
+    }
+    run[outcome] += 1;
+  }
+  return run;
+}
+
+async function mintTransientRetryTx(
+  tx: Tx,
+  predecessorId: string,
+  now: Date,
+): Promise<"minted" | "skipped" | "stopped"> {
+  if ((await readPayoutControlsForMint(tx)).payoutsStopped) return "stopped";
+  const failed = await tx.expertPayout.findFirst({
+    where: { id: predecessorId, ...transientRetryDueWhere(now) },
+  });
+  if (!failed) return "skipped";
+  // The pause is read under the expert row's share lock, as the mint reads it.
+  await lockExpertRowForShare(tx, failed.expertProfileId);
+  const expert = await tx.expertProfile.findUnique({
+    where: { id: failed.expertProfileId },
+    select: { payoutsPausedAt: true },
+  });
+  if (!expert || expert.payoutsPausedAt) return "skipped";
+  // Only to the same account, while it is still the verified default and out of any cooling-off.
+  const account = failed.payoutAccountId
+    ? await tx.payoutAccount.findUnique({
+        where: { id: failed.payoutAccountId },
+      })
+    : null;
+  if (
+    !account ||
+    !account.isDefault ||
+    !account.isVerified ||
+    payoutAccountHold(account) !== null
+  ) {
+    return "skipped";
+  }
+  // The earnings this failure released and no other payout has taken since.
+  const released = await tx.expertEarnings.findMany({
+    where: {
+      expertProfileId: failed.expertProfileId,
+      releasedFromPayoutId: failed.id,
+      ...BATCHABLE_EARNINGS,
+    },
+    select: { id: true, expertSharePaise: true, refundedSharePaise: true },
+  });
+  const amountPaise = released.reduce(
+    (sum, e) => sum + Math.max(e.expertSharePaise - e.refundedSharePaise, 0),
+    0,
+  );
+  if (amountPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT) return "skipped";
+
+  // Approval carries over: the successor holds only earnings its predecessor was approved with, net of refunds since.
+  const successor = await tx.expertPayout.create({
+    data: {
+      expertProfileId: failed.expertProfileId,
+      provider: failed.provider,
+      amountPaise,
+      status: PayoutStatus.APPROVED,
+      method: failed.method,
+      batchId: failed.batchId,
+      payoutAccountId: account.id,
+      idempotencyKey: `retry_${failed.id}`,
+      isInstant: failed.isInstant,
+      createdBy: "SYSTEM_RETRY",
+      approvedAt: failed.approvedAt,
+      approvedBy: failed.approvedBy,
+      holdGates: failed.holdGates,
+      mustPayByAt: failed.mustPayByAt,
+      attempt: failed.attempt + 1,
+      retryOfPayoutId: failed.id,
+    },
+  });
+  await recoverDebtOnPayout(tx, {
+    expertProfileId: failed.expertProfileId,
+    payoutId: successor.id,
+    amountPaise,
+    earningIds: released.map((e) => e.id),
+  });
+  const linked = await tx.expertEarnings.updateMany({
+    where: { id: { in: released.map((e) => e.id) }, ...BATCHABLE_EARNINGS },
+    data: { payoutId: successor.id, status: EarningStatus.BATCHED },
+  });
+  if (linked.count !== released.length) {
+    throw new Error(
+      `Retry linking race: expected ${released.length} earnings, linked ${linked.count} for payout ${failed.id}. Rolling back.`,
+    );
+  }
+  return "minted";
 }
 
 /** A person approves a PENDING payout; refused while the expert is paused, and to its own creator while two or more ADMINs are active. */

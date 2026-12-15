@@ -36,6 +36,7 @@ jest.mock("../../lib/payments/payouts/payout-service", () => ({
   APPROVED_PAYOUT_WHERE: {},
   REQUEST_PAYOUT_RUN_BOUNDS: {},
   createPayoutBatchSlice: (...a: unknown[]) => mockSlice(...a),
+  mintTransientRetries: async () => ({ minted: 0, skipped: 0, stopped: false }),
   processApprovedPayouts: (...a: unknown[]) => mockProcessApproved(...a),
 }));
 jest.mock("../../lib/payments/payouts/org-payout-service", () => ({

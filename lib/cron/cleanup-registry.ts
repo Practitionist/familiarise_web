@@ -1435,6 +1435,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           processed: r.processed,
           orgAdvanced: r.orgAdvanced,
           orgErrors: r.orgErrors,
+          retriesMinted: r.retriesMinted,
           notice: r.notice,
         }),
         status: (r) => statusFor(r, r.failed > 0 || r.orgErrors > 0),
