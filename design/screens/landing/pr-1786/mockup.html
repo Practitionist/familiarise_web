@@ -1,0 +1,2258 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Landing: pr-1786</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* Tokens from app/globals.css (light theme) and tailwind.config.ts. */
+      :root {
+        --background: #fff;
+        --foreground: #171717;
+        --card: #fff;
+        --muted: #f5f5f5;
+        --muted-foreground: #666;
+        --border: #e5e5e5;
+        --primary: #171717;
+        --primary-foreground: #fff;
+        --radius: 0.75rem;
+        --zinc-100: #f4f4f5;
+        --zinc-200: #e4e4e7;
+        --zinc-300: #d4d4d8;
+        --zinc-400: #a1a1aa;
+        --zinc-500: #71717a;
+        --zinc-700: #3f3f46;
+        --zinc-800: #27272a;
+        --zinc-900: #18181b;
+        --zinc-950: #09090b;
+        --fs-base: clamp(0.9375rem, 0.9rem + 0.22vw, 1rem);
+        --fs-lg: clamp(1.0625rem, 1rem + 0.35vw, 1.125rem);
+        --fs-4xl: clamp(2rem, 1.4rem + 3vw, 3rem);
+        --fs-5xl: clamp(2.5rem, 1.6rem + 4.5vw, 3.75rem);
+        --elevation-1:
+          0 1px 2px -1px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05);
+        --elevation-2:
+          0 2px 4px -2px rgba(0, 0, 0, 0.1), 0 4px 8px -2px rgba(0, 0, 0, 0.06);
+        --elevation-3:
+          0 8px 16px -4px rgba(0, 0, 0, 0.12),
+          0 16px 32px -8px rgba(0, 0, 0, 0.08);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        -webkit-text-size-adjust: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--background);
+        color: var(--foreground);
+        font-family: Sora, system-ui, sans-serif;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+      h1,
+      h2,
+      h3,
+      p,
+      dl,
+      dd,
+      dt,
+      ol,
+      blockquote {
+        margin: 0;
+      }
+      ol {
+        padding: 0;
+        list-style: none;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+      }
+
+      /* Icons: lucide-style strokes from the inline sprite below. */
+      .ic {
+        width: 1rem;
+        height: 1rem;
+        flex-shrink: 0;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .ic-sm {
+        width: 0.875rem;
+        height: 0.875rem;
+      }
+      .ic-md {
+        width: 1.25rem;
+        height: 1.25rem;
+      }
+      .ic-lg {
+        width: 1.5rem;
+        height: 1.5rem;
+      }
+      .ic-fill {
+        fill: currentColor;
+      }
+
+      /* Shared layout */
+      .container {
+        position: relative;
+        width: 100%;
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 0 1rem;
+      }
+      .section {
+        position: relative;
+        overflow: hidden;
+        padding: 5rem 0;
+      }
+      .bg-zinc-100 {
+        background: var(--zinc-100);
+      }
+      .bg-dark {
+        background: var(--zinc-950);
+        color: #fff;
+      }
+      .layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .grid-pattern {
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+        background-size: 40px 40px;
+      }
+      .dot-pattern-light {
+        background-image: radial-gradient(
+          circle,
+          rgba(0, 0, 0, 0.08) 1px,
+          transparent 1px
+        );
+        background-size: 20px 20px;
+      }
+      .blob {
+        position: absolute;
+        border-radius: 9999px;
+        pointer-events: none;
+      }
+      .eyebrow {
+        margin-bottom: 0.75rem;
+        font-size: 0.875rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.2em;
+        color: var(--muted-foreground);
+      }
+      .h2 {
+        font-size: var(--fs-4xl);
+        line-height: 1.1;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+      }
+      .lede {
+        font-size: var(--fs-base);
+        line-height: 1.625;
+        color: var(--muted-foreground);
+      }
+      .head-row {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 1.25rem;
+        margin-bottom: 2.5rem;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        height: 2.25rem;
+        padding: 0 1rem;
+        border-radius: calc(var(--radius) - 2px);
+        border: 1px solid transparent;
+        font-size: 0.875rem;
+        font-weight: 500;
+        white-space: nowrap;
+        transition:
+          background-color 0.15s,
+          transform 0.15s;
+      }
+      .btn-lg {
+        height: 2.5rem;
+        padding: 0 2rem;
+      }
+      .btn-outline {
+        border-color: var(--border);
+        background: var(--background);
+        color: var(--foreground);
+      }
+      .btn-outline:hover {
+        background: var(--muted);
+      }
+      .btn-primary {
+        background: var(--primary);
+        color: var(--primary-foreground);
+      }
+      .btn-white {
+        background: #fff;
+        color: var(--zinc-950);
+      }
+      .btn-white:hover {
+        background: var(--zinc-200);
+      }
+
+      /* 1. Hero */
+      .hero {
+        position: relative;
+        display: flex;
+        align-items: center;
+        min-height: min(940px, 100svh);
+        overflow: hidden;
+        background: var(--zinc-950);
+        color: #fff;
+        padding: 7rem 0 4rem;
+      }
+      .hero .blob-a {
+        left: -12rem;
+        top: 0;
+        width: 620px;
+        height: 620px;
+        background: rgba(63, 63, 70, 0.2);
+        filter: blur(140px);
+      }
+      .hero .blob-b {
+        right: -10rem;
+        bottom: 0;
+        width: 560px;
+        height: 560px;
+        background: rgba(39, 39, 42, 0.4);
+        filter: blur(130px);
+      }
+      .hero .grid-pattern {
+        opacity: 0.4;
+      }
+      .hero .fade {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 10rem;
+        background: linear-gradient(to top, var(--zinc-950), transparent);
+      }
+      .hero-inner {
+        position: relative;
+        z-index: 10;
+        width: 100%;
+        max-width: 1500px;
+        margin: 0 auto;
+        padding: 0 1rem;
+      }
+      .hero-grid {
+        display: grid;
+        align-items: center;
+        gap: 3.5rem;
+      }
+      .hero-copy {
+        max-width: 48rem;
+        min-width: 0;
+      }
+      .hero-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin-bottom: 1.75rem;
+        padding: 0.5rem 1rem;
+        border-radius: 9999px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--zinc-300);
+        font-size: 0.875rem;
+        backdrop-filter: blur(8px);
+      }
+      .hero-badge .ic {
+        color: #fff;
+      }
+      .hero h1 {
+        font-size: clamp(2.75rem, 7vw, 6.75rem);
+        font-weight: 700;
+        line-height: 0.94;
+        letter-spacing: -0.055em;
+      }
+      .hero h1 span {
+        display: block;
+        margin-top: 0.25rem;
+        color: var(--zinc-500);
+      }
+      .hero-sub {
+        margin-top: 1.75rem;
+        max-width: 42rem;
+        font-size: var(--fs-lg);
+        line-height: 1.625;
+        color: var(--zinc-400);
+      }
+      .search {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        max-width: 42rem;
+        margin-top: 2.25rem;
+        padding: 0.5rem;
+        border-radius: 1rem;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: #fff;
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.3);
+      }
+      .search label {
+        display: flex;
+        flex: 1;
+        min-width: 0;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0 0.75rem;
+      }
+      .search label .ic {
+        color: var(--zinc-500);
+      }
+      .search input {
+        flex: 1;
+        min-width: 0;
+        height: 3rem;
+        border: 0;
+        background: transparent;
+        font: inherit;
+        font-size: 0.875rem;
+        color: var(--zinc-950);
+        outline: none;
+      }
+      .search input::placeholder {
+        color: var(--zinc-500);
+      }
+      .search button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        height: 3rem;
+        padding: 0 1.25rem;
+        border: 0;
+        border-radius: 0.75rem;
+        background: var(--zinc-950);
+        color: #fff;
+        font: inherit;
+        font-size: 0.875rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.15s;
+      }
+      .search button:hover {
+        background: var(--zinc-800);
+      }
+      .popular {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        margin-top: 1rem;
+        font-size: 0.75rem;
+        color: var(--zinc-500);
+      }
+      .popular a {
+        padding: 0.375rem 0.75rem;
+        border-radius: 9999px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        color: var(--zinc-300);
+        transition:
+          border-color 0.15s,
+          background-color 0.15s;
+      }
+      .popular a:hover {
+        border-color: rgba(255, 255, 255, 0.25);
+        background: rgba(255, 255, 255, 0.06);
+      }
+      .stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1rem 2.25rem;
+        margin-top: 2.25rem;
+        padding-top: 1.75rem;
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .stats dd {
+        font-size: 1.5rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        color: #fff;
+      }
+      .stats dt {
+        margin-top: 0.125rem;
+        font-size: 0.75rem;
+        color: var(--zinc-500);
+      }
+      .explore {
+        position: relative;
+        width: 100%;
+        max-width: 36rem;
+        margin: 0 auto;
+      }
+      .explore-glow {
+        position: absolute;
+        inset: -2rem;
+        border-radius: 9999px;
+        background: rgba(255, 255, 255, 0.04);
+        filter: blur(64px);
+      }
+      .explore-panel {
+        position: relative;
+        padding: 0.75rem;
+        border-radius: 2rem;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.055);
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.3);
+        backdrop-filter: blur(24px);
+      }
+      .explore-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 0.5rem;
+        padding: 0.75rem;
+      }
+      .explore-head p:first-child {
+        font-size: 0.875rem;
+        font-weight: 600;
+      }
+      .explore-head p + p {
+        margin-top: 0.25rem;
+        font-size: 0.75rem;
+        color: var(--zinc-500);
+      }
+      .explore-head .ic {
+        color: var(--zinc-500);
+      }
+      .paths {
+        display: grid;
+        gap: 0.5rem;
+      }
+      .path {
+        position: relative;
+        min-height: 10rem;
+        overflow: hidden;
+        padding: 1.25rem;
+        border-radius: 1rem;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(24, 24, 27, 0.8);
+        color: #fff;
+        transition:
+          transform 0.3s,
+          border-color 0.3s,
+          background-color 0.3s;
+      }
+      .path:hover {
+        transform: translateY(-2px);
+        border-color: rgba(255, 255, 255, 0.2);
+        background: var(--zinc-900);
+      }
+      .path.is-first {
+        border-color: #fff;
+        background: #fff;
+        color: var(--zinc-950);
+      }
+      .path-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 2.5rem;
+        height: 2.5rem;
+        margin-bottom: 2rem;
+        border-radius: 0.75rem;
+        background: rgba(255, 255, 255, 0.1);
+        color: var(--zinc-300);
+      }
+      .path.is-first .path-icon {
+        background: var(--zinc-950);
+        color: #fff;
+      }
+      .path-eyebrow {
+        font-size: 0.75rem;
+        color: var(--zinc-500);
+      }
+      .path-title {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-top: 0.25rem;
+        font-weight: 600;
+        line-height: 1.25;
+      }
+      .path .ic,
+      .card-link .ic.arrow {
+        transition: transform 0.2s;
+      }
+      .path:hover .path-title .ic {
+        transform: translateX(4px);
+      }
+      .ghost-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        width: 100%;
+        height: 2.75rem;
+        margin-top: 0.5rem;
+        border-radius: calc(var(--radius) - 2px);
+        font-size: 0.875rem;
+        font-weight: 500;
+        color: var(--zinc-300);
+        transition: background-color 0.15s;
+      }
+      .ghost-btn:hover {
+        background: rgba(255, 255, 255, 0.06);
+        color: #fff;
+      }
+
+      /* 2. Explore Familiarise (feature cards) */
+      .feature-grid {
+        display: grid;
+        gap: 1.25rem;
+      }
+      .fcard {
+        position: relative;
+        overflow: hidden;
+        padding: 1.75rem;
+        border-radius: 2rem;
+      }
+      .fcard-inner {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+      }
+      .fcard.is-dark {
+        background: var(--zinc-950);
+        color: #fff;
+      }
+      .fcard.is-dark .grid-pattern {
+        opacity: 0.3;
+      }
+      .fcard.is-dark .blob {
+        right: -5rem;
+        top: -5rem;
+        width: 20rem;
+        height: 20rem;
+        background: rgba(63, 63, 70, 0.3);
+        filter: blur(64px);
+      }
+      .fcard.is-light {
+        border: 1px solid var(--border);
+        background: var(--card);
+      }
+      .fcard.is-light .dot-pattern-light {
+        opacity: 0.4;
+      }
+      .fcard.is-tint {
+        border: 1px solid var(--border);
+        background: var(--zinc-100);
+      }
+      .fcard.is-video {
+        background: var(--zinc-900);
+        color: #fff;
+      }
+      .fcard .tall {
+        min-height: 420px;
+      }
+      .fcard .short {
+        min-height: 330px;
+      }
+      .ficon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 3rem;
+        height: 3rem;
+        border-radius: 1rem;
+      }
+      .ficon.glass {
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.1);
+      }
+      .ficon.solid {
+        background: var(--primary);
+        color: var(--primary-foreground);
+      }
+      .ficon.white {
+        background: #fff;
+        color: var(--zinc-950);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+      }
+      .pill-top {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.375rem 0.75rem;
+        border-radius: 9999px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        font-size: 0.75rem;
+        color: var(--zinc-400);
+      }
+      .fmeta {
+        font-size: 0.875rem;
+        font-weight: 500;
+        color: var(--muted-foreground);
+      }
+      .is-dark .fmeta,
+      .is-video .fmeta {
+        color: var(--zinc-500);
+      }
+      .ftitle {
+        margin-top: 0.5rem;
+        font-size: 1.875rem;
+        line-height: 1.2;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+      }
+      .fbody {
+        margin-top: 1rem;
+        line-height: 1.625;
+        color: var(--muted-foreground);
+      }
+      .is-dark .fbody,
+      .is-video .fbody {
+        color: var(--zinc-400);
+      }
+      .fake-search {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin-bottom: 0.75rem;
+        padding: 0.75rem;
+        border-radius: 0.75rem;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.06);
+        font-size: 0.875rem;
+        color: var(--zinc-400);
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+      .chip {
+        padding: 0.375rem 0.75rem;
+        border-radius: 9999px;
+        font-size: 0.75rem;
+      }
+      .chip.dark {
+        background: rgba(255, 255, 255, 0.07);
+        color: var(--zinc-300);
+      }
+      .chip.light {
+        border: 1px solid var(--border);
+        background: var(--background);
+        color: var(--muted-foreground);
+      }
+      .row-link {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 1rem;
+        border-radius: 0.75rem;
+        border: 1px solid var(--border);
+        background: var(--background);
+        color: var(--muted-foreground);
+      }
+      .row-link span {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        font-size: 0.875rem;
+        font-weight: 500;
+        color: var(--foreground);
+      }
+      .row-link span .ic {
+        color: var(--muted-foreground);
+      }
+      .corner-arrow {
+        position: absolute;
+        right: 0.25rem;
+        bottom: 0.25rem;
+        transition: transform 0.3s;
+      }
+      .fcard:hover .corner-arrow {
+        transform: translate(4px, -4px);
+      }
+      .is-tint .corner-arrow {
+        color: var(--muted-foreground);
+      }
+      .tilted {
+        position: absolute;
+        right: 2rem;
+        top: 2rem;
+        width: 16rem;
+        height: 10rem;
+        border-radius: 1rem;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: linear-gradient(to bottom right, var(--zinc-700), #000);
+        opacity: 0.7;
+        transform: rotate(6deg);
+        transition: transform 0.5s;
+      }
+      .fcard:hover .tilted {
+        transform: rotate(3deg);
+      }
+      .play-disc {
+        position: absolute;
+        right: 4rem;
+        top: 4rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 4rem;
+        height: 4rem;
+        border-radius: 9999px;
+        background: #fff;
+        color: var(--zinc-950);
+        box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.3);
+      }
+      .play-disc .ic {
+        margin-left: 0.25rem;
+      }
+
+      /* 3. Featured experts */
+      .experts .dot-pattern-light {
+        opacity: 0.4;
+      }
+      .expert-grid {
+        display: grid;
+        gap: 1rem;
+      }
+      .expert {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        padding: 1.25rem;
+        border-radius: 1rem;
+        border: 1px solid var(--border);
+        background: var(--card);
+        transition:
+          transform 0.3s,
+          box-shadow 0.3s;
+      }
+      .expert:hover {
+        transform: translateY(-4px);
+        box-shadow: var(--elevation-3);
+      }
+      .expert-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 1rem;
+      }
+      .avatar {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        border-radius: 9999px;
+        font-weight: 600;
+      }
+      .avatar-lg {
+        width: 4rem;
+        height: 4rem;
+        border: 1px solid var(--border);
+        background: var(--zinc-900);
+        color: #fff;
+        font-size: 1.125rem;
+        box-shadow: var(--elevation-1);
+      }
+      .verified {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.25rem 0.625rem;
+        border-radius: 9999px;
+        background: var(--muted);
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted-foreground);
+      }
+      .verified .ic {
+        color: var(--foreground);
+      }
+      .expert h3 {
+        margin-top: 1.25rem;
+        font-size: 1.125rem;
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .expert-headline {
+        display: -webkit-box;
+        min-height: 2.5rem;
+        margin-top: 0.25rem;
+        overflow: hidden;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        font-size: 0.875rem;
+        line-height: 1.625;
+        color: var(--muted-foreground);
+      }
+      .expert-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem;
+        margin-top: 1rem;
+        font-size: 0.75rem;
+        color: var(--muted-foreground);
+      }
+      .expert-meta span {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+      }
+      .expert-meta .rating {
+        font-weight: 500;
+        color: var(--foreground);
+      }
+      .tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.375rem;
+        margin-top: 1.25rem;
+      }
+      .tag {
+        padding: 0.125rem 0.625rem;
+        border-radius: calc(var(--radius) - 2px);
+        background: var(--muted);
+        font-size: 11px;
+        color: var(--muted-foreground);
+      }
+      .card-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: auto;
+        padding-top: 1.25rem;
+        border-top: 1px solid var(--border);
+        font-size: 0.875rem;
+        font-weight: 600;
+      }
+      .expert:hover .card-foot .ic {
+        transform: translateX(4px);
+      }
+      .card-foot .ic {
+        transition: transform 0.2s;
+      }
+
+      /* 4. Categories */
+      .cat-grid {
+        display: grid;
+        gap: 0.75rem;
+      }
+      .cat {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        height: 100%;
+        padding: 1.25rem;
+        border-radius: 1rem;
+        border: 1px solid var(--border);
+        background: var(--card);
+        transition:
+          transform 0.3s,
+          box-shadow 0.3s;
+      }
+      .cat:hover {
+        transform: translateY(-2px);
+        box-shadow: var(--elevation-2);
+      }
+      .cat-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 2.75rem;
+        height: 2.75rem;
+        border-radius: 0.75rem;
+        background: var(--zinc-950);
+        color: #fff;
+      }
+      .cat-text {
+        flex: 1;
+        min-width: 0;
+      }
+      .cat-text h3 {
+        overflow: hidden;
+        font-size: 1rem;
+        font-weight: 600;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .cat-text p {
+        margin-top: 0.125rem;
+        font-size: 0.75rem;
+        color: var(--muted-foreground);
+      }
+      .cat > .ic {
+        color: var(--muted-foreground);
+        transition: transform 0.2s;
+      }
+      .cat:hover > .ic {
+        transform: translateX(4px);
+      }
+      .center-cta {
+        display: flex;
+        justify-content: center;
+        margin-top: 2rem;
+      }
+
+      /* 5. How it works */
+      .how .grid-pattern {
+        opacity: 0.3;
+      }
+      .how .blob {
+        left: 33.333%;
+        top: 0;
+        width: 24rem;
+        height: 24rem;
+        background: rgba(63, 63, 70, 0.2);
+        filter: blur(120px);
+      }
+      .how-grid {
+        display: grid;
+        gap: 3rem;
+      }
+      .how .eyebrow {
+        color: var(--zinc-500);
+      }
+      .how .lede {
+        margin-top: 1.25rem;
+        max-width: 32rem;
+        color: var(--zinc-400);
+      }
+      .how .btn {
+        margin-top: 2rem;
+      }
+      .steps {
+        display: grid;
+        gap: 0.75rem;
+      }
+      .step {
+        display: grid;
+        gap: 1.25rem;
+        padding: 1.5rem;
+        border-radius: 1rem;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.045);
+        backdrop-filter: blur(4px);
+      }
+      .step-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 3rem;
+        height: 3rem;
+        border-radius: 1rem;
+        background: #fff;
+        color: var(--zinc-950);
+      }
+      .step-label {
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.16em;
+        color: var(--zinc-500);
+      }
+      .step h3 {
+        margin-top: 0.25rem;
+        font-size: 1.25rem;
+        font-weight: 600;
+      }
+      .step-desc {
+        margin-top: 0.5rem;
+        max-width: 36rem;
+        font-size: 0.875rem;
+        line-height: 1.625;
+        color: var(--zinc-400);
+      }
+      .step-num {
+        display: none;
+        font-size: 2.25rem;
+        font-weight: 700;
+        color: rgba(255, 255, 255, 0.1);
+      }
+
+      /* 6. Testimonials */
+      .review-grid {
+        display: grid;
+        gap: 1rem;
+      }
+      .review {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        padding: 1.5rem;
+        border-radius: 1rem;
+        border: 1px solid var(--border);
+        background: var(--card);
+      }
+      .review-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .stars {
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+      }
+      .star-on {
+        color: var(--foreground);
+        fill: var(--foreground);
+      }
+      .star-off {
+        color: var(--muted);
+        fill: var(--muted);
+      }
+      .review-top .quote {
+        color: rgba(102, 102, 102, 0.3);
+      }
+      .review blockquote {
+        display: -webkit-box;
+        margin: 1.75rem 0;
+        overflow: hidden;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 6;
+        font-size: var(--fs-base);
+        line-height: 1.625;
+      }
+      .review-foot {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin-top: auto;
+        padding-top: 1.25rem;
+        border-top: 1px solid var(--border);
+      }
+      .avatar-sm {
+        width: 2.5rem;
+        height: 2.5rem;
+        border: 1px solid var(--border);
+        background: var(--muted);
+        color: var(--muted-foreground);
+        font-size: 0.875rem;
+      }
+      .review-foot div {
+        min-width: 0;
+      }
+      .review-foot p:first-child {
+        font-size: 0.875rem;
+        font-weight: 600;
+      }
+      .review-foot p + p {
+        font-size: 0.75rem;
+        color: var(--muted-foreground);
+      }
+
+      /* 7. Next step */
+      .next-grid {
+        display: grid;
+        gap: 1.25rem;
+      }
+      .ncard {
+        position: relative;
+        overflow: hidden;
+        padding: 1.75rem;
+        border-radius: 2rem;
+      }
+      .ncard.is-dark {
+        background: var(--zinc-950);
+        color: #fff;
+      }
+      .ncard.is-dark .grid-pattern {
+        opacity: 0.3;
+      }
+      .ncard.is-dark .blob {
+        right: -5rem;
+        top: -5rem;
+        width: 18rem;
+        height: 18rem;
+        background: rgba(63, 63, 70, 0.3);
+        filter: blur(64px);
+      }
+      .ncard.is-light {
+        border: 1px solid var(--border);
+        background: var(--card);
+      }
+      .ncard.is-light .dot-pattern-light {
+        opacity: 0.5;
+      }
+      .ncard-inner {
+        position: relative;
+      }
+      .ncard .ficon {
+        margin-bottom: 3rem;
+      }
+      .ncard-meta {
+        margin-bottom: 0.5rem;
+        font-size: 0.875rem;
+        font-weight: 500;
+        color: var(--muted-foreground);
+      }
+      .is-dark .ncard-meta {
+        color: var(--zinc-400);
+      }
+      .ncard h3 {
+        max-width: 32rem;
+        font-size: 1.5rem;
+        line-height: 1.25;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+      }
+      .points {
+        display: grid;
+        gap: 0.75rem;
+        margin: 2rem 0;
+      }
+      .point {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.75rem;
+        border-radius: 0.75rem;
+        font-size: 0.875rem;
+      }
+      .is-dark .point {
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.04);
+        color: var(--zinc-300);
+      }
+      .is-light .point {
+        background: var(--muted);
+        color: var(--muted-foreground);
+      }
+      .is-light .point .ic {
+        color: var(--foreground);
+      }
+
+      /* Entrance motion, mirroring the framer-motion fade-ups. */
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(16px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      @keyframes slide-in {
+        from {
+          opacity: 0;
+          transform: translateX(24px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      .rise {
+        animation: rise 0.55s ease-out both;
+      }
+      .d1 {
+        animation-delay: 0.05s;
+      }
+      .d2 {
+        animation-delay: 0.12s;
+      }
+      .d3 {
+        animation-delay: 0.18s;
+      }
+      .d4 {
+        animation-delay: 0.28s;
+      }
+      .d5 {
+        animation-delay: 0.32s;
+      }
+      .explore {
+        animation: slide-in 0.65s ease-out 0.16s both;
+      }
+
+      /* Breakpoints: sm 640, md 768, lg 1024, xl 1280 */
+      @media (min-width: 640px) {
+        .search {
+          flex-direction: row;
+        }
+        .paths {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .expert-grid,
+        .cat-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .points {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .step {
+          grid-template-columns: auto 1fr auto;
+          align-items: center;
+        }
+        .step-num {
+          display: block;
+        }
+      }
+      @media (min-width: 768px) {
+        .container,
+        .hero-inner {
+          padding: 0 2rem;
+        }
+        .section {
+          padding: 7rem 0;
+        }
+        .hero {
+          padding: 8rem 0 5rem;
+        }
+        .hero-sub {
+          font-size: 1.25rem;
+        }
+        .search input {
+          font-size: 1rem;
+        }
+        .explore-panel {
+          padding: 1rem;
+        }
+        .head-row {
+          flex-direction: row;
+          align-items: flex-end;
+        }
+        .head-row .lede.right {
+          text-align: right;
+        }
+        .fcard,
+        .ncard {
+          padding: 2.5rem;
+        }
+        .fcard .h-big {
+          font-size: 2.25rem;
+        }
+        .h2.md-5xl {
+          font-size: var(--fs-5xl);
+          line-height: 1.05;
+        }
+        .ncard h3 {
+          font-size: 1.875rem;
+        }
+        .expert {
+          padding: 1.5rem;
+        }
+        .review {
+          padding: 1.75rem;
+        }
+        .review-grid {
+          grid-template-columns: repeat(3, 1fr);
+        }
+        .step {
+          padding: 2rem;
+        }
+      }
+      @media (min-width: 1024px) {
+        .container,
+        .hero-inner {
+          padding: 0 3rem;
+        }
+        .hero-grid {
+          grid-template-columns: minmax(0, 1.08fr) minmax(420px, 0.92fr);
+          gap: 4rem;
+        }
+        .explore {
+          margin: 0;
+        }
+        .paths {
+          grid-template-columns: 1fr;
+        }
+        .feature-grid {
+          grid-template-columns: repeat(12, 1fr);
+        }
+        .span-7 {
+          grid-column: span 7;
+        }
+        .span-5 {
+          grid-column: span 5;
+        }
+        .cat-grid {
+          grid-template-columns: repeat(3, 1fr);
+        }
+        .how-grid {
+          grid-template-columns: 0.75fr 1.25fr;
+          gap: 4rem;
+        }
+        .how-intro {
+          position: sticky;
+          top: 8rem;
+          align-self: start;
+        }
+        .next-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
+      @media (min-width: 1280px) {
+        .paths {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .expert-grid {
+          grid-template-columns: repeat(4, 1fr);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+          scroll-behavior: auto !important;
+        }
+        .path:hover,
+        .expert:hover,
+        .cat:hover {
+          transform: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Landing pr-1786: "Rebuild the landing page around the public marketplace". Sections follow app/page.tsx: Hero, Features, Featured experts, Categories, How it works, Testimonials, Next step. FAQSection is rendered by the page but was not saved, so it is left out. Open this file in a browser to view it. -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-arrow-right" viewBox="0 0 24 24">
+        <path d="M5 12h14" />
+        <path d="m12 5 7 7-7 7" />
+      </symbol>
+      <symbol id="i-arrow-up-right" viewBox="0 0 24 24">
+        <path d="M7 7h10v10" />
+        <path d="M7 17 17 7" />
+      </symbol>
+      <symbol id="i-badge-check" viewBox="0 0 24 24">
+        <path
+          d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"
+        />
+        <path d="m9 12 2 2 4-4" />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="8" />
+        <path d="m21 21-4.3-4.3" />
+      </symbol>
+      <symbol id="i-sparkles" viewBox="0 0 24 24">
+        <path
+          d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0l1.58 6.14a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96l-6.14 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"
+        />
+        <path d="M20 3v4" />
+        <path d="M22 5h-4" />
+      </symbol>
+      <symbol id="i-users" viewBox="0 0 24 24">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </symbol>
+      <symbol id="i-graduation-cap" viewBox="0 0 24 24">
+        <path
+          d="M21.42 10.92a1 1 0 0 0-.02-1.84L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.83l8.57 3.91a2 2 0 0 0 1.66 0z"
+        />
+        <path d="M22 10v6" />
+        <path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5" />
+      </symbol>
+      <symbol id="i-building" viewBox="0 0 24 24">
+        <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" />
+        <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" />
+        <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" />
+        <path d="M10 6h4" />
+        <path d="M10 10h4" />
+        <path d="M10 14h4" />
+        <path d="M10 18h4" />
+      </symbol>
+      <symbol id="i-play-circle" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <polygon points="10 8 16 12 10 16 10 8" />
+      </symbol>
+      <symbol id="i-play" viewBox="0 0 24 24">
+        <polygon points="6 3 20 12 6 21 6 3" />
+      </symbol>
+      <symbol id="i-shield-check" viewBox="0 0 24 24">
+        <path
+          d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+        />
+        <path d="m9 12 2 2 4-4" />
+      </symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24">
+        <path d="M8 2v4" />
+        <path d="M16 2v4" />
+        <rect width="18" height="18" x="3" y="4" rx="2" />
+        <path d="M3 10h18" />
+        <path d="M8 14h.01" />
+        <path d="M12 14h.01" />
+        <path d="M16 14h.01" />
+        <path d="M8 18h.01" />
+        <path d="M12 18h.01" />
+        <path d="M16 18h.01" />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <polyline points="12 6 12 12 16.5 12" />
+      </symbol>
+      <symbol id="i-star" viewBox="0 0 24 24">
+        <polygon
+          points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"
+        />
+      </symbol>
+      <symbol id="i-briefcase" viewBox="0 0 24 24">
+        <path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+        <rect width="20" height="14" x="2" y="6" rx="2" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="M20 6 9 17l-5-5" />
+      </symbol>
+      <symbol id="i-video" viewBox="0 0 24 24">
+        <path
+          d="m16 13 5.22 3.48a.5.5 0 0 0 .78-.42V7.87a.5.5 0 0 0-.75-.43L16 10.5"
+        />
+        <rect x="2" y="6" width="14" height="12" rx="2" />
+      </symbol>
+      <symbol id="i-quote" viewBox="0 0 24 24">
+        <path
+          d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"
+        />
+        <path
+          d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"
+        />
+      </symbol>
+      <symbol id="i-dollar" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" />
+        <path d="M12 18V6" />
+      </symbol>
+      <symbol id="i-code" viewBox="0 0 24 24">
+        <polyline points="16 18 22 12 16 6" />
+        <polyline points="8 6 2 12 8 18" />
+      </symbol>
+      <symbol id="i-palette" viewBox="0 0 24 24">
+        <circle cx="13.5" cy="6.5" r=".5" />
+        <circle cx="17.5" cy="10.5" r=".5" />
+        <circle cx="8.5" cy="7.5" r=".5" />
+        <circle cx="6.5" cy="12.5" r=".5" />
+        <path
+          d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"
+        />
+      </symbol>
+      <symbol id="i-heart-handshake" viewBox="0 0 24 24">
+        <path
+          d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"
+        />
+        <path
+          d="M12 5 9.04 7.96a2.17 2.17 0 0 0 0 3.08c.82.82 2.13.85 3 .07l2.07-1.9a2.82 2.82 0 0 1 3.79 0l2.96 2.66"
+        />
+        <path d="m18 15-2-2" />
+        <path d="m15 18-2-2" />
+      </symbol>
+      <symbol id="i-lightbulb" viewBox="0 0 24 24">
+        <path
+          d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"
+        />
+        <path d="M9 18h6" />
+        <path d="M10 22h4" />
+      </symbol>
+    </svg>
+
+    <main>
+      <!-- 1. Hero: search-first, with an "explore" panel of four pathways -->
+      <section class="hero">
+        <div class="layer">
+          <div class="blob blob-a"></div>
+          <div class="blob blob-b"></div>
+          <div class="layer grid-pattern"></div>
+          <div class="fade"></div>
+        </div>
+        <div class="hero-inner">
+          <div class="hero-grid">
+            <div class="hero-copy">
+              <div class="hero-badge rise">
+                <svg class="ic"><use href="#i-badge-check" /></svg>
+                Every public expert is verified before listing
+              </div>
+              <h1 class="rise d1">
+                Find the person
+                <span>who gets you unstuck.</span>
+              </h1>
+              <p class="hero-sub rise d2">
+                Get practical guidance from verified professionals, learn live
+                in expert-led programs, or explore trusted networks—all in one
+                place.
+              </p>
+              <form class="search rise d3" action="#">
+                <label>
+                  <svg class="ic ic-md"><use href="#i-search" /></svg>
+                  <span class="sr-only">Search experts</span>
+                  <input
+                    name="search"
+                    type="search"
+                    placeholder="Search a skill, industry, or expert"
+                  />
+                </label>
+                <button type="submit">
+                  Search experts
+                  <svg class="ic"><use href="#i-arrow-right" /></svg>
+                </button>
+              </form>
+              <div class="popular rise d4">
+                <span>Popular:</span>
+                <a href="#">Technology</a>
+                <a href="#">Business</a>
+                <a href="#">Creative Arts</a>
+              </div>
+              <dl class="stats rise d5">
+                <div>
+                  <dd>240</dd>
+                  <dt>Active Experts</dt>
+                </div>
+                <div>
+                  <dd>4.8</dd>
+                  <dt>Average Rating</dt>
+                </div>
+                <div>
+                  <dd>3.1K</dd>
+                  <dt>Sessions Completed</dt>
+                </div>
+              </dl>
+            </div>
+
+            <aside class="explore" aria-label="Explore Familiarise">
+              <div class="explore-glow"></div>
+              <div class="explore-panel">
+                <div class="explore-head">
+                  <div>
+                    <p>Start with what you need</p>
+                    <p>Four ways to move forward</p>
+                  </div>
+                  <svg class="ic ic-md"><use href="#i-sparkles" /></svg>
+                </div>
+                <div class="paths">
+                  <a class="path is-first" href="#">
+                    <div class="path-icon">
+                      <svg class="ic ic-md"><use href="#i-users" /></svg>
+                    </div>
+                    <p class="path-eyebrow">Verified experts</p>
+                    <div class="path-title">
+                      Book 1:1 guidance
+                      <svg class="ic"><use href="#i-arrow-right" /></svg>
+                    </div>
+                  </a>
+                  <a class="path" href="#">
+                    <div class="path-icon">
+                      <svg class="ic ic-md">
+                        <use href="#i-graduation-cap" />
+                      </svg>
+                    </div>
+                    <p class="path-eyebrow">Classes &amp; webinars</p>
+                    <div class="path-title">
+                      Join a live program
+                      <svg class="ic"><use href="#i-arrow-right" /></svg>
+                    </div>
+                  </a>
+                  <a class="path" href="#">
+                    <div class="path-icon">
+                      <svg class="ic ic-md"><use href="#i-building" /></svg>
+                    </div>
+                    <p class="path-eyebrow">Organisations</p>
+                    <div class="path-title">
+                      Browse expert networks
+                      <svg class="ic"><use href="#i-arrow-right" /></svg>
+                    </div>
+                  </a>
+                  <a class="path" href="#">
+                    <div class="path-icon">
+                      <svg class="ic ic-md"><use href="#i-play-circle" /></svg>
+                    </div>
+                    <p class="path-eyebrow">Recorded sessions</p>
+                    <div class="path-title">
+                      Learn on your time
+                      <svg class="ic"><use href="#i-arrow-right" /></svg>
+                    </div>
+                  </a>
+                </div>
+                <a class="ghost-btn" href="#">
+                  Browse the full marketplace
+                  <svg class="ic"><use href="#i-arrow-right" /></svg>
+                </a>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Features: discovery cards for experts, programs, organisations, recordings -->
+      <section class="section">
+        <div class="container">
+          <div class="head-row" style="gap: 1.5rem; margin-bottom: 3rem">
+            <div style="max-width: 48rem">
+              <p class="eyebrow">Explore Familiarise</p>
+              <h2 class="h2 md-5xl">One marketplace. More ways to learn.</h2>
+            </div>
+            <p class="lede right" style="max-width: 28rem">
+              Start with a person, a topic, or a format. Every route takes you
+              to real public inventory—not a lead form or a dead end.
+            </p>
+          </div>
+
+          <div class="feature-grid">
+            <a class="fcard is-dark span-7" href="#">
+              <div class="layer grid-pattern"></div>
+              <div class="blob"></div>
+              <div class="fcard-inner tall">
+                <div
+                  style="
+                    display: flex;
+                    align-items: flex-start;
+                    justify-content: space-between;
+                    gap: 1.5rem;
+                  "
+                >
+                  <div class="ficon glass">
+                    <svg class="ic ic-lg"><use href="#i-users" /></svg>
+                  </div>
+                  <div class="pill-top">
+                    <svg class="ic ic-sm"><use href="#i-shield-check" /></svg>
+                    Verified profiles
+                  </div>
+                </div>
+                <div style="margin-top: 3rem; max-width: 36rem">
+                  <p class="fmeta">Expert directory</p>
+                  <h3 class="ftitle h-big">
+                    Find someone who has solved it before.
+                  </h3>
+                  <p class="fbody" style="max-width: 32rem">
+                    Compare experience, expertise, ratings, formats, and pricing
+                    before you book.
+                  </p>
+                </div>
+                <div style="margin-top: auto; padding-top: 2.5rem">
+                  <div class="fake-search">
+                    <svg class="ic"><use href="#i-search" /></svg>
+                    Search by skill, industry, or name
+                  </div>
+                  <div class="chips">
+                    <span class="chip dark">Product</span>
+                    <span class="chip dark">Engineering</span>
+                    <span class="chip dark">Leadership</span>
+                    <span class="chip dark">Design</span>
+                  </div>
+                </div>
+                <svg
+                  class="ic ic-lg corner-arrow"
+                  style="right: 2rem; bottom: 2rem"
+                  aria-hidden="true"
+                >
+                  <use href="#i-arrow-up-right" />
+                </svg>
+              </div>
+            </a>
+
+            <a class="fcard is-light span-5" href="#">
+              <div class="layer dot-pattern-light"></div>
+              <div class="fcard-inner tall">
+                <div class="ficon solid">
+                  <svg class="ic ic-lg"><use href="#i-graduation-cap" /></svg>
+                </div>
+                <p class="fmeta" style="margin-top: 3rem">
+                  Classes &amp; webinars
+                </p>
+                <h3 class="ftitle">Learn live, with room to ask why.</h3>
+                <p class="fbody">
+                  Join focused cohorts and interactive sessions led by working
+                  professionals.
+                </p>
+                <div
+                  style="
+                    display: grid;
+                    gap: 0.5rem;
+                    margin-top: auto;
+                    padding-top: 2.5rem;
+                  "
+                >
+                  <div class="row-link">
+                    <span>
+                      <svg class="ic"><use href="#i-calendar" /></svg>
+                      Multi-session classes
+                    </span>
+                    <svg class="ic"><use href="#i-arrow-up-right" /></svg>
+                  </div>
+                  <div class="row-link">
+                    <span>
+                      <svg class="ic"><use href="#i-users" /></svg>
+                      Live webinars
+                    </span>
+                    <svg class="ic"><use href="#i-arrow-up-right" /></svg>
+                  </div>
+                </div>
+              </div>
+            </a>
+
+            <a class="fcard is-tint span-5" href="#">
+              <div class="fcard-inner short">
+                <div class="ficon white">
+                  <svg class="ic ic-lg"><use href="#i-building" /></svg>
+                </div>
+                <p class="fmeta" style="margin-top: 2.5rem">Organisations</p>
+                <h3 class="ftitle">Discover trusted expert networks.</h3>
+                <p class="fbody">
+                  Browse agencies, institutions, and curated expert communities.
+                </p>
+                <div class="chips" style="margin-top: auto; padding-top: 2rem">
+                  <span class="chip light">Expert networks</span>
+                  <span class="chip light">Agencies</span>
+                  <span class="chip light">Institutions</span>
+                </div>
+                <svg class="ic ic-lg corner-arrow" aria-hidden="true">
+                  <use href="#i-arrow-up-right" />
+                </svg>
+              </div>
+            </a>
+
+            <a class="fcard is-video span-7" href="#">
+              <div class="tilted"></div>
+              <div class="play-disc">
+                <svg class="ic ic-lg ic-fill"><use href="#i-play" /></svg>
+              </div>
+              <div class="fcard-inner short" style="max-width: 28rem">
+                <div class="ficon glass">
+                  <svg class="ic ic-md"><use href="#i-play" /></svg>
+                </div>
+                <p class="fmeta" style="margin-top: 2.5rem">
+                  Recordings library
+                </p>
+                <h3 class="ftitle">
+                  Keep learning after the live session ends.
+                </h3>
+                <p class="fbody">
+                  Buy published class and webinar replays once, then watch them
+                  on your own schedule.
+                </p>
+                <div
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 0.5rem;
+                    margin-top: auto;
+                    padding-top: 2rem;
+                    font-size: 0.875rem;
+                    color: var(--zinc-400);
+                  "
+                >
+                  <svg class="ic"><use href="#i-clock" /></svg>
+                  On-demand access
+                </div>
+                <svg class="ic ic-lg corner-arrow" aria-hidden="true">
+                  <use href="#i-arrow-up-right" />
+                </svg>
+              </div>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Featured experts -->
+      <section class="section bg-zinc-100 experts">
+        <div class="layer dot-pattern-light"></div>
+        <div class="container">
+          <div class="head-row">
+            <div>
+              <p class="eyebrow">Meet the experts</p>
+              <h2 class="h2">Real experience, ready to share.</h2>
+              <p class="lede" style="margin-top: 0.75rem; max-width: 42rem">
+                Explore verified profiles, compare their focus areas, and choose
+                the person who fits the problem in front of you.
+              </p>
+            </div>
+            <a class="btn btn-outline" href="#">
+              View all experts
+              <svg class="ic"><use href="#i-arrow-right" /></svg>
+            </a>
+          </div>
+
+          <div class="expert-grid">
+            <a class="expert" href="#">
+              <div class="expert-top">
+                <div class="avatar avatar-lg">A</div>
+                <span class="verified">
+                  <svg class="ic ic-sm"><use href="#i-badge-check" /></svg>
+                  Verified
+                </span>
+              </div>
+              <h3>Ananya Iyer</h3>
+              <p class="expert-headline">
+                Senior product manager helping PMs move from shipping features
+                to owning strategy.
+              </p>
+              <div class="expert-meta">
+                <span class="rating">
+                  <svg class="ic ic-sm ic-fill"><use href="#i-star" /></svg>
+                  4.9
+                </span>
+                <span>
+                  <svg class="ic ic-sm"><use href="#i-briefcase" /></svg>
+                  9 years experience
+                </span>
+              </div>
+              <div class="tags">
+                <span class="tag">Product management</span>
+                <span class="tag">Roadmapping</span>
+                <span class="tag">PM interviews</span>
+              </div>
+              <div class="card-foot">
+                View profile
+                <svg class="ic"><use href="#i-arrow-right" /></svg>
+              </div>
+            </a>
+
+            <a class="expert" href="#">
+              <div class="expert-top">
+                <div class="avatar avatar-lg">R</div>
+                <span class="verified">
+                  <svg class="ic ic-sm"><use href="#i-badge-check" /></svg>
+                  Verified
+                </span>
+              </div>
+              <h3>Rohan Mehta</h3>
+              <p class="expert-headline">
+                Data scientist at a Bengaluru fintech. ML case studies,
+                portfolio reviews and interview prep.
+              </p>
+              <div class="expert-meta">
+                <span class="rating">
+                  <svg class="ic ic-sm ic-fill"><use href="#i-star" /></svg>
+                  4.8
+                </span>
+                <span>
+                  <svg class="ic ic-sm"><use href="#i-briefcase" /></svg>
+                  7 years experience
+                </span>
+              </div>
+              <div class="tags">
+                <span class="tag">Data science</span>
+                <span class="tag">Machine learning</span>
+                <span class="tag">Python</span>
+              </div>
+              <div class="card-foot">
+                View profile
+                <svg class="ic"><use href="#i-arrow-right" /></svg>
+              </div>
+            </a>
+
+            <a class="expert" href="#">
+              <div class="expert-top">
+                <div class="avatar avatar-lg">K</div>
+                <span class="verified">
+                  <svg class="ic ic-sm"><use href="#i-badge-check" /></svg>
+                  Verified
+                </span>
+              </div>
+              <h3>Kavya Nair</h3>
+              <p class="expert-headline">
+                Lead UX designer. Research plans, portfolio critique and design
+                systems for early-stage teams.
+              </p>
+              <div class="expert-meta">
+                <span class="rating">
+                  <svg class="ic ic-sm ic-fill"><use href="#i-star" /></svg>
+                  5.0
+                </span>
+                <span>
+                  <svg class="ic ic-sm"><use href="#i-briefcase" /></svg>
+                  11 years experience
+                </span>
+              </div>
+              <div class="tags">
+                <span class="tag">UX design</span>
+                <span class="tag">User research</span>
+                <span class="tag">Figma</span>
+              </div>
+              <div class="card-foot">
+                View profile
+                <svg class="ic"><use href="#i-arrow-right" /></svg>
+              </div>
+            </a>
+
+            <a class="expert" href="#">
+              <div class="expert-top">
+                <div class="avatar avatar-lg">S</div>
+                <span class="verified">
+                  <svg class="ic ic-sm"><use href="#i-badge-check" /></svg>
+                  Verified
+                </span>
+              </div>
+              <h3>Siddharth Rao</h3>
+              <p class="expert-headline">
+                Engineering manager. System design, first-time manager coaching
+                and hiring loops.
+              </p>
+              <div class="expert-meta">
+                <span class="rating">
+                  <svg class="ic ic-sm ic-fill"><use href="#i-star" /></svg>
+                  4.7
+                </span>
+                <span>
+                  <svg class="ic ic-sm"><use href="#i-briefcase" /></svg>
+                  12 years experience
+                </span>
+              </div>
+              <div class="tags">
+                <span class="tag">Engineering leadership</span>
+                <span class="tag">System design</span>
+                <span class="tag">Hiring</span>
+              </div>
+              <div class="card-foot">
+                View profile
+                <svg class="ic"><use href="#i-arrow-right" /></svg>
+              </div>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Categories -->
+      <section class="section">
+        <div class="container">
+          <div class="head-row">
+            <div>
+              <p class="eyebrow">Browse by expertise</p>
+              <h2 class="h2">Go straight to your field.</h2>
+            </div>
+            <p class="lede right" style="max-width: 28rem">
+              Filter the expert directory by the kind of knowledge you need.
+            </p>
+          </div>
+
+          <div class="cat-grid">
+            <a class="cat" href="#">
+              <div class="cat-icon">
+                <svg class="ic ic-md"><use href="#i-code" /></svg>
+              </div>
+              <div class="cat-text">
+                <h3>Technology</h3>
+                <p>64 experts</p>
+              </div>
+              <svg class="ic"><use href="#i-arrow-right" /></svg>
+            </a>
+            <a class="cat" href="#">
+              <div class="cat-icon">
+                <svg class="ic ic-md"><use href="#i-briefcase" /></svg>
+              </div>
+              <div class="cat-text">
+                <h3>Business</h3>
+                <p>41 experts</p>
+              </div>
+              <svg class="ic"><use href="#i-arrow-right" /></svg>
+            </a>
+            <a class="cat" href="#">
+              <div class="cat-icon">
+                <svg class="ic ic-md"><use href="#i-palette" /></svg>
+              </div>
+              <div class="cat-text">
+                <h3>Creative Arts</h3>
+                <p>23 experts</p>
+              </div>
+              <svg class="ic"><use href="#i-arrow-right" /></svg>
+            </a>
+            <a class="cat" href="#">
+              <div class="cat-icon">
+                <svg class="ic ic-md"><use href="#i-graduation-cap" /></svg>
+              </div>
+              <div class="cat-text">
+                <h3>Education</h3>
+                <p>18 experts</p>
+              </div>
+              <svg class="ic"><use href="#i-arrow-right" /></svg>
+            </a>
+            <a class="cat" href="#">
+              <div class="cat-icon">
+                <svg class="ic ic-md"><use href="#i-heart-handshake" /></svg>
+              </div>
+              <div class="cat-text">
+                <h3>Health</h3>
+                <p>1 expert</p>
+              </div>
+              <svg class="ic"><use href="#i-arrow-right" /></svg>
+            </a>
+            <a class="cat" href="#">
+              <div class="cat-icon">
+                <svg class="ic ic-md"><use href="#i-lightbulb" /></svg>
+              </div>
+              <div class="cat-text">
+                <h3>Personal Development</h3>
+                <p>Explore this field</p>
+              </div>
+              <svg class="ic"><use href="#i-arrow-right" /></svg>
+            </a>
+          </div>
+
+          <div class="center-cta">
+            <a class="btn btn-outline btn-lg" href="#">
+              Browse every domain
+              <svg class="ic"><use href="#i-arrow-right" /></svg>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. How it works -->
+      <section class="section bg-dark how" id="how-it-works">
+        <div class="layer grid-pattern"></div>
+        <div class="blob"></div>
+        <div class="container">
+          <div class="how-grid">
+            <div class="how-intro">
+              <p class="eyebrow">How it works</p>
+              <h2 class="h2 md-5xl">From question to conversation.</h2>
+              <p class="lede">
+                Familiarise keeps discovery, booking, payment, and the session
+                in one clear flow—so you can focus on the help you came for.
+              </p>
+              <a class="btn btn-white btn-lg" href="#">
+                Find an expert
+                <svg class="ic"><use href="#i-arrow-right" /></svg>
+              </a>
+            </div>
+
+            <ol class="steps">
+              <li class="step">
+                <div class="step-icon">
+                  <svg class="ic ic-md"><use href="#i-search" /></svg>
+                </div>
+                <div>
+                  <p class="step-label">Step 1</p>
+                  <h3>Explore and compare</h3>
+                  <p class="step-desc">
+                    Search verified experts, live programs, and organisations by
+                    the topic or outcome you need.
+                  </p>
+                </div>
+                <span class="step-num">01</span>
+              </li>
+              <li class="step">
+                <div class="step-icon">
+                  <svg class="ic ic-md"><use href="#i-check" /></svg>
+                </div>
+                <div>
+                  <p class="step-label">Step 2</p>
+                  <h3>Choose the right format</h3>
+                  <p class="step-desc">
+                    Book a one-off consultation, start ongoing mentorship, or
+                    learn with a group.
+                  </p>
+                </div>
+                <span class="step-num">02</span>
+              </li>
+              <li class="step">
+                <div class="step-icon">
+                  <svg class="ic ic-md"><use href="#i-video" /></svg>
+                </div>
+                <div>
+                  <p class="step-label">Step 3</p>
+                  <h3>Meet and make progress</h3>
+                  <p class="step-desc">
+                    Join securely on Familiarise, then keep your bookings,
+                    resources, and next steps together.
+                  </p>
+                </div>
+                <span class="step-num">03</span>
+              </li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. Testimonials (published reviews only) -->
+      <section class="section">
+        <div class="container">
+          <div style="max-width: 48rem; margin-bottom: 2.5rem">
+            <p class="eyebrow">From real sessions</p>
+            <h2 class="h2">Useful conversations leave a mark.</h2>
+            <p class="lede" style="margin-top: 1rem">
+              Published feedback comes from people who actually met with an
+              expert through Familiarise.
+            </p>
+          </div>
+
+          <div class="review-grid">
+            <article class="review">
+              <div class="review-top">
+                <div class="stars" aria-label="5 out of 5 stars">
+                  <svg class="ic star-on"><use href="#i-star" /></svg>
+                  <svg class="ic star-on"><use href="#i-star" /></svg>
+                  <svg class="ic star-on"><use href="#i-star" /></svg>
+                  <svg class="ic star-on"><use href="#i-star" /></svg>
+                  <svg class="ic star-on"><use href="#i-star" /></svg>
+                </div>
+                <svg class="ic ic-lg quote"><use href="#i-quote" /></svg>
+              </div>
+              <blockquote>
+                “Ananya ran a full PM mock interview and then walked me through
+                exactly where my product sense answer lost the panel. Worth far
+                more than the ₹1,499 I paid for the hour.”
+              </blockquote>
+              <div class="review-foot">
+                <div class="avatar avatar-sm">P</div>
+                <div>
+                  <p>Priya Sharma</p>
+                  <p>Session with Ananya Iyer</p>
+                </div>
+              </div>
+            </article>
+
+            <article class="review">
+              <div class="review-top">
+                <div class="stars" aria-label="5 out of 5 stars">
+                  <svg class="ic star-on"><use href="#i-star" /></svg>
+                  <svg class="ic star-on"><use href="#i-star" /></svg>
+                  <svg class="ic star-on"><use href="#i-star" /></svg>
+                  <svg class="ic star-on"><use href="#i-star" /></svg>
+                  <svg class="ic star-on"><use href="#i-star" /></svg>
+                </div>
+                <svg class="ic ic-lg quote"><use href="#i-quote" /></svg>
+              </div>
+              <blockquote>
+                “I came in with a messy Kaggle-style portfolio. Rohan helped me
+                cut it to two projects with a real business story, and I had
+                three data science interviews within a month.”
+              </blockquote>
+              <div class="review-foot">
+                <div class="avatar avatar-sm">K</div>
+                <div>
+                  <p>Karthik Reddy</p>
+                  <p>Session with Rohan Mehta</p>
+                </div>
+              </div>
+            </article>
+
+            <article class="review">
+              <div class="review-top">
+                <div class="stars" aria-label="4 out of 5 stars">
+                  <svg class="ic star-on"><use href="#i-star" /></svg>
+                  <svg class="ic star-on"><use href="#i-star" /></svg>
+                  <svg class="ic star-on"><use href="#i-star" /></svg>
+                  <svg class="ic star-on"><use href="#i-star" /></svg>
+                  <svg class="ic star-off"><use href="#i-star" /></svg>
+                </div>
+                <svg class="ic ic-lg quote"><use href="#i-quote" /></svg>
+              </div>
+              <blockquote>
+                “Kavya’s critique of my UX case studies was direct and specific.
+                She showed me how to lead with the research instead of the final
+                screens. Would book again before my next round.”
+              </blockquote>
+              <div class="review-foot">
+                <div class="avatar avatar-sm">N</div>
+                <div>
+                  <p>Neha Gupta</p>
+                  <p>Session with Kavya Nair</p>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. Next step: organisation and expert pathways -->
+      <section class="section bg-zinc-100">
+        <div class="container">
+          <div style="max-width: 42rem; margin-bottom: 2.5rem">
+            <p class="eyebrow">Build with Familiarise</p>
+            <h2 class="h2">Expertise works both ways.</h2>
+            <p
+              class="lede"
+              style="
+                margin-top: 1rem;
+                font-size: var(--fs-lg);
+                line-height: 1.5;
+              "
+            >
+              Bring trusted learning to your organisation, or turn the
+              experience you already have into something others can learn from.
+            </p>
+          </div>
+
+          <div class="next-grid">
+            <article class="ncard is-dark">
+              <div class="layer grid-pattern"></div>
+              <div class="blob"></div>
+              <div class="ncard-inner">
+                <div class="ficon glass">
+                  <svg class="ic ic-lg"><use href="#i-building" /></svg>
+                </div>
+                <p class="ncard-meta">For organisations</p>
+                <h3>Give your people access to the right experts.</h3>
+                <div class="points">
+                  <div class="point">
+                    <svg class="ic"><use href="#i-users" /></svg>
+                    Team learning and mentorship
+                  </div>
+                  <div class="point">
+                    <svg class="ic"><use href="#i-building" /></svg>
+                    Procurement-ready billing
+                  </div>
+                </div>
+                <a class="btn btn-white" href="#">
+                  Explore enterprise
+                  <svg class="ic"><use href="#i-arrow-right" /></svg>
+                </a>
+              </div>
+            </article>
+
+            <article class="ncard is-light">
+              <div class="layer dot-pattern-light"></div>
+              <div class="ncard-inner">
+                <div class="ficon solid">
+                  <svg class="ic ic-lg"><use href="#i-users" /></svg>
+                </div>
+                <p class="ncard-meta">For experts</p>
+                <h3>Make your experience useful to someone else.</h3>
+                <div class="points">
+                  <div class="point">
+                    <svg class="ic"><use href="#i-calendar" /></svg>
+                    Set your own availability
+                  </div>
+                  <div class="point">
+                    <svg class="ic"><use href="#i-dollar" /></svg>
+                    Choose your formats and rates
+                  </div>
+                </div>
+                <a class="btn btn-primary" href="#">
+                  Become an expert
+                  <svg class="ic"><use href="#i-arrow-right" /></svg>
+                </a>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

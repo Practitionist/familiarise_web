@@ -1,0 +1,9 @@
+# Expert profile (`/explore/experts/[id]`)
+
+Saved designs for this page. Each folder is one generated variant, named `pr-<number>` until it is renamed to the model that produced it.
+
+| Variant                         | Source                                                              | What it is                                                                                                                                                                                                                              |
+| ------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`pr-1797/`](pr-1797/README.md) | [#1797](https://github.com/Practitionist/familiarise_web/pull/1797) | An editorial review list, a booking-status palette (emerald for book now, amber for approval needed, with a legend), booking day state, and a mobile booking shortcut bar.                                                              |
+| [`pr-1888/`](pr-1888/README.md) | [#1888](https://github.com/Practitionist/familiarise_web/pull/1888) | An offering preview in place of the read-only calendar, one page-level plan choice driving preview, price and booking, Date → Time → Review consultation booking, and mentorship start date → cycle review.                             |
+| [`pr-1909/`](pr-1909/README.md) | [#1909](https://github.com/Practitionist/familiarise_web/pull/1909) | A plan switcher (`PlanDetailsSnapshot`) kept in sync with the pricing sidebar, step-by-step consultation and mentorship dialogs (`BookingSteps`, `BookingSummary`, `RegistrationReview`), redesigned review cards and review composers. |
