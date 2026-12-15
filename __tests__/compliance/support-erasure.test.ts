@@ -109,8 +109,12 @@ describe("scrubSupportPiiTx", () => {
       where: { uploadedById: "u1" },
       data: { originalName: ERASED_SUPPORT_TEXT },
     });
-    // The evidence purge deletes the files once their case is past retention.
-    expect(tx.supportCaseAttachment.updateMany).toHaveBeenCalledTimes(1);
+    // Only an unconfirmed upload is tombstoned; the evidence purge deletes confirmed files past retention.
+    expect(tx.supportCaseAttachment.updateMany).toHaveBeenCalledWith({
+      where: { uploadedById: "u1", completedAt: null, deletedAt: null },
+      data: { deletedAt: expect.any(Date) },
+    });
+    expect(tx.supportCaseAttachment.updateMany).toHaveBeenCalledTimes(2);
     expect(tx.moderationReport.updateMany).toHaveBeenCalledWith({
       where: {
         reportedById: "u1",

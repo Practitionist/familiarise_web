@@ -556,27 +556,39 @@ describe("lib/storage/r2-client", () => {
   });
 
   describe("deleteR2Object", () => {
-    it("returns success on 204 and notFound on 404", async () => {
-      const fetchMock = jest
-        .fn()
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 204,
-          text: async () => "",
-        })
-        .mockResolvedValueOnce({
-          ok: false,
-          status: 404,
-          text: async () => "NoSuchKey",
-        });
-      global.fetch = fetchMock as unknown as typeof fetch;
+    const respond = (status: number, body = "") =>
+      jest.fn().mockResolvedValue({
+        ok: status < 300,
+        status,
+        statusText: status < 300 ? "No Content" : "Not Found",
+        text: async () => body,
+      }) as unknown as typeof fetch;
 
+    it("returns success on 204", async () => {
+      global.fetch = respond(204);
       expect(await deleteR2Object({ key: "recordings/exists.mp4" })).toEqual({
         success: true,
       });
+    });
+
+    it("counts only NoSuchKey as already gone", async () => {
+      global.fetch = respond(404, "<Error><Code>NoSuchKey</Code></Error>");
       expect(await deleteR2Object({ key: "recordings/missing.mp4" })).toEqual({
         success: true,
         notFound: true,
+      });
+    });
+
+    it("fails a 404 for a missing bucket or with no error code", async () => {
+      global.fetch = respond(404, "<Error><Code>NoSuchBucket</Code></Error>");
+      const noBucket = await deleteR2Object({ key: "recordings/a.mp4" });
+      expect(noBucket.success).toBe(false);
+      expect(noBucket.notFound).toBeUndefined();
+      expect(noBucket.error).toMatch(/NoSuchBucket/);
+
+      global.fetch = respond(404);
+      expect(await deleteR2Object({ key: "recordings/b.mp4" })).toMatchObject({
+        success: false,
       });
     });
   });

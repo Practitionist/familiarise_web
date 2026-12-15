@@ -964,7 +964,10 @@ export async function listR2Keys(opts: {
   };
 }
 
-/** Delete an object, treating 404 Not Found as success. */
+const isNoSuchKey = (status: number, body: string) =>
+  status === 404 && /<Code>NoSuchKey<\/Code>/.test(body);
+
+/** Delete an object; only a NoSuchKey 404 counts as already gone, so a missing bucket fails. */
 export async function deleteR2Object(opts: {
   key: string;
   bucket?: string;
@@ -982,15 +985,15 @@ export async function deleteR2Object(opts: {
     signal: opts.signal,
   });
 
-  if (response.status === 404) {
+  const text = response.ok ? "" : await response.text().catch(() => "");
+  if (isNoSuchKey(response.status, text)) {
     return { success: true, notFound: true };
   }
 
   if (!response.ok) {
-    const detail = formatR2ErrorDetail(await response.text().catch(() => ""));
     return {
       success: false,
-      error: `R2 DELETE failed (${response.status} ${response.statusText})${detail}`,
+      error: `R2 DELETE failed (${response.status} ${response.statusText})${formatR2ErrorDetail(text)}`,
     };
   }
 
