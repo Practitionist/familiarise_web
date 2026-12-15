@@ -89,6 +89,8 @@ export interface SingleTimePickerProps {
   value: SingleTimeValue | null;
   onChange: (value: SingleTimeValue | null) => void;
   className?: string;
+  /** Extra classes per pane, so a stepped dialog can show one pane at a time on a phone. */
+  paneClassNames?: { month?: string; times?: string };
 }
 
 export const TIME_JUST_TAKEN_MESSAGE =
@@ -192,6 +194,7 @@ export function SingleTimePicker({
   value,
   onChange,
   className,
+  paneClassNames,
 }: Readonly<SingleTimePickerProps>) {
   const tokens = PICKER_TOKENS[theme];
   const [measureRef, rootStep] =
@@ -522,7 +525,12 @@ export function SingleTimePicker({
     >
       {/* Side by side the month hugs its grid; the times pane stretches to at least its height. */}
       <div
-        className={cn(monthPaneClass, "min-w-0", sideBySide && "self-start")}
+        className={cn(
+          monthPaneClass,
+          "min-w-0",
+          sideBySide && "self-start",
+          paneClassNames?.month,
+        )}
       >
         <MonthGrid
           month={month}
@@ -539,7 +547,7 @@ export function SingleTimePicker({
         />
       </div>
       <section
-        className={cn(paneClass, "min-w-0")}
+        className={cn(paneClass, "min-w-0", paneClassNames?.times)}
         aria-busy={loading}
         aria-label="Times"
       >

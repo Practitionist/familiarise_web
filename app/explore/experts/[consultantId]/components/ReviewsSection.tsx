@@ -1,6 +1,7 @@
 "use client";
 
-import { Star, MessageSquare } from "lucide-react";
+import Link from "next/link";
+import { CalendarCheck, Star, MessageSquare } from "lucide-react";
 import type {
   TPublicConsultantReview,
   TReviewTrackPresence,
@@ -80,7 +81,7 @@ export function ReviewsSection({
       id="reviews"
       className={`${PROFILE_SECTION_SCROLL_MARGIN} bg-card rounded-2xl border border-border p-6 md:p-8`}
     >
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-muted flex items-center justify-center">
             <MessageSquare className="w-5 h-5 text-muted-foreground" />
@@ -120,6 +121,17 @@ export function ReviewsSection({
             </div>
           </div>
         </div>
+        {/* One badge for the list, worded to the review rule: only people who
+            booked and attended a session with this expert can post one. */}
+        {reviews.length > 0 && (
+          <Link
+            href="/reviews-policy"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted/50 px-3 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            <CalendarCheck aria-hidden="true" className="h-3.5 w-3.5" />
+            Reviews from booked sessions
+          </Link>
+        )}
       </div>
 
       {/* Header, the viewer's own form, the list: three flat siblings sharing

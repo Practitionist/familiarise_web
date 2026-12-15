@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import { cn } from "@/utils/tailwind";
 
 export type ProfileSectionId =
-  "about" | "sessions" | "programs" | "products" | "reviews";
+  "about" | "plans" | "sessions" | "programs" | "products" | "reviews";
 
 const SECTIONS: readonly { id: ProfileSectionId; label: string }[] = [
   { id: "about", label: "About" },
+  { id: "plans", label: "Plans" },
   { id: "sessions", label: "Sessions" },
   { id: "programs", label: "Programs" },
   { id: "products", label: "Products" },
