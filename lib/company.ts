@@ -16,6 +16,38 @@ export const REGISTERED_OFFICE = {
 export const SUPPORT_EMAIL = "connect@practitionist.com";
 
 /**
+ * One published contact point. The e-commerce rules require an email, a landline
+ * and a mobile number for customer care and for the grievance officer; an empty
+ * value is omitted from every page that prints it.
+ */
+export interface ContactPoint {
+  email: string;
+  landline: string;
+  mobile: string;
+}
+
+export interface GrievanceOfficerContact extends ContactPoint {
+  name: string;
+  designation: string;
+}
+
+/** Customer care's published contact point. Landline and mobile are empty until supplied. */
+export const CUSTOMER_CARE: ContactPoint = {
+  email: SUPPORT_EMAIL,
+  landline: "",
+  mobile: "",
+};
+
+/** The named grievance officer. Name, landline and mobile are empty until the officer is appointed. */
+export const GRIEVANCE_OFFICER_CONTACT: GrievanceOfficerContact = {
+  name: "",
+  designation: "Grievance & Nodal Compliance Officer",
+  email: SUPPORT_EMAIL,
+  landline: "",
+  mobile: "",
+};
+
+/**
  * The legal entity behind Familiarise: the public pages, the footer, and the
  * supplier on tax invoices, credit notes and IRP payloads all read it here.
  */
@@ -24,11 +56,7 @@ export const COMPANY_INFO = {
   cin: "U62012HR2026OPC146217",
   registeredAddress: `${REGISTERED_OFFICE.line1}, ${REGISTERED_OFFICE.city}, ${REGISTERED_OFFICE.district} - ${REGISTERED_OFFICE.pincode}, ${REGISTERED_OFFICE.state}, India`,
   email: SUPPORT_EMAIL,
-  // Empty until a support line exists; every row that prints it is omitted.
-  phone: "",
   jurisdiction: "Haryana, India",
-  // Empty until a named officer is appointed; /grievance omits the row.
-  grievanceOfficerName: "",
 } as const;
 
 /** The signed record behind /compliance-certificate. Dates are ISO `YYYY-MM-DD`. */

@@ -17,6 +17,7 @@ import prisma, {
 } from "@/lib/prisma";
 import { caseKeyOf } from "./case-key";
 import { stage as stageEmail } from "@/lib/email/deliver";
+import { getAppUrl } from "@/lib/url";
 import { DEFAULT_FROM_ADDRESS } from "@/lib/email/config";
 import {
   canCorrespondOnCase,
@@ -736,39 +737,92 @@ export async function stageSupportCaseIntakeTx(
           ...notificationScope(created.organizationId),
         },
       });
-      const recipients = await tx.user.findMany({
-        where: { id: { in: threadPartyIds } },
-        select: { email: true },
-      });
-      // Keep outbox writes sequential on the transaction’s single connection.
-      for (const recipient of recipients) {
-        const text = `Reference: ${created.referenceNumber}\n\n${created.ownershipScope === "PERSONAL" ? created.description : "An organization support case was received."}\n\n${href}`;
-        const html = text
-          .replace(
-            /[&<>"']/g,
-            (character) =>
-              ({
-                "&": "&amp;",
-                "<": "&lt;",
-                ">": "&gt;",
-                '"': "&quot;",
-                "'": "&#39;",
-              })[character] ?? character,
-          )
-          .replace(/\n/g, "<br>");
-        await stageEmail(
-          {
-            from: DEFAULT_FROM_ADDRESS,
-            to: recipient.email,
-            subject: `Support case — ${created.referenceNumber}`,
-            html,
-            text,
-          },
-          "SUPPORT_TICKET_RECEIVED",
-          { tx, entityRef: `case-created:${created.id}` },
-        );
-      }
+      // The copy of the complaint goes to the people who may correspond on the case, never to presenters.
+      await stageComplaintReceiptEmailsTx(
+        tx,
+        created,
+        await caseCorrespondentIds(created, tx),
+        initialSender,
+      );
     }
+  }
+}
+
+/** The recorded copy of a complaint, served to anyone who may correspond on its case. */
+export function caseReceiptUrl(caseId: string): string {
+  return `${getAppUrl()}/api/support/cases/${caseId}/receipt`;
+}
+
+/**
+ * Stages the receipt email: the reference and the recorded copy. A personal case
+ * carries the text itself; an organization case, mailed to several members,
+ * carries a link to the copy instead. Written in the case's own transaction.
+ */
+export async function stageComplaintReceiptEmailsTx(
+  tx: Tx,
+  created: Pick<
+    SupportCase,
+    | "id"
+    | "referenceNumber"
+    | "description"
+    | "organizationId"
+    | "ownershipScope"
+  >,
+  recipientIds: readonly string[],
+  initialSender?: "USER" | "AGENT" | "SYSTEM",
+) {
+  if (recipientIds.length === 0) return;
+  const href = supportRequestHref(
+    caseKeyOf({ kind: "case", id: created.id }),
+    created.organizationId,
+  );
+  const recipients = await tx.user.findMany({
+    where: { id: { in: [...recipientIds] } },
+    select: { email: true },
+  });
+  // A staff-opened case has no complaint of the recipient's to copy.
+  const complaint = initialSender !== "AGENT";
+  const text = [
+    `Reference: ${created.referenceNumber}`,
+    created.ownershipScope === "PERSONAL"
+      ? [
+          complaint && "This is a copy of your complaint as we recorded it.",
+          created.description,
+        ]
+          .filter(Boolean)
+          .join("\n\n")
+      : "An organization support case was received.",
+    ...(complaint
+      ? [`Recorded copy (sign in to download): ${caseReceiptUrl(created.id)}`]
+      : []),
+    href,
+  ].join("\n\n");
+  const html = text
+    .replace(
+      /[&<>"']/g,
+      (character) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[character] ?? character,
+    )
+    .replace(/\n/g, "<br>");
+  // Keep outbox writes sequential on the transaction’s single connection.
+  for (const recipient of recipients) {
+    await stageEmail(
+      {
+        from: DEFAULT_FROM_ADDRESS,
+        to: recipient.email,
+        subject: `Support case — ${created.referenceNumber}`,
+        html,
+        text,
+      },
+      "SUPPORT_TICKET_RECEIVED",
+      { tx, entityRef: `case-created:${created.id}` },
+    );
   }
 }
 

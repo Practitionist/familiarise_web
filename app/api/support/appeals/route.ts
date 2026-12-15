@@ -11,7 +11,10 @@ import { supportDeadline } from "@/lib/support/deadline-policy";
 import { slaDeadlinesFor } from "@/lib/support/sla";
 import { CaseActionError } from "@/lib/support/case-actions";
 import { stageCaseNotice } from "@/lib/support/case-notice";
-import { latestCaseDecisionTx } from "@/lib/support/case-service";
+import {
+  latestCaseDecisionTx,
+  stageComplaintReceiptEmailsTx,
+} from "@/lib/support/case-service";
 import { spamLimiter, applyRateLimit } from "@/lib/rate-limit";
 import { assertBodySize } from "@/lib/validation/limits";
 import { supportError } from "@/lib/api/support-http";
@@ -224,6 +227,12 @@ export async function POST(req: NextRequest) {
             reviewers.map((reviewer) => reviewer.id),
             "Independent appeal review needed",
             `appeal:${supportCase.id}`,
+          );
+          await stageComplaintReceiptEmailsTx(
+            tx,
+            supportCase,
+            [userId],
+            "USER",
           );
           return supportCase;
         },

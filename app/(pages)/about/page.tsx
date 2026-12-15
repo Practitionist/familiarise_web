@@ -1,11 +1,18 @@
 import type { Metadata } from "next";
+import { Fragment } from "react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { Users, Target, Award, BookOpen } from "lucide-react";
-import { COMPANY_INFO } from "@/lib/company";
-import { PAGE_META, ABOUT_DATA, getMailtoLink, getTelLink } from "../constants";
+import { COMPANY_INFO, CUSTOMER_CARE } from "@/lib/company";
+import {
+  PAGE_META,
+  ABOUT_DATA,
+  contactNumberRows,
+  getMailtoLink,
+  getTelLink,
+} from "../constants";
 
 export const metadata: Metadata = {
   title: `${PAGE_META.about.title} | Live Classes, Webinars & 1-on-1 Sessions`,
@@ -174,24 +181,24 @@ export default function AboutPage() {
                   </a>
                 </p>
               </div>
-              {COMPANY_INFO.phone ? (
-                <>
+              {contactNumberRows(CUSTOMER_CARE).map((row) => (
+                <Fragment key={row.label}>
                   <Separator />
                   <div>
                     <p className="text-sm font-semibold text-muted-foreground">
-                      Phone
+                      {row.label}
                     </p>
                     <p>
                       <a
-                        href={getTelLink()}
+                        href={getTelLink(row.value)}
                         className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
                       >
-                        {COMPANY_INFO.phone}
+                        {row.value}
                       </a>
                     </p>
                   </div>
-                </>
-              ) : null}
+                </Fragment>
+              ))}
               <Separator />
               <div>
                 <p className="text-sm font-semibold text-muted-foreground">
