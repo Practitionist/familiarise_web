@@ -13,7 +13,7 @@ An expert who owed the platform money (a refund or a lost dispute after they wer
 
 ## Decision
 
-The general rule: classify a payout failure before deciding whether to retry; never retry a failure the bank says is permanent; retry a transient one a bounded number of times with growing gaps, as a new transfer under a new idempotency key; and recover a payee's debt from later payouts while always leaving them something.
+The general rule: classify a payout failure before deciding whether to retry; never retry a failure the bank says is permanent; retry a transient one a bounded number of times with growing gaps, as a new transfer under a new idempotency key; and recover a payee's debt from later payouts while leaving them something on every payout but the exception in item 4.
 
 1. **Three classes** (D7). `BAD_ACCOUNT` (the destination cannot take money: closed, frozen, invalid, dormant, a bad IFSC or UPI ID), `TRANSIENT` (a bank, NPCI, gateway or platform-side outage RazorpayX says to retry), and `OTHER`, the safe default for everything else, including a rejection, a cancellation, a local failure, no code and any code not in the table. An unknown code is recorded once per webhook as a system event and once per run by the status-read jobs. The table is `lib/payments/payouts/payout-failure-class.ts`.
 2. **A bad account is made unverified, not frozen** (D5). The account the payout went to loses its verification as an invalid validation answer leaves it, so the expert's next validation is scored against the PAN name from the start; the expert fixes it alone. A bank return after completion with a bad-account code does the same; with any other code the account is frozen as before, and only an administrator lifts that.
@@ -28,7 +28,7 @@ The general rule: classify a payout failure before deciding whether to retry; ne
 - A closed account is tried once, and the expert is told to verify it again; a bank outage is usually paid the same day.
 - Experts who owed more than ₹10,000 see their payouts shrink at once; the Earnings line explains why.
 - The cap of three attempts sits in a CHECK, so changing it needs a migration.
-- In the payout where the year's gross crosses ₹5 lakh (the TDS catch-up), or where tax carries in from earlier payouts, the withholding can exceed the bound in item 4, so that one payout can send less than ₹250.
+- The send's withholding is capped by what the payout kept, not by the ₹250. In the payout where the year's gross crosses ₹5 lakh (the TDS catch-up), where tax carries in from earlier payouts, or where the PAN's verification is reset or the rate changes between mint and send, the withholding can exceed the bound in item 4, so that one payout can send less than ₹250 or nothing; the rest of the tax carries forward. Whether tax may take the ₹250 there is open for the owner.
 - Tax questions stay with the accountant: whether a write-off changes TDS already deposited, whether it is income to the expert, and which attempt's date is the deduction date of a retried payout.
 
 ## Alternatives considered
