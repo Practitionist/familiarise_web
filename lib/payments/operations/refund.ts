@@ -144,7 +144,13 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
   SESSION_ALREADY_REFUNDED_MESSAGE,
   sessionKeyAlreadyReturned,
+  sessionKeyOccurrence,
 } from "@/lib/booking/session-number-refunds";
+import {
+  lockSessionReturnPaymentTx,
+  recordSessionReturnTx,
+  type SessionReturnScope,
+} from "@/lib/booking/session-returns";
 import {
   hasUnappliedReceipt,
   postUnappliedRefund,
@@ -212,6 +218,8 @@ export type RefundInput = {
   replayOnly?: boolean;
   /** The refund may end the payment's booking seat: its seat intent is stored, and its settle decides. */
   bookingSeat?: boolean;
+  /** What the refund returns: a class session is recorded on the session return ledger in the reservation. */
+  sessionReturn: SessionReturnScope;
 } & OwedMarkerInput;
 
 export type RefundResult = {
@@ -458,6 +466,48 @@ async function disputesReturnedPaise(
   );
 }
 
+/**
+ * The refund rails' session return ledger write, in the transaction that creates the refund row: a class session's
+ * money is recorded within its room, or the whole refund is refused. A refund naming no session records nothing.
+ */
+export async function recordRefundSessionTx(
+  tx: Tx,
+  input: {
+    paymentId: string;
+    dedupeKey?: string;
+    sessionReturn: SessionReturnScope;
+  },
+  refund: { id: string; amountPaise: number },
+): Promise<void> {
+  const scope = input.sessionReturn;
+  if (
+    scope.kind === "payment" &&
+    input.dedupeKey &&
+    sessionKeyOccurrence(input.dedupeKey, input.paymentId)
+  ) {
+    throw new Error(
+      `Refund ${input.dedupeKey} names a class session but declares no session`,
+    );
+  }
+  if (scope.kind !== "session") return;
+  const outcome = await recordSessionReturnTx(tx, {
+    paymentId: input.paymentId,
+    occurrenceId: scope.occurrenceId,
+    paise: refund.amountPaise,
+    kind: "REFUND",
+    sourceKey: input.dedupeKey ?? `refund:${refund.id}`,
+    refundId: refund.id,
+  });
+  if (outcome === "refused") {
+    const err = new RefundValidationError(
+      SESSION_ALREADY_REFUNDED_MESSAGE,
+      "SESSION_ALREADY_REFUNDED",
+    );
+    reportModelledRefundOutcome(err);
+    throw err;
+  }
+}
+
 export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   // #1780 — a key already spent answers with its refund, before any balance check.
   const deduped = await findDedupedRefund(input.dedupeKey, input);
@@ -615,6 +665,10 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
         async (tx) => {
           settledOwed = null;
           paysTopUps = null;
+          // The payment row first, as every session return ledger write takes it.
+          if (input.sessionReturn.kind === "session") {
+            await lockSessionReturnPaymentTx(tx, input.paymentId);
+          }
           // Re-derive `refundable` inside the Serializable tx — defends
           // against two refunds racing through the outer read. Must mirror the
           // outer computation EXACTLY (refunds + lost chargebacks): the outer
@@ -696,7 +750,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             settled: settledOwed,
           });
 
-          return tx.refund.create({
+          const reservation = await tx.refund.create({
             data: {
               paymentId: input.paymentId,
               amountPaise: requested,
@@ -716,6 +770,11 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
               metadata: appMetadata() as Prisma.InputJsonValue,
             },
           });
+          await recordRefundSessionTx(tx, input, {
+            id: reservation.id,
+            amountPaise: requested,
+          });
+          return reservation;
         },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.Serializable,

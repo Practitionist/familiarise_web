@@ -1277,6 +1277,8 @@ async function refundUpToBalance(
       initiatedByUserId: opts.initiatedByUserId ?? null,
       // One session's refund never ends the seat, however it is sent.
       ...(isSessionRefundKey(marker.key) ? { keepSeat: true } : {}),
+      // The stamp recorded the marker's sessions; its drive sends that money.
+      sessionReturn: { kind: "obligation" },
     });
   try {
     return await refundOnce(amountPaise);

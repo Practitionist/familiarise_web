@@ -758,6 +758,7 @@ async function healOneOrphan(
           reason: "orphan auto-refund: SUCCEEDED payment with no appointment",
           initiatedByUserId: null,
           dedupeKey,
+          sessionReturn: { kind: "payment" },
         });
       } catch (err) {
         // A concurrent win already refunded under the same key; that is the

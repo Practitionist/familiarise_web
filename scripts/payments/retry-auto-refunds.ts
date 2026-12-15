@@ -559,6 +559,7 @@ async function retryOne(
         ...(amountPaise === undefined ? {} : { amountPaise }),
         reason: "auto-refund retry: capture funds no booking",
         initiatedByUserId: null,
+        sessionReturn: { kind: "payment" },
       });
       result.refunded += 1;
       settled = outcome?.status !== "PENDING";

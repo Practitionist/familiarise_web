@@ -528,6 +528,7 @@ async function refundPaymentsForExpired(
           reason: `${kind} expired unallocated/unanswered — automatic full refund`,
           initiatedByUserId: null,
           dedupeKey: expiredRefundKey(arm, pay.id),
+          sessionReturn: { kind: "payment" },
         });
         issued += 1;
       } catch (err) {

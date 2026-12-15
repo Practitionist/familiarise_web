@@ -1947,6 +1947,8 @@ async function executeApprovedRefund(
     initiatedByUserId: actor.userId,
     dedupeKey,
     supportRecommendationId: recommendation.id,
+    // A support remedy is an amount, not a class session.
+    sessionReturn: { kind: "payment" },
     // The credits rail returns the whole booking, so it ends the seat whatever an older approval recorded.
     keepSeat: rail !== "CREDITS" && !recommendation.releasesSeat,
     settlesOwedByHand: true,

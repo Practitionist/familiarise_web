@@ -70,7 +70,10 @@ import {
   restoreCreditsForPaymentUpTo,
   reverseCreditsForPayment,
 } from "@/lib/referrals/service";
-import { seatLedger } from "@/lib/booking/class-series";
+import {
+  seatLedger,
+  undeliveredSoldOrdinals,
+} from "@/lib/booking/class-series";
 import {
   SESSION_ALREADY_REFUNDED_MESSAGE,
   sessionKeyAlreadyReturned,
@@ -113,9 +116,16 @@ import {
   findDedupedRefund,
   isDedupeKeyConflict,
   RefundReplayExpiredError,
+  recordRefundSessionTx,
   RefundValidationError,
   refundPayment,
 } from "./refund";
+import {
+  closeSeatSessionsTx,
+  lockSessionReturnPaymentTx,
+  returnSessionCreditsTx,
+  type SessionReturnScope,
+} from "@/lib/booking/session-returns";
 import {
   legacySeatIntent,
   refundedSeat,
@@ -283,6 +293,8 @@ async function refundBookingPaymentOnRail(
     keepSeatIfPartial?: boolean;
     /** Answer only the refund already stored under `dedupeKey`, never a fresh one. */
     replayOnly?: boolean;
+    /** What the refund returns; a class session is recorded on the session return ledger by the rail. */
+    sessionReturn: SessionReturnScope;
   } & OwedMarkerInput,
 ): Promise<RailOutcome> {
   // #781 §B — soft-deleted financial rows are retired; never refund them.
@@ -487,6 +499,8 @@ async function refundFreeCreditPayment(
   const result = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
+        // The payment row first, as the session return ledger's close below takes it.
+        await lockSessionReturnPaymentTx(tx, payment.id);
         const existing = await tx.refund.findFirst({
           where: {
             paymentId: payment.id,
@@ -582,6 +596,14 @@ async function refundFreeCreditPayment(
           "REFUNDED",
           refundedSeat(input.initiatedByUserId),
         );
+        // The whole credit came back, so every session a class seat was sold is returned in full.
+        await closeSeatSessionsTx(tx, {
+          paymentId: payment.id,
+          ordinals: "all",
+          paise: null,
+          sourceKey: input.dedupeKey ?? `refund:${refundRow.id}`,
+          refundId: refundRow.id,
+        });
         const intentGeneration = await persistRefundRevocationInTx(tx, {
           refundId: refundRow.id,
           payerUserId: payment.userId,
@@ -692,6 +714,8 @@ export async function restoreSessionCredits(input: {
           notice = null;
           createdRefundId = null;
           revocationGeneration = null;
+          // The payment row first, as the session return ledger write below takes it.
+          if (!isSubscription) await lockSessionReturnPaymentTx(tx, payment.id);
           const usages = await tx.referralCreditUsage.findMany({
             where: { paymentId: payment.id },
             select: { amountPaise: true, originalAmountPaise: true },
@@ -707,8 +731,15 @@ export async function restoreSessionCredits(input: {
               "ALREADY_FULLY_REFUNDED",
             );
           }
-          const { ledger, eligible, seatLive } = isSubscription
-            ? await subscriptionCreditBounds(tx, appointmentId, creditValue)
+          const { ledger, eligible, seatLive, candidates } = isSubscription
+            ? {
+                ...(await subscriptionCreditBounds(
+                  tx,
+                  appointmentId,
+                  creditValue,
+                )),
+                candidates: [],
+              }
             : await classSeatCreditBounds(
                 tx,
                 payment,
@@ -755,6 +786,22 @@ export async function restoreSessionCredits(input: {
             throw new RefundValidationError(
               `The credit behind payment ${payment.id} has expired`,
               "CREDIT_EXPIRED",
+            );
+          }
+          // A class seat's returned credit fills the sessions it may get back, earliest first.
+          if (
+            !isSubscription &&
+            (await returnSessionCreditsTx(tx, {
+              paymentId: payment.id,
+              candidates,
+              paise: restoredPaise,
+              sourceKey: input.dedupeKey,
+              refundId: refundRow.id,
+            })) === "refused"
+          ) {
+            throw new RefundValidationError(
+              SESSION_ALREADY_REFUNDED_MESSAGE,
+              "SESSION_ALREADY_REFUNDED",
             );
           }
           // Whole once no usage row of the payment is still consumed, read after this return wrote them.
@@ -887,10 +934,28 @@ async function classSeatCreditBounds(
     creditValue,
   );
   const seatLive = !!seat && !["CANCELLED", "REFUNDED"].includes(seat.status);
+  const sold = seat?.sessionsSold ?? [];
+  // The session numbers it may get credit back for: a live seat's missed and unmade ones, a released seat's undelivered ones.
+  const candidates = seatLive
+    ? await missedUnmadeSessions(tx, appointmentId, sold)
+    : undeliveredSoldOrdinals({
+        sessionsSold: sold,
+        occurrences: await tx.appointmentOccurrence.findMany({
+          where: { appointmentId, deletedAt: null, isTentative: false },
+          select: {
+            ordinal: true,
+            startsAt: true,
+            endsAt: true,
+            completionStatus: true,
+            movedAt: true,
+          },
+        }),
+        at: new Date(),
+      });
   const eligible = seatLive
-    ? await missedUnmadeSessions(tx, appointmentId, seat.sessionsSold)
+    ? candidates.length
     : Math.max(0, ledger.heldCount - ledger.deliveredHeld);
-  return { ledger, eligible, seatLive };
+  return { ledger, eligible, seatLive, candidates };
 }
 
 /**
@@ -948,12 +1013,13 @@ async function restoredOn(refundId: string): Promise<number> {
 /**
  * #1771 owner decision — sessions a live seat may get credit back for: ones
  * it held that the host cancelled, with no live make-up and not yet settled.
+ * Their session numbers, lowest first.
  */
 async function missedUnmadeSessions(
   tx: Tx,
   appointmentId: string,
   sessionsSold: readonly number[],
-): Promise<number> {
+): Promise<number[]> {
   const rows = await tx.appointmentOccurrence.findMany({
     where: { appointmentId, isTentative: false, deletedAt: null },
     select: {
@@ -966,7 +1032,7 @@ async function missedUnmadeSessions(
       seatsSettledAt: true,
     },
   });
-  return rows.filter(
+  const missed = rows.filter(
     (o) =>
       // #1569 — a voided session is a miss exactly like a host cancel.
       (o.hostCancelledAt || o.voidedAt) &&
@@ -975,7 +1041,8 @@ async function missedUnmadeSessions(
       !rows.some(
         (m) => m.id !== o.id && m.ordinal === o.ordinal && isLiveSession(m),
       ),
-  ).length;
+  );
+  return missed.map((o) => o.ordinal).sort((a, b) => a - b);
 }
 
 /**
@@ -1420,6 +1487,7 @@ async function refundInternalFundedPayment(
     supportRecommendationId?: string;
     keepSeat?: boolean;
     keepSeatIfPartial?: boolean;
+    sessionReturn: SessionReturnScope;
   } & OwedMarkerInput,
 ): Promise<{ result: BookingRefundResult; seat: SeatDecision }> {
   const payment = await prisma.payment.findUnique({
@@ -1458,6 +1526,10 @@ async function refundInternalFundedPayment(
   const result = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
+        // The payment row first, as every session return ledger write takes it.
+        if (input.sessionReturn.kind === "session") {
+          await lockSessionReturnPaymentTx(tx, payment.id);
+        }
         // Re-derive the balance inside the Serializable tx so two concurrent
         // reversals cannot oversubscribe. A synthetic intent can never carry a
         // gateway dispute, so — unlike refundPayment — there is no chargeback
@@ -1542,6 +1614,10 @@ async function refundInternalFundedPayment(
               ...(paysTopUps ? { paysTopUps } : {}),
             } as Prisma.InputJsonValue,
           },
+        });
+        await recordRefundSessionTx(tx, input, {
+          id: refundRow.id,
+          amountPaise: requested,
         });
 
         await applyReversal(tx, {

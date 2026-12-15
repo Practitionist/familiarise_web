@@ -319,6 +319,8 @@ async function refundOnePayment(
     keepSeatIfPartial: true,
     settlesOwedByHand: true,
     paysTopUp: body.paysTopUp,
+    // A payment refund names no class session.
+    sessionReturn: { kind: "payment" },
     // A replay, whether pricing or the run saw it, may only answer the stored refund.
     replayOnly: priced?.replay === true || !!replay,
   }).catch((err: unknown) =>

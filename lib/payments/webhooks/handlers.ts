@@ -393,6 +393,7 @@ export async function refundLateCapture(input: {
       : { amountPaise: input.amountPaise }),
     reason: `capture after hold release (${input.releasedBy})`,
     initiatedByUserId: null,
+    sessionReturn: { kind: "payment" },
     ...(input.gatewayPaymentId
       ? lateCaptureRefundKeys(input.gatewayPaymentId)
       : {}),
@@ -1392,6 +1393,7 @@ export async function handlePaymentSuccess(
         paymentId: loser.id,
         reason: "legacy capture overlapped a confirmed booking",
         initiatedByUserId: null,
+        sessionReturn: { kind: "payment" },
       });
       if (outcome?.status !== "PENDING") {
         await replacePendingAutoRefundMarker(
@@ -1445,6 +1447,7 @@ export async function handlePaymentSuccess(
         amountPaise: refundablePaise,
         reason: "capture amount mismatch",
         initiatedByUserId: null,
+        sessionReturn: { kind: "payment" },
       });
       if (outcome?.status !== "PENDING") {
         const { gatewayAmountPaise: capturedPaise, expectedAmount } = txResult;
@@ -1524,6 +1527,7 @@ export async function handlePaymentSuccess(
             reason: "capture after seat release",
             initiatedByUserId: null,
             dedupeKey: `capture-unseated:${txResult.paymentId}`,
+            sessionReturn: { kind: "payment" },
           })
         : await refundPayment({
             paymentId: txResult.paymentId,
@@ -1531,6 +1535,7 @@ export async function handlePaymentSuccess(
               ? "capture after the session started"
               : "capture after cancellation",
             initiatedByUserId: null,
+            sessionReturn: { kind: "payment" },
           });
       if (outcome?.status !== "PENDING") {
         await settleAutoRefundMarker(txResult.paymentId);
@@ -1551,6 +1556,7 @@ export async function handlePaymentSuccess(
         paymentId: txResult.paymentId,
         reason: DOUBLE_BOOKING_BLOCKED_NOTE,
         initiatedByUserId: null,
+        sessionReturn: { kind: "payment" },
       });
       if (outcome?.status !== "PENDING") {
         await settleAutoRefundMarker(txResult.paymentId);

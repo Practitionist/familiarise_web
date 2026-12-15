@@ -1517,6 +1517,8 @@ export async function refundRemovedAttendeeSeat(args: {
         : {}),
       initiatedByUserId: args.initiatedByUserId,
       dedupeKey,
+      // The release recorded the seat's sessions under this key.
+      sessionReturn: { kind: "obligation" },
     });
 
     // Gateway refunds with status SUCCEEDED stage notices inside refundPayment
@@ -1738,6 +1740,8 @@ async function creditSeatRefund(
       : `left ${args.kind} ${args.eventId} — credits restored in full`,
     initiatedByUserId: args.initiatedByUserId,
     dedupeKey,
+    // The release recorded the seat's sessions under this key.
+    sessionReturn: { kind: "obligation" },
   });
   return {
     amountRefundedPaise: r.amountRefundedPaise,

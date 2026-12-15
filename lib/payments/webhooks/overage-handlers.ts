@@ -473,6 +473,7 @@ export async function handleOverageMemberSuccess(
         amountPaise: txOutcome.capturedPaise,
         reason: txOutcome.reason,
         dedupeKey: `overage-mismatch:${txOutcome.sideId}`,
+        sessionReturn: { kind: "payment" },
       });
     } catch (err) {
       // The SUCCEEDED + marker stamp above lets retry-auto-refunds re-drive.

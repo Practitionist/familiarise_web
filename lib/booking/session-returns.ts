@@ -301,7 +301,8 @@ export async function closeSeatSessionsTx(
   tx: Tx,
   args: {
     paymentId: string;
-    ordinals: readonly number[];
+    /** The session numbers it settles; "all" for every one the seat was sold. */
+    ordinals: readonly number[] | "all";
     paise: number | null;
     sourceKey: string;
     refundId?: string;
@@ -316,7 +317,10 @@ export async function closeSeatSessionsTx(
       AND e."sourceKey" = ${keyBase(args.sourceKey)}
     LIMIT 1`;
   if (closed) return "recorded";
-  const sessions = args.ordinals.filter((n) => units.sold.includes(n));
+  const sessions =
+    args.ordinals === "all"
+      ? [...units.sold]
+      : args.ordinals.filter((n) => units.sold.includes(n));
   if (sessions.length === 0) return "recorded";
   await rebaseTx(tx, units);
   const ordinals =

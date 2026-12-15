@@ -282,6 +282,7 @@ export async function refundStagedCapture(
       reason: outcome.reason,
       initiatedByUserId: null,
       dedupeKey: `${context.dedupePrefix}:${outcome.paymentId}`,
+      sessionReturn: { kind: "payment" },
     });
     if (refundOutcome?.status !== "PENDING") {
       await prisma.payment.updateMany({
