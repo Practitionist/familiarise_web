@@ -186,6 +186,7 @@ describe("an incident's cash refund on an event seat never overlaps a live seat'
           payment,
           releasedAt: new Date(),
           cause: "moderation",
+          key: `moderation:${webinar.appointmentId}:${payment.id}`,
         }),
       ),
     ).resolves.toBeNull();

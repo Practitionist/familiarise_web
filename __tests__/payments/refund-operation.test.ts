@@ -1094,6 +1094,7 @@ describe("refundPayment — M1 gateway wiring", () => {
       ),
     );
     const owed = {
+      sessionReturn: { kind: "payment" as const },
       paymentId: "pay-1",
       reason: "owed",
       dedupeKey: "cancel:a:pay-1",

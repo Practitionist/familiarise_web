@@ -48,6 +48,7 @@ import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/ca
 import { backlogQueueItems } from "./harness-backlog";
 
 type RefundDoor = (input: {
+  sessionReturn: { kind: "payment" };
   paymentId: string;
   reason: string;
   amountPaise?: number;

@@ -155,6 +155,8 @@ jest.mock("../../lib/payments/operations/refund", () => ({
   refundPayment: (...a: unknown[]) => mockRefundPayment(...a),
   findDedupedRefund: (key?: string) => mockFindDedupedRefund(key),
   isDedupeKeyConflict: () => false,
+  // These stubs name no class session, so the rail records nothing.
+  recordRefundSessionTx: async () => undefined,
   RefundValidationError: class RefundValidationError extends Error {
     constructor(
       message: string,

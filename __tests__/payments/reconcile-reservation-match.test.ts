@@ -23,6 +23,8 @@
  *     and pages instead of being adopted;
  *   - real-id PENDING rows are polled via getRefund and settled.
  */
+// The session return ledger is the database tier's to prove; these stubs carry no ledger rows.
+jest.mock("../../lib/booking/session-returns");
 jest.mock("../../lib/prisma", () => {
   const refund = {
     findMany: jest.fn(),

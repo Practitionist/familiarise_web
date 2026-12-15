@@ -1120,6 +1120,7 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
           payment,
           releasedAt: new Date(),
           cause: "moderation",
+          key: `moderation:${cls.appointmentId}:${payment.id}`,
         });
       },
       { timeout: 30_000 },

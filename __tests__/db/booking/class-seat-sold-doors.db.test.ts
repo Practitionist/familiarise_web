@@ -221,6 +221,7 @@ it("a released seat's share nets an incident's refund for a session it was sold 
       payment: { ...payment, refunds: [], disputes: [] },
       releasedAt: new Date(),
       cause: "database tier",
+      key: `seat-leave:database-tier:pay:${payment.id}`,
     }),
   );
 

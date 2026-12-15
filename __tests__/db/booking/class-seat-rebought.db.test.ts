@@ -221,6 +221,7 @@ it("a series cancel and a release owe the re-bought seat the session it paid for
       payment: { ...rebought, refunds: [], disputes: [] },
       releasedAt: new Date(),
       cause: "database tier",
+      key: `seat-leave:database-tier:pay:${rebought.id}`,
     }),
   );
   expect(owed).toEqual({ amountPaise: PRICE / 2 });

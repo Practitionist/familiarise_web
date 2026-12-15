@@ -622,6 +622,7 @@ describe("a capture that lands when checkout would no longer sell the seat", () 
       reason: "capture after seat release",
       initiatedByUserId: null,
       dedupeKey: "capture-unseated:pay-1",
+      sessionReturn: { kind: "payment" },
     });
     expect(recordSystemErrorSafe).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -693,6 +694,7 @@ describe("a capture that lands when checkout would no longer sell the seat", () 
       reason: "capture after seat release",
       initiatedByUserId: null,
       dedupeKey: "capture-unseated:pay-1",
+      sessionReturn: { kind: "payment" },
     });
     expect(resolvePaymentForEarnings).not.toHaveBeenCalled();
     expect(recordSystemErrorSafe).toHaveBeenCalledWith(

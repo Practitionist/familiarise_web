@@ -25,6 +25,8 @@
 
 const recordSystemError = jest.fn().mockResolvedValue(undefined);
 
+// The session return ledger is the database tier's to prove; these stubs carry no ledger rows.
+jest.mock("../../lib/booking/session-returns");
 jest.mock("../../lib/enterprise/system-events", () => {
   const recordSystemEvent = jest.fn().mockResolvedValue(undefined);
   return {
