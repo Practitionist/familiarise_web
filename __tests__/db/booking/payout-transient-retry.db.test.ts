@@ -437,3 +437,29 @@ it("one retry whose transaction fails is reported and skipped; the run still sen
   }
   expect(await payoutOf(other.id)).toMatchObject({ status: "PROCESSING" });
 });
+
+it("fifty older failures that cannot be retried do not hide a newer one that can", async () => {
+  const stale = await seedPayee();
+  const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60_000);
+  await prisma.expertPayout.createMany({
+    data: Array.from({ length: 50 }, () => ({
+      expertProfileId: stale.host.expertProfileId,
+      provider: "RAZORPAY" as const,
+      providerPayoutId: `pout_${randomUUID()}`,
+      amountPaise: BigInt(SHARE),
+      status: "FAILED" as const,
+      method: "BANK_TRANSFER" as const,
+      idempotencyKey: `payout_dbtier_${randomUUID()}`,
+      payoutAccountId: stale.account.id,
+      failureClass: "TRANSIENT" as const,
+      failureCode: "gateway_timeout",
+      failedAt: twoDaysAgo,
+    })),
+  });
+  const { first } = await transientlyFailed();
+  await failedAgo(first.id, 61);
+
+  await mintTransientRetries({ limit: 5 });
+
+  expect(await successorOf(first.id)).toMatchObject({ attempt: 2 });
+});
