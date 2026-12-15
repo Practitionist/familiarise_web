@@ -25,6 +25,7 @@ jest.mock("../../../lib/payments/payouts/razorpay-payouts", () =>
 
 import { RazorpayXHttpError } from "../../../lib/payments/payouts/razorpay-payouts";
 import { processPayoutById } from "../../../lib/payments/payouts/payout-service";
+import { buildConsultantEarningsPayload } from "../../../lib/data/consultant-earnings-analytics";
 import {
   bellMessageFor,
   deliverFailure,
@@ -169,6 +170,13 @@ it("a ₹4,000 payout returned after completion with bank_account_invalid unveri
   expect(await bellMessageFor(payout.id)).toEqual([
     expect.stringContaining("(the bank said: account details invalid)"),
   ]);
+  // The page tells the expert to verify again while the reopened ₹4,000 waits.
+  const { payouts } = await buildConsultantEarningsPayload(
+    payout.expertProfileId,
+  );
+  expect(payouts.find((p) => p.id === payout.id)?.failureLine).toMatch(
+    /Please check your bank account on the Get paid page and verify it again\./,
+  );
 });
 
 it("a ₹4,000 payout returned after completion with no code keeps today's freeze", async () => {

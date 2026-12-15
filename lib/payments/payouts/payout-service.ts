@@ -4386,12 +4386,14 @@ export async function markConsultantPayoutReversed(
           },
         });
         if (claimCompleted.count > 0) {
+          // Linked to this payout so its notice reads true while the money waits; `processedAt` keeps it from any retry.
           await tx.expertEarnings.updateMany({
             where: { payoutId: payout.id, status: EarningStatus.PAID },
             data: {
               status: EarningStatus.READY,
               payoutId: null,
               paidAt: null,
+              releasedFromPayoutId: payout.id,
             },
           });
 
