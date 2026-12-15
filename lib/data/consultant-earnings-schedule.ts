@@ -1,6 +1,10 @@
 import "server-only";
 
-import { EarningStatus, PayoutStatus } from "@prisma/client";
+import {
+  EarningStatus,
+  GatewayPayoutStatus,
+  PayoutStatus,
+} from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import {
@@ -25,8 +29,12 @@ const rawRowSchema = z.object({
   wasPaid: z.boolean(),
   payoutStatus: z.nativeEnum(PayoutStatus).nullable(),
   payoutSubmitted: z.boolean(),
+  payoutGatewayStatus: z.nativeEnum(GatewayPayoutStatus).nullable(),
   disputeHold: z.boolean(),
   refundTiming: z.enum(["before", "after", "mixed"]).nullable(),
+  reversalsRecorded: z.boolean(),
+  refundedBeforePayoutPaise: z.bigint(),
+  takenBackAfterPayoutPaise: z.bigint(),
   moneyOwed: z.boolean(),
   sharePaise: z.bigint(),
   refundedPaise: z.bigint(),
@@ -39,9 +47,10 @@ const rawRowSchema = z.object({
  * Every earning of one expert, personal and organisation-funded (one payout
  * carries both), summed per booking, part and state: every unsettled earning,
  * and those paid or refunded in the last 90 days, each unsettled one also
- * listed in the batch's order. Two statements: the earnings the batch would
- * leave for money owed on their payment, by the batch's own predicate, then
- * the grouped read that marks them.
+ * listed in the batch's order, with its reversal rows' split where they cover its
+ * refunded share. Two statements: the earnings the batch would leave for money
+ * owed on their payment, by the batch's own predicate, then the grouped read
+ * that marks them.
  */
 export async function readEarningsSchedule(
   expertProfileId: string,
@@ -78,15 +87,21 @@ export async function readEarningsSchedule(
       (e."paidAt" IS NOT NULL)                               AS "wasPaid",
       po."status"::text                                      AS "payoutStatus",
       (po."providerPayoutId" IS NOT NULL)                    AS "payoutSubmitted",
+      po."gatewayStatus"::text                               AS "payoutGatewayStatus",
       (dh."held" IS NOT NULL)                                AS "disputeHold",
       CASE WHEN e."refundedSharePaise" = 0 OR e."paidAt" IS NULL THEN NULL
            WHEN rf."first" > e."paidAt" THEN 'after'
            WHEN rf."last" < e."paidAt" THEN 'before'
            ELSE 'mixed' END                                  AS "refundTiming",
+      -- Rows that sum to less than the refunded share miss a reversal made before they were kept.
+      (e."refundedSharePaise" > 0
+       AND rv."recorded" = e."refundedSharePaise")           AS "reversalsRecorded",
       (e."id" = ANY(${owedIds}::uuid[]))                     AS "moneyOwed",
       SUM(e."expertSharePaise")::bigint                      AS "sharePaise",
       SUM(e."refundedSharePaise")::bigint                    AS "refundedPaise",
       MAX(e."paidAt")                                        AS "paidAt",
+      SUM(rv."refundedUnpaid")::bigint                       AS "refundedBeforePayoutPaise",
+      SUM(rv."takenBack")::bigint                            AS "takenBackAfterPayoutPaise",
       COALESCE(array_agg(e."batchOrder"::int ORDER BY e."batchOrder")
                FILTER (WHERE e."status" IN ('READY', 'PENDING', 'BATCHED')),
                '{}'::int[])                                  AS "earningOrders",
@@ -143,13 +158,34 @@ export async function readEarningsSchedule(
       WHERE r."paymentId" = pay."id"
         AND r."cascadedAt" IS NOT NULL
     ) rf ON TRUE
-    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14`;
+    -- The reversal rows by the status each one's compare-and-set pinned: PAID means taken back after payout.
+    LEFT JOIN LATERAL (
+      SELECT COALESCE(SUM(r."amountPaise") FILTER (WHERE r."fromStatus" = 'PAID'), 0)  AS "takenBack",
+             COALESCE(SUM(r."amountPaise") FILTER (WHERE r."fromStatus" <> 'PAID'), 0) AS "refundedUnpaid",
+             COALESCE(SUM(r."amountPaise"), 0)                                         AS "recorded"
+      FROM "ExpertEarningsReversal" r
+      WHERE r."expertEarningsId" = e."id"
+    ) rv ON TRUE
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16`;
   return raw.map((value) => {
-    const { earningOrders, earningNets, ...row } = rawRowSchema.parse(value);
+    const {
+      earningOrders,
+      earningNets,
+      reversalsRecorded,
+      refundedBeforePayoutPaise,
+      takenBackAfterPayoutPaise,
+      ...row
+    } = rawRowSchema.parse(value);
     return {
       ...row,
       sharePaise: sumPaise(row.sharePaise),
       refundedPaise: sumPaise(row.refundedPaise),
+      refundedBeforePayoutPaise: reversalsRecorded
+        ? sumPaise(refundedBeforePayoutPaise)
+        : null,
+      takenBackAfterPayoutPaise: reversalsRecorded
+        ? sumPaise(takenBackAfterPayoutPaise)
+        : null,
       earnings: earningOrders.map((order, i) => ({
         order,
         netPaise: sumPaise(earningNets[i]),

@@ -78,6 +78,7 @@ const payout = (status: Payout["status"]): Payout => ({
   processedAt: "2026-09-14T20:05:00Z",
   gatewayUtr: "UTR9",
   submitted: true,
+  gatewayStatus: null,
   isInstant: false,
   failureReason: null,
   mustPayByAt: null,

@@ -7,13 +7,19 @@
  * session first (requirePersonalProfileAccess).
  */
 
-import type { PayoutMethod, PayoutStatus } from "@prisma/client";
+import type {
+  GatewayPayoutStatus,
+  PayoutMethod,
+  PayoutStatus,
+} from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
 import {
+  processingPayoutStage,
   sanitizePayoutFailure,
   shownToExpert,
   withSubmittedFlag,
+  type ProcessingPayoutStage,
 } from "@/lib/dashboard/earnings-state";
 import {
   RECOVERY_RELEASING_STATUSES,
@@ -42,6 +48,8 @@ export interface ConsultantPayoutDetail {
   utr: string | null;
   /** The gateway holds the payout; a PROCESSING one without it is only claimed for sending. */
   submitted: boolean;
+  /** RazorpayX's own last status for the payout; null until it answers. */
+  gatewayStatus: GatewayPayoutStatus | null;
   /** Plain words, never the gateway's raw text. */
   failure: string | null;
   createdAt: Date;
@@ -59,11 +67,17 @@ export interface ConsultantPayoutDetail {
 const planTitle = { select: { title: true } } as const;
 
 const FINAL_STEP: Partial<Record<PayoutStatus, string>> = {
-  PROCESSING: "Sent to your bank",
   COMPLETED: "Paid",
   FAILED: "Failed",
   CANCELLED: "Cancelled",
   REVERSED: "Returned by your bank",
+};
+
+/** A PROCESSING payout's last step; one RazorpayX holds for approval or its queue ends at "Approved". */
+const PROCESSING_STEP: Record<ProcessingPayoutStage, string | null> = {
+  APPROVED: null,
+  PROCESSING: "Sent to your bank",
+  SENDING: "Being sent",
 };
 
 export async function readConsultantPayoutDetail(args: {
@@ -84,6 +98,8 @@ export async function readConsultantPayoutDetail(args: {
       tdsFinancialYear: true,
       gatewayUtr: true,
       providerPayoutId: true,
+      gatewayStatus: true,
+      gatewayStatusAt: true,
       failureReason: true,
       createdAt: true,
       approvedAt: true,
@@ -126,20 +142,24 @@ export async function readConsultantPayoutDetail(args: {
     ? 0
     : await clawbackRecoveredPaise(prisma, payout.id);
 
+  const stage =
+    payout.status === "PROCESSING" ? processingPayoutStage(payout) : null;
   const timeline: PayoutTimelineStep[] = [
     { label: "Queued", at: payout.createdAt },
   ];
   if (payout.approvedAt) {
     timeline.push({ label: "Approved", at: payout.approvedAt });
   }
-  const final =
-    payout.status === "PROCESSING" && !payout.submitted
-      ? "Being sent"
-      : FINAL_STEP[payout.status];
+  const final = stage ? PROCESSING_STEP[stage] : FINAL_STEP[payout.status];
+  // RazorpayX's report dates "sent"; a status read stores it without touching updatedAt.
+  const reportedSent = stage === "PROCESSING" && payout.gatewayStatus !== null;
   if (final) {
     timeline.push({
       label: final,
-      at: payout.processedAt ?? payout.updatedAt,
+      at:
+        payout.processedAt ??
+        (reportedSent ? payout.gatewayStatusAt : null) ??
+        payout.updatedAt,
     });
   }
 
@@ -158,6 +178,7 @@ export async function readConsultantPayoutDetail(args: {
       payout.amountPaise - payout.tdsAmountPaise - recoveredPaise,
     utr: payout.status === "COMPLETED" ? payout.gatewayUtr : null,
     submitted: payout.submitted,
+    gatewayStatus: payout.gatewayStatus,
     failure:
       payout.status === "FAILED"
         ? sanitizePayoutFailure(payout.failureReason)

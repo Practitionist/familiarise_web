@@ -12,6 +12,7 @@ import { HOUR_MS, seedHost } from "./harness";
 import { seedClassUnderWay } from "./harness-class-series";
 import { refundOnRowsEachTest } from "./harness-refunds";
 import { declareIncident } from "./harness-release-doors";
+import { trackIncident } from "./harness-incident";
 import {
   ADA_SOLD,
   BEN_SOLD,
@@ -70,6 +71,7 @@ async function incidentRecordingFailures(
       declaredByUserId: userId,
     },
   });
+  trackIncident(incident.id);
   return async () => {
     const failures: unknown[] = [];
     const complete = await enumerateIncident(
