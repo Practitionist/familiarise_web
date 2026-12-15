@@ -35,6 +35,7 @@ export async function assertMaintenanceRemediationCapacity(
   db: { appointment: Pick<Tx["appointment"], "findMany"> },
   appointmentIds: string[],
 ): Promise<void> {
+  // join-loading: allow shared helper whose client can be a transaction
   const bookings = await db.appointment.findMany({
     where: { id: { in: appointmentIds } },
     select: {

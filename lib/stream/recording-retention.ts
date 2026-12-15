@@ -620,6 +620,7 @@ async function warnExpiringRecordings(
           : null,
       });
       if (!deadline || deadline <= now || deadline > warnBy) continue;
+      // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
       const row = await prisma.recording.findUnique({
         where: { id: candidate.id },
         select: {

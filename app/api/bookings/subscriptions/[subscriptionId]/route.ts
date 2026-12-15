@@ -212,6 +212,7 @@ export async function PATCH(
     if (malformedId) return malformedId;
 
     // First fetch the subscription to validate it exists and get all necessary data
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const existingSubscription = await prisma.mentorship.findUnique({
       where: { id: subscriptionId },
       include: {

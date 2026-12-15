@@ -72,6 +72,7 @@ interface ConductRemovalResult {
 }
 
 async function removableEvent(appointmentId: string) {
+  // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
   const appointment = await prisma.appointment.findFirst({
     where: { id: appointmentId, deletedAt: null },
     select: {

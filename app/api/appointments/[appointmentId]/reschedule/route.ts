@@ -279,6 +279,7 @@ async function requestReschedule(
     // shape #908 documents (below, on the auto-confirm check) as having 500'd
     // with "Unable to start a transaction in the given time". A membership row
     // is not transaction state, so reading it early costs nothing.
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const orgScope = await prisma.appointment.findUnique({
       where: { id: appointmentId },
       select: {
@@ -1190,6 +1191,7 @@ async function requestReschedule(
 
     // Fire-and-forget: notify both parties about reschedule
     try {
+      // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
       const appointment = await prisma.appointment.findUnique({
         where: { id: appointmentId },
         include: {

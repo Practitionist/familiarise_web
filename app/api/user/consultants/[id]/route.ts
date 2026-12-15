@@ -741,6 +741,7 @@ export async function DELETE(
     const { id } = await params;
 
     // Verify the caller owns this consultant profile
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const ownerCheck = await prisma.expertProfile.findUnique({
       where: { id },
       select: {

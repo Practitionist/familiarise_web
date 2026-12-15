@@ -23,6 +23,7 @@ export function platformRescheduleGrant(
 
 /** The booking as the operator found it, for the door's audit row. */
 export async function platformRescheduleBefore(appointmentId: string) {
+  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   const appointment = await prisma.appointment.findUnique({
     where: { id: appointmentId },
     select: {

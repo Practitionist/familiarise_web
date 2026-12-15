@@ -164,6 +164,7 @@ export async function recomputeMenteesHelped(
   consultantProfileId: string,
   now: Date = new Date(),
 ): Promise<number | null> {
+  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {

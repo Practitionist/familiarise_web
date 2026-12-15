@@ -49,6 +49,7 @@ async function buildReceipt(
   input: ReceiptInput,
 ): Promise<DigitalProductReceipt | null> {
   const [product, buyer] = await Promise.all([
+    // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
     prisma.digitalProduct.findUnique({
       where: { id: input.productId },
       select: {

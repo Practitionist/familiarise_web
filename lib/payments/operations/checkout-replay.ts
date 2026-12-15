@@ -101,6 +101,7 @@ export async function replayByIdempotencyKey(
   key: string,
   fingerprint: string,
 ): Promise<NextResponse | "fingerprint-mismatch" | null> {
+  // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
   const existing = await prisma.payment.findFirst({
     where: { clientIdempotencyKey: key, userId },
     select: {

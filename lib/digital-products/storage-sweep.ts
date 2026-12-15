@@ -261,6 +261,7 @@ function findDeadUploadCandidates(
   unsettled: string[],
 ): Promise<DeadUploadRow[]> {
   const cutoff = new Date(now.getTime() - DAY_MS);
+  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   return prisma.digitalProductAsset.findMany({
     where: {
       ...(unsettled.length > 0 ? { id: { notIn: unsettled } } : {}),

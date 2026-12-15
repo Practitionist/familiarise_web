@@ -38,6 +38,7 @@ export async function estimateStreamVideoUsage(
 ): Promise<StreamUsageEstimate> {
   const { from, to, now = new Date() } = options;
 
+  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   const rows = await prisma.meetingPresence.findMany({
     where: {
       joinedAt: {

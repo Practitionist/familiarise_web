@@ -124,6 +124,7 @@ export async function GET(
   // full set" intent.
   const [payouts, total, paidAgg, pendingAgg, statusCounts] = await Promise.all(
     [
+      // join-loading: allow whole-row money read, deferred to an explicit-select rewrite
       prisma.organizationPayout.findMany({
         where,
         orderBy: { createdAt: "desc" },

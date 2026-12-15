@@ -496,6 +496,7 @@ async function canRemoveForConduct(
       select: { id: true },
     },
   };
+  // join-loading: allow shared helper whose client can be a transaction
   const appointment = await db.appointment.findFirst({
     where: { id: appointmentId, deletedAt: null },
     select: {

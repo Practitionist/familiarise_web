@@ -1135,6 +1135,7 @@ export async function notifyOverageDueAfterCommit(
 ): Promise<void> {
   await scheduleAfter(async () => {
     try {
+      // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
       const ctx = await prisma.programAssignment.findUnique({
         where: { id: pending.programAssignmentId },
         select: {

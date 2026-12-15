@@ -12,9 +12,11 @@
  * Scope, deliberately: `find*` operations only; literal `include`/`select`
  * trees only (shared select constants are not expanded, and calls built
  * from variables are invisible — the recording-stub suites pin those);
- * transaction receivers (`tx.*`) are excluded by doctrine. Allowlist
- * entries are keyed by `file:line` and must still match a live candidate,
- * so converting a read means deleting its entry in the same PR.
+ * transaction receivers (`tx.*`) are excluded by doctrine. An intentional
+ * exclusion carries `// join-loading: allow <reason>` directly above the read
+ * (or above the statement that holds it), so the exemption moves with the
+ * code. An allow comment that no longer sits on an unjoined read fails as
+ * stale, so converting a read means deleting its comment in the same PR.
  */
 
 import { readFileSync, readdirSync } from "fs";
@@ -23,89 +25,7 @@ import ts from "typescript";
 
 const ROOT = join(__dirname, "../..");
 
-// Intentional exclusions, grouped by reason. Keys are `file:line`; values
-// name the call so a moved read shows up as a stale entry, not a silent pass.
-const ALLOWLIST_TEXT = `
-# Write-path reads (pre-transaction, post-commit and validation reads on
-# POST/PATCH/DELETE handlers — joining them is a separate, named decision).
-app/api/appointments/[appointmentId]/reschedule/route.ts:282 Appointment.findUnique
-app/api/appointments/[appointmentId]/reschedule/route.ts:1193 Appointment.findUnique
-app/api/trials/[trialId]/route.ts:244 Trial.findUnique
-app/api/trials/[trialId]/route.ts:782 Trial.findUnique
-app/api/bookings/classes/crud-with-plan/route.ts:672 ClassPlan.findUnique
-app/api/bookings/webinars/crud-with-plan/route.ts:621 WebinarPlan.findUnique
-app/api/bookings/consultations/[consultationId]/route.ts:231 Consultation.findUnique
-app/api/bookings/subscriptions/[subscriptionId]/route.ts:215 Mentorship.findUnique
-app/api/bookings/subscriptions/route.ts:225 Mentorship.findUnique
-app/api/payments/[paymentId]/recover/route.ts:287 Payment.findUnique
-app/api/user/consultants/[id]/route.ts:744 ExpertProfile.findUnique
-lib/booking/abandon.ts:303 Appointment.findUnique
-lib/booking/conduct-removal.ts:75 Appointment.findFirst
-lib/moderation/cancel-user-engagements.ts:425 Consultation.findUnique
-lib/moderation/cancel-user-engagements.ts:442 Mentorship.findUnique
-lib/payments/operations/checkout-replay.ts:104 Payment.findFirst
-lib/support/case-actions.ts:1923 SupportFinancialRecommendation.findFirstOrThrow
-# Webhook, job, sweep and post-commit notify reads.
-lib/payments/webhooks/handlers.ts:3066 Appointment.findUnique
-lib/payments/webhooks/staged-emails.ts:227 Appointment.findUnique
-lib/payments/webhooks/staged-emails.ts:390 Appointment.findUnique
-lib/booking/allocation/notify.ts:71 Consultation.findUnique
-lib/booking/allocation/notify.ts:116 Mentorship.findUnique
-lib/booking/allocation/notify.ts:160 Webinar.findUnique
-lib/booking/allocation/notify.ts:219 Class.findUnique
-lib/booking/event-retime.ts:73 Appointment.findUnique
-lib/booking/platform-reschedule.ts:26 Appointment.findUnique
-lib/booking/seat-removed-notice.ts:19 Appointment.findUnique
-lib/booking/session-attendance.ts:33 AppointmentOccurrence.findFirst
-lib/booking/trial-reschedule.ts:127 RescheduleRequest.findUnique
-lib/digital-products/purchase-email.ts:52 DigitalProduct.findUnique
-lib/digital-products/storage-sweep.ts:264 DigitalProductAsset.findMany
-lib/payments/billing/overage-settlement.ts:1138 ProgramAssignment.findUnique
-lib/payments/checkout/program-bell.ts:44 ProgramAssignment.findUnique
-lib/profiles/mentees-helped.ts:167 ExpertProfile.findUnique
-lib/profiles/profile-completion.ts:66 ExpertProfile.findUnique
-lib/stream/org-access-revocation.ts:161 Consultation.findMany
-lib/stream/org-access-revocation.ts:194 Mentorship.findMany
-lib/stream/recording-retention.ts:623 Recording.findUnique
-lib/stream/usage-estimator.ts:41 MeetingPresence.findMany
-# Shared db-parameter helpers (the client can be a transaction).
-lib/api/participants/group-participants-route.ts:499 Appointment.findFirst
-lib/booking/allocation/event-data.ts:383 Consultation.findUnique
-lib/booking/allocation/event-data.ts:456 Mentorship.findUnique
-lib/booking/plan-demand.ts:57 Mentorship.findMany
-lib/maintenance-remediation-capacity.ts:38 Appointment.findMany
-lib/scheduling/availability-digest.ts:65 ExpertProfile.findUnique
-lib/stream/event-channel-service.ts:668 Consultation.findUnique
-lib/stream/event-channel-service.ts:705 Mentorship.findUnique
-# Cursor pagination and the collaborator-channel helper (non-request
-# callers, unordered fallbacks) — join is incompatible or unsafe there.
-actions/stream/chat/channel.action.ts:764 WebinarPlan.findUnique
-actions/stream/chat/channel.action.ts:785 ClassPlan.findUnique
-lib/stream/recording-service.ts:644 Meeting.findMany
-# Whole-row money reads deferred to explicit-select rewrites (batch E
-# follow-up); joining is safe but trimming payloads is separate work.
-app/api/admin/subscriptions/route.ts:198 Payment.findMany
-app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/route.ts:43 OrganizationInvoice.findFirst
-app/api/organizations/[orgId]/payouts/route.ts:127 OrganizationPayout.findMany
-app/api/payments/[paymentId]/recover/route.ts:50 Payment.findUnique
-app/api/payments/disputes/route.ts:112 Dispute.findMany
-lib/payments/payouts/payout-service.ts:228 ExpertPayout.findMany
-lib/payments/payouts/payout-service.ts:257 ExpertPayout.findUnique
-# Negative take under join loading needs a parity check first.
-lib/support/case-workspace.ts:311 SupportCase.findFirst
-# Dead alternate implementation (no production caller).
-lib/stream/recording-service.ts:348 Appointment.findUnique
-`;
-
-const ALLOWLIST: Record<string, string> = Object.fromEntries(
-  ALLOWLIST_TEXT.split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith("#"))
-    .map((l) => {
-      const [key, ...rest] = l.split(" ");
-      return [key, rest.join(" ")];
-    }),
-);
+const ALLOW_RE = /\/\/\s*join-loading:\s*allow\b(.*)$/;
 
 const FIND_OPS = new Set([
   "findUnique",
@@ -214,13 +134,54 @@ function* sourceFiles(dir: string): Generator<string> {
   }
 }
 
-function scanCandidates(): Map<string, string> {
+type Scan = { violations: string[]; stale: string[]; reasonless: string[] };
+
+// The statement that holds `node`: the nearest ancestor whose parent is a
+// statement list (a block, a case clause or the file itself).
+function enclosingStatement(node: ts.Node): ts.Node {
+  let n = node;
+  while (
+    n.parent &&
+    !ts.isBlock(n.parent) &&
+    !ts.isSourceFile(n.parent) &&
+    !ts.isCaseClause(n.parent) &&
+    !ts.isDefaultClause(n.parent) &&
+    !ts.isModuleBlock(n.parent)
+  ) {
+    n = n.parent;
+  }
+  return n;
+}
+
+// The allow comment covering a read: in the run of `//` lines directly above
+// the call's line, or above its statement's first line. Returns the 0-based
+// line of the comment, or -1.
+function allowLineFor(lines: string[], ...startLines: number[]): number {
+  for (const start of startLines) {
+    for (let i = start - 1; i >= 0 && lines[i].trim().startsWith("//"); i--) {
+      if (ALLOW_RE.test(lines[i])) return i;
+    }
+  }
+  return -1;
+}
+
+function scan(): Scan {
   const keyMap = byKey();
-  const found = new Map<string, string>();
+  const out: Scan = { violations: [], stale: [], reasonless: [] };
   for (const root of ["app", "lib", "actions"]) {
     for (const file of sourceFiles(join(ROOT, root))) {
       const text = readFileSync(file, "utf8");
       if (!/findUnique|findFirst|findMany/.test(text)) continue;
+      const rel = relative(ROOT, file).split(sep).join("/");
+      const lines = text.split("\n");
+      const allowLines = new Set<number>();
+      lines.forEach((l, i) => {
+        const m = ALLOW_RE.exec(l);
+        if (!m) return;
+        allowLines.add(i);
+        if (!m[1].trim()) out.reasonless.push(`${rel}:${i + 1}`);
+      });
+      const used = new Set<number>();
       const sf = ts.createSourceFile(
         file,
         text,
@@ -228,6 +189,8 @@ function scanCandidates(): Map<string, string> {
         true,
         file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
       );
+      const lineOf = (n: ts.Node) =>
+        sf.getLineAndCharacterOfPosition(n.getStart(sf)).line;
       const visit = (node: ts.Node): void => {
         if (ts.isCallExpression(node)) {
           const ex = node.expression;
@@ -255,11 +218,16 @@ function scanCandidates(): Map<string, string> {
               if (!joined) {
                 const { nodes, hasCount } = countTree(model, arg);
                 if (nodes >= 3 || hasCount) {
-                  const { line } = sf.getLineAndCharacterOfPosition(
-                    node.getStart(sf),
+                  const allow = allowLineFor(
+                    lines,
+                    lineOf(node),
+                    lineOf(enclosingStatement(node)),
                   );
-                  const rel = relative(ROOT, file).split(sep).join("/");
-                  found.set(`${rel}:${line + 1}`, `${model}.${ex.name.text}`);
+                  if (allow >= 0) used.add(allow);
+                  else
+                    out.violations.push(
+                      `${rel}:${lineOf(node) + 1} ${model}.${ex.name.text}`,
+                    );
                 }
               }
             }
@@ -268,16 +236,16 @@ function scanCandidates(): Map<string, string> {
         ts.forEachChild(node, visit);
       };
       visit(sf);
+      for (const i of allowLines) {
+        if (!used.has(i)) out.stale.push(`${rel}:${i + 1}`);
+      }
     }
   }
-  return found;
+  return out;
 }
 
 loadSchema();
 
-it("every non-transaction read with 3+ relation levels or _count joins or is allowlisted", () => {
-  const candidates = scanCandidates();
-  const violations = [...candidates.keys()].filter((k) => !(k in ALLOWLIST));
-  const stale = Object.keys(ALLOWLIST).filter((k) => !candidates.has(k));
-  expect({ violations, stale }).toEqual({ violations: [], stale: [] });
+it("every non-transaction read with 3+ relation levels or _count joins or carries a reasoned allow comment", () => {
+  expect(scan()).toEqual({ violations: [], stale: [], reasonless: [] });
 }, 180_000);

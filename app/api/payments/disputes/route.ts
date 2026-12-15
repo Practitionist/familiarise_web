@@ -109,6 +109,7 @@ export async function GET(req: NextRequest) {
       callerRole.success &&
       hasBackofficePermission(callerRole.data, "disputes.manage");
 
+    // join-loading: allow whole-row money read, deferred to an explicit-select rewrite
     const disputes = await prisma.dispute.findMany({
       take: limit,
       orderBy: { createdAt: "desc" },

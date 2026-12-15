@@ -308,6 +308,7 @@ export async function readCaseWorkspace(
 ): Promise<CaseWorkspace | null> {
   if (ref.kind !== "case") return null;
   const caseId = ref.id;
+  // join-loading: allow negative take under join loading needs a parity check first
   const c = await prisma.supportCase.findFirst({
     where: { id: caseId, deletedAt: null },
     include: {

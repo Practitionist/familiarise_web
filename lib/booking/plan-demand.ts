@@ -54,6 +54,7 @@ export async function readUnplacedPlanSessions(
   const weeks = weekStarts.length - 1;
   const reserved: ReservedSessions[] = [];
   if (weeks <= 0) return reserved;
+  // join-loading: allow shared helper whose client can be a transaction
   const rows = await db.mentorship.findMany({
     where: {
       ...heldPlanWhere(params.expertProfileId, now),

@@ -195,6 +195,7 @@ export async function GET(req: NextRequest) {
 
     const [subscriptions, total, activeCount, expiringCount, expiredCount] =
       await Promise.all([
+        // join-loading: allow whole-row money read, deferred to an explicit-select rewrite
         prisma.payment.findMany({
           where: {
             ...where,

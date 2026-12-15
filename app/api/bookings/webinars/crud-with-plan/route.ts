@@ -618,6 +618,7 @@ export async function PATCH(request: NextRequest) {
     // if (!title || !durationInHours || ...) { ... } // Handled by Zod (optionality)
 
     // First, check if the webinar plan exists (still necessary)
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const existingPlan = await prisma.webinarPlan.findUnique({
       where: { id },
       include: {

@@ -63,6 +63,7 @@ export async function recomputeProfileCompletion(
   db: CompletionDb,
   consultantProfileId: string,
 ): Promise<number> {
+  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {

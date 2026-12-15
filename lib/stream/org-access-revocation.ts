@@ -158,6 +158,7 @@ export async function loadOrgStreamSurfaces(
     take: ORG_STREAM_SURFACE_LIMIT + 1,
   });
 
+  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   const consultations = await prisma.consultation.findMany({
     where: {
       status: dmEligibleStatusFilter(),
@@ -191,6 +192,7 @@ export async function loadOrgStreamSurfaces(
     },
   });
 
+  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   const subscriptions = await prisma.mentorship.findMany({
     where: {
       status: dmEligibleStatusFilter(),

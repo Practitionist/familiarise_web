@@ -225,6 +225,7 @@ export interface ConsultantPayoutEligibility {
 }
 
 export async function getPendingPayouts(): Promise<PayoutSummary[]> {
+  // join-loading: allow whole-row money read, deferred to an explicit-select rewrite
   const payouts = await prisma.expertPayout.findMany({
     where: { status: PayoutStatus.PENDING },
     include: {
@@ -254,6 +255,7 @@ export async function getPendingPayouts(): Promise<PayoutSummary[]> {
 }
 
 export async function getPayoutById(payoutId: string) {
+  // join-loading: allow whole-row money read, deferred to an explicit-select rewrite
   return prisma.expertPayout.findUnique({
     where: { id: payoutId },
     include: {

@@ -241,6 +241,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const { status, notes, mentorshipId: subscriptionId } = parseResult.data;
 
     // Fetch the existing trial session
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const existingTrial = await prisma.trial.findUnique({
       where: {
         id: trialId,
@@ -779,6 +780,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
   const { trialId } = await context.params;
 
   try {
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const existingTrial = await prisma.trial.findUnique({
       where: {
         id: trialId,

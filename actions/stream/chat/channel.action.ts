@@ -761,6 +761,7 @@ export async function createCollaboratorChannel(
   let organizationId: string | null = null;
 
   if (planType === "webinar") {
+    // join-loading: allow cursor pagination or non-request caller with an unordered fallback; join is incompatible or unsafe here
     const plan = await prisma.webinarPlan.findUnique({
       where: { id: planId },
       include: {
@@ -782,6 +783,7 @@ export async function createCollaboratorChannel(
       .map((c) => c.expertProfile.user.id)
       .filter(Boolean);
   } else {
+    // join-loading: allow cursor pagination or non-request caller with an unordered fallback; join is incompatible or unsafe here
     const plan = await prisma.classPlan.findUnique({
       where: { id: planId },
       include: {

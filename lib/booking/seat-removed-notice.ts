@@ -16,6 +16,7 @@ export async function notifySeatRemoved(args: {
   removal?: { note: string; href: string };
 }): Promise<void> {
   const [appointment, attendee] = await Promise.all([
+    // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
     prisma.appointment.findUnique({
       where: { id: args.appointmentId },
       select: {

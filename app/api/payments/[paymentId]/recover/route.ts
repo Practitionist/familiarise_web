@@ -47,6 +47,7 @@ export async function GET(
     const { paymentId } = await params;
 
     // Fetch payment with full details
+    // join-loading: allow whole-row money read, deferred to an explicit-select rewrite
     const payment = await prisma.payment.findUnique({
       where: { id: paymentId },
       include: {
@@ -284,6 +285,7 @@ export const POST = withOpsAction(
       // hold, amount mismatch) with Phase 2 refunding the money.
       if (outcome !== "confirmed") throw recoveryNotConfirmed(outcome);
 
+      // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
       const updatedPayment = await prisma.payment.findUnique({
         where: { id: params.paymentId },
         include: {
