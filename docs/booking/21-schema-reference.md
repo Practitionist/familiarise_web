@@ -93,6 +93,21 @@ The table below lists the row's unique and indexes.
 | `@@index([appointmentId, status])`, `@@index([userId, status])` | The two directions seats are listed from: an appointment's roster, and a person's seats. |
 | `@@index([paymentId])`                                          | Prisma does not index FKs; without this the `SetNull` on a `Payment` delete would scan.  |
 
+## `SessionReturn` and `SessionReturnEntry`
+
+What a class seat got back for each session number, so one session is never returned twice whichever door returns it (migration `20261215100000_session_return_ledger`). Only `lib/booking/session-returns.ts` reads or writes them; an ESLint rule refuses any other access.
+
+| Column (`SessionReturn`)                  | Why it exists                                                                                                                          |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `paymentId`, `appointmentId` (`Restrict`) | The money row that funded the seat, and the class wrapper. A re-bought seat has a new payment, so new rows.                            |
+| `ordinal`                                 | The session number; `0` is the seat's rounding residue (the price less one unit per session sold), so the units sum to the price.      |
+| `unitPaise`                               | The session's share of the payment as it stands (a credit seat: of its credit), re-based on every write; never below what it got back. |
+| `capPaise`                                | The most it may get back: the unit, or, once a seat release closed it, what it had got back then.                                      |
+| `returnedPaise`                           | What it got back or is owed, net of refunds that failed.                                                                               |
+| `closedAt`                                | When a seat release closed it; set once.                                                                                               |
+
+`UNIQUE (paymentId, ordinal)`; `CHECK (0 <= returnedPaise <= capPaise <= unitPaise)` (`session_return_within_cap`); an open row's cap is its unit (`session_return_open_cap`); a row starts empty, keeps its payment, class and number, is never deleted, and a closed row's cap never rises (`session_return_starts_empty`, `session_return_fixed`). Each change to `returnedPaise` appends a `SessionReturnEntry` (`kind`, signed `deltaPaise`, the total after it, the `sourceKey` that made it and, for a refund's own change, its `refundId`); entries are append-only, chained to the row's total, and a deferred trigger proves at commit that the row's total is their sum (`session_return_matches_entries`, `session_return_entry_matches_row`). A re-base changes no total, so it writes no entry.
+
 ## `Meeting`
 
 One row per Stream call. The table below lists its columns.

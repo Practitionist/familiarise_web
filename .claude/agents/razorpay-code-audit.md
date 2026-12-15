@@ -72,6 +72,7 @@ Check every file for:
 2. **Single-writer & CAS-in-WHERE invariants**:
    - `Payment.paymentStatus` transitions to `SUCCEEDED` only through `routeCapturedPayment` / `handlePaymentSuccess` inside a single Serializable `$transaction`.
    - Every status transition on `Payment`, `Refund`, `Dispute`, `ConsultantPayout`, `OrganizationPayout`, and `PayoutAccount` uses a CAS-in-WHERE guard (`updateMany` with current status check), never an unguarded read-then-write.
+   - Every `refundPayment` / `refundBookingPayment` call declares its `sessionReturn` scope truthfully, and only `lib/booking/session-returns.ts` writes the `SessionReturn` ledger, so a class session is returned once by the database's CHECK whichever door sends it.
 3. **`PG_POOL_MAX=1` deadlock check**:
    - Inside any `prisma.$transaction(async (tx) => ...)`, all queries use `tx`, NEVER the global `prisma` client (which deadlocks when `PG_POOL_MAX=1` on serverless functions).
    - No external HTTP call to Razorpay (`orders.create`, `payments.refund`, `createPayout`, `getRazorpayDispute`, etc.) is made while holding an open database transaction.

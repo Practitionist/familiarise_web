@@ -51,6 +51,12 @@ through Prisma migrations (`this-repo.md`). This reference says how. The migrati
    ([unsupported database features](https://www.prisma.io/docs/orm/v7/prisma-migrate/workflows/unsupported-database-features)).
    That covers triggers, exclusion constraints and CHECKs.
 
+## A once-only rule with many entry points
+
+A money rule that must hold once, whatever entry point acts (one return per class session, one reversal per earning share), belongs in one database constraint written by one function, never re-checked in each entry point. Model the thing that may happen once as a row keyed by what it is about. Store its limit and running total on that row with a `CHECK` between them, so the database refuses the second use whichever code path sends it. Record each change as an append-only entry that names its source and carries the row's total after it: a `BEFORE INSERT` trigger chains the entry to the row, and a deferred constraint trigger proves at commit that the row's total is the sum of its entries, so an undo is exact and no change goes unrecorded. Make every entry point declare in a required, typed field which kind of change it makes, and keep writes in one module with a lint rule. A fact the outside world already made (a refund the bank paid) is recorded, never refused: what does not fit becomes one item for a person.
+
+In this repository: `SessionReturn` and `SessionReturnEntry` (migration `20261215100000_session_return_ledger`, writer `lib/booking/session-returns.ts`) and `ExpertEarningsReversal` (migration `20261214100000_expert_earnings_reversal`). A table created in the migration that adds these guards needs no `NOT VALID` step: it holds no rows.
+
 ## What Prisma can and cannot ignore
 
 - `prisma.config.ts` has `tables.external` and `enums.external` for objects Prisma
