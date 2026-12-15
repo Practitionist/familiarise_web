@@ -301,9 +301,8 @@ export function ExpertProfileClient({
         }}
       />
 
-      {/* One layout for the whole page. From xl the booking panel is a column
-          of its own, spanning every section and pinned while they scroll;
-          below xl it sits in the flow, after Plans. */}
+      {/* One layout for the whole page. From xl the booking panel has a column
+          of its own beside every section; below xl it sits in the flow, after Plans. */}
       <div className="w-full px-4 md:px-8 lg:px-12 py-8 md:py-12">
         <div className="flex flex-col gap-8 xl:grid xl:grid-cols-[minmax(0,1fr)_450px] xl:gap-x-12 2xl:grid-cols-[minmax(0,1fr)_500px]">
           <motion.div
@@ -344,15 +343,14 @@ export function ExpertProfileClient({
             )}
           </motion.div>
 
-          {/* The booking panel: scrolls inside itself when taller than the screen. */}
+          {/* The right column spans every row, so the panel inside it can pin
+              for the whole page while the portrait above it scrolls away. */}
           <motion.div
             ref={pricingRef}
             id={BOOKING_PANEL_ID}
             className={cn(
               PROFILE_SECTION_SCROLL_MARGIN,
-              "w-full min-w-0 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:self-start",
-              "xl:sticky xl:top-[calc(var(--maintenance-banner-height,0px)+var(--header-height,5rem)+4rem)]",
-              "xl:max-h-[calc(100dvh-var(--maintenance-banner-height,0px)-var(--header-height,5rem)-5rem)] xl:overflow-y-auto xl:overscroll-contain",
+              "w-full min-w-0 space-y-4 xl:col-start-2 xl:row-span-2 xl:row-start-1",
             )}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}

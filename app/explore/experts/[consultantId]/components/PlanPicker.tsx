@@ -52,7 +52,7 @@ export function PlanPicker({
   };
 
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-col gap-2">
+    <div role="radiogroup" aria-label={label} className="flex flex-col gap-1.5">
       {choices.map((choice, index) => {
         const checked = index === checkedIndex;
         return (
@@ -68,7 +68,7 @@ export function PlanPicker({
             onClick={() => onChange(choice.id)}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
-              "flex w-full min-w-0 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60",
+              "flex w-full min-w-0 items-center gap-3 rounded-xl border px-3.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60",
               checked
                 ? "border-white/70 bg-white/[0.10]"
                 : "border-white/[0.08] bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.06]",

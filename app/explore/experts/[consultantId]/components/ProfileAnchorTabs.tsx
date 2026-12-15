@@ -42,6 +42,11 @@ export function ProfileAnchorTabs({
       return el.getBoundingClientRect().top <= line + READING_LINE_SLACK_PX;
     };
 
+    const isPinned = (id: ProfileSectionId) => {
+      const el = document.getElementById(id);
+      return !!el && getComputedStyle(el).position === "sticky";
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -49,17 +54,14 @@ export function ProfileAnchorTabs({
           if (entry.isIntersecting) visible.add(id);
           else visible.delete(id);
         }
-        // On wide screens the Sessions panel is a sidebar pinned beside every
-        // section, so it is always in view. Until the reader reaches the
-        // first section that stays the active tab; after, any section in view
-        // wins over the panel.
+        // On wide screens the Sessions panel is pinned beside every section,
+        // so it is always in view: until the reader reaches the first section
+        // that stays active, and the pinned panel never takes the tab itself.
         if (!firstSectionReached()) {
           setActive(order[0]);
           return;
         }
-        const first =
-          order.find((id) => id !== "sessions" && visible.has(id)) ??
-          order.find((id) => visible.has(id));
+        const first = order.find((id) => visible.has(id) && !isPinned(id));
         if (first) setActive(first);
       },
       { rootMargin: "-25% 0px -60% 0px" },

@@ -571,7 +571,7 @@ export default function ConsultationPricingToggle({
   }
 
   return (
-    <div className="w-full space-y-5">
+    <div className="w-full space-y-4">
       <PlanPicker
         label="Consultation plan"
         choices={consultationOptions.map((option) => ({
@@ -598,12 +598,12 @@ export default function ConsultationPricingToggle({
               transition={{ duration: 0.2 }}
               className={isActive ? "block" : "hidden"}
             >
-              <div className="mb-5 space-y-1.5">
+              <div className="mb-4 space-y-1">
                 <p className="flex flex-wrap items-end gap-x-2">
-                  <span className="text-4xl font-bold tracking-tight text-white sm:text-5xl">
+                  <span className="text-4xl font-bold tracking-tight text-white">
                     {formatBuyerPrice(option.pricePaise)}
                   </span>
-                  <span className="text-zinc-500 text-sm mb-1.5">
+                  <span className="text-zinc-500 text-sm mb-1">
                     / session
                     {noteFor(option.pricePaise)
                       ? ` · ${noteFor(option.pricePaise)}`
@@ -622,7 +622,7 @@ export default function ConsultationPricingToggle({
               <Button
                 asChild
                 variant="outline"
-                className="w-full mb-3 bg-white/[0.05] border border-white/[0.12] text-zinc-200 hover:bg-white/[0.10] hover:text-white font-medium rounded-xl h-11 text-sm transition-all duration-200"
+                className="w-full mb-2 bg-white/[0.05] border border-white/[0.12] text-zinc-200 hover:bg-white/[0.10] hover:text-white font-medium rounded-xl h-10 text-sm transition-all duration-200"
               >
                 <Link
                   href={`/explore/programs/plans/consultations/${option.id}`}
@@ -632,7 +632,7 @@ export default function ConsultationPricingToggle({
               </Button>
 
               <Button
-                className="w-full bg-white text-zinc-900 hover:bg-zinc-100 font-semibold rounded-xl h-12 text-sm tracking-wide transition-all duration-200 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)]"
+                className="w-full bg-white text-zinc-900 hover:bg-zinc-100 font-semibold rounded-xl h-11 text-sm tracking-wide transition-all duration-200 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)]"
                 onClick={() => handleBookNowClick(option.id)}
               >
                 Book Now

@@ -280,6 +280,15 @@ class QuietObserver {
 beforeAll(() => {
   globalThis.IntersectionObserver =
     QuietObserver as unknown as typeof IntersectionObserver;
+  // A phone-width screen: the panel's sticky offset is not measured.
+  window.matchMedia = () =>
+    ({
+      matches: false,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+    }) as unknown as MediaQueryList;
 });
 beforeEach(() => visit());
 
