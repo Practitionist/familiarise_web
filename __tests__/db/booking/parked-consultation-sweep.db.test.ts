@@ -127,6 +127,58 @@ describe("the parked-consultation sweep", () => {
     expect(await strikesFor(host.expertProfileId)).toBe(0);
   });
 
+  it("pages past an older park that waits, so the newer one is cancelled", async () => {
+    const held = await seedParked({
+      startsInHours: -50,
+      resolvedHoursAgo: 24,
+      initiator: "LEARNER",
+    });
+    const healthy = await seedParked({
+      startsInHours: -50,
+      resolvedHoursAgo: 24,
+      initiator: "LEARNER",
+    });
+    // Another door's partial refund holds the older park's payment, so its cancel waits.
+    await prisma.payment.update({
+      where: { id: held.booking.payment?.id ?? "" },
+      data: {
+        refundOwedKey: `db-tier-held:${randomUUID()}`,
+        refundOwedPaise: 500,
+        refundOwedReason: "db tier partial refund",
+        refundOwedAt: new Date(),
+      },
+    });
+    // The two oldest aged parks in the database, the held one first.
+    const base = new Date("2001-01-01T00:00:00Z").getTime();
+    await prisma.consultation.update({
+      where: { id: held.booking.consultationId ?? "" },
+      data: { updatedAt: new Date(base) },
+    });
+    await prisma.consultation.update({
+      where: { id: healthy.booking.consultationId ?? "" },
+      data: { updatedAt: new Date(base + 1_000) },
+    });
+
+    const result = await cancelAgedParkedConsultations({ maxRows: 1 });
+
+    expect(result.cancelled).toBe(1);
+    const statuses = await prisma.consultation.findMany({
+      where: {
+        id: {
+          in: [
+            held.booking.consultationId ?? "",
+            healthy.booking.consultationId ?? "",
+          ],
+        },
+      },
+      select: { id: true, status: true },
+    });
+    expect(Object.fromEntries(statuses.map((r) => [r.id, r.status]))).toEqual({
+      [held.booking.consultationId ?? ""]: "APPROVED",
+      [healthy.booking.consultationId ?? ""]: "CANCELLED",
+    });
+  });
+
   it("leaves a park whose newest failed restore is recent, whatever older ones exist", async () => {
     const { consultee, booking } = await seedParked({
       startsInHours: 24 * 10,
