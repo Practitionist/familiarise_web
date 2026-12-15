@@ -103,7 +103,11 @@ migration in the same pull request. The shared `.mcp.json.example` entry stays
    folder added since the last migrated commit is pending, a merge-started run
    ends before approval with a notice naming it; the owner
    starts DB Migrate by hand on that branch with every pending `_contract` name
-   in its `migration` input, and until then every build there is refused, so a
+   in its `migration` input. If no migrated commit is found (none of the newest
+   30 successful runs has a successful migrate job, or that commit is not an
+   ancestor of the pushed one), the check covers only the pushed commit, and an
+   earlier pending contract is refused by the gate after approval and needs the
+   same named run. Until it runs, every build there is refused, so a
    contract pull request merges only when the owner is ready for that run.
 6. **If it fails halfway,** follow "When a migration fails" in
    `.claude/skills/schema/references/runbook-cutover.md`: never re-run

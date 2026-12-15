@@ -229,8 +229,8 @@ approval:
   no approval is requested and nothing pages. The run ends green. The ordinary
   folders wait for the hand-started run, which applies them too. A contract a
   named run applied is behind the base, so it is not found again.
-- **When the base cannot be used.** If the base is `HEAD^1` (no run has
-  migrated yet), not a commit in the checkout, or not an ancestor of the pushed
+- **When the base cannot be used.** If the base is `HEAD^1` (no run has migrated yet: none of the newest 30
+  successful runs has a successful `migrate` job), not a commit in the checkout, or not an ancestor of the pushed
   commit, the range falls back to the pushed commit's first parent, and the
   notice asks for any other pending `_contract` folder. A contract the fallback
   misses reaches the gate, which refuses it after approval, naming the pending
