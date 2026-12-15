@@ -110,6 +110,11 @@ describe("RazorpayX payout.* routing and status_details fallback", () => {
         id: "pout_test_status_details",
         status: "failed",
         failure_reason: "IMPS is not enabled on beneficiary account",
+        failure: {
+          code: "imps_not_allowed",
+          source: "beneficiary_bank",
+          gatewayStatus: "failed",
+        },
       }),
     );
   });
