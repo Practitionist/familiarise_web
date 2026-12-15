@@ -532,7 +532,7 @@ export const COLUMNS: Record<string, Columns> = {
     "idempotencyKey reason issuedBy reversedBy reversedReason",
   ),
   ExpertPayout: moneyRecord(
-    "providerPayoutId batchId tdsFinancialYear debitAccountHash sentFundAccountId tdsCatchUpFy failureReason approvedBy createdBy gatewayUtr idempotencyKey dailyCapBypassedBy",
+    "providerPayoutId batchId tdsFinancialYear debitAccountHash sentFundAccountId tdsCatchUpFy failureReason failureCode failureSource approvedBy createdBy gatewayUtr idempotencyKey dailyCapBypassedBy",
   ),
   OrganizationEarnings: moneyRecord("rateCardIdApplied"),
   TDSRecord: moneyRecord(
