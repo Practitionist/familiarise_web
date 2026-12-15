@@ -46,7 +46,6 @@ export type PayoutEligibilityReason =
   | "NAME_UNDER_REVIEW"
   | "NAME_MISMATCH"
   | PayoutAccountHoldReason
-  | "CLAWBACK_RECOVERY_PAUSE"
   | "BELOW_MINIMUM";
 
 export type PayoutAccountHoldReason =
@@ -387,9 +386,6 @@ export interface PayoutEligibilityGateInput {
   readyAmount: number;
   minimumAmount: number;
   now?: Date;
-  /** Unrecovered clawback receivable; above the pause line no payout is minted. */
-  outstandingClawbackPaise: number;
-  clawbackPausePaise: number;
 }
 
 /** Why an unverified account cannot be paid, by its name check. */
@@ -421,9 +417,6 @@ export function payoutEligibilityReason(
   }
   const hold = payoutAccountHold(input.defaultAccount, input.now);
   if (hold) return hold;
-  if (input.outstandingClawbackPaise > input.clawbackPausePaise) {
-    return "CLAWBACK_RECOVERY_PAUSE";
-  }
   if (input.readyAmount < input.minimumAmount) return "BELOW_MINIMUM";
   return null;
 }

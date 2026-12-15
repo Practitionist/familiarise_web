@@ -3,10 +3,19 @@
 import { useRef, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { FormTail } from "@/components/forms/FormTail";
+import {
+  TurnstileWidget,
+  awaitingCaptcha,
+  captchaHeaders,
+  useTurnstile,
+} from "@/components/auth/Turnstile";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ACK_PROMISE_COPY } from "@/app/(pages)/constants";
+import {
+  ACK_PROMISE_COPY,
+  CONTACT_CAPTCHA_COPY,
+} from "@/app/(pages)/constants";
 import {
   DEMO_BUDGET_BANDS,
   DEMO_TEAM_SIZES,
@@ -96,6 +105,7 @@ export function DemoForm({
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const captcha = useTurnstile({ theme: "light" });
 
   const inFlight = useRef(false);
 
@@ -115,6 +125,10 @@ export function DemoForm({
     e.preventDefault();
     // The button only disables after a re-render; a double Enter gets here first.
     if (inFlight.current) return;
+    if (awaitingCaptcha(captcha)) {
+      setFormError(CONTACT_CAPTCHA_COPY.missing);
+      return;
+    }
     inFlight.current = true;
     setStatus("sending");
     setFormError(null);
@@ -139,7 +153,10 @@ export function DemoForm({
     try {
       const res = await fetch("/api/contact", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...captchaHeaders(captcha),
+        },
         body: JSON.stringify(payload),
       });
       const body = (await res.json().catch(() => null)) as {
@@ -164,6 +181,7 @@ export function DemoForm({
       setStatus("idle");
     } finally {
       inFlight.current = false;
+      captcha.reset();
     }
   }
 
@@ -277,6 +295,8 @@ export function DemoForm({
           required
         />
       </Field>
+
+      <TurnstileWidget handle={captcha} />
 
       <FormTail
         idPrefix="demo"

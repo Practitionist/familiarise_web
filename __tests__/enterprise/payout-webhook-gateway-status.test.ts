@@ -107,6 +107,7 @@ it("an expert payout's event is handled first, then its status is stored on the 
     undefined,
     undefined,
     undefined,
+    undefined,
   );
   expect(record.mock.calls.map((c) => c.slice(1))).toEqual([
     [{ rail: "expert", id: "po_9" }, "processing"],

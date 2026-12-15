@@ -46,6 +46,7 @@ import {
   withRazorpaySdkTimeout,
 } from "@/lib/payments/core/razorpay";
 import { handlePayoutWebhook } from "@/lib/payments/payouts";
+import type { GatewayFailure } from "@/lib/payments/payouts/payout-failure-class";
 import {
   recordGatewayPayoutStatus,
   type GatewayStatusTarget,
@@ -3241,6 +3242,8 @@ export async function handleRazorpayPayoutWebhook(
     failure_reason?: string;
     utr?: string;
     reference_id?: string;
+    /** RazorpayX's reason code and source; the expert rail classifies its failures by it. */
+    failure?: GatewayFailure;
   },
 ): Promise<void> {
   // First: is this an OrganizationPayout? Look up by gatewayPayoutId.
@@ -3395,6 +3398,7 @@ export async function handleRazorpayPayoutWebhook(
       payoutData.id,
       payoutData.failure_reason ?? "RazorpayX reversal",
       payoutData.reference_id,
+      payoutData.failure,
     );
     if (!wasNoOp) {
       if (payoutId) {
@@ -3436,6 +3440,7 @@ export async function handleRazorpayPayoutWebhook(
     // persists it, mirroring the org branch above.
     payoutData.utr,
     payoutData.reference_id,
+    payoutData.failure,
   );
   if (boundPayoutId) {
     await recordWebhookStatus(

@@ -13,6 +13,8 @@
  * A recovery attached to a payout that later fails, is cancelled or is
  * reversed is released (re-opened) in the transaction that makes that move. A
  * failed payout the gateway then confirms was sent net of it, so it is taken again.
+ * At the consultant send, the part of a recovery that tax and the payout minimum
+ * leave no room for is released back to the debt.
  */
 
 import {
@@ -22,7 +24,6 @@ import {
   type LedgerTransactionKind,
 } from "@prisma/client";
 import type { PrismaLike, Tx } from "@/lib/prisma";
-import { PAN_FALLBACK_BPS } from "@/lib/compliance/tds";
 import {
   ledgerAccountId,
   ledgerBalancePaise,
@@ -30,7 +31,7 @@ import {
   type AccountRef,
   type Posting,
 } from "@/lib/payments/ledger/post";
-import { prorate, sumPaise } from "@/lib/payments/utils/money";
+import { sumPaise } from "@/lib/payments/utils/money";
 import { stageClawbackNotice } from "./clawback-notifications";
 
 /** The org clawback journal `clawback:<driver>:<payoutId>[:<orgEarningsId>]` written by the reversal engine. */
@@ -40,6 +41,45 @@ export const CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX =
   "clawback-recovery-release:";
 export const CLAWBACK_RECOVERY_RETAKE_KEY_PREFIX = "clawback-recovery-retake:";
 export const CLAWBACK_VOID_KEY_PREFIX = "clawback-void:";
+/** `expert-debt-repayment:<expertProfileId>:<UTR>`: the expert's bank transfer an administrator recorded. */
+export const EXPERT_DEBT_REPAYMENT_KEY_PREFIX = "expert-debt-repayment:";
+/** `expert-debt-write-off:<uuid>`: part or all of a debt an administrator cancelled. */
+export const EXPERT_DEBT_WRITE_OFF_KEY_PREFIX = "expert-debt-write-off:";
+
+/** What one journal did to what a payee owes. */
+export type ReceivableJournalKind =
+  "OWED" | "RECOVERED" | "RELEASED" | "VOIDED" | "REPAID" | "WRITTEN_OFF";
+
+/**
+ * Names one journal on a payee's receivable by its key, and by direction for a key no prefix names: on the
+ * consultant rail a receivable debit is owed and a credit recovered; the org twin credits ORG_PAYABLE when owed.
+ */
+export function classifyReceivableJournal(
+  key: string,
+  direction: LedgerDirection,
+  rail: ClawbackPayee["rail"],
+): ReceivableJournalKind {
+  if (key.startsWith(CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX)) return "RELEASED";
+  if (key.startsWith(CLAWBACK_RECOVERY_KEY_PREFIX)) return "RECOVERED";
+  if (key.startsWith(CLAWBACK_RECOVERY_RETAKE_KEY_PREFIX)) return "RECOVERED";
+  if (key.startsWith(CLAWBACK_VOID_KEY_PREFIX)) return "VOIDED";
+  if (key.startsWith(EXPERT_DEBT_REPAYMENT_KEY_PREFIX)) return "REPAID";
+  if (key.startsWith(EXPERT_DEBT_WRITE_OFF_KEY_PREFIX)) return "WRITTEN_OFF";
+  if (rail === "CONSULTANT")
+    return direction === "DEBIT" ? "OWED" : "RECOVERED";
+  return direction === "CREDIT" ? "OWED" : "RECOVERED";
+}
+
+/** What drove a debt, read from its `clawback:<driver>:<payoutId>` key. */
+export function clawbackDriverOf(
+  key: string,
+): "REFUND" | "DISPUTE" | "SHORTFALL" | null {
+  if (!key.startsWith(ORG_CLAWBACK_KEY_PREFIX)) return null;
+  const driver = key.slice(ORG_CLAWBACK_KEY_PREFIX.length);
+  if (driver.startsWith("shortfall:")) return "SHORTFALL";
+  if (driver.startsWith("dispute:")) return "DISPUTE";
+  return "REFUND";
+}
 
 /** Payout statuses whose recovery no longer stands. */
 export const RECOVERY_RELEASING_STATUSES: PayoutStatus[] = [
@@ -58,6 +98,21 @@ export function clawbackRecoveryKey(payoutId: string): string {
 
 export function clawbackRecoveryReleaseKey(payoutId: string): string {
   return `${CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX}${payoutId}`;
+}
+
+/** Every recovery journal key starts with this, whatever the move. */
+const RECOVERY_JOURNAL_FAMILY = "clawback-recovery";
+
+/** `clawback-recovery-release:<payoutId>:send:<n>`: part of a recovery released at the send. */
+function sendReleaseKeyPrefix(payoutId: string): string {
+  return `${CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX}${payoutId}:send:`;
+}
+
+/** A recovery journal's paise as it counts toward what the payout recovered: a release counts against. */
+function signedRecoveryPaise(key: string, debitPaise: number): number {
+  return key.startsWith(CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX)
+    ? -debitPaise
+    : debitPaise;
 }
 
 /** Every journal one payout's recovery can have, in the order they can post: taken, released, taken again, released again. */
@@ -125,19 +180,18 @@ export async function outstandingClawbackPaise(
 }
 
 /**
- * The most a payout of `payablePaise` may give up to recovery: it always keeps
- * the payout minimum plus room for the highest withholding rate, so the cash
- * leg can never go negative once TDS is applied.
+ * The most a payout of `payablePaise` may give up to recovery: everything but the payout minimum and the
+ * room its withholding may still take (0 once the withholding is already deducted), never below 0.
  */
 export function recoverablePaise(
   payablePaise: number,
   minimumPayoutPaise: number,
-  withholdingKnown: boolean,
+  withholdingRoomPaise: number,
 ): number {
-  const withholdingRoom = withholdingKnown
-    ? 0
-    : prorate(payablePaise, PAN_FALLBACK_BPS, 10_000, "ceil");
-  return Math.max(0, payablePaise - minimumPayoutPaise - withholdingRoom);
+  return Math.max(
+    0,
+    payablePaise - minimumPayoutPaise - Math.max(withholdingRoomPaise, 0),
+  );
 }
 
 /** Amount recovered on each payout, net of any release; absent ids recovered nothing. */
@@ -149,9 +203,8 @@ export async function clawbackRecoveredByPayout(
   if (payoutIds.length === 0) return recovered;
   const txns = await db.ledgerTransaction.findMany({
     where: {
-      idempotencyKey: {
-        in: payoutIds.flatMap(recoveryJournalKeys),
-      },
+      payoutId: { in: payoutIds },
+      idempotencyKey: { startsWith: RECOVERY_JOURNAL_FAMILY },
     },
     select: {
       idempotencyKey: true,
@@ -162,11 +215,7 @@ export async function clawbackRecoveredByPayout(
   for (const t of txns) {
     if (!t.payoutId) continue;
     const paise = t.entries.reduce((s, e) => s + sumPaise(e.amountPaise), 0);
-    const signed = t.idempotencyKey.startsWith(
-      CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX,
-    )
-      ? -paise
-      : paise;
+    const signed = signedRecoveryPaise(t.idempotencyKey, paise);
     recovered.set(t.payoutId, (recovered.get(t.payoutId) ?? 0) + signed);
   }
   for (const [id, paise] of recovered) recovered.set(id, Math.max(0, paise));
@@ -225,32 +274,63 @@ function mirrorPostings(txn: MirroredTxn): Posting[] {
   }));
 }
 
+function debitPaise(txn: MirroredTxn): number {
+  return txn.entries
+    .filter((e) => e.direction === "DEBIT")
+    .reduce((s, e) => s + sumPaise(e.amountPaise), 0);
+}
+
+/** One payout's recovery journals: the last one on its ladder, where that sits, what it nets to, and its send releases. */
+async function readRecoveryJournals(tx: PrismaLike, payoutId: string) {
+  const txns = await tx.ledgerTransaction.findMany({
+    where: {
+      payoutId,
+      idempotencyKey: { startsWith: RECOVERY_JOURNAL_FAMILY },
+    },
+    select: MIRRORED_TXN_SELECT,
+  });
+  const keys = recoveryJournalKeys(payoutId);
+  const position =
+    txns.filter((t) => keys.includes(t.idempotencyKey)).length - 1;
+  return {
+    last: txns.find((t) => t.idempotencyKey === keys[position]),
+    nextKey: keys[position + 1],
+    // Taken journals sit at even positions, releases at odd ones.
+    lastIs: position % 2 === 0 ? ("taken" as const) : ("released" as const),
+    netPaise: txns.reduce(
+      (s, t) => s + signedRecoveryPaise(t.idempotencyKey, debitPaise(t)),
+      0,
+    ),
+    sendReleases: txns.filter((t) =>
+      t.idempotencyKey.startsWith(sendReleaseKeyPrefix(payoutId)),
+    ).length,
+  };
+}
+
 /** Posts a payout's next recovery journal, the mirror of its last one, when that one is `last`'s kind. */
 async function mirrorLastRecovery(
   tx: PrismaLike,
   payoutId: string,
   last: "taken" | "released",
 ): Promise<void> {
-  const txns = await tx.ledgerTransaction.findMany({
-    where: { idempotencyKey: { in: recoveryJournalKeys(payoutId) } },
-    select: MIRRORED_TXN_SELECT,
-  });
-  const keys = recoveryJournalKeys(payoutId);
-  const position = txns.length - 1;
-  const recovery = txns.find((t) => t.idempotencyKey === keys[position]);
-  const nextKey = keys[position + 1];
-  // Taken journals sit at even positions, releases at odd ones.
-  const lastIs = position % 2 === 0 ? "taken" : "released";
-  if (!recovery || !nextKey || lastIs !== last) return;
+  const journals = await readRecoveryJournals(tx, payoutId);
+  const recovery = journals.last;
+  if (!recovery || !journals.nextKey || journals.lastIs !== last) return;
+  // A release gives back what the payout still recovers; a retake takes back that release.
+  const paise = last === "taken" ? journals.netPaise : debitPaise(recovery);
+  if (paise <= 0) return;
   const posted = await postLedgerTxn(tx, {
-    idempotencyKey: nextKey,
+    idempotencyKey: journals.nextKey,
     kind: recovery.kind,
     payoutId,
     description:
       last === "taken"
         ? `Clawback recovery released: payout ${payoutId} did not complete`
         : `Clawback recovered from payout ${payoutId}, confirmed after it was marked failed`,
-    postings: mirrorPostings(recovery),
+    postings: mirrorPostings(recovery).map((p) => ({
+      ...p,
+      amountPaise: paise,
+    })),
   });
   const payee = payeeOf(recovery);
   if (!posted.created || !payee) return;
@@ -259,9 +339,31 @@ async function mirrorLastRecovery(
     payoutId,
     journalId: posted.transactionId,
     event: last === "taken" ? "OFFSET_RELEASED" : "OFFSET_RESERVED",
-    amountPaise: recovery.entries
-      .filter((e) => e.direction === "DEBIT")
-      .reduce((s, e) => s + sumPaise(e.amountPaise), 0),
+    amountPaise: paise,
+  });
+}
+
+/**
+ * Releases back to the debt the part of a payout's recovery above `keepPaise`, so the payout recovers at most
+ * that. Call in the send's staging transaction; a no-op when the recovery is already within it.
+ */
+export async function releaseClawbackRecoveryAbove(
+  tx: PrismaLike,
+  payoutId: string,
+  keepPaise: number,
+): Promise<void> {
+  const journals = await readRecoveryJournals(tx, payoutId);
+  const paise = journals.netPaise - Math.max(0, keepPaise);
+  if (!journals.last || journals.lastIs !== "taken" || paise <= 0) return;
+  await postLedgerTxn(tx, {
+    idempotencyKey: `${sendReleaseKeyPrefix(payoutId)}${journals.sendReleases}`,
+    kind: journals.last.kind,
+    payoutId,
+    description: `Clawback recovery reduced at the send of payout ${payoutId}: tax and the payout minimum come first`,
+    postings: mirrorPostings(journals.last).map((p) => ({
+      ...p,
+      amountPaise: paise,
+    })),
   });
 }
 

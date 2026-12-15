@@ -87,9 +87,6 @@ A warm incremental `tsc` can also hide type errors here: clear the
 
 The only workflow that runs unconditionally on every pull request is
 `.github/workflows/ci.yaml` (`pull_request` against `dev`, `staging`, `prod`).
-Two others carry a `pull_request` trigger but are conditional and never gate a
-booking change: `claude-code-review.yml` fires only on a `labeled` event, and
-`claude.yml` only when a comment or review body contains `@claude`.
 
 CI's `test-and-build` job is the gate: it passes only when the `checks` job
 (lint on changed files, the `check-npm-audit.ts` advisory gate, `prisma generate`, `npx tsc --noEmit`, the

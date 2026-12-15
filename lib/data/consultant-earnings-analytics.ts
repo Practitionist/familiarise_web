@@ -32,6 +32,8 @@ import {
   RECOVERY_RELEASING_STATUSES,
 } from "@/lib/payments/payouts/clawback-recovery";
 import { readPayoutControls } from "@/lib/payments/payouts/payout-controls";
+import { readExpertDebt } from "@/lib/data/expert-debt";
+import { payoutFailureLines } from "@/lib/data/payout-failure-lines";
 
 export interface MonthlyEarning {
   /** Calendar month bucket, "YYYY-MM". */
@@ -189,13 +191,22 @@ function toEarningRow(e: EarningRecord): ConsultantEarningRow {
   };
 }
 
-/** The raw gateway text can embed provider ids; only plain words leave the server. */
+/** The raw gateway text can embed provider ids; only plain words leave the server, and the failure facts never do. */
 function toPayoutRow(
   p: ConsultantPayoutRow,
   recoveredPaise: number,
-): ConsultantPayoutRow & { recoveredPaise: number } {
+  failureLine: string | null,
+) {
+  const {
+    failureClass: _class,
+    failureCode: _code,
+    retriedBy: _retriedBy,
+    payoutAccount: _account,
+    ...row
+  } = p;
   return {
-    ...shownToExpert(p),
+    ...shownToExpert(row),
+    failureLine,
     // As on the detail page: a released recovery shows none, even if a late completion retook it between the reads.
     recoveredPaise: RECOVERY_RELEASING_STATUSES.includes(p.status)
       ? 0
@@ -516,6 +527,14 @@ async function readEarningsParts(
     plan.known,
     eligibility.readyAmount,
   );
+  const failureLines = await payoutFailureLines(
+    prisma,
+    consultantProfileId,
+    payouts,
+    controls.payoutsPaused,
+  );
+  // One statement: what the expert owes, for the Summary's line.
+  const debt = await readExpertDebt(prisma, consultantProfileId);
 
   return {
     ...controls,
@@ -524,7 +543,10 @@ async function readEarningsParts(
     history,
     monthlyEarnings,
     totals,
-    payouts: payouts.map((p) => toPayoutRow(p, recovered.get(p.id) ?? 0)),
+    payouts: payouts.map((p) =>
+      toPayoutRow(p, recovered.get(p.id) ?? 0, failureLines.get(p.id) ?? null),
+    ),
+    owedPaise: debt.owedPaise,
     feeSchedule,
     feeWaiver,
     tdsRecords,
@@ -563,6 +585,8 @@ function shapeEarningsPayload(
     payoutsPaused: parts.payoutsPaused,
     perPayoutCapPaise: parts.perPayoutCapPaise,
     nextBatchTakesPaise: parts.nextBatchTakesPaise,
+    /** What the expert owes the platform; the Summary shows one line while it is above 0. */
+    owedPaise: parts.owedPaise,
     ...attribution,
     pagination: {
       total: parts.history.total,

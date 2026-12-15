@@ -162,6 +162,10 @@ it.each(ANSWERS)(
               CONSULTANT_STATUS_FOR_READ[kind],
               undefined,
               kind === "COMPLETED" ? "UTR1" : undefined,
+              undefined,
+              kind === "FAILED" || kind === "REVERSED"
+                ? { code: null, source: null, gatewayStatus: _label }
+                : undefined,
             ],
           ],
     );
@@ -192,6 +196,7 @@ it("an unknown id, a failed read and a payout not in INR are doubt of different 
     kind: "FAILED",
     gatewayStatus: "failed",
     gatewayReason: "beneficiary bank offline",
+    gatewayFailure: { code: null, source: null, gatewayStatus: "failed" },
   });
 });
 
@@ -243,4 +248,25 @@ it("each rail's send path goes through the shared classifiers and the shared gat
     expect(source).not.toContain("isDefinitiveGatewayRejection");
     expect(source).not.toMatch(/case "(processed|rejected|reversed)"/);
   }
+});
+
+it("a status read takes the failure code from the legacy error object when status_details has none, as the webhook does", async () => {
+  (global as unknown as { fetch: jest.Mock }).fetch = jest
+    .fn()
+    .mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: "failed",
+        error: { reason: "bank_account_closed", source: "beneficiary_bank" },
+      }),
+    });
+
+  await handleStuckPayouts();
+
+  expect(handlePayoutWebhook.mock.calls[0]?.[6]).toEqual({
+    code: "bank_account_closed",
+    source: "beneficiary_bank",
+    gatewayStatus: "failed",
+  });
 });

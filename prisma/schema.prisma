@@ -2904,6 +2904,7 @@ enum LedgerAccountKind {
   GATEWAY_CLEARING // PG captures the gateway holds for us until it settles them to CASH
   GATEWAY_FEE // expense: the gateway's fee net of its GST
   GST_INPUT_CREDIT // asset: GST charged on the gateway fee, claimable as input tax credit
+  EXPERT_DEBT_WRITE_OFF // expense: an expert's debt the platform cancelled
 }
 
 // #778 §B — typed txn kind (was free String). A typo ("BOOKNG") silently broke
@@ -2951,6 +2952,7 @@ enum LedgerTransactionKind {
   GATEWAY_FEE // the gateway's fee and its GST on one capture, out of GATEWAY_CLEARING
   GATEWAY_SETTLEMENT // one settlement's net moved from GATEWAY_CLEARING to CASH
   WALLET_ADJUSTMENT // an operator's signed wallet correction, against PLATFORM_PROMO or PLATFORM_FEE
+  EXPERT_DEBT // an expert's repayment of a debt, or its write-off, against EXPERT_RECEIVABLE
 }
 
 model LedgerEntry {
@@ -6631,7 +6633,7 @@ model ExpertPayout {
   /// An instant payout, minted on request; false = the Monday batch.
   isInstant           Boolean        @default(false)
 
-  // TDS (Tax Deducted at Source) — Section 194J
+  // TDS (Tax Deducted at Source) — Section 194-O
   tdsAmountPaise        BigInt    @default(0) // TDS amount deducted from this payout, in paise
   netAmountPaise        BigInt? // Amount after TDS deduction (amountPaise - tdsAmountPaise), sent to gateway
   tdsRateAppliedBps     Int? // #781 §C — bps; rate reserved for this payout, stamped into the final audit record
@@ -6714,9 +6716,22 @@ model ExpertPayout {
   gatewayStatus   GatewayPayoutStatus?
   /// When this row moved into `gatewayStatus`; a repeated report of the same status leaves it.
   gatewayStatusAt DateTime? @db.Timestamptz(3)
+  /// RazorpayX's reason code for a failure it reported (`status_details.reason`); null for a local failure.
+  failureCode     String?
+  /// Who RazorpayX says failed it (`status_details.source`).
+  failureSource   String?
+  /// What the failure means for the earnings and the account; written with `failedAt` in the failing update.
+  failureClass    PayoutFailureClass?
+  failedAt        DateTime? @db.Timestamptz(3)
+  /// 1 for a minted payout; a retry of a transient failure is the next attempt, at most 3 (`expert_payout_attempt_chain`).
+  attempt         Int       @default(1) @db.SmallInt
+  /// The failed payout this one retries; at most one retry per payout.
+  retryOfPayoutId String?   @unique @db.Uuid
 
   expertProfile ExpertProfile    @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   payoutAccount     PayoutAccount?       @relation(fields: [payoutAccountId], references: [id], onDelete: SetNull)
+  retryOf           ExpertPayout?        @relation("ExpertPayoutRetry", fields: [retryOfPayoutId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  retriedBy         ExpertPayout?        @relation("ExpertPayoutRetry")
   earnings          ExpertEarnings[]
   tdsRecords        TDSRecord[]
   earningReversals  ExpertEarningsReversal[]
@@ -6726,6 +6741,13 @@ model ExpertPayout {
   @@index([status])
   @@index([createdAt])
   @@index([tdsDeductedAt])
+}
+
+/// What a payout failure means: the account cannot take money, a retry soon may work, or anything else.
+enum PayoutFailureClass {
+  BAD_ACCOUNT
+  TRANSIENT
+  OTHER
 }
 
 /// Why a minted expert payout waits for a person instead of being approved automatically.

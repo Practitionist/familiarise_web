@@ -106,6 +106,10 @@ jest.mock("../../lib/rate-limit", () => ({
   reviewWriteLimiter: { name: "reviewWriteLimiter" },
 }));
 
+jest.mock("../../lib/email/recipient-cap", () => ({
+  overRecipientCap: async () => false,
+}));
+
 jest.mock("../../lib/data/public-cache", () => ({
   purgeReviewSurfaces: (...args: unknown[]) => mockPurgeReviewSurfaces(...args),
 }));
@@ -217,6 +221,8 @@ const PAST_SESSION = {
 describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    delete process.env.TURNSTILE_SECRET_KEY;
+    delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
     mockApplyRateLimit.mockResolvedValue(null);
     mockTransaction.mockImplementation(
       async (fn: (tx: Record<string, unknown>) => Promise<unknown>) =>

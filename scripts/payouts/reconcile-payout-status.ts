@@ -50,6 +50,7 @@ import {
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { noteUnknownFailureCode } from "@/lib/payments/payouts/payout-failure-class";
 
 // Only reconcile payouts older than 48 hours (give webhooks time)
 const MIN_AGE_HOURS = 48;
@@ -359,12 +360,19 @@ async function reconcilePayoutStatusUnlocked(
         } else if (read.kind === "REVERSED") {
           failureReason = `gateway reversed pre-completion (net-zero round trip): ${read.gatewayReason || read.gatewayStatus}`;
         }
+        const gatewayFailure =
+          read.kind === "FAILED" || read.kind === "REVERSED"
+            ? read.gatewayFailure
+            : undefined;
+        noteUnknownFailureCode(failures, payout.id, gatewayFailure);
         await handlePayoutWebhook(
           payout.provider,
           payout.providerPayoutId,
           mappedStatus,
           failureReason,
           read.kind === "COMPLETED" ? read.utr : undefined,
+          undefined,
+          gatewayFailure,
         );
 
         console.log(
@@ -441,10 +449,13 @@ async function reconcilePayoutStatusUnlocked(
           failures,
         });
         if (read.kind === "REVERSED") {
+          noteUnknownFailureCode(failures, completed.id, read.gatewayFailure);
           const rev = await markConsultantPayoutReversed(
             completed.providerPayoutId,
             read.gatewayReason ||
               "Bank reversal detected during payout reconciliation",
+            undefined,
+            read.gatewayFailure,
           );
           if (!rev.wasNoOp) {
             reconciledCount++;
