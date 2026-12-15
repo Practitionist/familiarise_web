@@ -3063,6 +3063,7 @@ async function loadStartedBeforePaymentNotice(
   db: Pick<Tx, "appointment">,
   appointmentId: string,
 ): Promise<RequestExpiredNotice | null> {
+  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   const row = await db.appointment.findUnique({
     where: { id: appointmentId },
     select: {

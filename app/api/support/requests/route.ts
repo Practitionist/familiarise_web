@@ -57,6 +57,7 @@ export async function GET(req: NextRequest) {
   const pageSize = 20;
   const [cases, total] = await Promise.all([
     prisma.supportCase.findMany({
+      relationLoadStrategy: "join",
       where,
       take: pageSize,
       skip: (query.data.page - 1) * pageSize,

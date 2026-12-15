@@ -124,6 +124,7 @@ export async function confirmTrialProposal(args: {
 }): Promise<TrialConfirmOutcome> {
   const now = args.now ?? new Date();
   const enteredAtMs = Date.now();
+  // join-loading: allow write-path read (reschedule POST); joining it is a separate, named decision
   const request = await prisma.rescheduleRequest.findUnique({
     where: { id: args.rescheduleRequestId },
     select: {

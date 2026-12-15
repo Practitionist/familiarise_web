@@ -79,6 +79,7 @@ export async function GET(
     const malformedId = refuseMalformedEventId(consultationId);
     if (malformedId) return malformedId;
     const consultationData = await prisma.consultation.findUniqueOrThrow({
+      relationLoadStrategy: "join",
       where: { id: consultationId },
       include: {
         consultationPlan: {
@@ -227,6 +228,7 @@ export async function PATCH(
     const { status } = parseResult.data;
 
     // First fetch the consultation to validate it exists and get all necessary data
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const existingConsultation = await prisma.consultation.findUnique({
       where: { id: consultationId },
       include: {

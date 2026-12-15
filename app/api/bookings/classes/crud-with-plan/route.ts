@@ -669,6 +669,7 @@ export async function PATCH(request: NextRequest) {
     });
 
     // First, check if the class plan exists
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const existingPlan = await prisma.classPlan.findUnique({
       where: { id },
       include: {

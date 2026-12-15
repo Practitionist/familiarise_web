@@ -422,6 +422,7 @@ async function loadExclusiveEngagement(
   } as const;
 
   if (kind === "consultation") {
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const row = await prisma.consultation.findUnique({
       where: { id: engagementId },
       select: {
@@ -439,6 +440,7 @@ async function loadExclusiveEngagement(
     };
   }
 
+  // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
   const row = await prisma.mentorship.findUnique({
     where: { id: engagementId },
     select: {

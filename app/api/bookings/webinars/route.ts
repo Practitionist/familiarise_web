@@ -15,6 +15,7 @@ import {
 } from "@/lib/api/bookings/event-list-query";
 import { withListPaymentCurrency } from "@/lib/booking/list-selects";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 
 /** The unscheduled side list is a to-do list, not a history. */
 const UNSCHEDULED_TAKE = 100;
@@ -57,6 +58,7 @@ export async function GET(request: NextRequest) {
     if (learnerProfileId) {
       webinars = await prisma.webinar
         .findMany({
+          relationLoadStrategy: "join",
           where: {
             ...(webinarPlanOrgWhere && { webinarPlan: webinarPlanOrgWhere }),
             OR: [
@@ -74,7 +76,7 @@ export async function GET(request: NextRequest) {
             },
             appointment: {
               include: {
-                occurrences: true,
+                occurrences: { orderBy: { startsAt: "asc" } },
                 // A group appointment carries every attendee's Payment; return only this consultee's.
                 payments: {
                   where: {
@@ -103,6 +105,7 @@ export async function GET(request: NextRequest) {
       }
 
       webinars = await prisma.webinar.findMany({
+        relationLoadStrategy: "join",
         where: whereClause,
         include: {
           webinarPlan: {
@@ -113,7 +116,12 @@ export async function GET(request: NextRequest) {
           },
           appointment: {
             include: {
-              occurrences: true,
+              // The planner card schedules a webinar at its first live session;
+              // a replaced RESCHEDULED row must not own [0].
+              occurrences: {
+                where: liveOccurrenceWhere,
+                orderBy: { startsAt: "asc" },
+              },
             },
           },
         },
@@ -124,6 +132,7 @@ export async function GET(request: NextRequest) {
       });
     } else {
       webinars = await prisma.webinar.findMany({
+        relationLoadStrategy: "join",
         where: {
           ...(webinarPlanOrgWhere && { webinarPlan: webinarPlanOrgWhere }),
           ...dateFilter,
@@ -137,7 +146,7 @@ export async function GET(request: NextRequest) {
           },
           appointment: {
             include: {
-              occurrences: true,
+              occurrences: { orderBy: { startsAt: "asc" } },
             },
           },
         },

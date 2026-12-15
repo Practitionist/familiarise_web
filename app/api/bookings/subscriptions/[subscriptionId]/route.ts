@@ -79,6 +79,7 @@ export async function GET(
     const malformedId = refuseMalformedEventId(subscriptionId);
     if (malformedId) return malformedId;
     const subscriptionData = await prisma.mentorship.findUniqueOrThrow({
+      relationLoadStrategy: "join",
       where: { id: subscriptionId },
       include: {
         mentorshipPlan: {
@@ -211,6 +212,7 @@ export async function PATCH(
     if (malformedId) return malformedId;
 
     // First fetch the subscription to validate it exists and get all necessary data
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const existingSubscription = await prisma.mentorship.findUnique({
       where: { id: subscriptionId },
       include: {

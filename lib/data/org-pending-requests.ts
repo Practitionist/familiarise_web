@@ -83,6 +83,7 @@ export async function readOrgPendingRequests(
 
   const [consultations, subscriptions] = await Promise.all([
     prisma.consultation.findMany({
+      relationLoadStrategy: "join",
       where: waitingWhere,
       select: {
         id: true,
@@ -110,6 +111,7 @@ export async function readOrgPendingRequests(
       take: PENDING_TAKE,
     }),
     prisma.mentorship.findMany({
+      relationLoadStrategy: "join",
       where: waitingWhere,
       select: {
         id: true,

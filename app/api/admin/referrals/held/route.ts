@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
   const where = HELD_REFERRAL_WHERE;
   const [rows, total] = await Promise.all([
     prisma.referral.findMany({
+      relationLoadStrategy: "join",
       where,
       select: {
         id: true,

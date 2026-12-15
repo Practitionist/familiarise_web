@@ -412,6 +412,7 @@ export async function getConsultantDashboard(
   // "Today" and "this month" are the consultant's own days, whichever server
   // renders them; an unknown saved zone falls back to UTC.
   const profile = await prisma.expertProfile.findUnique({
+    relationLoadStrategy: "join",
     where: { id: consultantProfileId },
     select: {
       publishedRatingOneToOne: true,

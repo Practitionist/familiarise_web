@@ -44,6 +44,7 @@ export async function GET(
   if (access.error) return access.error;
 
   const creditNote = await prisma.creditNote.findFirst({
+    relationLoadStrategy: "join",
     where: { id: creditNoteId, organizationId: orgId },
     include: {
       organization: { select: { billingEmail: true } },

@@ -68,6 +68,7 @@ export async function stageAllocationNotices(
   } | null = null;
 
   if (eventType === "consultation") {
+    // join-loading: allow read inside the allocation write transaction; joining a write-path read is a separate, named decision
     const row = await prisma.consultation.findUnique({
       where: { id: eventId },
       select: {
@@ -113,6 +114,7 @@ export async function stageAllocationNotices(
       appointmentId: row.appointment.id,
     };
   } else if (eventType === "subscription") {
+    // join-loading: allow read inside the allocation write transaction; joining a write-path read is a separate, named decision
     const row = await prisma.mentorship.findUnique({
       where: { id: eventId },
       select: {
@@ -157,6 +159,7 @@ export async function stageAllocationNotices(
       appointmentId: row.appointment.id,
     };
   } else if (eventType === "webinar") {
+    // join-loading: allow read inside the allocation write transaction; joining a write-path read is a separate, named decision
     const row = await prisma.webinar.findUnique({
       where: { id: eventId },
       select: {
@@ -216,6 +219,7 @@ export async function stageAllocationNotices(
       appointmentId: row.appointment.id,
     };
   } else {
+    // join-loading: allow read inside the allocation write transaction; joining a write-path read is a separate, named decision
     const row = await prisma.class.findUnique({
       where: { id: eventId },
       select: {

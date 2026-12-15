@@ -15,6 +15,7 @@ export async function notifyAttendeesOfRemovedRecording(args: {
   removedBy: string;
 }): Promise<void> {
   const appointment = await prisma.appointment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: args.appointmentId },
     select: {
       organizationId: true,

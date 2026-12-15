@@ -212,6 +212,7 @@ async function resolveMaterialRowAccess(
     }
 > {
   const material = await prisma.planMaterial.findUnique({
+    relationLoadStrategy: "join",
     where: { id: materialId },
     select: {
       storagePath: true,
@@ -554,6 +555,7 @@ async function readScopeOptions(
   }
   if (planModel === "webinarPlan") {
     const plan = await prisma.webinarPlan.findUnique({
+      relationLoadStrategy: "join",
       where: { id: planId },
       select: {
         webinars: {

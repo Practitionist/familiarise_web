@@ -144,6 +144,7 @@ export async function GET(request: NextRequest) {
     // and useEvents consumers.
     const [subscriptions, total] = await Promise.all([
       prisma.mentorship.findMany({
+        relationLoadStrategy: "join",
         where: whereClause,
         select: {
           id: true,
@@ -221,6 +222,7 @@ export async function PATCH(request: NextRequest) {
     const { id, status } = result.data;
 
     // First fetch the subscription to validate it exists and get all necessary data
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const existingSubscription = await prisma.mentorship.findUnique({
       where: { id },
       include: {

@@ -2531,6 +2531,7 @@ export async function getOrgEarnings(
 
   const [earnings, total] = await Promise.all([
     prisma.organizationEarnings.findMany({
+      relationLoadStrategy: "join",
       where: {
         organizationId,
         ...(status ? { status } : {}),

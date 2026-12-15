@@ -120,6 +120,7 @@ async function readAllocationRequestOrThrow(
 ): Promise<AllocationRequest | null> {
   if (eventType === "subscription") {
     const subscription = await prisma.mentorship.findUnique({
+      relationLoadStrategy: "join",
       where: { id: requestId },
       select: {
         id: true,
@@ -193,6 +194,7 @@ async function readAllocationRequestOrThrow(
   }
 
   const consultation = await prisma.consultation.findUnique({
+    relationLoadStrategy: "join",
     where: { id: requestId },
     select: {
       id: true,

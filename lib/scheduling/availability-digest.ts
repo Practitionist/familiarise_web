@@ -62,6 +62,7 @@ export async function readAvailabilityDigest(
   db: Pick<Tx, "expertProfile">,
   consultantProfileId: string,
 ): Promise<string | null> {
+  // join-loading: allow shared helper whose client can be a transaction
   const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {

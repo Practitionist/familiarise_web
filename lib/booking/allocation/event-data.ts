@@ -380,6 +380,7 @@ export async function fetchEventData(
 
   switch (eventType) {
     case "consultation": {
+      // join-loading: allow shared helper whose client can be a transaction
       const event = await db.consultation.findUnique({
         where: { id: eventId },
         select: {
@@ -453,6 +454,7 @@ export async function fetchEventData(
     }
 
     case "subscription": {
+      // join-loading: allow shared helper whose client can be a transaction
       const event = await db.mentorship.findUnique({
         where: { id: eventId },
         select: {

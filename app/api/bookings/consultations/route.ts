@@ -144,6 +144,7 @@ export async function GET(request: NextRequest) {
     const [consultations, total] = await Promise.all([
       // #997 Phase 0 — narrow SELECT (see subscriptions route for rationale).
       prisma.consultation.findMany({
+        relationLoadStrategy: "join",
         where: whereClause,
         select: {
           id: true,

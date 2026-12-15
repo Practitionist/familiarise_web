@@ -40,6 +40,7 @@ export async function GET(
   });
   if (access.error) return access.error;
 
+  // join-loading: allow whole-row money read, deferred to an explicit-select rewrite
   const invoice = await prisma.organizationInvoice.findFirst({
     where: {
       id: invoiceId,

@@ -300,6 +300,7 @@ async function resolveTarget(
   appointmentId: string,
   userId: string,
 ): Promise<AbandonTarget | null> {
+  // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
   const appt = await prisma.appointment.findUnique({
     where: { id: appointmentId },
     select: {

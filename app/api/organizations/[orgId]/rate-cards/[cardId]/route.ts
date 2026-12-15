@@ -50,6 +50,7 @@ export async function GET(
   if (access.error) return access.error;
 
   const card = await prisma.rateCard.findFirst({
+    relationLoadStrategy: "join",
     where: {
       id: cardId,
       OR: [{ ownerOrgId: orgId }, { ownerContract: { organizationId: orgId } }],

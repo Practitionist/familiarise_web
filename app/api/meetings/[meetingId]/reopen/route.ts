@@ -176,17 +176,20 @@ async function findMeetingForReopen(callId: string) {
   const occurrenceId = parseOccurrenceIdFromCallId(callId);
   return (
     (await prisma.meeting.findUnique({
+      relationLoadStrategy: "join",
       where: { streamCallId: callId },
       select: REOPEN_SELECT,
     })) ??
     (isId(callId)
       ? await prisma.meeting.findUnique({
+          relationLoadStrategy: "join",
           where: { id: callId },
           select: REOPEN_SELECT,
         })
       : null) ??
     (occurrenceId
       ? await prisma.meeting.findUnique({
+          relationLoadStrategy: "join",
           where: { appointmentOccurrenceId: occurrenceId },
           select: REOPEN_SELECT,
         })

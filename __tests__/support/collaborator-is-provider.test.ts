@@ -297,6 +297,7 @@ it("offers a learner only the ended sessions their seat held, and a host every o
       role: "LEARNER",
       status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
     },
+    orderBy: { id: "asc" },
     select: {
       createdAt: true,
       holdStartedAt: true,

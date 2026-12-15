@@ -106,6 +106,7 @@ export async function readBookingMaterials(
   userId: string,
 ): Promise<BookingMaterials | null> {
   const appointment = await prisma.appointment.findFirst({
+    relationLoadStrategy: "join",
     where: { id: appointmentId, deletedAt: null },
     select: {
       consultation: { select: { consultationPlanId: true } },

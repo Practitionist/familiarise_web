@@ -224,6 +224,7 @@ export async function resolveAppointmentNotificationContext(
   if (appointmentFromPhase1 && planForEmails(appointmentFromPhase1)) {
     return appointmentFromPhase1;
   }
+  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   return prisma.appointment.findUnique({
     where: { id: appointmentId },
     select: {
@@ -386,6 +387,7 @@ export async function preparePaymentFailedEmail(
       },
     },
   } as const;
+  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   const appointment = payment.appointmentId
     ? await db.appointment.findUnique({
         where: { id: payment.appointmentId },

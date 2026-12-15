@@ -70,6 +70,7 @@ export async function retimeWebinar(args: {
   actorUserId: string;
 }): Promise<RetimeResult> {
   const { appointmentId, startsAt } = args;
+  // join-loading: allow write-path read (retime POST); joining it is a separate, named decision
   const pre = await prisma.appointment.findUnique({
     where: { id: appointmentId },
     select: {

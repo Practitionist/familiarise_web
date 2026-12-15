@@ -73,6 +73,7 @@ export async function resolveActivationSignals(orgId: string): Promise<{
     // future row is 0% by definition — skip it). Bounded take — an org with
     // >500 live assignments is past the point this banner matters.
     prisma.programAssignment.findMany({
+      relationLoadStrategy: "join",
       where: {
         status: "ACTIVE",
         periodStart: { lte: now },

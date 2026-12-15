@@ -1920,6 +1920,7 @@ async function executeApprovedRefund(
   input: ActionInput<"REVIEW_REFUND">,
 ) {
   const recommendation =
+    // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     await prisma.supportFinancialRecommendation.findFirstOrThrow({
       where: { id: input.recommendationId, caseId, isApproved: true },
       include: {

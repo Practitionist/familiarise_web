@@ -191,6 +191,7 @@ async function queryGroupEventForRead(
 
   if (kind === "webinar") {
     const webinarEvent = await prisma.webinar.findFirst({
+      relationLoadStrategy: "join",
       where: {
         id: eventId,
         ...(planAccess ? { webinarPlan: planAccess } : {}),
@@ -214,6 +215,7 @@ async function queryGroupEventForRead(
   }
 
   const classEvent = await prisma.class.findFirst({
+    relationLoadStrategy: "join",
     where: {
       id: eventId,
       ...(planAccess ? { classPlan: planAccess } : {}),
@@ -494,6 +496,7 @@ async function canRemoveForConduct(
       select: { id: true },
     },
   };
+  // join-loading: allow shared helper whose client can be a transaction
   const appointment = await db.appointment.findFirst({
     where: { id: appointmentId, deletedAt: null },
     select: {

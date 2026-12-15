@@ -1,5 +1,6 @@
 import type { CollaboratorStatus } from "@prisma/client";
 import { scopeToWhereOrgId, type Scope } from "@/lib/api/scope/parse";
+import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import { liveParticipant } from "@/lib/booking/participants";
 import { managedAsNamedExpertWhere } from "@/lib/enterprise/membership-guards";
 import prisma, { type PrismaLike } from "@/lib/prisma";
@@ -94,6 +95,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
   const [webinarCollabs, classCollabs, verifiedPayoutAccount] =
     await Promise.all([
       prisma.collaborator.findMany({
+        relationLoadStrategy: "join",
         where: {
           expertProfileId: consultantProfileId,
           ...LIVE_WEBINAR_COLLABORATOR,
@@ -145,11 +147,13 @@ export async function getMyCollaborations(consultantProfileId: string) {
                         },
                       },
                       occurrences: {
+                        where: liveOccurrenceWhere,
                         select: {
                           startsAt: true,
                           endsAt: true,
                           isTentative: true,
                         },
+                        orderBy: { startsAt: "asc" },
                       },
                     },
                   },
@@ -166,6 +170,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
         orderBy: { createdAt: "desc" },
       }),
       prisma.collaborator.findMany({
+        relationLoadStrategy: "join",
         where: {
           expertProfileId: consultantProfileId,
           ...LIVE_CLASS_COLLABORATOR,
@@ -314,6 +319,7 @@ async function hostedCollaborationsWhere(
 ) {
   const [webinarPlans, classPlans] = await Promise.all([
     prisma.webinarPlan.findMany({
+      relationLoadStrategy: "join",
       where: {
         ...planFilter,
         archivedAt: null,
@@ -350,11 +356,13 @@ async function hostedCollaborationsWhere(
                   },
                 },
                 occurrences: {
+                  where: liveOccurrenceWhere,
                   select: {
                     startsAt: true,
                     endsAt: true,
                     isTentative: true,
                   },
+                  orderBy: { startsAt: "asc" },
                 },
               },
             },
@@ -366,6 +374,7 @@ async function hostedCollaborationsWhere(
       orderBy: { createdAt: "desc" },
     }),
     prisma.classPlan.findMany({
+      relationLoadStrategy: "join",
       where: {
         ...planFilter,
         archivedAt: null,

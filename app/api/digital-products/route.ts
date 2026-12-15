@@ -22,6 +22,7 @@ export async function GET() {
     return jsonError(403, "CONSULTANT_REQUIRED", "Only experts sell products");
   }
   const products = await prisma.digitalProduct.findMany({
+    relationLoadStrategy: "join",
     where: { expertProfileId: consultantProfileId },
     orderBy: { createdAt: "desc" },
     select: {

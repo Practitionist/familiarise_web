@@ -265,6 +265,7 @@ export class RecordingService {
   ): Promise<RecordingWithAccessControl | null> {
     try {
       const recording = await prisma.recording.findUnique({
+        relationLoadStrategy: "join",
         where: { id: recordingId },
         include: {
           ...recordingWithAccessControlInclude,
@@ -344,6 +345,7 @@ export class RecordingService {
     appointmentId: string,
   ): Promise<boolean> {
     try {
+      // join-loading: allow dead alternate implementation, no production caller
       const appointment = await prisma.appointment.findUnique({
         where: { id: appointmentId },
         include: {
@@ -640,6 +642,7 @@ export class RecordingService {
       paymentStatus: "SUCCEEDED" as const,
       deletedAt: null,
     };
+    // join-loading: allow cursor pagination or non-request caller with an unordered fallback; join is incompatible or unsafe here
     const rows = await prisma.meeting.findMany({
       where: {
         streamCallId: { not: "" },

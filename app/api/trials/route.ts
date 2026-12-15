@@ -220,6 +220,7 @@ export async function GET(request: NextRequest) {
 
     const [trials, total] = await Promise.all([
       prisma.trial.findMany({
+        relationLoadStrategy: "join",
         where: whereClause,
         include: {
           learnerProfile: {

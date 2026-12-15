@@ -112,6 +112,7 @@ export async function readCaseBooking(
 ): Promise<CaseBooking | null> {
   const requesterName = requester.name;
   const stored = await prisma.appointment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: appointmentId },
     select: {
       ...BOOKING_SELECT,
@@ -120,6 +121,7 @@ export async function readCaseBooking(
       participants: {
         where: { userId: requester.id, role: "LEARNER" },
         select: { status: true },
+        orderBy: { id: "asc" },
         take: 1,
       },
       // The requester's own payment on a class or webinar; any payment on a 1:1.
@@ -306,6 +308,7 @@ export async function readCaseWorkspace(
 ): Promise<CaseWorkspace | null> {
   if (ref.kind !== "case") return null;
   const caseId = ref.id;
+  // join-loading: allow negative take under join loading needs a parity check first
   const c = await prisma.supportCase.findFirst({
     where: { id: caseId, deletedAt: null },
     include: {

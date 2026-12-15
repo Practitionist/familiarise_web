@@ -42,6 +42,7 @@ export async function GET(
 
     const consultee = fullRead
       ? await prisma.learnerProfile.findUnique({
+          relationLoadStrategy: "join",
           where: { id: id },
           include: {
             user: {
