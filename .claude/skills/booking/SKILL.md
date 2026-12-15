@@ -274,7 +274,10 @@ map's default, so only the lapsed shape moves. The status guard is not enough on
 its own: the sweep also **repeats the cohort read's money predicate**
 (`appointment: { payment: { none: { paymentStatus: SUCCEEDED } } }`) inside the
 CAS `where`, so a capture that landed between the read and the write matches zero
-rows instead of expiring a paid booking. Payment rows then expire from `PENDING`
+rows instead of expiring a paid booking. It passes `lapsedAt` as well, so the
+same WHERE requires that no `PENDING` order is still live (no `expiresAt`, or
+one at or after the write): a link the pay page reissued after the read matches
+zero rows instead of being expired. Payment rows then expire from `PENDING`
 only, through a conditional `updateMany`, so a racing capture keeps its
 `SUCCEEDED`. Any new sweep must carry both guards. It is deliberately not REJECTED,
 which reads as "the consultant declined" on every surface, and deliberately not
