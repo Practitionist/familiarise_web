@@ -544,11 +544,7 @@ async function readEarningsParts(
     monthlyEarnings,
     totals,
     payouts: payouts.map((p) =>
-      toPayoutRow(
-        p,
-        recovered.get(p.id) ?? 0,
-        failureLines.get(p.id) ?? null,
-      ),
+      toPayoutRow(p, recovered.get(p.id) ?? 0, failureLines.get(p.id) ?? null),
     ),
     owedPaise: debt.owedPaise,
     feeSchedule,

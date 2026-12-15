@@ -64,7 +64,6 @@ import {
 } from "./harness-payout-failures";
 
 const SHARE = 400_000;
-const HOUR = 60 * 60_000;
 
 let savedDebitAccount: string | undefined;
 beforeAll(() => {

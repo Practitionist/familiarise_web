@@ -58,7 +58,12 @@ async function detailFailureLine(
   const paused =
     row.expertProfile.payoutsPausedAt !== null ||
     (await readPayoutControls(prisma)).payoutsStopped;
-  const lines = await payoutFailureLines(prisma, expertProfileId, [row], paused);
+  const lines = await payoutFailureLines(
+    prisma,
+    expertProfileId,
+    [row],
+    paused,
+  );
   return lines.get(row.id) ?? null;
 }
 

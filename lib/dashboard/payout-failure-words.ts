@@ -119,7 +119,8 @@ export function payoutFailureLine(f: FailedPayoutFacts): string | null {
     whole
       ? payoutFailureMessage(kind, f.amountPaise, f.failureCode)
       : payoutFailureFirstSentence(kind, f.amountPaise, f.failureCode);
-  if (f.failureClass === "BAD_ACCOUNT") return line("BAD_ACCOUNT", f.moneyWaiting);
+  if (f.failureClass === "BAD_ACCOUNT")
+    return line("BAD_ACCOUNT", f.moneyWaiting);
   if (f.failureClass !== "TRANSIENT" || f.completedBeforeReturn) return null;
   if (f.retried) return line("RETRYING", false);
   if (f.attempt >= MAX_PAYOUT_ATTEMPTS) {

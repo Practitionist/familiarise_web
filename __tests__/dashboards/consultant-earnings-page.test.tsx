@@ -334,6 +334,8 @@ it("an expert who owes money reads one line saying how much and how it is taken;
     "You owe ₹10,450 from a session that was refunded after you were paid. We take it from your next payouts, and each payout still sends you at least ₹250.",
   );
   expect(
-    render(<EarningsSummary consultantId="c_1" data={data} now={NOW} stats={null} />),
+    render(
+      <EarningsSummary consultantId="c_1" data={data} now={NOW} stats={null} />,
+    ),
   ).not.toContain("You owe");
 });
