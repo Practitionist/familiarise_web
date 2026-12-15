@@ -18,21 +18,39 @@ import { motion } from "framer-motion";
 import type { MutableRefObject } from "react";
 
 import { PricingOption } from "../defaults";
+import { BOOKING_PANEL_HEADING_ID } from "./BookingBottomBar";
 import { bookingModeBadge } from "@/lib/booking/booking-mode";
-import { planTotalHours } from "@/lib/booking/entitlement";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
 import {
   serviceTabSchema,
   type ServiceTab,
 } from "@/lib/explore/plan-selection";
 
-const getDurationLabel = (durationInHours: number): string => {
-  return `${durationInHours} Hour${durationInHours > 1 ? "s" : ""}`;
-};
+type ConsultationRow = ConsultantDetailData["consultationPlans"][number];
+type MentorshipRow = ConsultantDetailData["mentorshipPlans"][number];
 
-const getSubscriptionDurationLabel = (durationInMonths: number): string => {
-  return `${durationInMonths} Month${durationInMonths > 1 ? "s" : ""}`;
-};
+// Rows from the detail fetcher, already in length order, with pricePaise a number.
+const consultationOption = (plan: ConsultationRow): PricingOption => ({
+  id: plan.id,
+  title: plan.title,
+  description: plan.subtitle ?? "",
+  pricePaise: plan.pricePaise,
+  duration: `${plan.durationInHours} hour${plan.durationInHours === 1 ? "" : "s"}`,
+  durationInHours: plan.durationInHours,
+});
+
+const mentorshipOption = (plan: MentorshipRow): PricingOption => ({
+  id: plan.id,
+  title: plan.title,
+  description: plan.subtitle ?? "",
+  pricePaise: plan.pricePaise,
+  duration: `${plan.durationInMonths}`,
+  durationInMonths: plan.durationInMonths,
+  durationInWeeks: plan.durationInWeeks,
+  totalSessions: plan.totalSessions,
+  sessionsPerWeek: plan.sessionsPerWeek,
+  sessionDurationInHours: plan.sessionDurationInHours,
+});
 
 interface ExpertPricingProps {
   userDetails: Pick<User, "image">;
@@ -53,7 +71,7 @@ interface ExpertPricingProps {
   onDurationChange?: (durationInHours: number) => void;
   /** The earliest bookable time for the selected duration, already formatted in the viewer's zone. */
   nextAvailableLabel?: string | null;
-  /** The plan switcher on the page shares the tab and the selected plans. */
+  /** The page's one selection: chosen here, followed by the Plans section. */
   activeServiceTab: ServiceTab;
   onServiceTabChange: (tab: ServiceTab) => void;
   selectedConsultationPlanId: string;
@@ -81,144 +99,16 @@ export function ExpertPricing({
   selectedMentorshipPlanId,
   onSelectMentorshipPlanId,
 }: Readonly<ExpertPricingProps>) {
-  const formatPricingOptions = (
-    // Rows from the detail fetcher, not raw Prisma types — keeps pricePaise: number
-    plans: (
-      | ConsultantDetailData["consultationPlans"][number]
-      | ConsultantDetailData["mentorshipPlans"][number]
-    )[],
-    type: "consultation" | "subscription",
-  ): PricingOption[] => {
-    // Count plans per duration so we can disambiguate titles when multiple
-    // plans share the same duration (e.g. two 1-hour consultations).
-    const durationCounts = new Map<number, number>();
-    for (const plan of plans) {
-      const key =
-        type === "consultation" && "durationInHours" in plan
-          ? plan.durationInHours
-          : type === "subscription" && "durationInMonths" in plan
-            ? plan.durationInMonths
-            : undefined;
-      if (key !== undefined) {
-        durationCounts.set(key, (durationCounts.get(key) || 0) + 1);
-      }
-    }
-    const seen = new Map<number, number>();
-    const disambiguate = (label: string, duration: number): string => {
-      if ((durationCounts.get(duration) || 0) <= 1) return label;
-      const next = (seen.get(duration) || 0) + 1;
-      seen.set(duration, next);
-      return `${label} (${next})`;
-    };
-
-    return plans.map((plan) => {
-      if (type === "consultation" && "durationInHours" in plan) {
-        const durationLabel = disambiguate(
-          getDurationLabel(plan.durationInHours),
-          plan.durationInHours,
-        );
-
-        // The consultant's own inclusions win. The duration switch below is a
-        // placeholder from before `whatsIncluded` existed: it asserted
-        // "Document verification" and "Priority support" for every plan of a
-        // given length, whether or not that consultant offered either.
-        let features: string[] = plan.whatsIncluded ?? [];
-        if (features.length === 0) {
-          switch (plan.durationInHours) {
-            case 1:
-              features = ["Document verification", "1 on 1 call"];
-              break;
-            case 2:
-              features = [
-                "Document verification",
-                "1 on 1 call",
-                "Extended chat facility",
-              ];
-              break;
-            case 4:
-              features = [
-                "Document verification",
-                "1 on 1 call",
-                "Extended chat facility",
-                "Priority support",
-              ];
-              break;
-            default:
-              features = [`${plan.durationInHours} hour consultation`];
-          }
-        }
-
-        return {
-          id: plan.id,
-          title: durationLabel,
-          // Surface the real plan title so duplicate-duration plans
-          // (e.g. "Career Strategy Session" vs "[ATEST] Career Strategy
-          // Session") stay distinguishable in the panel.
-          description:
-            plan.subtitle ||
-            plan.title ||
-            `${plan.durationInHours} hour consultation`,
-          pricePaise: plan.pricePaise,
-          duration: `${plan.durationInHours} hour${plan.durationInHours > 1 ? "s" : ""}`,
-          durationInHours: plan.durationInHours,
-          features: features,
-        };
-      } else if (type === "subscription" && "durationInMonths" in plan) {
-        const durationLabel = disambiguate(
-          getSubscriptionDurationLabel(plan.durationInMonths),
-          plan.durationInMonths,
-        );
-        const totalHours = planTotalHours(plan);
-        return {
-          id: plan.id,
-          title: durationLabel,
-          description:
-            plan.title || `${plan.durationInMonths} month subscription`,
-          pricePaise: plan.pricePaise,
-          duration: `${plan.durationInMonths}`,
-          durationInMonths: plan.durationInMonths,
-          durationInWeeks: plan.durationInWeeks,
-          totalHours,
-          totalSessions: plan.totalSessions,
-          sessionsPerWeek: plan.sessionsPerWeek,
-          sessionDurationInHours: plan.sessionDurationInHours,
-          features: [
-            `${totalHours} total hours`,
-            `${plan.totalSessions} sessions`,
-            `${plan.sessionsPerWeek} session${plan.sessionsPerWeek > 1 ? "s" : ""} per week`,
-            `${plan.sessionDurationInHours}h per session`,
-            `${plan.emailSupport} email support`,
-          ],
-        };
-      }
-      // Both branches above cover every (type, plan-shape) combination
-      // we ever pass in. Throw rather than returning a dummy `id: ""`
-      // option — that empty id used to risk colliding with real plan ids
-      // as a tab key, even though the branch is unreachable in practice.
-      throw new Error(
-        `formatPricingOptions: unreachable plan shape (type=${type}, plan id=${"id" in plan ? plan.id : "?"})`,
-      );
-    });
-  };
-
-  const consultationOptions = formatPricingOptions(
-    consultantDetails.consultationPlans.sort(
-      (a, b) => a.durationInHours - b.durationInHours,
-    ),
-    "consultation",
-  );
-  const subscriptionOptions = formatPricingOptions(
-    consultantDetails.mentorshipPlans.sort(
-      (a, b) => a.durationInMonths - b.durationInMonths,
-    ),
-    "subscription",
-  );
+  const consultationOptions =
+    consultantDetails.consultationPlans.map(consultationOption);
+  const subscriptionOptions =
+    consultantDetails.mentorshipPlans.map(mentorshipOption);
 
   const hasConsultations = consultationOptions.length > 0;
   const hasSubscriptions = subscriptionOptions.length > 0;
 
   return (
-    <div className="sticky top-24 space-y-4">
+    <div className="space-y-4">
       {/* Profile Image Card — refined, no flat border */}
       <div className="rounded-3xl overflow-hidden shadow-2xl shadow-black/30 ring-1 ring-white/10">
         <div className="aspect-[4/3] relative">
@@ -236,7 +126,13 @@ export function ExpertPricing({
       <div className="bg-zinc-950/90 backdrop-blur-xl rounded-3xl p-6 shadow-2xl shadow-black/40 border border-white/[0.07] ring-1 ring-white/[0.04]">
         {/* Header */}
         <div className="text-center mb-5">
-          <h3 className="text-xl font-bold text-white mb-1">Book a Session</h3>
+          <h3
+            id={BOOKING_PANEL_HEADING_ID}
+            tabIndex={-1}
+            className="text-xl font-bold text-white mb-1 focus:outline-none"
+          >
+            Book a Session
+          </h3>
           <p className="text-xs text-zinc-500 tracking-wide uppercase font-medium">
             Choose your preferred option
           </p>

@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type PlanEmailSupport } from "@prisma/client";
 
 /**
  * Represents a ConsultantProfile with specific included relations.
@@ -97,7 +97,7 @@ export interface IConsultantCardData {
     pricePaise: number;
     durationInMonths: number;
     sessionsPerWeek: number | null;
-    emailSupport: string | null;
+    emailSupport: PlanEmailSupport | null;
     totalSessions: number | null;
     /** Whether this plan offers a trial at all. */
     trialEnabled: boolean;

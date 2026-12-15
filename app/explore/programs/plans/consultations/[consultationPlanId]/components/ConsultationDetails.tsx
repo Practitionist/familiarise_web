@@ -3,14 +3,13 @@
 import Link from "next/link";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import { CalendarDays, Clock, GraduationCap, Globe } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { PlanDetailBody } from "../../../components/PlanDetailBody";
-import { FeatureItem } from "../../../components/FeatureItem";
-import { planLevelLabel } from "@/lib/labels/plan-labels";
+import { PlanFactsGrid } from "../../../components/PlanFactsGrid";
+import { consultationFacts } from "@/lib/explore/plan-facts";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import type { getConsultationPlanDetail } from "@/lib/data/plan-details";
 import { expertPlanHref } from "@/lib/explore/plan-selection";
@@ -52,28 +51,7 @@ export function ConsultationDetails({
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
           >
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <FeatureItem
-                icon={<Clock className="h-5 w-5" />}
-                label="Duration"
-                value={`${plan.durationInHours} hour${plan.durationInHours !== 1 ? "s" : ""}`}
-              />
-              <FeatureItem
-                icon={<CalendarDays className="h-5 w-5" />}
-                label="Format"
-                value="One-to-one"
-              />
-              <FeatureItem
-                icon={<GraduationCap className="h-5 w-5" />}
-                label="Level"
-                value={planLevelLabel(plan.level)}
-              />
-              <FeatureItem
-                icon={<Globe className="h-5 w-5" />}
-                label="Language"
-                value={plan.language}
-              />
-            </div>
+            <PlanFactsGrid facts={consultationFacts(plan)} />
 
             <PlanDetailBody
               aboutHeading="About this consultation"

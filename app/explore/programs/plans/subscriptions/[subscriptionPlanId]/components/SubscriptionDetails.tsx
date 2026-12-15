@@ -3,21 +3,14 @@
 import Link from "next/link";
 import Image from "next/image";
 import { motion } from "framer-motion";
-import {
-  CalendarDays,
-  Clock,
-  GraduationCap,
-  Globe,
-  Repeat,
-  Sparkles,
-} from "lucide-react";
+import { Globe, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { PlanDetailBody } from "../../../components/PlanDetailBody";
-import { FeatureItem } from "../../../components/FeatureItem";
-import { planLevelLabel } from "@/lib/labels/plan-labels";
+import { PlanFactsGrid } from "../../../components/PlanFactsGrid";
+import { mentorshipFacts } from "@/lib/explore/plan-facts";
 import { planTotalHours } from "@/lib/booking/entitlement";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import type { getSubscriptionPlanDetail } from "@/lib/data/plan-details";
@@ -58,28 +51,7 @@ export function SubscriptionDetails({
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
           >
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <FeatureItem
-                icon={<CalendarDays className="h-5 w-5" />}
-                label="Duration"
-                value={`${plan.durationInMonths} month${plan.durationInMonths !== 1 ? "s" : ""}`}
-              />
-              <FeatureItem
-                icon={<Repeat className="h-5 w-5" />}
-                label="Cadence"
-                value={`${plan.sessionsPerWeek}/week`}
-              />
-              <FeatureItem
-                icon={<Clock className="h-5 w-5" />}
-                label="Sessions"
-                value={`${plan.totalSessions} total`}
-              />
-              <FeatureItem
-                icon={<GraduationCap className="h-5 w-5" />}
-                label="Level"
-                value={planLevelLabel(plan.level)}
-              />
-            </div>
+            <PlanFactsGrid facts={mentorshipFacts(plan)} />
 
             <PlanDetailBody
               aboutHeading="About this programme"

@@ -99,6 +99,15 @@ describe("ProfileAnchorTabs", () => {
     expect(activeTab()).toBe("About");
   });
 
+  it("prefers a later section over the Sessions panel pinned beside it", () => {
+    placeSections({ about: -800, sessions: 100, programs: 40, reviews: 1200 });
+    renderTabs();
+
+    act(() => fire([visibleEntry("sessions"), visibleEntry("programs")]));
+
+    expect(activeTab()).toBe("Programs");
+  });
+
   it("follows later sections as they are reached", () => {
     placeSections({ about: -800, sessions: -900, programs: 40, reviews: 1200 });
     renderTabs();
