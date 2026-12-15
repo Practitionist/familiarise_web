@@ -563,6 +563,18 @@ async function refundFreeCreditPayment(
           },
         });
 
+        // The whole credit comes back, so every session a class seat was sold is returned in full; sized before the
+        // restoration below deletes the usage rows the seat's credit value is read from.
+        if (classSeat) {
+          await closeSeatSessionsTx(tx, {
+            paymentId: payment.id,
+            ordinals: "all",
+            paise: null,
+            sourceKey: input.dedupeKey ?? `refund:${refundRow.id}`,
+            refundId: refundRow.id,
+          });
+        }
+
         // No amounts → full restoration of every usage row on the payment.
         const restoredPaise = await reverseCreditsForPayment(
           payment.id,
@@ -598,16 +610,6 @@ async function refundFreeCreditPayment(
           "REFUNDED",
           refundedSeat(input.initiatedByUserId),
         );
-        // The whole credit came back, so every session a class seat was sold is returned in full.
-        if (classSeat) {
-          await closeSeatSessionsTx(tx, {
-            paymentId: payment.id,
-            ordinals: "all",
-            paise: null,
-            sourceKey: input.dedupeKey ?? `refund:${refundRow.id}`,
-            refundId: refundRow.id,
-          });
-        }
         const intentGeneration = await persistRefundRevocationInTx(tx, {
           refundId: refundRow.id,
           payerUserId: payment.userId,
