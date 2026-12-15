@@ -177,6 +177,7 @@ export function notificationScope(
 // ============================================================================
 
 export type AppointmentPayload = NotificationScope & {
+  /** The booking the bell opens (`itemHref`, lib/novu/templates/index.ts); without it the bell opens its list. */
   appointmentId?: string;
   appointmentType: string;
   appointmentTypeCode?: string;
@@ -214,6 +215,7 @@ export type EventSeatOpenedPayload = NotificationScope & {
 
 /** Rung once per session to its paid seats when the host first joins through the app. */
 export type SessionHostLivePayload = NotificationScope & {
+  appointmentId?: string;
   appointmentType: string;
   planTitle: string;
   consultantName: string;
@@ -505,6 +507,8 @@ export type SubscriptionPayload = {
 };
 
 export type BookingRequestPayload = NotificationScope & {
+  /** The consultation or subscription a personal request bell opens in the expert's inbox. */
+  requestId?: string;
   consulteeName: string;
   planTitle: string;
   appointmentType: string;
@@ -632,6 +636,7 @@ export type DisputeInput = Omit<DisputePayload, "amount" | "amountPaise"> & {
 };
 
 export type RecordingPayload = NotificationScope & {
+  appointmentId?: string;
   appointmentType: string;
   appointmentTypeCode?: string;
   consultantName: string;

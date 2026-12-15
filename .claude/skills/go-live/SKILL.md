@@ -83,7 +83,7 @@ Do these in order. Several only make sense after an earlier one.
 - **Email stays held until step 5**, even with live payment keys.
 - **Rollback is never test keys.** Once a live payment exists, test keys cannot read, refund or reconcile it and the live webhooks keep arriving. Roll back with DEGRADED maintenance and the live keys kept, and payouts off if needed (checklist 1.8). Test keys are allowed only while no Razorpay payment exists since T0, and then `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION=true` goes back too.
 - **A schema change reaches production only through `db-migrate.yml` from `prod`.** The release merge starts it and the owner approves it (a `_contract` folder needs a hand-started run that names it); until then the production build refuses (`scripts/ci/migrate-gate.ts --build`). Never `prisma db push` (`.claude/skills/schema/references/this-repo.md`).
-- **Do not sync Novu Production early.** Old production code still writes subscriber preferences, so `novu:sync --env production` waits for step 14's release window. Development and Production runs share one 10,000-run Novu quota.
+- **Do not sync Novu Production early.** Old production code still writes subscriber preferences, so `novu:sync --env production` waits for step 14's release window. Plan as if Development and Production runs share one Novu allowance (`.claude/skills/billing-guardrails/references/novu.md`).
 
 ## How to verify each step
 

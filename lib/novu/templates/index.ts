@@ -16,6 +16,7 @@ import {
   type NovuWorkflowId,
   type WorkflowTemplate,
 } from "./types";
+import { appointmentItemHref, requestItemHref } from "../resolve-href";
 
 export type {
   InAppTemplate,
@@ -61,10 +62,47 @@ export const FAMILY_PREFERENCES: WorkflowPreferencesDto = {
   channels: { in_app: { enabled: true } },
 };
 
+/** Booking lifecycle bells open the booking itself, and the page of it named here. */
+const APPOINTMENT_ITEM_PAGES: Partial<Record<NovuWorkflowId, "" | "/recordings">> =
+  {
+    "appointment-booked": "",
+    "appointment-partially-scheduled": "",
+    "appointment-cancelled": "",
+    "appointment-rescheduled": "",
+    "appointment-reminder": "",
+    "session-host-live": "",
+    "appointment-completed": "",
+    "recording-available": "/recordings",
+  };
+
+const nonEmpty = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0;
+
+/** The one item a bell opens for every recipient, or null to keep its list link. */
+function itemHref(
+  event: NovuWorkflowId,
+  payload: Record<string, unknown>,
+): string | null {
+  const page = APPOINTMENT_ITEM_PAGES[event];
+  if (page !== undefined && nonEmpty(payload.appointmentId)) {
+    return appointmentItemHref(payload.appointmentId, page);
+  }
+  // An organisation's requests have only a list page.
+  if (
+    event === "new-booking-request" &&
+    nonEmpty(payload.requestId) &&
+    payload.scope === "personal"
+  ) {
+    return requestItemHref(payload.requestId);
+  }
+  return null;
+}
+
 /**
  * What actually goes over the wire: the family as the workflow, the event
  * as a payload field the template branches on, and the event's destination
- * copied into `href` because a redirect cannot branch (types.ts). Every
+ * (its item, else its redirect field) copied into `href` because a redirect
+ * cannot branch (types.ts). Every
  * trigger helper calls this and nothing else knows the families exist.
  */
 export function toWire<T extends Record<string, unknown>>(
@@ -76,7 +114,7 @@ export function toWire<T extends Record<string, unknown>>(
     throw new Error(`Novu: "${event}" has no workflow family`);
   }
   const field = templateFor(event)?.inApp.redirect;
-  const destination = field ? payload[field] : undefined;
+  const destination = itemHref(event, payload) ?? (field ? payload[field] : undefined);
   return {
     workflowId: family,
     payload: {
