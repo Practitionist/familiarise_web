@@ -417,3 +417,23 @@ it("a bad-account failure reads its whole notice while the money waits, and its 
     "Your bank couldn't accept your payout of ₹4,000 because the account details aren't valid (the bank said: account closed).",
   );
 });
+
+it("one retry whose transaction fails is reported and skipped; the run still sends the other approved payouts", async () => {
+  const { first } = await transientlyFailed();
+  await failedAgo(first.id, 61);
+  const payee = await seedPayee();
+  await seedReadyEarning(payee.host.expertProfileId, payee.buyer.userId, SHARE);
+  const other = await mintApproved(payee.host.expertProfileId);
+  const transaction = jest
+    .spyOn(prisma, "$transaction")
+    .mockImplementationOnce(async () => {
+      throw new Error("the candidate's transaction timed out");
+    });
+  try {
+    const run = await runProcessPayouts({ limit: 500 });
+    expect(run.retryFailures).toBe(1);
+  } finally {
+    transaction.mockRestore();
+  }
+  expect(await payoutOf(other.id)).toMatchObject({ status: "PROCESSING" });
+});

@@ -880,6 +880,8 @@ function transientRetryDueWhere(now: Date): Prisma.ExpertPayoutWhereInput {
 
 export interface TransientRetryRun {
   minted: number;
+  /** Candidates whose transaction failed and rolled back; reported once per run, and the run went on. */
+  failed: number;
   /** Due failures no successor was minted for: their earnings were taken, are below the minimum, or the account or the expert cannot be paid now. */
   skipped: number;
   /** The stop switch was on, so the step minted nothing more. */
@@ -925,35 +927,55 @@ export async function mintTransientRetries(opts: {
         });
   const waitingIds = new Set(waiting.map((w) => w.releasedFromPayoutId));
   const due = candidates.filter((c) => waitingIds.has(c.id));
-  const run: TransientRetryRun = { minted: 0, skipped: 0, stopped: false };
-  for (const { id } of due) {
-    if (opts.signal?.aborted || run.minted >= opts.limit) break;
-    let outcome: "minted" | "skipped" | "stopped";
-    try {
-      outcome = await withSerializableRetry(() =>
-        prisma.$transaction((tx) => mintTransientRetryTx(tx, id, now), {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-          maxWait: 10_000,
-          timeout: 15_000,
-        }),
-      );
-    } catch (err) {
-      // Another run minted this payout's one retry first.
-      if (
-        !isUniqueViolationOn(err, "retryOfPayoutId") &&
-        !isUniqueViolationOn(err, "idempotencyKey")
-      ) {
-        throw err;
+  const run: TransientRetryRun = {
+    minted: 0,
+    failed: 0,
+    skipped: 0,
+    stopped: false,
+  };
+  // One candidate that fails rolls back alone: the rest, and both senders after this step, still run.
+  const failures = createRunFailureReporter("payments");
+  try {
+    for (const { id } of due) {
+      if (opts.signal?.aborted || run.minted >= opts.limit) break;
+      const outcome = await mintOneTransientRetry(id, now, failures);
+      if (outcome === "stopped") {
+        run.stopped = true;
+        break;
       }
-      outcome = "skipped";
+      run[outcome] += 1;
     }
-    if (outcome === "stopped") {
-      run.stopped = true;
-      break;
-    }
-    run[outcome] += 1;
+  } finally {
+    failures.flush();
   }
   return run;
+}
+
+/** One candidate's retry in its own Serializable transaction; a failure rolls back and joins the run's one report. */
+async function mintOneTransientRetry(
+  id: string,
+  now: Date,
+  failures: RunFailureReporter,
+): Promise<"minted" | "skipped" | "stopped" | "failed"> {
+  try {
+    return await withSerializableRetry(() =>
+      prisma.$transaction((tx) => mintTransientRetryTx(tx, id, now), {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        maxWait: 10_000,
+        timeout: 15_000,
+      }),
+    );
+  } catch (err) {
+    // Another run minted this payout's one retry first.
+    if (
+      isUniqueViolationOn(err, "retryOfPayoutId") ||
+      isUniqueViolationOn(err, "idempotencyKey")
+    ) {
+      return "skipped";
+    }
+    failures.add("payout.retry-mint-failed", err, { payoutId: id });
+    return "failed";
+  }
 }
 
 async function mintTransientRetryTx(
