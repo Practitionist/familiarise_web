@@ -23,7 +23,11 @@ import {
   DEAD_LETTER_BELL_WHERE,
   isExpectedBellDeadLetter,
 } from "@/lib/backoffice/queue-predicates";
-import { attemptTrigger, type StagedTrigger } from "@/lib/novu/outbox";
+import {
+  attemptTrigger,
+  reportQuotaRefusal,
+  type StagedTrigger,
+} from "@/lib/novu/outbox";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 
 const MAX_BATCH = 100;
@@ -143,6 +147,7 @@ export async function runNotificationDrainTick(params: {
       outcome: string;
       error?: string;
     }> = [];
+    let quotaRefusals = 0;
 
     const limit = params.maxBatch ?? MAX_BATCH;
     const dueBatch = (
@@ -195,12 +200,15 @@ export async function runNotificationDrainTick(params: {
         });
       } else if (outcome.outcome === "RETRY") {
         result.retried += 1;
-        tickFailures.push({
-          id: row.id,
-          workflowId: row.workflowId,
-          outcome: "RETRY",
-          ...(outcome.error ? { error: String(outcome.error) } : {}),
-        });
+        // A quota refusal waiting on the ladder is reported once below, not per row.
+        if (!outcome.quotaRefused) {
+          tickFailures.push({
+            id: row.id,
+            workflowId: row.workflowId,
+            outcome: "RETRY",
+            ...(outcome.error ? { error: String(outcome.error) } : {}),
+          });
+        }
       } else if (outcome.error) {
         result.errors.push(String(outcome.error));
         return false;
@@ -214,8 +222,10 @@ export async function runNotificationDrainTick(params: {
           error: outcome.terminalSplit,
         });
       }
-      // A 429 drains the shared token bucket; further waves would only spend retries.
-      return outcome.retryAfterMs === undefined;
+      if (outcome.quotaRefused) quotaRefusals += 1;
+      // A 429 drains the shared token bucket and a 402 refuses every trigger
+      // alike; further waves would only spend retries.
+      return outcome.retryAfterMs === undefined && !outcome.quotaRefused;
     };
 
     if (dueRows.length > 0 && !params.signal?.aborted) {
@@ -249,6 +259,8 @@ export async function runNotificationDrainTick(params: {
         }
       }
     }
+
+    if (quotaRefusals > 0) reportQuotaRefusal(quotaRefusals, "relay");
 
     // Expected skips are counted but never recorded as failures, so they never page.
     const alertableDeadLetters = tickFailures.filter(

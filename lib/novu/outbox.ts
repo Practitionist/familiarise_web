@@ -19,6 +19,7 @@ import {
 } from "@/lib/retry/provider-window";
 import { isExpectedBellDeadLetter } from "@/lib/backoffice/queue-predicates";
 import { nextRetryAt } from "@/lib/retry/backoff";
+import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { getNovuClient, isNovuConfigured } from "./client";
 import { requiredNoticeOf } from "@/lib/notifications/required-notices";
 import { currentBellRecipients, unerasedRecipients } from "./policy";
@@ -53,6 +54,8 @@ export interface TriggerResult {
   terminalSplit?: string;
   /** Set when Novu answered 429; the relay starts no further wave this tick. */
   retryAfterMs?: number;
+  /** Set when Novu refused the trigger for the plan's run quota (402). */
+  quotaRefused?: boolean;
 }
 
 /** #1654 — the outbox row as `attemptTrigger` needs it. */
@@ -376,6 +379,37 @@ function isAuthRejection(statusCode: number | undefined): boolean {
   return statusCode === 401 || statusCode === 403;
 }
 
+/** Novu answers 402 once the plan's monthly workflow runs are used up. */
+function isQuotaRefusal(statusCode: number | undefined): boolean {
+  return statusCode === 402;
+}
+
+/** The `lastError` prefix of a bell Novu refused for the run quota; it retries, then dead-letters with it. */
+export const NOVU_QUOTA_REFUSED = "review:novu_quota_refused";
+
+/** The throttle key and fingerprint of the one quota report per run (or per minute inline). */
+export const NOVU_QUOTA_REPORT_KEY = "novu-quota-refused";
+
+/** One Sentry report for any number of quota refusals; never one per row. */
+export function reportQuotaRefusal(
+  refusedRows: number,
+  context: "relay" | "inline",
+): void {
+  captureThrottled(
+    NOVU_QUOTA_REPORT_KEY,
+    new Error(
+      `Novu refused ${refusedRows} bell trigger(s) for the plan's monthly run quota (HTTP 402); they wait on the retry ladder`,
+    ),
+    {
+      subsystem: "novu",
+      op: context === "relay" ? "drain-outbox" : "trigger",
+      level: "error",
+      fingerprint: [NOVU_QUOTA_REPORT_KEY],
+      extra: { refusedRows },
+    },
+  );
+}
+
 /**
  * The slug a terminal failure is fingerprinted on, or null when a retry may
  * help. Terminal is a 4xx Novu will answer the same way every time: an
@@ -392,8 +426,9 @@ export function terminalTriggerReason(
   if (statusCode === 408 || statusCode === 409 || statusCode === 429) {
     return null;
   }
-  // A missing or revoked key is fixed by an operator, so the row waits instead of dead-lettering.
-  if (isAuthRejection(statusCode)) return null;
+  // A missing or revoked key, or a used-up run quota, is fixed by an
+  // operator, so the row waits on the ladder instead of dead-lettering.
+  if (isAuthRejection(statusCode) || isQuotaRefusal(statusCode)) return null;
   if (novuMessage && isWorkflowNotFound(novuMessage)) {
     return "workflow_not_found";
   }
@@ -457,6 +492,10 @@ function reportTriggerFailure(
     recipientCount,
     accepted,
   });
+  if (isQuotaRefusal(statusCode)) {
+    if (!opts?.suppressSentry) reportQuotaRefusal(1, "inline");
+    return { accepted, reason };
+  }
   // An inline auth rejection leaves the row PENDING; the relay's exhausted dead letter reports it once.
   const quietAuth = !opts?.relay && isAuthRejection(statusCode);
   if (!opts?.suppressSentry && !quietAuth) {
@@ -955,9 +994,11 @@ export async function attemptTrigger(
       keep?: string[];
       terminal?: Array<{ recipient: string; reason: string }>;
       retryAfterMs?: number;
+      /** A named reason that replaces the provider's text in `lastError`. */
+      lastError?: string;
     },
   ): Promise<TriggerResult> => {
-    const lastError = errorText(failure);
+    const lastError = settle.lastError ?? errorText(failure);
     const split =
       settle.terminal && settle.terminal.length > 0
         ? terminalSplitRow(row, settle.terminal, attempts, sentAnchor)
@@ -975,7 +1016,12 @@ export async function attemptTrigger(
       return { ...dead, success: false, error: failure };
     }
     const guard = settle.keep ? sentAnchor : undefined;
-    const progress = settle.keep ? freshGeneration(settle.keep) : { lastError };
+    const progress = settle.keep
+      ? {
+          ...freshGeneration(settle.keep),
+          ...(settle.lastError ? { lastError } : {}),
+        }
+      : { lastError };
     if (opts.relay) {
       const backoff = nextRetryAt(attempts + 1, now);
       const retryAt =
@@ -1027,6 +1073,16 @@ export async function attemptTrigger(
       chunk.length,
       reportOpts,
     );
+    if (isQuotaRefusal(describeNovuFailure(error).statusCode)) {
+      // Nothing was accepted, and Novu caches a refusal under its key for
+      // 24 h, so the next attempt is a fresh generation under a new key.
+      const settled = await settleFailure(asError(error), {
+        reason: null,
+        keep: recipients,
+        lastError: `${NOVU_QUOTA_REFUSED}: ${errorText(error)}`.slice(0, 500),
+      });
+      return { ...settled, quotaRefused: true };
+    }
     return settleFailure(asError(error), {
       reason: reported.reason,
       retryAfterMs: rateLimitDelayMs(error),

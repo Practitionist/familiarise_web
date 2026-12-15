@@ -101,6 +101,7 @@ import {
   type NotificationOutboxStore,
 } from "@/jobs/notifications/drain-notification-outbox";
 import { notifyPayoutFailed } from "@/lib/novu/service";
+import { resetThrottledCaptureForTesting } from "@/lib/observability/throttled-capture";
 
 const payload = {
   appointmentId: "appt-1",
@@ -1001,6 +1002,7 @@ describe("auth rejections and workflow_not_found", () => {
   it.each([
     [401, "API Key not found", null],
     [403, "Forbidden", null],
+    [402, "Monthly workflow run limit reached", null],
     [422, "workflow_not_found", "workflow_not_found"],
     [404, "Subscriber not found", "http_404"],
     [400, "Bad Request", "http_400"],
@@ -1111,6 +1113,80 @@ describe("auth rejections and workflow_not_found", () => {
       recipients: ["u1", "u2"],
     });
     expect(insertedRows()).toEqual([]);
+  });
+});
+
+describe("run quota refusals (402)", () => {
+  const quotaRefused = () =>
+    Object.assign(new Error("Payment Required"), {
+      statusCode: 402,
+      body: '{"message":"Monthly workflow run limit reached"}',
+    });
+
+  beforeEach(() => resetThrottledCaptureForTesting());
+
+  it("keeps a first-attempt 402 retryable under the quota reason, as a fresh generation", async () => {
+    const now = Date.now();
+    mockTrigger.mockRejectedValue(quotaRefused());
+
+    const result = await attemptTrigger(row(), { relay: true, now: () => now });
+
+    expect(result).toMatchObject({ outcome: "RETRY", quotaRefused: true });
+    expect(settleData()).toMatchObject({
+      status: "RETRY",
+      attempts: 1,
+      nextRetryAt: new Date(now + 5 * 60_000),
+      recipients: ["u1"],
+      firstAttemptAt: null,
+      lastError: expect.stringMatching(/^review:novu_quota_refused: HTTP 402/),
+    });
+  });
+
+  it("dead-letters under the quota reason once the ladder runs out", async () => {
+    mockTrigger.mockRejectedValue(quotaRefused());
+
+    const result = await attemptTrigger(
+      row({ status: "RETRY", attempts: 4 }),
+      { relay: true, suppressSentry: true },
+    );
+
+    expect(result).toMatchObject({ outcome: "DEAD_LETTER" });
+    expect(settleData()).toMatchObject({
+      status: "DEAD_LETTER",
+      attempts: 5,
+      lastError: expect.stringMatching(/^review:novu_quota_refused/),
+    });
+  });
+
+  it("reports one quota event for a relay run in which many rows were refused", async () => {
+    mockTrigger.mockRejectedValue(quotaRefused());
+    mockFindMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(
+        Array.from({ length: 7 }, (_, i) => row({ id: `q${i}` })),
+      );
+
+    const result = await drainNotificationOutbox();
+
+    // The first refusal stops the run: every further trigger would be refused alike.
+    expect(result).toMatchObject({ scanned: 1, retried: 1, deadLettered: 0 });
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    expect(mockCaptureException.mock.calls[0][1]).toMatchObject({
+      level: "error",
+      fingerprint: ["novu-quota-refused"],
+    });
+    expect(mockPostOpsChat).not.toHaveBeenCalled();
+  });
+
+  it("reports inline 402s at most once a minute, never per row", async () => {
+    mockTrigger.mockRejectedValue(quotaRefused());
+
+    for (const id of ["a", "b", "c"]) {
+      const result = await attemptTrigger(row({ id }));
+      expect(result).toMatchObject({ outcome: "PENDING" });
+    }
+
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
   });
 });
 
