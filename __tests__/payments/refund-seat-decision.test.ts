@@ -58,6 +58,8 @@ const paymentRow = () => ({
   ],
 });
 
+// The session return ledger is the database tier's to prove; these stubs carry no ledger rows.
+jest.mock("../../lib/booking/session-returns");
 jest.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
