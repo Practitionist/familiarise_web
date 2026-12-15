@@ -17,6 +17,7 @@ import {
 import { MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
 import { PAYOUT_CONSTANTS } from "./constants";
 import type { PayoutLookup } from "./payout-gateway-lookup";
+import type { GatewayFailure } from "./payout-failure-class";
 import { isDefinitiveGatewayRejection } from "./razorpay-payouts";
 
 /** Claim gate, both payout rails: an active dispute on an earning's payment blocks the payout. */
@@ -234,9 +235,19 @@ export type PayoutStatusRead =
   | { kind: "COMPLETED"; gatewayStatus: string; utr?: string }
   | { kind: "IN_FLIGHT"; gatewayStatus: string }
   /** The gateway's own terminal refusal of this payout id: `failed` or `rejected`. */
-  | { kind: "FAILED"; gatewayStatus: string; gatewayReason?: string }
+  | {
+      kind: "FAILED";
+      gatewayStatus: string;
+      gatewayReason?: string;
+      gatewayFailure: GatewayFailure;
+    }
   | { kind: "CANCELLED"; gatewayStatus: string }
-  | { kind: "REVERSED"; gatewayStatus: string; gatewayReason?: string }
+  | {
+      kind: "REVERSED";
+      gatewayStatus: string;
+      gatewayReason?: string;
+      gatewayFailure: GatewayFailure;
+    }
   /** Proves nothing about the money: the payout stays where it is. */
   | {
       kind: "HOLD";
@@ -273,6 +284,11 @@ export function classifyPayoutStatusRead(read: PayoutLookup): PayoutStatusRead {
   }
   const gatewayStatus = read.status.toLowerCase();
   const gatewayReason = read.failureMessage || read.failureReason || undefined;
+  const gatewayFailure: GatewayFailure = {
+    code: read.failureCode ?? null,
+    source: read.failureSource ?? null,
+    gatewayStatus,
+  };
   switch (gatewayStatus) {
     case "processed":
       return { kind: "COMPLETED", gatewayStatus, utr: read.utr };
@@ -282,11 +298,11 @@ export function classifyPayoutStatusRead(read: PayoutLookup): PayoutStatusRead {
       return { kind: "IN_FLIGHT", gatewayStatus };
     case "failed":
     case "rejected":
-      return { kind: "FAILED", gatewayStatus, gatewayReason };
+      return { kind: "FAILED", gatewayStatus, gatewayReason, gatewayFailure };
     case "cancelled":
       return { kind: "CANCELLED", gatewayStatus };
     case "reversed":
-      return { kind: "REVERSED", gatewayStatus, gatewayReason };
+      return { kind: "REVERSED", gatewayStatus, gatewayReason, gatewayFailure };
     default:
       return { kind: "HOLD", why: "UNKNOWN_STATUS", detail: read.status };
   }

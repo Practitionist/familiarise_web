@@ -5,6 +5,7 @@ import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import {
   APPROVED_PAYOUT_WHERE,
   createPayoutBatchSlice,
+  mintTransientRetries,
   processApprovedPayouts,
   REQUEST_PAYOUT_RUN_BOUNDS,
 } from "./payout-service";
@@ -120,12 +121,17 @@ export interface ProcessPayoutsRun {
   failed: number;
   orgAdvanced: number;
   orgErrors: number;
+  /** Successor payouts minted this run for transient failures whose retry was due. */
+  retriesMinted: number;
+  /** Due retries whose transaction failed; each rolled back alone and the run went on. */
+  retryFailures: number;
   notice: string | null;
   errors: string[];
 }
 
 /**
- * The scheduled disbursement run, consultant then org, `limit` units per rail.
+ * The scheduled disbursement run, consultant then org, `limit` units per rail. Transient failures whose
+ * retry is due get their successor first, which joins this run's approved queue in its order and gates.
  * `success` is false only when APPROVED rows wait behind a held lock or a balance hold;
  * row failures are counted in `failed` and `orgErrors`.
  */
@@ -138,6 +144,10 @@ export async function runProcessPayouts(opts: {
     { failMode: "closed" },
     async ({ signal }) => {
       const payoutsStopped = (await readPayoutControls(prisma)).payoutsStopped;
+      const retries = await mintTransientRetries({
+        limit: opts.limit,
+        signal,
+      });
       const results = await processApprovedPayouts({
         ...REQUEST_PAYOUT_RUN_BOUNDS,
         limit: opts.limit,
@@ -161,17 +171,22 @@ export async function runProcessPayouts(opts: {
       let notice: string | null = null;
       let lockFault = false;
       if (results.length === 0) {
+        // A stop that committed after the first read empties the run too: read it again before calling the run a fault.
+        const stoppedNow =
+          payoutsStopped ||
+          retries.stopped ||
+          (await readPayoutControls(prisma)).payoutsStopped;
         const verdict = classifyEmptyRun({
           waiting: await prisma.expertPayout.count({
             where: APPROVED_PAYOUT_WHERE,
           }),
-          orgWaiting: payoutsStopped
+          orgWaiting: stoppedNow
             ? await prisma.organizationPayout.count({
                 where: pendingOrgPayoutWhere(),
               })
             : 0,
           livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
-          payoutsStopped,
+          payoutsStopped: stoppedNow,
         });
         if (verdict.kind === "parked") notice = verdict.notice;
         if (verdict.kind === "failed") {
@@ -193,6 +208,8 @@ export async function runProcessPayouts(opts: {
         failed: counted.length - succeeded,
         orgAdvanced: org.advanced,
         orgErrors: org.errors.length,
+        retriesMinted: retries.minted,
+        retryFailures: retries.failed,
         notice,
         errors,
       };

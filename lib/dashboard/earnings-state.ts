@@ -98,6 +98,10 @@ export interface PayoutRowInput {
   /** RazorpayX's own last status for the payout; null until it answers. */
   gatewayStatus: GatewayPayoutStatus | null;
   failureReason: string | null;
+  /** 1 for a minted payout, 2 or 3 for a retry of a transient failure. */
+  attempt?: number | null;
+  /** The approved line for a failure RazorpayX classified (`payoutFailureLines`); null keeps the generic words. */
+  failureLine?: string | null;
   createdAt: Date | string;
 }
 
@@ -154,7 +158,7 @@ export const payoutDay = (d: Date) =>
 /**
  * True when a gate before the minimum refuses every batch and instant payout
  * (`payoutEligibilityReason`): no account, an unverified, frozen or new one, a
- * clawback pause, a non-resident. The minimum is judged batch by batch instead.
+ * non-resident. The minimum is judged batch by batch instead.
  */
 export const isPayoutBlocked = (
   reason: PayoutEligibilityReason | null | undefined,
@@ -376,15 +380,17 @@ export type ProcessingPayoutStage = Exclude<
 
 /**
  * A PROCESSING payout by RazorpayX's own status: "Sent to your bank" only on its
- * report of processing or processed, or, with no status stored, once it holds the payout.
+ * report of processing or processed, or, with no status stored, once a first attempt
+ * holds the payout. A retry is newer than the stored status, so it waits for RazorpayX's report.
  */
 export function processingPayoutStage(p: {
   gatewayStatus: GatewayPayoutStatus | null;
   submitted: boolean;
+  attempt?: number | null;
 }): ProcessingPayoutStage {
   switch (p.gatewayStatus) {
     case null:
-      return p.submitted ? "PROCESSING" : "SENDING";
+      return p.submitted && (p.attempt ?? 1) <= 1 ? "PROCESSING" : "SENDING";
     case "PENDING":
     case "QUEUED":
     case "SCHEDULED":
@@ -425,7 +431,9 @@ export function derivePayoutPresentation(
       return {
         label: "Failed",
         tone: "warning",
-        line: `${capitalise(sanitizePayoutFailure(p.failureReason))}; it goes out with the next weekly payout`,
+        line:
+          p.failureLine ??
+          `${capitalise(sanitizePayoutFailure(p.failureReason))}; it goes out with the next weekly payout`,
       };
     case "CANCELLED":
       return {
@@ -437,7 +445,9 @@ export function derivePayoutPresentation(
       return {
         label: "Returned by your bank",
         tone: "critical",
-        line: "Your bank sent the transfer back — check your account details",
+        line:
+          p.failureLine ??
+          "Your bank sent the transfer back — check your account details",
       };
   }
 }

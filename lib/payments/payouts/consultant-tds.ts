@@ -74,8 +74,23 @@ export async function earningsGrossPaise(
 }
 
 // A PAN counts as on file for 194-O only once it is verified; an unverified PAN takes the no-PAN rate.
-function consultantPanOnFile(taxInfo: ConsultantTdsInput["taxInfo"]): boolean {
+export function consultantPanOnFile(
+  taxInfo: ConsultantTdsInput["taxInfo"],
+): boolean {
   return !!taxInfo?.panEncrypted && taxInfo.isPanVerified === true;
+}
+
+/**
+ * The most 194-O withholding a payout's own gross can carry: the expert's rate (the no-PAN rate unless a
+ * verified PAN is on file) on the whole gross, with no ₹5 lakh exemption. A catch-up or a carry from earlier
+ * payouts can still exceed it; the settlement then carries the rest forward.
+ */
+export function mostOwnTdsPaise(
+  grossPaise: number,
+  panOnFile: boolean,
+  rate: Pick<ResolvedTdsRate, "rateBps" | "noPanRateBps">,
+): number {
+  return computeResidentPayoutTds(grossPaise, panOnFile, rate).tdsAmountPaise;
 }
 
 /**

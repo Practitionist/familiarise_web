@@ -503,6 +503,8 @@ export interface PayoutStatusEmailArgs {
   orgName?: string | null;
   method?: string | null;
   reason?: string | null;
+  /** The approved sentence for this failure; it replaces the reason and the generic next-run line. */
+  message?: string | null;
   withheldText?: string | null;
   dashboardUrl?: string;
 }
@@ -554,9 +556,10 @@ function buildPayoutStatusEmail(args: PayoutStatusEmailArgs): {
           payoutId: args.payoutId,
           method: args.method,
           reason:
-            args.status === "COMPLETED"
+            args.status === "COMPLETED" || args.message
               ? null
               : sentenceCase(payoutNoticeReason(args.status, args.reason)),
+          message: args.status === "COMPLETED" ? null : args.message,
           withheldText: args.withheldText,
           dashboardUrl: resolvedDashboardUrl,
           unsubscribeUrl: r.unsubscribeUrl,

@@ -22,7 +22,6 @@ import {
   type LedgerTransactionKind,
 } from "@prisma/client";
 import type { PrismaLike, Tx } from "@/lib/prisma";
-import { PAN_FALLBACK_BPS } from "@/lib/compliance/tds";
 import {
   ledgerAccountId,
   ledgerBalancePaise,
@@ -30,7 +29,7 @@ import {
   type AccountRef,
   type Posting,
 } from "@/lib/payments/ledger/post";
-import { prorate, sumPaise } from "@/lib/payments/utils/money";
+import { sumPaise } from "@/lib/payments/utils/money";
 import { stageClawbackNotice } from "./clawback-notifications";
 
 /** The org clawback journal `clawback:<driver>:<payoutId>[:<orgEarningsId>]` written by the reversal engine. */
@@ -40,6 +39,45 @@ export const CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX =
   "clawback-recovery-release:";
 export const CLAWBACK_RECOVERY_RETAKE_KEY_PREFIX = "clawback-recovery-retake:";
 export const CLAWBACK_VOID_KEY_PREFIX = "clawback-void:";
+/** `expert-debt-repayment:<expertProfileId>:<UTR>`: the expert's bank transfer an administrator recorded. */
+export const EXPERT_DEBT_REPAYMENT_KEY_PREFIX = "expert-debt-repayment:";
+/** `expert-debt-write-off:<uuid>`: part or all of a debt an administrator cancelled. */
+export const EXPERT_DEBT_WRITE_OFF_KEY_PREFIX = "expert-debt-write-off:";
+
+/** What one journal did to what a payee owes. */
+export type ReceivableJournalKind =
+  "OWED" | "RECOVERED" | "RELEASED" | "VOIDED" | "REPAID" | "WRITTEN_OFF";
+
+/**
+ * Names one journal on a payee's receivable by its key, and by direction for a key no prefix names: on the
+ * consultant rail a receivable debit is owed and a credit recovered; the org twin credits ORG_PAYABLE when owed.
+ */
+export function classifyReceivableJournal(
+  key: string,
+  direction: LedgerDirection,
+  rail: ClawbackPayee["rail"],
+): ReceivableJournalKind {
+  if (key.startsWith(CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX)) return "RELEASED";
+  if (key.startsWith(CLAWBACK_RECOVERY_KEY_PREFIX)) return "RECOVERED";
+  if (key.startsWith(CLAWBACK_RECOVERY_RETAKE_KEY_PREFIX)) return "RECOVERED";
+  if (key.startsWith(CLAWBACK_VOID_KEY_PREFIX)) return "VOIDED";
+  if (key.startsWith(EXPERT_DEBT_REPAYMENT_KEY_PREFIX)) return "REPAID";
+  if (key.startsWith(EXPERT_DEBT_WRITE_OFF_KEY_PREFIX)) return "WRITTEN_OFF";
+  if (rail === "CONSULTANT")
+    return direction === "DEBIT" ? "OWED" : "RECOVERED";
+  return direction === "CREDIT" ? "OWED" : "RECOVERED";
+}
+
+/** What drove a debt, read from its `clawback:<driver>:<payoutId>` key. */
+export function clawbackDriverOf(
+  key: string,
+): "REFUND" | "DISPUTE" | "SHORTFALL" | null {
+  if (!key.startsWith(ORG_CLAWBACK_KEY_PREFIX)) return null;
+  const driver = key.slice(ORG_CLAWBACK_KEY_PREFIX.length);
+  if (driver.startsWith("shortfall:")) return "SHORTFALL";
+  if (driver.startsWith("dispute:")) return "DISPUTE";
+  return "REFUND";
+}
 
 /** Payout statuses whose recovery no longer stands. */
 export const RECOVERY_RELEASING_STATUSES: PayoutStatus[] = [
@@ -125,19 +163,18 @@ export async function outstandingClawbackPaise(
 }
 
 /**
- * The most a payout of `payablePaise` may give up to recovery: it always keeps
- * the payout minimum plus room for the highest withholding rate, so the cash
- * leg can never go negative once TDS is applied.
+ * The most a payout of `payablePaise` may give up to recovery: everything but the payout minimum and the
+ * room its withholding may still take (0 once the withholding is already deducted), never below 0.
  */
 export function recoverablePaise(
   payablePaise: number,
   minimumPayoutPaise: number,
-  withholdingKnown: boolean,
+  withholdingRoomPaise: number,
 ): number {
-  const withholdingRoom = withholdingKnown
-    ? 0
-    : prorate(payablePaise, PAN_FALLBACK_BPS, 10_000, "ceil");
-  return Math.max(0, payablePaise - minimumPayoutPaise - withholdingRoom);
+  return Math.max(
+    0,
+    payablePaise - minimumPayoutPaise - Math.max(withholdingRoomPaise, 0),
+  );
 }
 
 /** Amount recovered on each payout, net of any release; absent ids recovered nothing. */

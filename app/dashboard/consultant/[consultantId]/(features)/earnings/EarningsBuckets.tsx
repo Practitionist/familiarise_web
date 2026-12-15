@@ -52,6 +52,7 @@ import {
   presentationBadge,
   type EarningBucket,
 } from "@/lib/dashboard/earnings-state";
+import { expertOwesLine } from "@/lib/dashboard/payout-failure-words";
 import type {
   ConsultantEarningRow,
   ConsultantEarningsPayload,
@@ -450,6 +451,12 @@ export function EarningsSummary({
 
       {sums.pending > 0 && (
         <p className="text-xs text-muted-foreground">{newExpertHoldCopy()}</p>
+      )}
+
+      {(data.owedPaise ?? 0) > 0 && (
+        <p className="text-sm text-foreground" data-testid="expert-owes-line">
+          {expertOwesLine(data.owedPaise)}
+        </p>
       )}
 
       <div className="flex flex-wrap items-center gap-3">
