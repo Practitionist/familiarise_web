@@ -106,6 +106,28 @@ it("arrow keys move the choice and the focus, wrapping round", () => {
   expect(radio(/very long/)).toHaveFocus();
 });
 
+it("reports nothing when the chosen plan is chosen again", () => {
+  const onChange = jest.fn();
+  render(<Picker onChange={onChange} />);
+  fireEvent.click(radio(/Career Strategy/));
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it("an arrow key on a lone plan keeps it without reporting a change", () => {
+  const onChange = jest.fn();
+  render(
+    <PlanPicker
+      label="Consultation plan"
+      choices={[CHOICES[0]]}
+      value="a"
+      onChange={onChange}
+    />,
+  );
+  fireEvent.keyDown(radio(/Career Strategy/), { key: "ArrowDown" });
+  expect(onChange).not.toHaveBeenCalled();
+  expect(radio(/Career Strategy/)).toHaveFocus();
+});
+
 it("ignores other keys", () => {
   const onChange = jest.fn();
   render(<Picker onChange={onChange} />);

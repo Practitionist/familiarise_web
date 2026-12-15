@@ -22,7 +22,8 @@ const STEP_BY_KEY: Readonly<Record<string, number>> = {
 
 /**
  * The booking panel's plan choice: one radio per plan, its name in bold and
- * its length and price under it. Arrow keys move the choice, wrapping round.
+ * its length and price under it. Arrow keys move the choice, wrapping round;
+ * choosing the plan already chosen reports nothing, so a picked time survives.
  */
 export function PlanPicker({
   label,
@@ -47,7 +48,7 @@ export function PlanPicker({
     if (!step) return;
     event.preventDefault();
     const next = (index + step + choices.length) % choices.length;
-    onChange(choices[next].id);
+    if (next !== checkedIndex) onChange(choices[next].id);
     radios.current[next]?.focus();
   };
 
@@ -65,7 +66,9 @@ export function PlanPicker({
             role="radio"
             aria-checked={checked}
             tabIndex={checked ? 0 : -1}
-            onClick={() => onChange(choice.id)}
+            onClick={() => {
+              if (!checked) onChange(choice.id);
+            }}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
               "flex w-full min-w-0 items-center gap-3 rounded-xl border px-3.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60",
