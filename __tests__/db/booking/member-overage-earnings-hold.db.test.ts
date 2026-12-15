@@ -59,6 +59,7 @@ import { settleFailedMemberOverageAsOrg } from "../../../lib/payments/billing/ov
 import { runTimeoutMemberOverages } from "../../../jobs/billing/timeout-member-overages";
 import { replaceOccurrence } from "../../../lib/appointments/occurrences";
 import { enumerateIncident } from "../../../lib/booking/platform-incidents";
+import { trackIncident } from "./harness-incident";
 import { settleSubscriptionCycle } from "../../../lib/booking/subscription-cycle";
 import {
   computeHoldUntil,
@@ -476,6 +477,7 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
       declaredByUserId: host.userId,
     },
   });
+  trackIncident(incident.id);
   const failures: unknown[] = [];
   await enumerateIncident(
     incident,

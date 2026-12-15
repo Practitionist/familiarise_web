@@ -4,33 +4,13 @@
  * schedule reads the split from the rows. An earning changed before the rows were
  * kept (a plain UPDATE, as the build before this one does) reads as incomplete.
  */
-import { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
-import { applyCappedEarningReversal } from "../../../lib/payments/payouts/earning-reversal-cas";
-import { payOut, seedEarning, split } from "./harness-earning-reversal";
-
-/** The writer as a caller runs it: one Serializable transaction, the earning read in it. */
-function reverse(
-  earningId: string,
-  requestPaise: number,
-  source: Parameters<typeof applyCappedEarningReversal>[3],
-) {
-  return prisma.$transaction(
-    async (tx) => {
-      const row = await tx.expertEarnings.findUniqueOrThrow({
-        where: { id: earningId },
-        select: {
-          id: true,
-          expertSharePaise: true,
-          refundedSharePaise: true,
-          status: true,
-        },
-      });
-      return applyCappedEarningReversal(tx, row, requestPaise, source);
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-  );
-}
+import {
+  payOut,
+  reverse,
+  seedEarning,
+  split,
+} from "./harness-earning-reversal";
 
 const rowsOf = (earningId: string) =>
   prisma.expertEarningsReversal.findMany({

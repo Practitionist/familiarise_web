@@ -5,6 +5,7 @@ import prisma from "../../../lib/prisma";
 import { POST as adminRefund } from "../../../app/api/admin/refunds/route";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { enumerateIncident } from "../../../lib/booking/platform-incidents";
+import { trackIncident } from "./harness-incident";
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
 import { sweepConductRemovalDeadlines } from "../../../lib/support/conduct-removal-case";
 import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
@@ -251,6 +252,7 @@ export async function declareIncident(from: Date, to: Date, userId: string) {
       declaredByUserId: userId,
     },
   });
+  trackIncident(incident.id);
   const failures: unknown[] = [];
   const walk = () =>
     enumerateIncident(

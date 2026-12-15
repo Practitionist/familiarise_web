@@ -36,8 +36,11 @@ const row = (over: Partial<EarningsScheduleRow>): EarningsScheduleRow => {
     wasPaid: false,
     payoutStatus: null,
     payoutSubmitted: false,
+    payoutGatewayStatus: null,
     disputeHold: false,
     refundTiming: null,
+    refundedBeforePayoutPaise: null,
+    takenBackAfterPayoutPaise: null,
     moneyOwed: false,
     sharePaise: PART,
     refundedPaise: 0,
@@ -236,6 +239,109 @@ describe("deriveEarningsSchedule", () => {
       ["Paid", 150_000, "Paid on Tue 12 Jan."],
       ["Refunded", 90_000, "Refunded to the learner."],
     ]);
+  });
+
+  describe("an earning reversed on both sides of its payout", () => {
+    // ₹1,000 earning: ₹200 refunded while READY, ₹800 paid on Tue 12 Jan, then ₹100 refunded.
+    const now = "2027-01-13T14:20:00Z";
+    const both = {
+      status: "PAID" as const,
+      wasPaid: true,
+      paidAt: "2027-01-12T06:00:00.000Z",
+      sharePaise: 100_000,
+      refundedPaise: 30_000,
+      refundTiming: "mixed" as const,
+    };
+    const linesOf = (rows: EarningsScheduleRow[]) =>
+      derive(rows, now)
+        .groups.flatMap((g) => g.lines)
+        .map((l) => [l.state, l.label, l.amountPaise, l.line]);
+
+    it("with every reversal recorded: paid ₹800, refunded ₹200, taken back ₹100", () => {
+      expect(
+        linesOf([
+          row({
+            ...both,
+            refundedBeforePayoutPaise: 20_000,
+            takenBackAfterPayoutPaise: 10_000,
+          }),
+        ]),
+      ).toEqual([
+        ["PAID", "Paid", 80_000, "Paid on Tue 12 Jan."],
+        ["CLAWED_BACK", "Taken back", 10_000, "Taken back after a refund."],
+        ["REFUNDED", "Refunded", 20_000, "Refunded to the learner."],
+      ]);
+    });
+
+    it("with a reversal made before the rows were kept: the lines it shows today", () => {
+      expect(linesOf([row(both)])).toEqual([
+        ["PAID", "Paid", 70_000, "Paid on Tue 12 Jan."],
+        ["REFUNDED", "Refunded", 30_000, "Refunded to the learner."],
+      ]);
+    });
+
+    it("refunded in full, ₹200 before the payout and ₹800 after: refunded ₹200, taken back ₹800", () => {
+      expect(
+        linesOf([
+          row({
+            ...both,
+            status: "REFUNDED",
+            refundedPaise: 100_000,
+            refundedBeforePayoutPaise: 20_000,
+            takenBackAfterPayoutPaise: 80_000,
+          }),
+        ]),
+      ).toEqual([
+        ["CLAWED_BACK", "Taken back", 80_000, "Taken back after a refund."],
+        ["REFUNDED", "Refunded", 20_000, "Refunded to the learner."],
+      ]);
+    });
+  });
+
+  describe("a batched earning whose payout is PROCESSING reads RazorpayX's status", () => {
+    const lineFor = (
+      over: Pick<
+        EarningsScheduleRow,
+        "payoutGatewayStatus" | "payoutSubmitted"
+      >,
+    ) => {
+      const [line] = derive(
+        [row({ status: "BATCHED", payoutStatus: "PROCESSING", ...over })],
+        "2027-01-13T14:20:00Z",
+      ).groups[0].lines;
+      return [line.state, line.label, line.line];
+    };
+    const SENDING = ["ON_ITS_WAY", "Being sent", "Being sent to your bank."];
+    const APPROVED = [
+      "APPROVED",
+      "Approved",
+      "Approved and waiting to be sent.",
+    ];
+    const SENT = ["ON_ITS_WAY", "On its way", "Sent to your bank"];
+
+    it.each([
+      ["no status, not submitted", null, false, SENDING],
+      ["PENDING", "PENDING", true, APPROVED],
+      ["QUEUED", "QUEUED", true, APPROVED],
+      ["SCHEDULED", "SCHEDULED", true, APPROVED],
+      ["PROCESSING", "PROCESSING", true, SENT],
+      ["PROCESSED before the local row catches up", "PROCESSED", true, SENT],
+      ["no status, submitted before the status was kept", null, true, SENT],
+    ] as const)("%s", (_, payoutGatewayStatus, payoutSubmitted, words) => {
+      expect(lineFor({ payoutGatewayStatus, payoutSubmitted })).toEqual(words);
+    });
+
+    it.each(["REVERSED", "REJECTED", "CANCELLED", "FAILED"] as const)(
+      "%s while the local row is still PROCESSING never reads sent",
+      (payoutGatewayStatus) => {
+        expect(lineFor({ payoutGatewayStatus, payoutSubmitted: true })).toEqual(
+          SENDING,
+        );
+        expect(
+          lineFor({ payoutGatewayStatus, payoutSubmitted: false }),
+        ).toEqual(SENDING);
+      },
+    );
   });
 
   it("names a Tuesday for money in hold only when that batch would see ₹250", () => {
