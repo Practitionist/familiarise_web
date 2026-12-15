@@ -3,7 +3,7 @@
  */
 
 /**
- * Batch C+F of #3215: dashboard, support, back-office, collaborator and
+ * Dashboard, support, back-office, collaborator and
  * long-tail request-path reads load their relation trees in one statement.
  * Each case runs the real reader or route against a recording Prisma stub;
  * handlers that need richer rows than the stub seeds may still error after
