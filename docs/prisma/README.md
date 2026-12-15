@@ -99,8 +99,9 @@ migration in the same pull request. The shared `.mcp.json.example` entry stays
    refuses the `dev` branch deploy, which keeps serving its previous build, and
    warns on previews, which read the dev project and so lack the new column
    until then. The release into `prod` starts it again, waiting in the
-   `database-production` environment, against production. A push that adds a
-   `_contract` folder ends before approval with a notice naming it; the owner
+   `database-production` environment, against production. While a `_contract`
+   folder added since the last migrated commit is pending, a merge-started run
+   ends before approval with a notice naming it; the owner
    starts DB Migrate by hand on that branch with every pending `_contract` name
    in its `migration` input, and until then every build there is refused, so a
    contract pull request merges only when the owner is ready for that run.

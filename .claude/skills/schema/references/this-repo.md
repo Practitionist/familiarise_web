@@ -444,8 +444,9 @@ The ordering is what matters.
    waiting run; it checks that no applied migration changed, refuses a pending
    `_contract` folder its input does not name, runs `migrate deploy`,
    `migrate status` and the object check, and fires the `dev` build hook. The
-   release into `prod` starts it again against production. A push that adds a
-   `_contract` folder ends before approval with a notice; the owner then starts
+   release into `prod` starts it again against production. While a `_contract`
+   folder added since the last migrated commit is pending, a merge-started run
+   ends before approval with a notice; the owner then starts
    the run by hand with every pending `_contract` name
    (`references/ci-migrations.md`, "What a merge starts, and what waits").
 

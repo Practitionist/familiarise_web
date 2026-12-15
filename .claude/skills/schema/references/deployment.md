@@ -115,8 +115,11 @@ folder starts the migration job, and the job runs in a protected CI environment
 whose required reviewer must approve it before the database secret is released.
 One approval applies everything pending at that commit. A destructive or
 contract step stays a deliberate act: the run refuses it unless a person starts
-the run by hand and names the step, and it is better to end a push run that adds
-one before asking for an approval that is certain to be refused. Two GitHub
+the run by hand and names the step, and it is better to end a push run while
+one added since the last migrated commit is pending than to ask for an approval
+that is certain to be refused. Read that range from the last commit a run
+migrated, not from the previous push, so a contract whose own run was cancelled
+in the queue is still caught. Two GitHub
 Actions details shape this. A run waiting for approval holds its concurrency
 group, and while it waits only the newest of the runs queued behind it is kept,
 so several merges cost two approvals at most and the last run applies what the

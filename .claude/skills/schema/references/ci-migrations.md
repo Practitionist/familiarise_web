@@ -12,17 +12,17 @@ the migrate workflow refuse a checkout without it, in every context. The
 history gate (`check-migrations.ts`) still prints "inert" and exits 0 when
 `prisma/migrations` is absent.
 
-| Piece                   | File                                                                                                                                                             |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The history gate        | `scripts/ci/check-migrations.ts`, run by `ci.yaml`'s database job                                                                                                |
-| The object check        | `scripts/ci/check-db-sidecars.ts`, run by `ci.yaml` and `db-migrate.yml`                                                                                         |
-| The lock-risk lint      | Squawk with `.squawk.toml`, run by `ci.yaml` on pull requests                                                                                                    |
-| Reviewed DDL exceptions | `scripts/ci/migration-ddl-exceptions.json`                                                                                                                       |
-| The CI build database   | `.github/actions/postgres-17/action.yml`, started by the `checks` and `build` jobs of `ci.yaml`                                                                  |
-| The build check         | `scripts/ci/migrate-gate.ts --build`, from `netlify.toml`'s build command                                                                                        |
-| The migration workflow  | `.github/workflows/db-migrate.yml`; `scripts/ci/pushed-contracts.ts` ends a push run that adds a `_contract` folder                                              |
-| Local migrations        | `npm run db:migrate:dev` (`scripts/dev/migrate-dev.ts`), localhost only                                                                                          |
-| Tests                   | `__tests__/db/migration-gates.test.ts`, `__tests__/db/pushed-contracts.test.ts`, `__tests__/db/squawk.test.ts`, `__tests__/db/migration-history-objects.test.ts` |
+| Piece                   | File                                                                                                                                                              |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The history gate        | `scripts/ci/check-migrations.ts`, run by `ci.yaml`'s database job                                                                                                 |
+| The object check        | `scripts/ci/check-db-sidecars.ts`, run by `ci.yaml` and `db-migrate.yml`                                                                                          |
+| The lock-risk lint      | Squawk with `.squawk.toml`, run by `ci.yaml` on pull requests                                                                                                     |
+| Reviewed DDL exceptions | `scripts/ci/migration-ddl-exceptions.json`                                                                                                                        |
+| The CI build database   | `.github/actions/postgres-17/action.yml`, started by the `checks` and `build` jobs of `ci.yaml`                                                                   |
+| The build check         | `scripts/ci/migrate-gate.ts --build`, from `netlify.toml`'s build command                                                                                         |
+| The migration workflow  | `.github/workflows/db-migrate.yml`; `scripts/ci/pending-contracts.ts` ends a push run while a `_contract` folder is pending                                       |
+| Local migrations        | `npm run db:migrate:dev` (`scripts/dev/migrate-dev.ts`), localhost only                                                                                           |
+| Tests                   | `__tests__/db/migration-gates.test.ts`, `__tests__/db/pending-contracts.test.ts`, `__tests__/db/squawk.test.ts`, `__tests__/db/migration-history-objects.test.ts` |
 
 ## The history gate here
 
@@ -213,29 +213,37 @@ approval:
   `db-migrate-<branch>` with `cancel-in-progress: false`. The first run takes
   the group and waits for approval; the next queues behind it as pending; a
   third cancels the pending second. Approving the first applies its folders;
-  the third then starts, waits, and on approval applies the second's and its
-  own. Every folder is applied once, by whichever approved run first holds it.
-  A rejected approval fails that run and applies nothing; the next run covers it.
-- **A push that adds a `_contract` folder.** The preflight job (no environment,
-  no database secret, `contents: read` and `actions: read`) runs
-  `scripts/ci/pushed-contracts.ts` over the pushed range (`github.event.before`
-  to `github.sha`; the pushed commit's first parent when `before` is all zeros
-  or not in the checkout). On a hit it writes a notice naming the folders and
-  the `migration` input to start the run with, and the `migrate` job is skipped,
-  so no approval is requested and nothing pages. The run ends green. The
-  ordinary folders of that push wait for the hand-started run, which applies
-  them too.
-- **An older pending contract.** A contract added by an earlier push (one whose
-  pending run was cancelled, or a refused run) is not in a later push's range.
-  That run waits for approval and then the gate refuses it, naming the pending
-  folders and the input to start the run with; the failure notifies ops.
+  the third then starts, and its preflight reads every folder added since the
+  last migrated commit, the second's included. With no contract among them it
+  waits, and on approval applies the second's folders and its own. Every folder
+  is applied once, by whichever approved run first holds it. A rejected
+  approval fails that run and applies nothing; the next run covers it.
+- **A `_contract` folder added since the last migrated commit.** The preflight
+  job (no environment, no database secret, `contents: read` and `actions: read`)
+  runs `scripts/ci/pending-contracts.ts` from the base below to `github.sha`.
+  That range covers every push since the last run that migrated, so it finds a
+  contract this push added, one an earlier push added whose run GitHub cancelled
+  in the queue, and one still waiting for its named run when an ordinary folder
+  merges after it. On a hit it writes a notice naming the folders and the
+  `migration` input to start the run with, and the `migrate` job is skipped, so
+  no approval is requested and nothing pages. The run ends green. The ordinary
+  folders wait for the hand-started run, which applies them too. A contract a
+  named run applied is behind the base, so it is not found again.
+- **When the base cannot be used.** If the base is `HEAD^1` (no run has
+  migrated yet), not a commit in the checkout, or not an ancestor of the pushed
+  commit, the range falls back to the pushed commit's first parent, and the
+  notice asks for any other pending `_contract` folder. A contract the fallback
+  misses reaches the gate, which refuses it after approval, naming the pending
+  folders and the input to start the run with; that failure notifies ops.
 - **While a contract is pending.** Every run without its name is refused by the
   gate, and every `production` and `branch-deploy` build on that database is
   refused by the build check, ordinary folders merged after it included. Merge a
   `_contract` pull request only when the owner is ready to start the named run.
 - **The base.** The applied-history check compares with the head of the newest
-  successful run on the branch whose `migrate` job succeeded; a run that ended
-  for a pushed contract succeeds without migrating, so it is skipped.
+  successful run on the branch whose `migrate` job succeeded, or `HEAD^1` when
+  there is none; a run that ended for a pending contract succeeds without
+  migrating, so it is skipped. The contract check above reads from the same
+  commit.
 - **While a run waits, each site keeps its previous build.** The branch build
   that the merge started is refused by its own migrate-status check, so
   `dev.familiarisenow.com` or production keeps serving the build before the

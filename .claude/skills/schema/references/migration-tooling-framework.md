@@ -219,9 +219,12 @@ the pending contract folders. It has two jobs:
 1. **Preflight, with no environment.** Refuse unless the migration history
    exists; pick the target from the branch it runs on (`prod` is production,
    `dev` is development); refuse any other branch. On a push, end the run when
-   the pushed range adds a contract folder, with a notice naming it and the
-   input for the hand start: an automatic run has no input, so the gate would
-   refuse it after an approval that achieves nothing. Because this job has no
+   a contract folder was added since the last commit a run migrated (the head
+   of the last run whose migrate job succeeded), with a notice naming it and
+   the input for the hand start: an automatic run has no input, so the gate
+   would refuse it after an approval that achieves nothing. Reading from the
+   last migrated commit, not from the previous push, also catches a contract
+   whose own run was cancelled in the queue. Because this job has no
    environment, a refused or ended run creates and touches nothing.
 2. **Migrate, in the picked environment.** Then, in order:
    1. Check the database URL belongs to this environment: an environment secret
