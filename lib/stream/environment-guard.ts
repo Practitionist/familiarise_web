@@ -1,10 +1,10 @@
 /**
- * The production Stream app serves production traffic only; every other
- * deployment uses the separate Familiarise-dev app. Pure and import-safe: the
+ * The production Stream app serves production traffic only; previews, the `dev`
+ * branch deploy and laptops use the development app. Pure and import-safe: the
  * check runs when a client is first used, never at module load or build time.
  */
 
-/** The production app's API key. Public by design (shipped as NEXT_PUBLIC_STREAM_API_KEY). */
+/** The production app's public key, as shipped in `NEXT_PUBLIC_STREAM_API_KEY` on the production context. */
 export const PRODUCTION_STREAM_API_KEY = "k4n5crxtstrx";
 
 export interface StreamClientOptions {
@@ -15,37 +15,33 @@ export interface StreamClientOptions {
 export class StreamEnvironmentError extends Error {
   constructor() {
     super(
-      "The production Stream API key is configured outside a production deployment; use the Familiarise-dev app's keys here.",
+      "The production Stream API key is configured outside a production deployment; use the development app's keys here.",
     );
     this.name = "StreamEnvironmentError";
   }
 }
 
 /**
- * Netlify decides by `CONTEXT`, Vercel by `VERCEL_ENV`; any other runtime
- * (a container host, a laptop) is production only when
- * `NEXT_PUBLIC_SENTRY_ENVIRONMENT` is "production", the marker Novu key
- * selection already trusts. A Netlify runtime without `CONTEXT` uses that marker too.
+ * Production needs the `NEXT_PUBLIC_SENTRY_ENVIRONMENT` marker that already
+ * gates jobs, and no host context naming a non-production deploy. Every read is
+ * a literal `process.env.X`: Netlify's `CONTEXT` exists only at build, so
+ * `next.config.mjs` inlines it, and an aliased read would miss the inlining.
  */
-export function isProductionDeployment(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  if (env.NETLIFY === "true" && env.CONTEXT) {
-    return env.CONTEXT === "production";
+export function isProductionDeployment(): boolean {
+  const netlifyContext = process.env.CONTEXT;
+  if (netlifyContext && netlifyContext !== "production") return false;
+  if (process.env.VERCEL === "1" && process.env.VERCEL_ENV !== "production") {
+    return false;
   }
-  if (env.VERCEL === "1") {
-    return env.VERCEL_ENV === "production";
-  }
-  return env.NEXT_PUBLIC_SENTRY_ENVIRONMENT === "production";
+  return process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT === "production";
 }
 
 export function assertStreamKeyAllowedHere(
   apiKey: string | undefined,
   options?: StreamClientOptions,
-  env: NodeJS.ProcessEnv = process.env,
 ): void {
   if (apiKey !== PRODUCTION_STREAM_API_KEY) return;
   if (options?.allowProductionKeyOutsideProduction) return;
-  if (isProductionDeployment(env)) return;
+  if (isProductionDeployment()) return;
   throw new StreamEnvironmentError();
 }

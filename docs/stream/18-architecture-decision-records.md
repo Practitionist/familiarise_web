@@ -373,20 +373,21 @@ Example. Grace's session ends at 17:12 IST on Tuesday 3 November 2026 and the re
 
 ### Context & Problem Statement
 
-One Stream app served local development, deploy previews and production. The API key is public, so any preview build or laptop holding the app secret could mint tokens for real production users and create billable calls and channels in the production app.
+One Stream app serves local development, deploy previews and production until go-live. The API key is public, so once production holds real users any preview build or laptop holding the app secret could mint tokens for them and create billable calls and channels in the production app.
 
 ### Decision
 
-Production keeps its own Stream app; a free "Familiarise-dev" app serves every other environment (matrix and activation runbook in `docs/stream/02-setup-configuration.md`). The boundary is enforced in code, not by convention:
+At go-live production moves to a new Stream app and the current app becomes the development app for every other environment ([decision of 12 December 2026](../decisions/2026-12-12-dev-and-production-use-separate-vendor-accounts.md); matrix and runbook in `docs/stream/02-setup-configuration.md`). The boundary is enforced in code, not by convention:
 
-- `lib/stream/environment-guard.ts` decides whether the deployment is production (Netlify `CONTEXT`, Vercel `VERCEL_ENV`, otherwise `NEXT_PUBLIC_SENTRY_ENVIRONMENT === "production"`) and `assertStreamKeyAllowedHere` throws `StreamEnvironmentError` when the production key is configured anywhere else.
-- The check is lazy, at the first server client or `isStreamConfigured()` call, so builds and prerenders never fail. `isStreamConfigured()` returns `false` instead of throwing, which routes every caller, including both token-mint paths, to its existing "Stream not configured" behaviour, with one log line and one throttled Sentry event.
+- `PRODUCTION_STREAM_API_KEY` in `lib/stream/environment-guard.ts` names the production app's public key; it is set to the new app's key when the guard merges.
+- `isProductionDeployment()` requires `NEXT_PUBLIC_SENTRY_ENVIRONMENT === "production"` (the marker that already gates jobs) and no host context naming a non-production deploy: the build-inlined Netlify `CONTEXT` or Vercel's `VERCEL_ENV`. Every read is a literal `process.env.X`, so Next's build-time inlining applies. `assertStreamKeyAllowedHere` throws `StreamEnvironmentError` when the production key is configured anywhere else.
+- The check is lazy, at the first server client or `isStreamConfigured()` call, so builds and prerenders never fail. `isStreamConfigured()` returns `false` instead of throwing, which routes every caller, including both token-mint paths, to its existing "Stream not configured" behaviour, with one log line and one throttled Sentry event. Owed access revocations therefore stay owed (`STREAM_UNCONFIGURED`), never settled.
 - Owner CLIs under `scripts/stream/` may use the production key from a laptop only with `--target=production`. No environment variable bypasses the guard.
 
 ### Consequences
 
 - A misconfigured preview degrades to "Stream unavailable" instead of touching production data.
-- A new non-Netlify, non-Vercel production host must set `NEXT_PUBLIC_SENTRY_ENVIRONMENT=production`, or the guard treats it as non-production and disables Stream there.
+- Every production host must set `NEXT_PUBLIC_SENTRY_ENVIRONMENT=production`, as it already must for jobs, or the guard treats it as non-production and disables Stream there.
 - `NEXT_PUBLIC_STREAM_API_KEY` is baked at build time, so rotating a context's key needs a rebuild.
 
 ---
@@ -404,4 +405,4 @@ Production keeps its own Stream app; a free "Familiarise-dev" app serves every o
 - **Hard-coded 720p in the 1-to-Many builder and quality left on the call type**: Superseded by `PlatformVideoConfig` (ADR-08). Delete any literal `target_resolution` in `lib/meetings/**` and any environment variable that tunes video quality.
 - **Client-cooperative revocation (browser sync gates and a session flag):** Superseded by ADR-10. Delete any residue of the `initialSyncCompletedUsers` set and the `stream_sync_<id>` flag.
 - **Leaving Stream's copy of a recording until its 14-day expiry, and Supabase or a push to our bucket as recording stores:** Superseded by ADR-11. Delete any code that treats Stream's copy as permanent or adds a second recording destination.
-- **One Stream App Shared by Dev, Preview and Production**: Superseded by the Familiarise-dev app plus the prod-key guard (`ADR-12`); delete any assumption that previews may use the production key.
+- **One Stream App Shared by Dev, Preview and Production**: Superseded at go-live by a new production app, the current app as the development app, and the prod-key guard (`ADR-12`); delete any assumption that previews may use the production key.

@@ -150,17 +150,22 @@ describe("Stream Client Module", () => {
     });
   });
 
-  it("treats the production key outside production as unconfigured and refuses to build a client", async () => {
-    process.env.NEXT_PUBLIC_STREAM_API_KEY = "k4n5crxtstrx";
+  it("treats the production key on a preview as unconfigured and refuses to build a client", async () => {
+    const { PRODUCTION_STREAM_API_KEY } =
+      await import("@/lib/stream/environment-guard");
+    process.env.NEXT_PUBLIC_STREAM_API_KEY = PRODUCTION_STREAM_API_KEY;
+    process.env.CONTEXT = "deploy-preview";
+    process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
     delete process.env.NETLIFY;
     delete process.env.VERCEL;
-    delete process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
     jest.resetModules();
-    const { isStreamConfigured, getStreamChatClient } =
+    const { isStreamConfigured, getStreamChatClient, getStreamVideoClient } =
       await import("@/lib/stream-client");
     expect(isStreamConfigured()).toBe(false);
     expect(() => getStreamChatClient()).toThrow("production Stream API key");
+    expect(() => getStreamVideoClient()).toThrow("production Stream API key");
     expect(mockStreamChatGetInstance).not.toHaveBeenCalled();
+    expect(mockStreamClientConstructor).not.toHaveBeenCalled();
   });
 
   describe("getStreamChatClient", () => {

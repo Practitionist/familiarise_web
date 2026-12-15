@@ -266,6 +266,8 @@ const nextConfig = {
     // Netlify sets NETLIFY only on the build machine, so runtime checks
     // (lease cap, pool guard) need it inlined here.
     ...(process.env.NETLIFY ? { NETLIFY: process.env.NETLIFY } : {}),
+    // Netlify's deploy context also exists only at build; the Stream production-key guard reads it.
+    ...(process.env.CONTEXT ? { CONTEXT: process.env.CONTEXT } : {}),
     // The deployed commit (Netlify COMMIT_REF, else Vercel's), inlined at build for the jobs probe and digest.
     ...((process.env.COMMIT_REF ?? process.env.VERCEL_GIT_COMMIT_SHA)
       ? {
