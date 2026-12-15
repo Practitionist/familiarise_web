@@ -87,3 +87,60 @@ it("a ₹3,000 seat's ₹1,000 refund of session 2 adopts the webhook's row: ses
   await webhook("failed");
   expect(await held()).toBe(0);
 });
+
+it("the reconcile pass retires a ₹1,000 session reservation whose gateway row is FAILED and the gateway says failed: session 2 is given back, not moved", async () => {
+  const { retireSupersededPlaceholderTx } = jest.requireActual(
+    "../../../lib/payments/operations/refund-placeholder",
+  ) as typeof import("../../../lib/payments/operations/refund-placeholder");
+  const { recordSessionReturnTx } = jest.requireActual(
+    "../../../lib/booking/session-returns",
+  ) as typeof import("../../../lib/booking/session-returns");
+  const host = await seedHost();
+  const shape = { price: 3 * UNIT, sessions: 3, delivered: 1 };
+  const cls = await seedClassUnderWay(host, shape);
+  const seat = await seatClassBuyer(cls, shape);
+  const session2 = cls.occurrenceIds[1];
+  const key = `occ:${session2}:pay:${seat.paymentId}`;
+  const placeholder = await prisma.$transaction(async (tx) => {
+    const row = await tx.refund.create({
+      data: {
+        paymentId: seat.paymentId,
+        amountPaise: BigInt(UNIT),
+        status: "PENDING",
+        refundId: `pending_${randomUUID()}`,
+        dedupeKey: key,
+        paymentGateway: "RAZORPAY",
+      },
+      select: { id: true, dedupeKey: true, metadata: true },
+    });
+    await recordSessionReturnTx(tx, {
+      paymentId: seat.paymentId,
+      occurrenceId: session2,
+      paise: UNIT,
+      kind: "REFUND",
+      sourceKey: key,
+      refundId: row.id,
+    });
+    return row;
+  });
+  const winner = await prisma.refund.create({
+    data: {
+      paymentId: seat.paymentId,
+      amountPaise: BigInt(UNIT),
+      status: "FAILED",
+      refundId: `rfnd_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+    },
+    select: { id: true },
+  });
+
+  await prisma.$transaction((tx) =>
+    retireSupersededPlaceholderTx(tx, placeholder, winner.id, "failed"),
+  );
+
+  const session = await prisma.sessionReturn.findFirstOrThrow({
+    where: { paymentId: seat.paymentId, ordinal: 2 },
+    select: { returnedPaise: true },
+  });
+  expect(Number(session.returnedPaise)).toBe(0);
+});

@@ -8,7 +8,10 @@ import {
 } from "./owed-refund-failure";
 import { holdReleaseForRevivedRefundTx } from "./revived-refund-hold";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
-import { moveSessionReturnsTx } from "@/lib/booking/session-returns";
+import {
+  giveBackSessionReturnsTx,
+  moveSessionReturnsTx,
+} from "@/lib/booking/session-returns";
 
 function jsonObject(value: Prisma.JsonValue | null): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -49,8 +52,12 @@ export async function retireSupersededPlaceholderTx(
     where: { refundId: placeholder.id },
     data: { refundId: winnerId },
   });
-  // The class sessions the reservation holds move to the row that survives it.
-  await moveSessionReturnsTx(tx, placeholder.id, winnerId);
+  // The class sessions the reservation holds move to the row that survives it, or go back when that refund failed.
+  if (winner.status === "FAILED" && gatewaySays === "failed") {
+    await giveBackSessionReturnsTx(tx, placeholder.id);
+  } else {
+    await moveSessionReturnsTx(tx, placeholder.id, winnerId);
+  }
   const retired = await tx.refund.deleteMany({
     where: { id: placeholder.id, status: "PENDING", cascadedAt: null },
   });
