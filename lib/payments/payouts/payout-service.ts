@@ -858,6 +858,9 @@ async function recoverDebtOnPayout(
   });
 }
 
+const RETRY_LOOKBACK_MS = 7 * 24 * 60 * 60_000;
+const RETRY_CANDIDATES_PER_RUN = 50;
+
 /** A failed payout RazorpayX itself failed transiently, still without a retry, and its earliest retry time has passed. */
 function transientRetryDueWhere(now: Date): Prisma.ExpertPayoutWhereInput {
   return {
@@ -896,15 +899,35 @@ export async function mintTransientRetries(opts: {
   now?: Date;
 }): Promise<TransientRetryRun> {
   const now = opts.now ?? new Date();
-  const due = await prisma.expertPayout.findMany({
-    where: transientRetryDueWhere(now),
-    select: { id: true },
+  // A failure older than a week is the weekly batch's; only a minted successor spends the run's limit.
+  const candidates = await prisma.expertPayout.findMany({
+    where: {
+      ...transientRetryDueWhere(now),
+      failedAt: { gte: new Date(now.getTime() - RETRY_LOOKBACK_MS) },
+    },
+    select: { id: true, expertProfileId: true },
     orderBy: [{ failedAt: "asc" }, { id: "asc" }],
-    take: opts.limit,
+    take: RETRY_CANDIDATES_PER_RUN,
   });
+  // Only a failure whose released earnings still wait in the balance can be retried.
+  const waiting =
+    candidates.length === 0
+      ? []
+      : await prisma.expertEarnings.groupBy({
+          by: ["releasedFromPayoutId"],
+          where: {
+            expertProfileId: {
+              in: [...new Set(candidates.map((c) => c.expertProfileId))],
+            },
+            releasedFromPayoutId: { in: candidates.map((c) => c.id) },
+            ...BATCHABLE_EARNINGS,
+          },
+        });
+  const waitingIds = new Set(waiting.map((w) => w.releasedFromPayoutId));
+  const due = candidates.filter((c) => waitingIds.has(c.id));
   const run: TransientRetryRun = { minted: 0, skipped: 0, stopped: false };
   for (const { id } of due) {
-    if (opts.signal?.aborted) break;
+    if (opts.signal?.aborted || run.minted >= opts.limit) break;
     let outcome: "minted" | "skipped" | "stopped";
     try {
       outcome = await withSerializableRetry(() =>
