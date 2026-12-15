@@ -337,7 +337,11 @@ describe("an administrator records a repayment", () => {
     expect(await owed(host.expertProfileId)).toBe(1_500_000);
     expect(
       await prisma.ledgerTransaction.count({
-        where: { idempotencyKey: { startsWith: "expert-debt-repayment:" + host.expertProfileId } },
+        where: {
+          idempotencyKey: {
+            startsWith: "expert-debt-repayment:" + host.expertProfileId,
+          },
+        },
       }),
     ).toBe(0);
   });
@@ -403,7 +407,9 @@ describe("an administrator writes a debt off", () => {
       await prisma.ledgerTransaction.count({
         where: {
           kind: "EXPERT_DEBT",
-          entries: { some: { account: { expertProfileId: host.expertProfileId } } },
+          entries: {
+            some: { account: { expertProfileId: host.expertProfileId } },
+          },
         },
       }),
     ).toBe(1);

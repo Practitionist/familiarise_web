@@ -7,10 +7,7 @@ import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 /** Which approved failure sentence a payout's notice carries. */
 export type PayoutFailureNoticeKind =
-  | "BAD_ACCOUNT"
-  | "RETRYING"
-  | "RETRIES_EXHAUSTED"
-  | "OTHER";
+  "BAD_ACCOUNT" | "RETRYING" | "RETRIES_EXHAUSTED" | "OTHER";
 
 const rupees = (paise: number) =>
   formatCurrencyAmountDroppingZeroFraction(paise, "INR");

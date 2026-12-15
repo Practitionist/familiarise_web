@@ -113,8 +113,14 @@ export function noteUnknownFailureCode(
   if (classified.known) return;
   failures.add(
     "payout.failure-code-unknown",
-    new Error("RazorpayX reported a payout failure code this table does not list"),
-    { payoutId, failureCode: classified.code, failureSource: classified.source },
+    new Error(
+      "RazorpayX reported a payout failure code this table does not list",
+    ),
+    {
+      payoutId,
+      failureCode: classified.code,
+      failureSource: classified.source,
+    },
     { level: "warning" },
   );
 }

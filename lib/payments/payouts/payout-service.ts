@@ -3835,11 +3835,7 @@ async function unverifyAccountTheBankRefused(
   const { count } = await tx.payoutAccount.updateMany({
     where: { id: input.payoutAccountId, isVerified: true },
     data: {
-      ...validationFields(
-        null,
-        { valid: false, registeredName: null },
-        false,
-      ),
+      ...validationFields(null, { valid: false, registeredName: null }, false),
       pendingValidationId: undefined,
     },
   });

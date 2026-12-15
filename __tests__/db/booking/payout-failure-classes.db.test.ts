@@ -109,7 +109,9 @@ it("a ₹4,000 payout failed with bank_account_closed unverifies the account and
     payoutsFrozenAt: null,
   });
   expect(
-    await prisma.expertEarnings.findUniqueOrThrow({ where: { id: earning.id } }),
+    await prisma.expertEarnings.findUniqueOrThrow({
+      where: { id: earning.id },
+    }),
   ).toMatchObject({
     status: "READY",
     payoutId: null,
@@ -120,9 +122,8 @@ it("a ₹4,000 payout failed with bank_account_closed unverifies the account and
   ]);
 
   // Nothing is minted to the unverified account.
-  const { createPayoutBatch } = await import(
-    "../../../lib/payments/payouts/payout-service"
-  );
+  const { createPayoutBatch } =
+    await import("../../../lib/payments/payouts/payout-service");
   expect(await createPayoutBatch([host.expertProfileId])).toMatchObject({
     minted: 0,
   });
@@ -196,7 +197,9 @@ it("a ₹4,000 payout returned after completion with bank_account_invalid unveri
     payoutsFrozenAt: null,
   });
   expect(
-    await prisma.expertEarnings.findUniqueOrThrow({ where: { id: earning.id } }),
+    await prisma.expertEarnings.findUniqueOrThrow({
+      where: { id: earning.id },
+    }),
   ).toMatchObject({ status: "READY", payoutId: null });
   expect(await bellMessageFor(payout.id)).toEqual([
     expect.stringContaining("(the bank said: account details invalid)"),
@@ -233,7 +236,9 @@ it("an unknown reason code is OTHER: account untouched, no retry, one PAYOUT_FAI
   });
   expect(await accountOf(account.id)).toMatchObject({ isVerified: true });
   const events = await prisma.systemEvent.findMany({
-    where: { message: { contains: `payout ${payout.id} failed with RazorpayX reason` } },
+    where: {
+      message: { contains: `payout ${payout.id} failed with RazorpayX reason` },
+    },
   });
   expect(events).toHaveLength(1);
   expect(events[0].message).toMatch(/^PAYOUT_FAILURE_CODE_UNKNOWN/);

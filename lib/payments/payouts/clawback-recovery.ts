@@ -39,6 +39,45 @@ export const CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX =
   "clawback-recovery-release:";
 export const CLAWBACK_RECOVERY_RETAKE_KEY_PREFIX = "clawback-recovery-retake:";
 export const CLAWBACK_VOID_KEY_PREFIX = "clawback-void:";
+/** `expert-debt-repayment:<expertProfileId>:<UTR>`: the expert's bank transfer an administrator recorded. */
+export const EXPERT_DEBT_REPAYMENT_KEY_PREFIX = "expert-debt-repayment:";
+/** `expert-debt-write-off:<uuid>`: part or all of a debt an administrator cancelled. */
+export const EXPERT_DEBT_WRITE_OFF_KEY_PREFIX = "expert-debt-write-off:";
+
+/** What one journal did to what a payee owes. */
+export type ReceivableJournalKind =
+  "OWED" | "RECOVERED" | "RELEASED" | "VOIDED" | "REPAID" | "WRITTEN_OFF";
+
+/**
+ * Names one journal on a payee's receivable by its key, and by direction for a key no prefix names: on the
+ * consultant rail a receivable debit is owed and a credit recovered; the org twin credits ORG_PAYABLE when owed.
+ */
+export function classifyReceivableJournal(
+  key: string,
+  direction: LedgerDirection,
+  rail: ClawbackPayee["rail"],
+): ReceivableJournalKind {
+  if (key.startsWith(CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX)) return "RELEASED";
+  if (key.startsWith(CLAWBACK_RECOVERY_KEY_PREFIX)) return "RECOVERED";
+  if (key.startsWith(CLAWBACK_RECOVERY_RETAKE_KEY_PREFIX)) return "RECOVERED";
+  if (key.startsWith(CLAWBACK_VOID_KEY_PREFIX)) return "VOIDED";
+  if (key.startsWith(EXPERT_DEBT_REPAYMENT_KEY_PREFIX)) return "REPAID";
+  if (key.startsWith(EXPERT_DEBT_WRITE_OFF_KEY_PREFIX)) return "WRITTEN_OFF";
+  if (rail === "CONSULTANT")
+    return direction === "DEBIT" ? "OWED" : "RECOVERED";
+  return direction === "CREDIT" ? "OWED" : "RECOVERED";
+}
+
+/** What drove a debt, read from its `clawback:<driver>:<payoutId>` key. */
+export function clawbackDriverOf(
+  key: string,
+): "REFUND" | "DISPUTE" | "SHORTFALL" | null {
+  if (!key.startsWith(ORG_CLAWBACK_KEY_PREFIX)) return null;
+  const driver = key.slice(ORG_CLAWBACK_KEY_PREFIX.length);
+  if (driver.startsWith("shortfall:")) return "SHORTFALL";
+  if (driver.startsWith("dispute:")) return "DISPUTE";
+  return "REFUND";
+}
 
 /** Payout statuses whose recovery no longer stands. */
 export const RECOVERY_RELEASING_STATUSES: PayoutStatus[] = [

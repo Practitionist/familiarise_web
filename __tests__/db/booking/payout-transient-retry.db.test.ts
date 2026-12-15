@@ -135,7 +135,9 @@ it("₹4,000 failed with gateway_timeout: process-payouts an hour later mints at
     referenceId: second!.id,
   });
   expect(
-    await prisma.expertEarnings.findUniqueOrThrow({ where: { id: earning.id } }),
+    await prisma.expertEarnings.findUniqueOrThrow({
+      where: { id: earning.id },
+    }),
   ).toMatchObject({ status: "BATCHED", payoutId: second!.id });
 
   await handleRazorpayPayoutWebhook("payout.processed", {
@@ -231,14 +233,18 @@ it("three transient failures end the retries: the earnings wait READY for the we
   await mintTransientRetries({ limit: 5 });
   expect(await successorOf(third.id)).toBeNull();
   expect(
-    await prisma.expertEarnings.findUniqueOrThrow({ where: { id: earning.id } }),
+    await prisma.expertEarnings.findUniqueOrThrow({
+      where: { id: earning.id },
+    }),
   ).toMatchObject({ status: "READY", payoutId: null });
   expect(await bellMessageFor(third.id)).toEqual([
     "We tried three times to send your payout of ₹4,000 and the transfer didn't go through. The money is safe in your balance and will go out with the next weekly payout.",
   ]);
   expect(
     await prisma.systemEvent.count({
-      where: { message: { startsWith: `PAYOUT_RETRIES_EXHAUSTED: payout ${third.id}` } },
+      where: {
+        message: { startsWith: `PAYOUT_RETRIES_EXHAUSTED: payout ${third.id}` },
+      },
     }),
   ).toBe(1);
 
