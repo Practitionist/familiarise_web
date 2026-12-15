@@ -175,11 +175,11 @@ Local `next dev` is not a deploy: it still runs jobs, against whatever database 
 
 These variables are not required for the app to boot, but they tune runtime behaviour. Leave them unset to accept the defaults.
 
-| Variable               | Production value | Local dev value  | Notes                                                                                                                                                          |
-| ---------------------- | ---------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PRISMA_SLOW_QUERY_MS` | unset (uses 500) | unset (uses 500) | Threshold in milliseconds above which Prisma logs a slow-query warning. Optional; defaults to `500`. Must be a positive number, otherwise the default is used. |
+| Variable               | Production value | Local dev value  | Notes                                                                                                                                                                               |
+| ---------------------- | ---------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PRISMA_SLOW_QUERY_MS` | unset (uses 500) | unset (uses 500) | Threshold in milliseconds above which a statement counts as slow in the Prisma query digest. Optional; defaults to `500`. Must be a positive number, otherwise the default is used. |
 
-When a query runs longer than `PRISMA_SLOW_QUERY_MS`, `lib/prisma.ts` emits a `[Prisma:SLOW_QUERY]` `console.warn` so that missing indexes and N+1 patterns surface in any environment without enabling full query logging. The rationale is documented in [Navigation Performance](../performance/01-navigation-performance.md).
+`lib/prisma.ts` feeds every statement to the query digest (`lib/observability/prisma-query-digest.ts`), which sends at most one `[Prisma:QUERY_DIGEST]` Sentry log per instance per five minutes, and only when that window had a statement slower than `PRISMA_SLOW_QUERY_MS` or an N+1 suspect (one SQL text repeated ten or more times within one burst of statements). It replaces the per-query `[Prisma:SLOW_QUERY]` line, which was most of the Sentry Logs volume. Preview deploys send nothing. The rationale is documented in [Navigation Performance](../performance/01-navigation-performance.md).
 
 ### Why `BETTER_AUTH_URL` is the most important variable
 

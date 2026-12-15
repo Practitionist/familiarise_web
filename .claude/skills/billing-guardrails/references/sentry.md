@@ -12,7 +12,7 @@ The organisation is on the Developer (free) plan (`docs/observability/sentry/06-
 - A single outage can spend the whole month: 2,653 `UpstashError` and about 1,350 `CronLockUnavailableError` events in 24 hours.
 - Per-row capture inside a sweep, and a standing finding reported on every run (`reconcile-payment-status` sent 1,147 events about the same four payments), are the usual culprits.
 - Per-process budgets do not hold on serverless: each cold Lambda starts with an empty budget, so the budget cannot dedupe across invocations.
-- Logs (5 GB) are not the risk today: 389,277 items, 164 MB over 30 days, mostly `[Prisma:SLOW_QUERY]` from previews.
+- Logs (5 GB) are not the risk today: 389,277 items, 164 MB over 30 days, mostly `[Prisma:SLOW_QUERY]` from previews. That per-query line is now one grouped `[Prisma:QUERY_DIGEST]` log per instance per five minutes, sent only when there is something to report.
 - A second cron monitor is not free (+$0.78 each); the `cron-tick` monitor is disabled because `daily-maintenance` holds the single slot.
 
 ## 3. Exposure in this repo
