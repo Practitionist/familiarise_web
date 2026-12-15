@@ -9,6 +9,12 @@ import {
   countReviewsNeedingReply,
 } from "@/lib/reviews-needs-reply";
 import type { TReviewTrackPresence } from "@/types/review";
+import {
+  engagementPaymentSelect,
+  reviewEngagementTag,
+  seatPaymentsArgs,
+  type ReviewEngagementTag,
+} from "@/lib/reviews-engagement";
 
 /**
  * Owner-only, so it lives outside lib/data: the #1300 allowlist pin globs
@@ -32,6 +38,8 @@ export interface OwnReviewRow {
   editCount: number;
   isOrgSponsored: boolean;
   track: ReviewTrack | null;
+  /** "FREE" or "REFUNDED" when the engagement does not count toward the score. */
+  engagement: ReviewEngagementTag | null;
   reviewer: { name: string | null; image: string | null } | null;
   offeringTitle: string | null;
   reply: { body: string; repliedAt: string | null } | null;
@@ -62,17 +70,24 @@ const ROW_SELECT = {
   revisionNo: true,
   isAnonymous: true,
   track: true,
+  appointmentId: true,
   replyBody: true,
   repliedAt: true,
   replyDeletedAt: true,
   replyRemovedBy: true,
   learnerProfile: {
-    select: { user: { select: { name: true, image: true } } },
+    select: {
+      user: {
+        select: { name: true, image: true, payments: seatPaymentsArgs },
+      },
+    },
   },
   appointment: {
     select: {
       organizationId: true,
-      payments: { select: { organizationId: true } },
+      payments: {
+        select: { organizationId: true, ...engagementPaymentSelect },
+      },
       consultation: {
         select: { consultationPlan: { select: { title: true } } },
       },
@@ -114,6 +129,7 @@ export function toOwnReviewRow(r: ReviewRecord): OwnReviewRow {
     editCount: Math.max(0, (r.revisionNo ?? 1) - 1),
     isOrgSponsored,
     track: r.track,
+    engagement: reviewEngagementTag(r),
     reviewer: r.isAnonymous
       ? null
       : {
@@ -147,6 +163,7 @@ export async function readOwnReviews(args: {
     deletedAt: null,
   };
   const records = await prisma.expertReview.findMany({
+    relationLoadStrategy: "join",
     where: {
       ...base,
       ...(args.rating ? { rating: args.rating } : {}),

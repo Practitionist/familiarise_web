@@ -60,7 +60,7 @@ describe("the public review projection", () => {
     expect(Object.keys(publicReviewSelect)).not.toContain(column);
   });
 
-  it("does not select the reviewer's profile row, only their name and avatar", () => {
+  it("does not select the reviewer's profile row, only their name, avatar and the payments the engagement tag reads", () => {
     // The leak was here: `learnerProfile: { include: { user: ... } }` returns
     // every LearnerProfile scalar, which is where the reviewer's career goals
     // live. A review card needs a name and a picture.
@@ -69,6 +69,7 @@ describe("the public review projection", () => {
     expect(Object.keys(consultee.user.select).sort()).toEqual([
       "image",
       "name",
+      "payments",
     ]);
   });
 
@@ -88,8 +89,46 @@ describe("sanitisePublicReview", () => {
     replyBody: "Thanks — glad it helped.",
     repliedAt: new Date("2026-09-01T00:00:00Z"),
     replyDeletedAt: null as Date | null,
-    learnerProfile: { user: { name: "Priya S.", image: null } },
+    track: "ONE_TO_ONE" as const,
+    appointment: {
+      payments: [
+        {
+          appointmentId: "appt-1",
+          paymentStatus: "SUCCEEDED" as const,
+          deletedAt: null,
+          amountPaise: 100_000,
+          originalAmountPaise: 100_000,
+          legs: [],
+          refunds: [],
+        },
+      ],
+    },
+    learnerProfile: { user: { name: "Priya S.", image: null, payments: [] } },
   };
+
+  it("replaces the engagement's payments with its tag and never ships payment data", () => {
+    const paid = sanitisePublicReview(base);
+    expect(paid.engagement).toBeNull();
+    expect(paid.learnerProfile).toEqual({
+      user: { name: "Priya S.", image: null },
+    });
+    expect("appointment" in paid).toBe(false);
+
+    const free = sanitisePublicReview({
+      ...base,
+      appointment: { payments: [] },
+    });
+    expect(free.engagement).toBe("FREE");
+    const anonymous = sanitisePublicReview({
+      ...base,
+      isAnonymous: true,
+      appointment: { payments: [] },
+    });
+    expect(anonymous.engagement).toBe("FREE");
+    expect(JSON.stringify([paid, free, anonymous])).not.toMatch(
+      /amountPaise|payments/,
+    );
+  });
 
   it("keeps a live reply and strips excludedFromAggregateAt while projecting notCounted", () => {
     const out = sanitisePublicReview(base);

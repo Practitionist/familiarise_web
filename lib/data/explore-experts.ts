@@ -445,6 +445,7 @@ export type ExpertsMetadata = Awaited<ReturnType<typeof fetchExpertsMetadata>>;
 const getCachedRecentReviews = unstable_cache(
   async (limit: number) => {
     const rows = await prisma.expertReview.findMany({
+      relationLoadStrategy: "join",
       // #781 §B — soft-deleted profiles leave public surfaces
       // #693 — moderation-removed reviews leave public surfaces too
       where: {

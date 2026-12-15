@@ -1,4 +1,5 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { REVIEW_ENGAGEMENT_LABEL } from "@/lib/reviews-engagement";
 import { TPublicConsultantReview } from "@/types/review";
 
 import { StarIcon } from "lucide-react";
@@ -14,6 +15,7 @@ const Review: React.FC<Readonly<TPublicConsultantReview>> = ({
   reviewDescription,
   editedAt,
   notCounted,
+  engagement,
   replyBody,
   repliedAt,
 }) => {
@@ -44,6 +46,11 @@ const Review: React.FC<Readonly<TPublicConsultantReview>> = ({
             <p className="text-xs text-muted-foreground">
               {new Date(createdAt).toLocaleDateString("en-IN")}
               {editedAt && <span className="ml-1.5">· Edited</span>}
+              {engagement && (
+                <span className="ml-1.5">
+                  · {REVIEW_ENGAGEMENT_LABEL[engagement]}
+                </span>
+              )}
               {notCounted && (
                 <span className="ml-1.5 text-muted-foreground">
                   · Not counted in rating

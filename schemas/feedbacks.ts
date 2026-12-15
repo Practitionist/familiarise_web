@@ -42,10 +42,3 @@ export const CreateReviewSchema = z.object({
   isAnonymous: z.boolean().optional(),
   ratingCause: RatingCauseSchema.nullable().optional(),
 });
-
-export const UpdateReviewSchema = CreateReviewSchema.pick({
-  rating: true,
-  reviewDescription: true,
-  isAnonymous: true,
-  ratingCause: true,
-}).partial();

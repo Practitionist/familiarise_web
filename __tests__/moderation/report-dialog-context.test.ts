@@ -7,7 +7,19 @@
  * excluding the reported review would unpublish the expert's score.
  */
 
+const mockFindMany = jest.fn();
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    expertReview: {
+      findUnique: async () => ({ expertProfileId: "e1" }),
+      findMany: (...a: unknown[]) => mockFindMany(...a),
+    },
+  },
+}));
+
 import { reportReasonLabel } from "@/lib/labels/report-reasons";
+import { readExclusionDropsBelowGate } from "@/lib/moderation/review-context";
 import {
   MIN_RATED_CLIENTS_ONE_TO_ONE,
   exclusionUnpublishesScore,
@@ -48,5 +60,39 @@ describe("exclusionUnpublishesScore", () => {
         "not-counted",
       ),
     ).toBe(false);
+  });
+});
+
+describe("readExclusionDropsBelowGate", () => {
+  it("counts the same reviews as the score: a free review does not hold the track above the gate", async () => {
+    const review = (id: string, amountPaise: number) => ({
+      id,
+      rating: 4,
+      track: "ONE_TO_ONE" as const,
+      ratingUnitId: null,
+      excludedFromAggregateAt: null,
+      appointmentId: `appt-${id}`,
+      appointment: {
+        payments: [
+          {
+            appointmentId: `appt-${id}`,
+            paymentStatus: "SUCCEEDED" as const,
+            deletedAt: null,
+            amountPaise,
+            originalAmountPaise: amountPaise,
+            legs: [],
+            refunds: [],
+          },
+        ],
+      },
+      learnerProfile: { user: { payments: [] } },
+    });
+    mockFindMany.mockResolvedValue([
+      ...Array.from({ length: MIN_RATED_CLIENTS_ONE_TO_ONE }, (_, i) =>
+        review(`r${i}`, 100_000),
+      ),
+      review("free", 0),
+    ]);
+    await expect(readExclusionDropsBelowGate("r0")).resolves.toBe(true);
   });
 });
