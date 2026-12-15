@@ -67,7 +67,7 @@ Key names only. **P** is the production value, **N** is the non-production value
 | `NEXT_PUBLIC_POSTHOG_KEY` **(planned, PostHog is not built)**                                                       | P                         | -              | -             | -             | With the feature (Part 9, optional item 4)               |
 | `PG_POOL_MAX`, `NODE_ENV`, `CI`, `NPM_FLAGS`, `NEXT_PUBLIC_LOGO_DEV_TOKEN`                                          | =                         | =              | =             | =             | None                                                     |
 
-The one production-wide guard that depends on this table is the test-key refusal: `lib/payments/core/razorpay.ts` throws `RAZORPAY_TEST_KEY_IN_PRODUCTION` at boot when a test key reaches production, and `lib/auth/captcha.ts` makes the protected endpoints refuse a Turnstile test key on production. A wrong value on the production context therefore fails loudly for those two vendors. For the others (R2, Redis, Stream, Resend) nothing in the code can tell the two environments apart, which is why the separation is made in the vendor account and the context, not in the reader.
+The one production-wide guard that depends on this table is the test-key refusal: `lib/payments/core/razorpay.ts` throws `RAZORPAY_TEST_KEY_IN_PRODUCTION` at boot when a test key reaches production, and `lib/auth/captcha.ts` makes the protected endpoints refuse a Turnstile test key on production. A wrong value on the production context therefore fails loudly for those two vendors. Stream has the reverse guard: `lib/stream/environment-guard.ts` reads Stream as unconfigured when the production app's key reaches any other context (`ADR-12` in `docs/stream/18-architecture-decision-records.md`). For the others (R2, Redis, Resend) nothing in the code can tell the two environments apart, which is why the separation is made in the vendor account and the context, not in the reader.
 
 ## 3. Done on 12 and 13 December 2026, and the one owner step left
 
@@ -134,6 +134,7 @@ Verify: read the contexts of `NOVU_DEVELOPMENT_KEY`, `BETTERSTACK_API_KEY` and `
 - `lib/redis.ts` and `lib/production-state.ts`: the Redis reader and the guard on the production maintenance mirror.
 - `lib/novu/secret-key.ts`: the vendor environment picked from `NEXT_PUBLIC_SENTRY_ENVIRONMENT`.
 - `lib/payments/core/razorpay.ts` and `lib/auth/captcha.ts`: the two test-key refusals.
+- `lib/stream/environment-guard.ts`: the Stream production-key refusal outside production.
 - `.env.sample`: every name the runtime reads; `__tests__/maintenance/env-sample-coverage.test.ts` fails when code reads a name the sample does not list. There is no per-context policy file and no check that reads Netlify, so the table in section 2 is kept by hand.
 
 ## Deprecated & Superseded Approaches

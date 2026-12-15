@@ -5,6 +5,7 @@
 ## Table of Contents
 
 - [Environment Variables](#environment-variables)
+- [Environment Isolation: Production App vs Development App](#environment-isolation-production-app-vs-development-app)
 - [Production Operator Cutover & Verification Runbook](#production-operator-cutover--verification-runbook)
 - [Package Installation](#package-installation)
 - [Pinned SDK Version Holds](#pinned-sdk-version-holds)
@@ -134,6 +135,56 @@ BETTER_AUTH_URL=""
 ```
 
 ---
+
+## Environment Isolation: Production App vs Development App
+
+Until go-live one Stream app (API key `k4n5crxtstrx`, app id 1366319) serves every environment, because its data is mock. At go-live production moves to a new Stream app, and the current app becomes the development app for local development, Netlify deploy previews and the `dev` branch deploy ([decision of 12 December 2026](../decisions/2026-12-12-dev-and-production-use-separate-vendor-accounts.md), [go-live checklist Part 9, item 5](../finance/70-operations/07-go-live-checklist.md#part-9-dev-and-production-use-separate-vendor-accounts)). The production key is public (it ships to browsers as `NEXT_PUBLIC_STREAM_API_KEY`), so the boundary is enforced in code, not by hiding the key: a preview or a laptop holding it must never mint a token for a real user or open a billable call.
+
+`PRODUCTION_STREAM_API_KEY` in `lib/stream/environment-guard.ts` names the production app's public key. It must hold the new production app's key before this guard ships; with the current app's key in it, every preview and the `dev` branch deploy would read Stream as unconfigured.
+
+### The Environment Matrix
+
+| Where the code runs                                                     | Stream app      | How the code knows                                                                                     |
+| ----------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------ |
+| Netlify production context                                              | Production app  | `NEXT_PUBLIC_SENTRY_ENVIRONMENT === "production"` and the build-inlined `CONTEXT` is `production`      |
+| Netlify deploy-preview and branch-deploy context                        | Development app | The build-inlined `CONTEXT` is anything else, whatever the marker says                                 |
+| Netlify background functions (`netlify/functions/*`, not Next-compiled) | Context's own   | No `CONTEXT` or `NETLIFY` at runtime, so the marker alone: `production` only on the production context |
+| Vercel production                                                       | Production app  | `VERCEL === "1"`, `VERCEL_ENV === "production"` and the marker is `production`                         |
+| Vercel preview and development                                          | Development app | `VERCEL === "1"` and `VERCEL_ENV` is anything else                                                     |
+| Container host, local                                                   | see below       | Production only when the marker is `production`                                                        |
+
+The marker is `NEXT_PUBLIC_SENTRY_ENVIRONMENT`, the same value that decides whether a deploy may run jobs (`jobsMayRunHere()`) and which Novu key it reads, so every production host already sets it. Netlify sets `CONTEXT` and `NETLIFY` on the build machine only; `next.config.mjs` inlines both, and the guard reads each host variable as a literal `process.env.X`, because an aliased read is never replaced. An explicit non-production context always wins over the marker, so a preview that inherited `production` is still refused. A laptop does not set the marker to `production`, so a laptop holding the production key is refused.
+
+### What the Guard Does
+
+`lib/stream/environment-guard.ts` exports `PRODUCTION_STREAM_API_KEY`, `isProductionDeployment()` and `assertStreamKeyAllowedHere(apiKey, options)`. The check is lazy: it runs the first time a server Stream client is built or `isStreamConfigured()` is asked, never at import or at build time, so a build or prerender never fails because of it. When the production key appears outside production:
+
+- `isStreamConfigured()` returns `false`, so every caller takes its existing "Stream not configured" path (the token actions throw "Stream API is not configured", `mintInitialStreamTokens` returns `null`, and the rest degrade as they do when Stream is unset).
+- Owed access revocations stay owed: the drives and the `drain-vendor-revocations` sweep return `STREAM_UNCONFIGURED` and settle nothing, and `revokeMemberStreamAccess` returns `complete: false`, so its `ORG_REVOKE` row is queued (`__tests__/stream/environment-guard-revocations.test.ts`).
+- `getStreamChatClient()` and `getStreamVideoClient()` throw a `StreamEnvironmentError` before the SDK client is constructed.
+- The maintenance drain (`actions/maintenance/drain-sessions.ts`) builds its own `StreamClient`, so it calls `assertStreamKeyAllowedHere()` itself and refuses the production key in the same way.
+- One log line and one Sentry event (`captureThrottled`, once per minute per instance) say which rule fired.
+
+The browser gets no separate guard: tokens come from the server, which has already refused.
+
+### Owner Scripts Against Production
+
+The `scripts/stream/*` CLIs build their clients through the same functions, so a laptop holding the production key is refused unless the command line says `--target=production` (`scripts/stream/target.ts`). There is deliberately no environment variable that does the same. The daily `stream-control-plane-drift` ticker job runs inside the production deployment, so it needs no flag.
+
+```bash
+# Production app from a laptop (dry run first; --apply writes)
+npx tsx scripts/stream/ensure.ts --target=production
+```
+
+### Activation Runbook (Owner, at Go-Live)
+
+The full sequence is [Part 9, item 5 of the go-live checklist](../finance/70-operations/07-go-live-checklist.md#part-9-dev-and-production-use-separate-vendor-accounts). The steps this guard depends on:
+
+1. In the Stream dashboard create the new production app in production mode.
+2. Split `STREAM_API_KEY`, `STREAM_API_SECRET` and `NEXT_PUBLIC_STREAM_API_KEY` off the `all` context: production gets the new app's values; deploy-preview, branch-deploy and `dev` keep the current app's values, so no laptop's `.env` and no preview changes. Rebuild production, because the public key is inlined at build.
+3. With the new keys in the shell, provision the new app with `ensure.ts --apply --routes-are-deployed` (add `--target=production` once this guard is merged).
+4. Put the new app's public key in `PRODUCTION_STREAM_API_KEY`, merge the guard, and rebuild previews.
+5. Confirm a call created from a preview does not reach the production app, and that production's `/api/health` reports Stream healthy.
 
 ## Production Operator Cutover & Verification Runbook
 
