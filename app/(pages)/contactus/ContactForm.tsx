@@ -13,7 +13,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { FormTail } from "@/components/forms/FormTail";
 import { CheckCircle2 } from "lucide-react";
-import { ACK_PROMISE_COPY, INQUIRY_CATEGORIES } from "../constants";
+import {
+  TurnstileWidget,
+  awaitingCaptcha,
+  captchaHeaders,
+  useTurnstile,
+} from "@/components/auth/Turnstile";
+import { RECIPIENT_DAILY_CAP } from "@/lib/email/recipient-cap-policy";
+import {
+  ACK_PROMISE_COPY,
+  CONTACT_CAPTCHA_COPY,
+  INQUIRY_CATEGORIES,
+} from "../constants";
 
 type FieldErrors = Partial<Record<string, string[]>>;
 
@@ -45,6 +56,7 @@ export function ContactForm() {
   const [trackingRef, setTrackingRef] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const captcha = useTurnstile({ theme: "light" });
 
   useEffect(() => {
     setValues((prev) => ({ ...prev, category: validCategory }));
@@ -55,6 +67,10 @@ export function ContactForm() {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (awaitingCaptcha(captcha)) {
+      setFormError(CONTACT_CAPTCHA_COPY.missing);
+      return;
+    }
     setStatus("sending");
     setFormError(null);
     setFieldErrors({});
@@ -63,7 +79,10 @@ export function ContactForm() {
     try {
       const res = await fetch("/api/contact", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...captchaHeaders(captcha),
+        },
         body: JSON.stringify(values),
       });
 
@@ -91,6 +110,8 @@ export function ContactForm() {
         "We could not reach the server. Check your connection and try again.",
       );
       setStatus("idle");
+    } finally {
+      captcha.reset();
     }
   }
 
@@ -102,6 +123,12 @@ export function ContactForm() {
         {trackingRef && (
           <p className="rounded-md bg-muted px-3 py-1 font-mono text-xs text-foreground">
             Tracking reference: {trackingRef}
+          </p>
+        )}
+        {trackingRef && (
+          <p className="text-xs text-muted-foreground max-w-sm">
+            Keep this reference. We send at most {RECIPIENT_DAILY_CAP} receipt
+            emails a day to one address.
           </p>
         )}
         <p className="text-sm text-muted-foreground max-w-sm">
@@ -262,6 +289,8 @@ export function ContactForm() {
           ))}
         </select>
       </div>
+
+      <TurnstileWidget handle={captcha} />
 
       <FormTail
         idPrefix="contact"

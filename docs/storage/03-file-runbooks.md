@@ -8,7 +8,7 @@ last-reviewed: 2026-11-29
 
 # File Runbooks
 
-Five situations an operator meets with files and media, each as steps: what to look at, what it means, what to do, and how to confirm it worked. The buckets and jobs they mention are in [Storage map and buckets](./01-storage-map-and-buckets.md). The mechanisms are in [Browser multipart upload](./02-browser-multipart-upload.md), [Uploaded recordings](../stream/20-uploaded-recordings.md), [Digital products](../digital-products/01-architecture.md) and [DPDP and privacy](../compliance/02-dpdp-and-privacy.md).
+Six situations an operator meets with files and media, each as steps: what to look at, what it means, what to do, and how to confirm it worked. The buckets and jobs they mention are in [Storage map and buckets](./01-storage-map-and-buckets.md). The mechanisms are in [Browser multipart upload](./02-browser-multipart-upload.md), [Uploaded recordings](../stream/20-uploaded-recordings.md), [Digital products](../digital-products/01-architecture.md) and [DPDP and privacy](../compliance/02-dpdp-and-privacy.md).
 
 Where a step says "the back office", it means the pages under `/dashboard/<tree>/` that `ADMIN` and `STAFF` open (`<tree>` is the back-office tree in the URL). Until the job fleet is resumed at launch, no sweep runs on production, so a step that says "wait for the job" means "run it by hand from the All jobs tab of System health" (`/dashboard/admin/system-jobs?tab=jobs`).
 
@@ -98,6 +98,12 @@ What could not be verified from code: the real answers of R2 to the listing and 
 A request that says **Waiting on STORAGE (PENDING): Stored files deleted; checked again after …** on the Compliance page is not stuck. A signed upload link issued before the erasure works for 2 hours, and a recording copy or an upload already running can still finish, so the check that closes the request is taken three hours after the scrub, at the time shown. Nothing needs doing: the retry sweep (`drain-vendor-revocations`, every 30 minutes) takes it, and processing the request again before that time changes nothing. If the time has passed by more than an hour, check on the All jobs tab of System health that the sweep is running. The worst cases are in the [deletion policy](../enterprise/40-compliance-and-data/02-deletion-policy.md#how-long-an-erasure-takes).
 
 Prevention: if the vendor was down, nothing was lost, because every failed step leaves the request open. If the same line returns after a re-run with the vendor healthy, an object or an R2 upload is in a state the delete cannot reach; take the key from the Sentry event and delete it by hand through the vendor console, then re-run.
+
+## R2 deletes fail with NoSuchBucket
+
+1. The failure line or Sentry event reads `R2 DELETE failed (404 Not Found): ... <Code>NoSuchBucket</Code>`. R2 has no bucket of that name, so nothing was deleted and the caller keeps its rows for the next run.
+2. Compare `R2_BUCKET` and `R2_DIGITAL_PRODUCTS_BUCKET` on the host that ran the job with the bucket names in the Cloudflare dashboard; a typo or a setting copied from the other environment is the usual cause.
+3. Fix the setting and redeploy. The next run of the sweep retries the same deletes; no row needs repair.
 
 ## Deprecated & Superseded Approaches
 

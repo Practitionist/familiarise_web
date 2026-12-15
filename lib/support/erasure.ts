@@ -92,8 +92,9 @@ export async function supportRetainedHistoryCount(
  * Redacts the user's support free text, contact details and attachment names,
  * and the free text of the decided reports they filed and of the reports that
  * name them (and the notes on their actions), inside the scrub transaction.
- * Attachments themselves stay for the evidence purge, and decision explanations
- * for good: the database keeps decisions immutable.
+ * Their unconfirmed uploads are tombstoned; confirmed attachments stay for the
+ * evidence purge, and decision explanations for good: the database keeps
+ * decisions immutable.
  */
 export async function scrubSupportPiiTx(tx: Tx, userId: string): Promise<void> {
   const ownCases = {
@@ -154,6 +155,11 @@ export async function scrubSupportPiiTx(tx: Tx, userId: string): Promise<void> {
   await tx.supportCaseEvidenceRequest.updateMany({
     where: { requestedById: userId },
     data: { prompt: ERASED_SUPPORT_TEXT },
+  });
+  // An upload never confirmed is no evidence; its tombstone fails a late confirm and frees the object for the orphan sweep.
+  await tx.supportCaseAttachment.updateMany({
+    where: { uploadedById: userId, completedAt: null, deletedAt: null },
+    data: { deletedAt: new Date() },
   });
   await tx.supportCaseAttachment.updateMany({
     where: { uploadedById: userId },

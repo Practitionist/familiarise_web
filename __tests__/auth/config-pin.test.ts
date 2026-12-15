@@ -25,10 +25,12 @@ import type { BetterAuthOptions } from "better-auth";
 import { auth } from "../../lib/auth";
 import {
   CAPTCHA_PROTECTED_PATHS,
-  TURNSTILE_ALWAYS_FAIL_SECRET,
   turnstileCaptcha,
-  turnstileHostnames,
 } from "../../lib/auth/captcha";
+import {
+  TURNSTILE_ALWAYS_FAIL_SECRET,
+  turnstileHostnames,
+} from "../../lib/turnstile";
 
 const options: BetterAuthOptions = auth.options;
 

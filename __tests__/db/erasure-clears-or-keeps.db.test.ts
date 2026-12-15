@@ -573,6 +573,33 @@ describe("a file the person gave as support evidence", () => {
     ).toMatchObject({ deletedAt: null, originalName: "[erased]" });
     expect(fakeStorage.has("support-attachments", storagePath)).toBe(true);
   });
+
+  it("is tombstoned by the scrub while still unconfirmed", async () => {
+    const { userId } = await seedUser();
+    const { id: caseId } = await prisma.$transaction((tx) =>
+      supportCase(tx, {}, userId),
+    );
+    const { id } = await prisma.supportCaseAttachment.create({
+      data: {
+        caseId,
+        uploadedById: userId,
+        originalName: "asha-statement.pdf",
+        mimeType: "application/pdf",
+        fileSize: PDF_BYTES.length,
+        storagePath: `support-cases/${caseId}/${randomUUID()}`,
+      },
+    });
+
+    await scrubUser(prisma, userId, { selfService: true });
+
+    expect(
+      await prisma.supportCaseAttachment.findUniqueOrThrow({ where: { id } }),
+    ).toMatchObject({
+      completedAt: null,
+      deletedAt: expect.any(Date),
+      originalName: "[erased]",
+    });
+  });
 });
 
 describe("the text of a report the person filed", () => {

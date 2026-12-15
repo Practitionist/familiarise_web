@@ -52,6 +52,8 @@ Bells link to the case with `supportRequestHref()` (`lib/novu/resolve-href.ts`),
 
 A public grievance filed without an account has no in-app recipient. `stageExternalRequesterEmail()` (`lib/support/external-requester.ts`) emails the stored address, and only after the requester confirms it: before confirmation the email carries the reference and a confirmation link, never staff text. Every staff reply, decision and cascade notice for such a case goes through it.
 
+The intake receipt is staged separately, as `GRIEVANCE_RECEIPT` (`stageExternalIntakeReceiptTx()`), so the per-address daily cap of 5 applies to it alone and not to the `SUPPORT_TICKET_RECEIVED` receipts account holders get. Past the cap the case is filed and staff are told as usual; only the receipt is skipped.
+
 ## Invariants
 
 | Rule                                                  | Enforcer                                                                              | Test                                                                 |

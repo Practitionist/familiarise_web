@@ -6,8 +6,9 @@
  *
  * Public and unauthenticated by necessity — a prospect has no account yet — so
  * it carries the same protections as the other public write endpoints: a
- * per-IP rate limit, a honeypot, and strict length caps. Delivery failures fall
- * through to the EmailOutbox retry worker rather than being swallowed.
+ * per-IP rate limit, a honeypot, a Turnstile check and strict length caps.
+ * Delivery failures fall through to the EmailOutbox retry worker rather than
+ * being swallowed.
  */
 
 import { createHash } from "node:crypto";
@@ -18,15 +19,26 @@ import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { sendContactInquiryEmail } from "@/lib/email";
 import { applyRateLimit, getClientIp, spamLimiter } from "@/lib/rate-limit";
+import { captureThrottled } from "@/lib/observability/throttled-capture";
+import { overRecipientCap } from "@/lib/email/recipient-cap";
+import {
+  turnstileHostnames,
+  turnstileVerifySecret,
+  verifyTurnstileToken,
+} from "@/lib/turnstile";
 import { allocateTicketReference } from "@/lib/support/reference";
 import { supportDeadline } from "@/lib/support/deadline-policy";
 import { slaDeadlinesFor } from "@/lib/support/sla";
 import { stageSupportCaseIntakeTx } from "@/lib/support/case-service";
 import {
+  INTAKE_RECEIPT_EMAIL_TYPE,
   resolvePublicIntakeUserId,
   stageExternalIntakeReceiptTx,
 } from "@/lib/support/external-requester";
-import { INQUIRY_CATEGORIES } from "@/app/(pages)/constants";
+import {
+  CONTACT_CAPTCHA_COPY,
+  INQUIRY_CATEGORIES,
+} from "@/app/(pages)/constants";
 import {
   DEMO_BUDGET_BANDS,
   DEMO_BUDGET_BAND_VALUES,
@@ -159,6 +171,9 @@ async function recordPublicGrievanceTicket(
   const ownerId = sessionUser?.id ?? (await resolvePublicIntakeUserId());
   const name = sessionUser?.name ?? `${data.firstName} ${data.lastName}`.trim();
   const email = sessionUser?.email ?? data.email;
+  // The cap reads Redis, so it is checked before the transaction opens.
+  const sendReceipt =
+    !sessionUser && !(await overRecipientCap(email, INTAKE_RECEIPT_EMAIL_TYPE));
 
   return prisma.$transaction(async (tx) => {
     const now = new Date();
@@ -209,7 +224,7 @@ async function recordPublicGrievanceTicket(
       },
     });
     await stageSupportCaseIntakeTx(tx, supportCase, "USER");
-    if (!sessionUser)
+    if (sendReceipt)
       await stageExternalIntakeReceiptTx(tx, {
         caseId: supportCase.id,
         reference: ref,
@@ -217,6 +232,55 @@ async function recordPublicGrievanceTicket(
       });
     return ref;
   });
+}
+
+/**
+ * Null when the token passes or Turnstile is off. A siteverify outage lets the
+ * form through: a grievance must reach the officer within the statutory window.
+ */
+async function turnstileRefusal(
+  req: NextRequest,
+  ip: string,
+): Promise<NextResponse | null> {
+  const sentryEnvironment = process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
+  const secretKey = turnstileVerifySecret({
+    secretKey: process.env.TURNSTILE_SECRET_KEY,
+    siteKey: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
+    sentryEnvironment,
+  });
+  if (!secretKey) return null;
+  const verdict = await verifyTurnstileToken(
+    req.headers.get("x-captcha-response"),
+    {
+      secretKey,
+      allowedHostnames: turnstileHostnames({
+        sentryEnvironment,
+        authUrl: process.env.BETTER_AUTH_URL,
+      }),
+      remoteIp: ip,
+    },
+  );
+  switch (verdict.outcome) {
+    case "PASS":
+      return null;
+    case "MISSING":
+      return NextResponse.json(
+        { error: CONTACT_CAPTCHA_COPY.missing, code: "MISSING_RESPONSE" },
+        { status: 400 },
+      );
+    case "REJECTED":
+      return NextResponse.json(
+        { error: CONTACT_CAPTCHA_COPY.failed, code: "VERIFICATION_FAILED" },
+        { status: 403 },
+      );
+    case "UNAVAILABLE":
+      captureThrottled("contact:turnstile", verdict.error, {
+        subsystem: "contact",
+        op: "turnstile-siteverify",
+        level: "warning",
+      });
+      return null;
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -242,6 +306,9 @@ export async function POST(req: NextRequest) {
   if (parsed.data.website) {
     return NextResponse.json({ ok: true }, { status: 202 });
   }
+
+  const refusal = await turnstileRefusal(req, ip);
+  if (refusal) return refusal;
 
   await recordContactLeadIfApplicable(parsed.data);
   const referenceNumber = await recordPublicGrievanceTicket(parsed.data);
