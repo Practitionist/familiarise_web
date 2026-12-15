@@ -482,10 +482,7 @@ export async function PATCH(
                     ? await stageApprovedRequestNoticeTx(tx, {
                         consultationId,
                         appointmentId: consultation.appointment.id,
-                        booker: {
-                          userId: consultation.requestedBy.userId,
-                          user: { name: consultation.requestedBy.user.name },
-                        },
+                        booker: consultation.requestedBy,
                         prepared: preparedApproval,
                       })
                     : null;
