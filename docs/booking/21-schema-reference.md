@@ -95,7 +95,7 @@ The table below lists the row's unique and indexes.
 
 ## `SessionReturn` and `SessionReturnEntry`
 
-What a class seat got back for each session number, so one session is never returned twice whichever door returns it (migration `20261215100000_session_return_ledger`). Only `lib/booking/session-returns.ts` reads or writes them; an ESLint rule refuses any other access.
+What a class seat got back for each session number, so no door returns more of a session than its unit in all (migration `20261215100000_session_return_ledger`). Only `lib/booking/session-returns.ts` reads or writes them. An ESLint rule refuses a `tx`, `db`, `prisma` or `client` access to the two tables and raw SQL naming them in `.ts` files under `lib/`, `app/`, `scripts/`, `jobs/`, `utils/` and `actions/`; it is a partial guard (another receiver name, a `.tsx` file or SQL built elsewhere passes), so review still checks ownership.
 
 | Column (`SessionReturn`)                  | Why it exists                                                                                                                          |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
