@@ -1435,9 +1435,12 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           processed: r.processed,
           orgAdvanced: r.orgAdvanced,
           orgErrors: r.orgErrors,
+          retriesMinted: r.retriesMinted,
+          retryFailures: r.retryFailures,
           notice: r.notice,
         }),
-        status: (r) => statusFor(r, r.failed > 0 || r.orgErrors > 0),
+        status: (r) =>
+          statusFor(r, r.failed > 0 || r.orgErrors > 0 || r.retryFailures > 0),
         failureMessage: "Failed to process payouts",
       }),
   },

@@ -161,14 +161,13 @@ describe("deriveEarningPresentation — every EarningStatus lands in one bucket"
           "UNVERIFIED",
           "PAYOUT_ACCOUNT_FROZEN",
           "PAYOUT_ACCOUNT_COOLING_OFF",
-          "CLAWBACK_RECOVERY_PAUSE",
           "NON_INDIA",
           "BELOW_MINIMUM",
           "LIVE_PAYOUTS_OFF",
           null,
         ] as const
       ).map(isPayoutBlocked),
-    ).toEqual([true, true, true, true, true, true, false, false, false]);
+    ).toEqual([true, true, true, true, true, false, false, false]);
   });
 
   it("with disbursement off, a batched row is reserved, not in transit", () => {

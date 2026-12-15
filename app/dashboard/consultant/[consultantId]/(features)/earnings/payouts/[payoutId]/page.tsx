@@ -59,6 +59,8 @@ export default async function PayoutDetailPage({
     submitted: payout.submitted,
     gatewayStatus: payout.gatewayStatus,
     failureReason: payout.failure,
+    failureLine: payout.failureLine,
+    attempt: payout.attempt,
     createdAt: payout.createdAt,
   });
 

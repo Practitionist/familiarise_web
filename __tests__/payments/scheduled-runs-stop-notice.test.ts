@@ -11,6 +11,7 @@ const mockSlice = jest.fn();
 const mockOrgBatches = jest.fn();
 const mockProcessApproved = jest.fn();
 const mockProcessOrg = jest.fn();
+const mockRetries = jest.fn();
 const mockControls = { payoutsStopped: false };
 const mockCounts = { expert: 0, org: 0 };
 
@@ -36,6 +37,7 @@ jest.mock("../../lib/payments/payouts/payout-service", () => ({
   APPROVED_PAYOUT_WHERE: {},
   REQUEST_PAYOUT_RUN_BOUNDS: {},
   createPayoutBatchSlice: (...a: unknown[]) => mockSlice(...a),
+  mintTransientRetries: (...a: unknown[]) => mockRetries(...a),
   processApprovedPayouts: (...a: unknown[]) => mockProcessApproved(...a),
 }));
 jest.mock("../../lib/payments/payouts/org-payout-service", () => ({
@@ -82,6 +84,12 @@ beforeEach(() => {
   mockOrgBatches.mockResolvedValue(orgBatch());
   mockProcessApproved.mockResolvedValue([]);
   mockProcessOrg.mockResolvedValue({ scanned: 0, advanced: 0, errors: [] });
+  mockRetries.mockResolvedValue({
+    minted: 0,
+    skipped: 0,
+    failed: 0,
+    stopped: false,
+  });
 });
 
 it("a batch whose organisation side met the stop reports it", async () => {
@@ -106,4 +114,19 @@ it("a stopped run with nothing waiting on either rail stays quiet", async () => 
   mockControls.payoutsStopped = true;
   const run = await runProcessPayouts({ limit: 5 });
   expect(run).toMatchObject({ success: true, notice: null, errors: [] });
+});
+
+it("a stop that commits while retries are minted parks the run instead of reporting a lock or balance fault", async () => {
+  mockCounts.expert = 2;
+  mockRetries.mockImplementation(async () => {
+    mockControls.payoutsStopped = true;
+    return { minted: 0, skipped: 0, failed: 0, stopped: true };
+  });
+  const run = await runProcessPayouts({ limit: 5 });
+  expect(run).toMatchObject({
+    success: true,
+    notice:
+      "payouts stopped by an administrator; 2 APPROVED payout(s) wait (2 expert, 0 organisation)",
+    errors: [],
+  });
 });

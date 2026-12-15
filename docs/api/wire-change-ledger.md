@@ -3,7 +3,7 @@ title: Mobile wire-change ledger
 type: reference
 audience: the mobile team updating its schema copy and the JSON it reads or serves; engineers adding a wire change
 status: live
-last-reviewed: 2026-12-12
+last-reviewed: 2026-12-15
 ---
 
 # Mobile wire-change ledger
@@ -854,6 +854,20 @@ Nothing is renamed or removed; four keys are added, and two cases read different
 | `GET /api/consultant/earnings`, `payouts[]`       | res | absent | `gatewayStatus` (the values of section 6.24, or null)                                                                                                                                                                                                                                                                            |
 
 The expert's payout page reads `gatewayStatus` on the server; it is not a route.
+
+### 6.26 Payout failures and expert debts (`feat/payout-failures-debts`)
+
+One enum value is removed and keys are added. The rules are in `docs/finance/40-payouts/03-consultant-payouts.md`, "A failed payout: its class and its retry", and `docs/finance/40-payouts/05-org-payouts-and-clawbacks.md`, "Repayment and write-off".
+
+| Route or reader                                                                                                               | Dir | Old                       | New                                                                                                                                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------- | --- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Payout eligibility `reason` (`GET /api/consultant/earnings` `eligibility`, the Get-paid read, `InstantPayoutError` `context`) | res | `CLAWBACK_RECOVERY_PAUSE` | absent: no debt stops a payout                                                                                                                                                                                                                          |
+| `GET /api/consultant/earnings`                                                                                                | res | absent                    | `owedPaise`: what the expert owes the platform, 0 when nothing                                                                                                                                                                                          |
+| `GET /api/consultant/earnings`, `payouts[]`                                                                                   | res | absent                    | `attempt` (1, or 2 and 3 for a retry) and `failureLine` (the approved sentence for a classified failure, or null)                                                                                                                                       |
+| `GET /api/consultant/earnings/schedule`, `rows[]`                                                                             | res | absent                    | `payoutAttempt` (null with no payout) and `retryPendingPaise` (the failed payout's amount while a retry will take this money, else null). A row now also splits by the second                                                                           |
+| Novu `payout-failed` and `payout-clawback` payloads                                                                           | res | absent                    | `message`: the approved sentence the bell shows; `payout-clawback` also takes `eventKind` `REPAID` and `WRITTEN_OFF`, and its `payoutId` is absent on those two                                                                                         |
+| `GET /api/admin/experts/[expertProfileId]/debt`; `POST .../debt/repayments`, `POST .../debt/write-offs`                       | new | absent                    | New routes                                                                                                                                                                                                                                              |
+| Database: `ExpertPayout`                                                                                                      | db  | absent                    | `failureCode`, `failureSource`, `failureClass` (`PayoutFailureClass`: `BAD_ACCOUNT`, `TRANSIENT`, `OTHER`), `failedAt`, `attempt` (default 1), `retryOfPayoutId`; `LedgerAccountKind` `EXPERT_DEBT_WRITE_OFF` and `LedgerTransactionKind` `EXPERT_DEBT` |
 
 ## 7. Pending: not on `dev` yet
 
