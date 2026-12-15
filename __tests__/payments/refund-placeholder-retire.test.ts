@@ -3,6 +3,8 @@
  */
 
 const mockStampSeat = jest.fn(async (..._a: unknown[]) => 1);
+// The session return ledger is the database tier's to prove; these stubs carry no ledger rows.
+jest.mock("@/lib/booking/session-returns");
 jest.mock("@/lib/booking/participants", () => ({
   transitionParticipant: (...a: unknown[]) => mockStampSeat(...a),
 }));

@@ -37,12 +37,13 @@ CREATE TABLE "SessionReturnEntry" (
     "deltaPaise" BIGINT NOT NULL,
     "returnedTotalPaise" BIGINT NOT NULL,
     "sourceKey" TEXT NOT NULL,
+    -- The refund row that made the change. No foreign key: a reservation the gateway's own row replaced is deleted, and
+    -- its entries keep its id while its hold moves to that row by a give-back and a new entry.
     "refundId" UUID,
     "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "SessionReturnEntry_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "SessionReturnEntry_sessionReturnId_fkey" FOREIGN KEY ("sessionReturnId") REFERENCES "SessionReturn"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
-    CONSTRAINT "SessionReturnEntry_refundId_fkey" FOREIGN KEY ("refundId") REFERENCES "Refund"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     -- Only a release may add nothing: it closes the session at what it already got back.
     CONSTRAINT "session_return_entry_delta" CHECK ("deltaPaise" <> 0 OR "kind" = 'SEAT_CLOSE'),
     CONSTRAINT "session_return_entry_total" CHECK ("returnedTotalPaise" >= 0),

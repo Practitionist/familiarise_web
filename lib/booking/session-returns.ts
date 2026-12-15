@@ -642,6 +642,60 @@ export async function giveBackSessionReturnsTx(
 ): Promise<void> {
   const held = (await refundEntriesTx(tx, refundId)).filter((r) => r.net > 0);
   if (held.length === 0) return;
+  await giveBackHeldTx(tx, refundId, held);
+}
+
+/**
+ * A reservation the gateway's own refund row replaced hands what it holds to that row before it is deleted: given
+ * back under the reservation's id and recorded again under the row's, so the row's failure or revival finds it.
+ */
+export async function moveSessionReturnsTx(
+  tx: Tx,
+  fromRefundId: string,
+  toRefundId: string,
+): Promise<void> {
+  const held = (await refundEntriesTx(tx, fromRefundId)).filter(
+    (r) => r.net > 0,
+  );
+  if (held.length === 0) return;
+  const after = await giveBackHeldTx(tx, fromRefundId, held);
+  const added = await addTx(
+    tx,
+    held.map((r) => ({
+      row: {
+        id: r.id,
+        paymentId: r.paymentId,
+        ordinal: 0,
+        capPaise: 0,
+        returnedPaise: after.get(r.id) ?? 0,
+      },
+      paise: r.net,
+    })),
+    {
+      kind: "REFUND",
+      sourceKeys: held.map((r) => r.sourceKey),
+      refundIds: held.map(() => toRefundId),
+    },
+    false,
+  );
+  if (!added) {
+    throw new Error(
+      `Refund ${toRefundId} could not take over the class sessions refund ${fromRefundId} held`,
+    );
+  }
+}
+
+/** Gives back what each row holds for one refund; answers each row's total after. */
+async function giveBackHeldTx(
+  tx: Tx,
+  refundId: string,
+  held: readonly {
+    id: string;
+    paymentId: string;
+    sourceKey: string;
+    net: number;
+  }[],
+): Promise<Map<string, number>> {
   await lockPaymentsTx(tx, [held[0].paymentId]);
   const moved = await tx.$queryRaw<{ id: string; returnedPaise: bigint }[]>`
     UPDATE "SessionReturn" AS s
@@ -661,6 +715,7 @@ export async function giveBackSessionReturnsTx(
       refundId,
     })),
   );
+  return totals;
 }
 
 /**

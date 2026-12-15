@@ -8,6 +8,7 @@ import {
 } from "./owed-refund-failure";
 import { holdReleaseForRevivedRefundTx } from "./revived-refund-hold";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { moveSessionReturnsTx } from "@/lib/booking/session-returns";
 
 function jsonObject(value: Prisma.JsonValue | null): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -20,7 +21,7 @@ export type GatewayRefundAnswer = "processed" | "failed" | "pending";
 
 /**
  * Retires a `pending_` placeholder whose gateway refund id a webhook row already holds, re-pointing a bound support
- * recommendation first (its FK is Restrict). A winner already SUCCEEDED decides its seat here, from the inherited intent.
+ * recommendation first (its FK is Restrict) and moving the class sessions it holds to that row. A winner already SUCCEEDED decides its seat here, from the inherited intent.
  * A winner stored FAILED follows the gateway: failed gives back the owed refund the placeholder settled and counts the
  * failed drive; pending or processed revives it to PENDING by CAS (one row per refund), so a later webhook or the
  * reconcile pass settles it, and for processed `settlesLate` asks the caller to run {@link settleAdoptedLateSuccess}
@@ -48,6 +49,8 @@ export async function retireSupersededPlaceholderTx(
     where: { refundId: placeholder.id },
     data: { refundId: winnerId },
   });
+  // The class sessions the reservation holds move to the row that survives it.
+  await moveSessionReturnsTx(tx, placeholder.id, winnerId);
   const retired = await tx.refund.deleteMany({
     where: { id: placeholder.id, status: "PENDING", cascadedAt: null },
   });

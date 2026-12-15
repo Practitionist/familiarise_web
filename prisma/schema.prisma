@@ -6315,8 +6315,7 @@ model Refund {
   // Polling progress is separate from business modification and aging.
   lastReconciledAt DateTime? @db.Timestamptz(3)
 
-  earningReversals     ExpertEarningsReversal[]
-  sessionReturnEntries SessionReturnEntry[]
+  earningReversals ExpertEarningsReversal[]
 
   @@index([paymentId, status])
   @@index([status, cascadedAt])
@@ -6627,11 +6626,12 @@ model SessionReturnEntry {
   deltaPaise         BigInt
   returnedTotalPaise BigInt
   sourceKey          String
+  /// The refund row that made the change; no foreign key, because a reservation the gateway's own row replaced is
+  /// deleted while its entries keep its id, and its hold moves to that row by a give-back and a new entry.
   refundId           String?           @db.Uuid
   createdAt          DateTime          @default(now()) @db.Timestamptz(3)
 
   sessionReturn SessionReturn @relation(fields: [sessionReturnId], references: [id], onUpdate: Cascade, onDelete: Restrict)
-  refund        Refund?       @relation(fields: [refundId], references: [id], onUpdate: Cascade, onDelete: Restrict)
 
   @@index([sessionReturnId])
   @@index([refundId])
