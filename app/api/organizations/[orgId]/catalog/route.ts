@@ -57,7 +57,6 @@ const BaseCreateSchema = z.object({
   maxParticipants: maxParticipantsSchema.optional(),
   language: z.string().default("English"),
   level: planLevelSchema,
-  certificateProvided: z.boolean().default(false),
   recordingEnabled: z.boolean().default(false),
   // Buyer-facing positioning. Optional so the quick-create path stays short,
   // but accepted here so an org plan is not stuck thinner than a personal one.
@@ -182,7 +181,6 @@ export async function POST(
         visibility: body.visibility,
         language: body.language,
         level: body.level,
-        certificateProvided: body.certificateProvided,
         recordingEnabled: body.recordingEnabled,
         targetAudience: body.targetAudience,
         whatsIncluded: body.whatsIncluded,
