@@ -1,12 +1,17 @@
-/** A ₹1,000 expert earning (100,000 paise) on a ₹1,250 card payment, its refunds and payout, and the schedule's read of its rows. */
+/** A ₹1,000 expert earning (100,000 paise) on a ₹1,250 card payment, its refunds, reversals and payout, and the split of its rows. */
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
+import { applyCappedEarningReversal } from "../../../lib/payments/payouts/earning-reversal-cas";
 import { seedConsultee, seedHost } from "./harness";
 
 export const SHARE = 100_000;
 
-export async function seedEarning() {
-  const host = await seedHost();
+/** The earning, for a new expert or for `forHost`'s. */
+export async function seedEarning(
+  forHost?: Awaited<ReturnType<typeof seedHost>>,
+) {
+  const host = forHost ?? (await seedHost());
   const buyer = await seedConsultee();
   const payment = await prisma.payment.create({
     data: {
@@ -60,6 +65,29 @@ export async function seedEarning() {
     refund,
     dispute,
   };
+}
+
+/** The writer as a caller runs it: one Serializable transaction, the earning read in it. */
+export function reverse(
+  earningId: string,
+  requestPaise: number,
+  source: Parameters<typeof applyCappedEarningReversal>[3],
+) {
+  return prisma.$transaction(
+    async (tx) => {
+      const row = await tx.expertEarnings.findUniqueOrThrow({
+        where: { id: earningId },
+        select: {
+          id: true,
+          expertSharePaise: true,
+          refundedSharePaise: true,
+          status: true,
+        },
+      });
+      return applyCappedEarningReversal(tx, row, requestPaise, source);
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+  );
 }
 
 export async function payOut(hostProfileId: string, earningId: string) {
