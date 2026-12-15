@@ -129,9 +129,9 @@ Salvaged from old 017 Phases 1–4; CO-15 runs the core journey. This case reads
 
 ## DB-26 — The back office finds a booking from any id
 
-**Steps:** as ST, take one QA booking and look it up by appointment id, payment id, buyer email and Razorpay-style order id (mock) in `/dashboard/staff/trace`, `/dashboard/staff/appointments`, `/dashboard/staff/users/[userId]`, `/dashboard/staff/payments/[paymentId]`. Then open `/dashboard/staff/stuck-work` with a parked booking present (CO-87).
+**Steps:** as ST, take one QA booking and look it up by appointment id, payment id, buyer email and Razorpay-style order id (mock) in `/dashboard/staff/trace`, `/dashboard/staff/appointments`, `/dashboard/staff/users/[userId]`, `/dashboard/staff/payments/[paymentId]`. Then open `/dashboard/staff/appointments?tab=needs-decision` (Appointments, Needs decision tab) with a parked booking present (CO-87).
 
-**Expect:** each lookup reaches the same booking; the stuck-work list shows the parked booking with its age and the action that resolves it.
+**Expect:** each lookup reaches the same booking; the Needs decision tab shows the parked booking with how long it has waited and the actions that decide it.
 
 **Probe further:** times on staff pages: which zone, labelled? (TZ-13.) Do staff see the customer-facing status label and the raw enum, and are they consistent?
 
@@ -167,7 +167,7 @@ Salvaged from old `e2e-booking-agent-008` (the UI parts; 09 owns the money invar
 
 ## DB-29 — System jobs on a non-production deploy
 
-**Steps:** as AD, open `/dashboard/admin/system-jobs`. Read the job list (last run, next run). **On a deploy preview only**, trigger one booking job (`expire-stale-requests`) from the page. On local `next dev`, don't trigger anything: read the page only.
+**Steps:** as AD, open `/dashboard/admin/system-jobs?tab=jobs` (System health, All jobs tab). Read the job list (last run, next run). **On a deploy preview only**, trigger one booking job (`expire-stale-requests`) from the page. On local `next dev`, don't trigger anything: read the page only.
 
 **Expect:** on a preview, 409 `JOB_RUN_PRODUCTION_ONLY` with a sentence that says jobs run only on production; the page shows it.
 

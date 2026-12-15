@@ -380,11 +380,11 @@ PENDING (in hold) -> READY (hold expired) -> PAID (in payout batch)
 
 **Automated cron jobs:**
 
-| Job                   | Schedule       | What It Does                                                |
-| --------------------- | -------------- | ----------------------------------------------------------- |
-| `release-earnings`    | Hourly         | PENDING -> READY when `holdUntilAt <= now()`                |
-| `create-payout-batch` | Monday 8PM UTC | Groups READY earnings by consultant, creates Payout records |
-| `process-payouts`     | Monday 9PM UTC | Sends APPROVED payouts to RazorpayX/Stripe Connect          |
+| Job                   | Schedule                             | What It Does                                                |
+| --------------------- | ------------------------------------ | ----------------------------------------------------------- |
+| `release-earnings`    | Every 15 minutes                     | PENDING -> READY when `holdUntilAt <= now()`                |
+| `create-payout-batch` | Monday 20:00 UTC (Tuesday 01:30 IST) | Groups READY earnings by consultant, creates Payout records |
+| `process-payouts`     | Hourly                               | Sends APPROVED payouts to RazorpayX                         |
 
 **Batch creation logic:**
 

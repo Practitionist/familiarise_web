@@ -3,7 +3,7 @@
  */
 
 /**
- * #1527 QA wave 4 — one pin per backoffice defect. Most are source-text
+ * One pin per back-office defect. Most are source-text
  * checks: each failure was structural (a control placed under a fixed
  * overlay, a row with no handler, a name read from the wrong user, a
  * runtime-zone formatter), and a render harness per surface would cost far
@@ -19,13 +19,16 @@ import type { JobCategory } from "@/lib/cron/job-categories";
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 describe("QA wave 4 (backoffice)", () => {
-  it("B13 — the newsletter send form sits above the list and keeps its count", () => {
-    const src = read("components/admin/NewsletterManagement.tsx");
-    expect(src.indexOf("Send a newsletter")).toBeGreaterThan(-1);
-    expect(src.indexOf("Send a newsletter")).toBeLessThan(
-      src.indexOf("{renderMailingListMemberTable()}"),
+  it("B13 — the newsletter send form is its own tab, ahead of the list, and the list keeps its count", () => {
+    const dir = "components/dashboard/backoffice/growth";
+    const page = read(`${dir}/NewsletterManagement.tsx`);
+    expect(page.indexOf("<NewsletterCompose />")).toBeGreaterThan(-1);
+    expect(page.indexOf("<NewsletterCompose />")).toBeLessThan(
+      page.indexOf("<NewsletterSubscribers />"),
     );
-    expect(src).toContain("placeholderData: keepPreviousData");
+    expect(read(`${dir}/NewsletterSubscribers.tsx`)).toContain(
+      "placeholderData: keepPreviousData",
+    );
   });
 
   it("B5 — every Awaiting-payment row opens something", () => {
@@ -48,7 +51,7 @@ describe("QA wave 4 (backoffice)", () => {
       );
     }
     const user360 = read(
-      "app/dashboard/(backoffice)/[tree]/users/[userId]/User360Client.tsx",
+      "components/dashboard/backoffice/users/User360Header.tsx",
     );
     expect(user360).not.toContain("You see it read-only");
     expect(user360).toContain("Anything you do there runs as you");

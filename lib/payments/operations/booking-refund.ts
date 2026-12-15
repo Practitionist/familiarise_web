@@ -78,6 +78,7 @@ import {
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { refundReversalBasis } from "@/lib/payments/ledger/refund-reversal-basis";
@@ -1084,6 +1085,8 @@ async function reverseFreeCreditSettlement(
           expertSharePaise: true,
           refundedSharePaise: true,
           status: true,
+          cycleOrdinal: true,
+          holdUntilAt: true,
           payoutId: true,
           payout: {
             select: {
@@ -1149,12 +1152,32 @@ async function reverseFreeCreditSettlement(
   // filing and counter-posting below must read it, never the request.
   const appliedByEarning = new Map<string, number>();
   const consultantClawbacks = new Map<string, PendingConsultantClawback>();
+  // A plan's tranches bear the per-row targets' total, less what they already bear, in the refund order: undelivered first, paid last.
+  const trancheRows = payment.earnings.filter(
+    (e) => typeof e.cycleOrdinal === "number",
+  );
+  const trancheAbsorb = new Map(
+    allocateCycleClawback(
+      trancheRows,
+      trancheRows.reduce(
+        (total, e) =>
+          total + stage(e.expertSharePaise, 0) - e.refundedSharePaise,
+        0,
+      ),
+    ).map((a) => [a.id, a.absorbPaise] as const),
+  );
   for (const earnings of payment.earnings) {
     // The row's refunded total is what is already posted; the final stage asks its exact unreversed rest.
-    const delta = stage(earnings.expertSharePaise, earnings.refundedSharePaise);
+    const delta =
+      typeof earnings.cycleOrdinal === "number"
+        ? (trancheAbsorb.get(earnings.id) ?? 0)
+        : stage(earnings.expertSharePaise, earnings.refundedSharePaise);
     // #CASC — the shared writer repeats the cap and legal-source predicate in
     // the WHERE and asserts the transition itself, so a concurrent refund wins.
-    const reversal = await applyCappedEarningReversal(tx, earnings, delta);
+    const reversal = await applyCappedEarningReversal(tx, earnings, delta, {
+      cause: "CREDIT_RETURN",
+      refundId: input.refundId,
+    });
     appliedByEarning.set(earnings.id, reversal.reversedPaise);
     if (reversal.lostRace) {
       console.warn(
@@ -1163,24 +1186,25 @@ async function reverseFreeCreditSettlement(
           `(${reversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
       );
     }
-    if (earnings.payoutId && reversal.reversedPaise > 0) {
-      // Full reversal of this share → full TDS reversal for it; the helper's
-      // own dedup + original-cap keeps a re-run bounded. Numerator is the
-      // APPLIED paise; skipped at 0 so a refused CAS nets no withholding out.
-      await recordTdsReversal(tx, {
-        payoutId: earnings.payoutId,
-        expertProfileId: earnings.expertProfileId,
-        earningsId: earnings.id,
-        refundAmountPaise: reversal.reversedPaise,
-        paymentAmountPaise: earnings.expertSharePaise,
-        refundId: input.refundId,
-      });
-    }
+    // The APPLIED paise; skipped at 0 so a refused CAS nets no withholding out.
+    const tdsBack =
+      earnings.payoutId && reversal.reversedPaise > 0
+        ? await recordTdsReversal(tx, {
+            payoutId: earnings.payoutId,
+            expertProfileId: earnings.expertProfileId,
+            earning: {
+              id: earnings.id,
+              reversedSharePaise: reversal.reversedPaise,
+            },
+            refundId: input.refundId,
+          })
+        : null;
 
     accumulatePaidConsultantClawback(
       consultantClawbacks,
       earnings,
       reversal.reversedPaise,
+      tdsBack?.reversedPaise ?? 0,
     );
   }
 

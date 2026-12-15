@@ -23,9 +23,6 @@ jest.mock("@/lib/prisma", () => ({
 jest.mock("@/lib/payments/webhooks/handlers", () => ({
   handlePaymentSuccess: jest.fn(),
 }));
-jest.mock("@/lib/payments/payouts/earnings-service", () => ({
-  refundEarnings: jest.fn(),
-}));
 jest.mock("@/lib/payments/payouts/payout-service", () => ({
   handlePayoutWebhook: (...a: unknown[]) => mockHandlePayoutWebhook(...a),
 }));
@@ -52,6 +49,19 @@ const post = async (body: Record<string, unknown>) => {
   );
   return { status: res.status, json: await res.json() };
 };
+
+describe("POST /api/dev/mock-webhook — refunds", () => {
+  it("has no refund event: a refund goes through the real refund doors", async () => {
+    const { status, json } = await post({
+      event: "refund.created",
+      paymentId: "pay-1",
+    });
+    expect(status).toBe(400);
+    expect(json.message).toBe(
+      "Unsupported event: refund.created. Supported: payment.captured, order.paid, payout.processed, payout.rejected",
+    );
+  });
+});
 
 describe("POST /api/dev/mock-webhook — payout events", () => {
   it("answers 400 when the payout id is missing, for either outcome", async () => {

@@ -111,7 +111,7 @@ describe("maintenance preflight active calls", () => {
     expect(body.activeCalls).toBe(0);
     expect(body.recommendation).toBe("CAUTION");
     expect(body.warnings).toEqual([
-      "Stream could not be fully checked, so a live call whose room is already closed may be missing",
+      "The video service could not be fully checked, so a live call whose room is already closed may be missing",
     ]);
   });
 
@@ -132,7 +132,7 @@ describe("maintenance preflight active calls", () => {
     expect(body.activeCalls).toBe(2);
     expect(body.recommendation).toBe("RISKY");
     expect(body.warnings).toContain(
-      "2 open room(s) could not be checked with Stream and are counted as active",
+      "2 open room(s) could not be checked with the video service and are counted as active",
     );
     expect(mockReportSentryError).toHaveBeenCalledTimes(1);
   });
@@ -158,7 +158,7 @@ describe("maintenance preflight active calls", () => {
     // The listed call and the unlisted room.
     expect(body.activeCalls).toBe(2);
     expect(body.warnings).toContain(
-      "1 open room(s) could not be checked with Stream and are counted as active",
+      "1 open room(s) could not be checked with the video service and are counted as active",
     );
   });
 
@@ -168,7 +168,7 @@ describe("maintenance preflight active calls", () => {
     const body = await (await GET()).json();
     expect(body.activeCalls).toBe(1);
     expect(body.warnings).toContain(
-      "Stream could not be fully checked, so a live call whose room is already closed may be missing",
+      "The video service could not be fully checked, so a live call whose room is already closed may be missing",
     );
   });
 });

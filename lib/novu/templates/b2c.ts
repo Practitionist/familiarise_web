@@ -306,6 +306,18 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
+    workflowId: W.EARNINGS_AVAILABLE,
+    name: "Earnings available",
+    description:
+      "The consultant, at most once a day, when held earnings become available.",
+    category: "PAYMENTS",
+    inApp: {
+      subject: "Earnings available",
+      body: "{{payload.amount}} from your sessions is now available. See when it will be paid on your Earnings page.",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
     workflowId: W.PAYOUT_PROCESSED,
     name: "Payout sent",
     description: "The consultant, when a payout leaves for their bank.",
@@ -325,7 +337,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject:
         "{% if payload.delayed %}Payout delayed{% elsif payload.kind == 'REVERSED' %}Payout reversed{% else %}Payout needs attention{% endif %}",
-      body: "{% if payload.delayed %}Your payout of {{payload.amount}} is delayed while we check it with the bank. Nothing is needed from you; we will confirm once it is settled.{% else %}{% if payload.kind == 'REVERSED' %}Your payout of {{payload.amount}} was reversed by the bank.{% else %}Your payout of {{payload.amount}} could not be completed.{% endif %} {% if payload.accountPaused %}The earnings are back in your balance and payouts to that account are paused: check its details or choose another account, then contact support to resume.{% else %}The earnings are back in your balance for the next payout run.{% endif %}{% endif %}",
+      body: "{% if payload.message %}{{payload.message}}{% elsif payload.delayed %}Your payout of {{payload.amount}} is delayed while we check it with the bank. Nothing is needed from you; we will confirm once it is settled.{% else %}{% if payload.kind == 'REVERSED' %}Your payout of {{payload.amount}} was reversed by the bank.{% else %}Your payout of {{payload.amount}} could not be completed.{% endif %} {% if payload.accountPaused %}The earnings are back in your balance and payouts to that account are paused: check its details or choose another account, then contact support to resume.{% else %}The earnings are back in your balance for the next payout run.{% endif %}{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -337,8 +349,8 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "PAYMENTS",
     inApp: {
       subject:
-        "{% if payload.eventKind == 'RAISED' %}Payout adjustment{% elsif payload.eventKind == 'OFFSET_RESERVED' %}Adjustment deducted{% elsif payload.eventKind == 'OFFSET_RELEASED' %}Deduction released{% else %}Adjustment cancelled{% endif %}",
-      body: "{% if payload.eventKind == 'RAISED' %}A booking paid out earlier was refunded or lost to a chargeback, so {{payload.amount}} is owed back. It will be deducted from your next payouts; nothing is taken from a bank account.{% elsif payload.eventKind == 'OFFSET_RESERVED' %}{{payload.amount}} owed from an earlier adjustment is being deducted from a payout being prepared. If that payout does not complete, the deduction is released.{% elsif payload.eventKind == 'OFFSET_RELEASED' %}A payout did not complete, so its {{payload.amount}} deduction was released. The amount is still owed and comes off a later payout.{% else %}The bank returned a payout, so {{payload.amount}} still owed against it was cancelled to avoid deducting it twice.{% endif %}",
+        "{% if payload.eventKind == 'RAISED' %}Payout adjustment{% elsif payload.eventKind == 'OFFSET_RESERVED' %}Adjustment deducted{% elsif payload.eventKind == 'OFFSET_RELEASED' %}Deduction released{% elsif payload.eventKind == 'REPAID' %}Payment recorded{% else %}Adjustment cancelled{% endif %}",
+      body: "{% if payload.message %}{{payload.message}}{% elsif payload.eventKind == 'RAISED' %}A booking paid out earlier was refunded or lost to a chargeback, so {{payload.amount}} is owed back. It will be deducted from your next payouts; nothing is taken from a bank account.{% elsif payload.eventKind == 'OFFSET_RESERVED' %}{{payload.amount}} owed from an earlier adjustment is being deducted from a payout being prepared. If that payout does not complete, the deduction is released.{% elsif payload.eventKind == 'OFFSET_RELEASED' %}A payout did not complete, so its {{payload.amount}} deduction was released. The amount is still owed and comes off a later payout.{% else %}The bank returned a payout, so {{payload.amount}} still owed against it was cancelled to avoid deducting it twice.{% endif %}",
       redirect: "dashboardUrl",
     },
   },

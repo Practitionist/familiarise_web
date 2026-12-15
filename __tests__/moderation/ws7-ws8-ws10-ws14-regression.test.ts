@@ -2,7 +2,6 @@
  * @jest-environment node
  */
 import { NextRequest } from "next/server";
-import { disputeGroupBy } from "../fixtures/dispute-groupby";
 
 const mockModerationReport = {
   findFirst: jest.fn(),
@@ -150,7 +149,7 @@ import { GET as getReviewableSessionsRoute } from "../../app/api/user/reviews/re
 
 /** A dispute row as the route's select returns it, for one booked session. */
 const disputeRow = (occurrence: Record<string, unknown>) => ({
-  id: "disp-1",
+  id: "0193a8b2-0000-7000-8000-0000000000f6",
   disputeId: "rzp_disp_1",
   amountPaise: 150000,
   currency: "INR",
@@ -196,9 +195,13 @@ const disputeRow = (occurrence: Record<string, unknown>) => ({
 /** GET the dispute detail route for that row. */
 async function getDispute(occurrence: Record<string, unknown>) {
   mockDispute.findUnique.mockResolvedValue(disputeRow(occurrence));
-  const req = new NextRequest("http://localhost/api/admin/disputes/disp-1");
+  const req = new NextRequest(
+    "http://localhost/api/admin/disputes/0193a8b2-0000-7000-8000-0000000000f6",
+  );
   return getAdminDisputeRoute(req, {
-    params: Promise.resolve({ disputeId: "disp-1" }),
+    params: Promise.resolve({
+      disputeId: "0193a8b2-0000-7000-8000-0000000000f6",
+    }),
   });
 }
 
@@ -280,7 +283,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     });
 
     const req = new NextRequest(
-      "http://localhost/api/staff/moderation/reports/rep-1",
+      "http://localhost/api/staff/moderation/reports/0193a8b2-0000-7000-8000-0000000000f2",
       {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -292,7 +295,9 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       },
     );
     const res = await patchReportRoute(req, {
-      params: Promise.resolve({ reportId: "rep-1" }),
+      params: Promise.resolve({
+        reportId: "0193a8b2-0000-7000-8000-0000000000f2",
+      }),
     });
     expect(res.status).toBe(400);
   });
@@ -433,7 +438,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     expect(body.evidencePack.booking.appointmentId).toBe("appt-1");
     expect(body.evidencePack.attendance.recordsFound).toBe(false);
     expect(body.evidencePack.attendance.summary).toContain(
-      "No meeting attendance telemetry records were recorded",
+      "No attendance was recorded for this booking",
     );
     expect(body.evidencePack.supportHistory.ticketCount).toBe(1);
     expect(body.evidencePack.supportHistory.openCount).toBe(1);
@@ -442,7 +447,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     expect(body.payment.appointment.supportCases).toBeUndefined();
   });
 
-  test("GET /api/admin/disputes/[disputeId] reports a session waiting on Stream's record as pending attendance, never as absence", async () => {
+  test("GET /api/admin/disputes/[disputeId] reports a session waiting on its call record as pending attendance, never as absence", async () => {
     mockRequireBackofficeSurface.mockResolvedValue({
       session: { user: { id: "admin-1", role: "ADMIN" } },
     });
@@ -458,14 +463,14 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       pendingSessions: 1,
     });
     expect(body.evidencePack.attendance.summary).toContain(
-      "still being read from Stream",
+      "still being read from the call record",
     );
     expect(body.evidencePack.attendance.summary).not.toContain(
-      "No meeting attendance telemetry records were recorded",
+      "No attendance was recorded",
     );
   });
 
-  test("counts urgentDisputes strictly across ACTIONABLE_OPEN_STATUSES (SFR-05-20)", async () => {
+  test("counts the disputes due this week strictly across the statuses that wait on a response (SFR-05-20)", async () => {
     mockRequireBackofficeSurface.mockResolvedValue({
       session: { user: { id: "admin-1", role: "ADMIN" } },
     });
@@ -493,7 +498,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       },
     ];
 
-    // The urgent read and the stats counts apply the same where; one filter answers both.
+    // The list total and the due-this-week count go through one filter.
     const matching = (where: Record<string, unknown> = {}) =>
       fixtures.filter((item) => {
         const statusFilter = where.status;
@@ -525,17 +530,15 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       async ({ where }: { where?: Record<string, unknown> }) =>
         matching(where).length,
     );
-    // The urgent banner counts its groups; the page read stays empty here.
     mockDispute.findMany.mockResolvedValue([]);
-    mockDispute.groupBy.mockImplementation(disputeGroupBy(fixtures));
 
     const req = new NextRequest("http://localhost/api/admin/disputes");
     const res = await getAdminDisputesListRoute(req);
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(body.urgentDisputes).toBe(2);
-    expect(body.stats.underReviewCount).toBe(1);
+    // The overdue dispute under review waits on the bank, not on us.
+    expect(body.dueThisWeek).toBe(2);
   });
 
   test("Compliance constants publish Grievance Officer details and 24-hour acknowledgment without placeholders or invented values", () => {

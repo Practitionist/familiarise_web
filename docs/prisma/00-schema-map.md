@@ -1184,6 +1184,20 @@ erDiagram
         string tdsFinancialYear
         string batchId
         datetime processedAt
+        GatewayPayoutStatus gatewayStatus
+        datetime gatewayStatusAt
+    }
+    ExpertEarningsReversal {
+        string id
+        string expertEarningsId
+        bigint amountPaise
+        bigint refundedTotalPaise
+        EarningStatus fromStatus
+        string payoutId
+        EarningReversalCause cause
+        string refundId
+        string disputeId
+        datetime createdAt
     }
     PayoutAccount {
         string id
@@ -1233,7 +1247,18 @@ erDiagram
     ExpertProfile ||--o{ TdsAdjustment : "TDS reversals (refund)"
     Payout ||--o{ ExpertEarnings : "batches"
     Payout ||--o{ TDSRecord : "triggers TDS"
+    ExpertEarnings ||--o{ ExpertEarningsReversal : "each reversal"
+    Payout |o--o{ ExpertEarningsReversal : "the payout the earning was in when it was reversed"
 ```
+
+> **Earning reversals.** `ExpertEarningsReversal` is append-only: one row per change to an
+> earning's `refundedSharePaise`, carrying the earning's total after it, the status the change
+> pinned and the `Refund` or `Dispute` behind it. `fromStatus = PAID` is what says the money had
+> been paid: a reversal may name no payout, and a BATCHED earning names its payout before any money
+> is sent. When the
+> rows' amounts sum to less than `refundedSharePaise`, the difference was changed with no row. `gatewayStatus` on
+> `ExpertPayout` and `OrganizationPayout` is RazorpayX's own last status, stored only forward
+> (see `docs/finance/40-payouts/04-razorpayx.md`).
 
 > **#778 §D refund-tax reversals.** `TdsAdjustment` posts a negative line in the
 > revised 26Q/27Q when previously-withheld TDS is reversed on refund.
@@ -1912,6 +1937,8 @@ Every enum value is stored under its own name, with no `@map`, except the lowerc
 | `RefundStatus`                      | PENDING, SUCCEEDED, FAILED, CANCELLED                                                                                                                              |
 | `DisputeStatus`                     | WARNING_NEEDS_RESPONSE, WARNING_UNDER_REVIEW, WARNING_CLOSED, NEEDS_RESPONSE, UNDER_REVIEW, CHARGE_REFUNDED, WON, LOST                                             |
 | `EarningStatus`                     | PENDING, HELD, READY, PAID, REFUNDED, PENDING_TRUST                                                                                                                |
+| `EarningReversalCause`              | REFUND, CREDIT_RETURN, CHARGEBACK                                                                                                                                  |
+| `GatewayPayoutStatus`               | PENDING, QUEUED, SCHEDULED, PROCESSING, PROCESSED, REVERSED, REJECTED, CANCELLED, FAILED                                                                           |
 | `EarningRole`                       | OWNER, COLLABORATOR                                                                                                                                                |
 | `PayoutStatus`                      | PENDING, APPROVED, PROCESSING, COMPLETED, FAILED, CANCELLED                                                                                                        |
 | `PayoutMethod`                      | BANK_TRANSFER, UPI, STRIPE_TRANSFER                                                                                                                                |

@@ -52,8 +52,8 @@ const applyReversal = jest
   .fn<Promise<unknown>, [unknown, unknown]>()
   .mockResolvedValue({ kind: "CONSULTANT_CLAWBACK", clawbackPosted: true });
 const recordTdsReversal = jest
-  .fn<Promise<void>, [unknown]>()
-  .mockResolvedValue();
+  .fn<Promise<{ reversedPaise: number } | null>, [unknown]>()
+  .mockResolvedValue(null);
 
 jest.mock("../../lib/enterprise/system-events", () => {
   const recordSystemEvent = jest.fn<Promise<void>, []>().mockResolvedValue();
@@ -193,12 +193,16 @@ const store: {
 
 function makeTxStub() {
   return {
+    // No Refunds-list item is raised yet; the writer itself is mocked above.
+    systemEvent: { findFirst: async () => null },
     payment: {
       findFirst: async () => null,
       findUnique: async ({ where }: { where: { id?: string } }) =>
         store.payments.get(where.id ?? "") ?? null,
     },
     dispute: {
+      // The payment's other settled losses: none.
+      findMany: async () => [],
       findUnique: async ({ where }: { where: { disputeId: string } }) => {
         const row = store.disputes.find((d) => d.disputeId === where.disputeId);
         if (!row) return null;
@@ -296,6 +300,9 @@ function makeTxStub() {
         return row;
       },
     },
+    expertEarningsReversal: {
+      create: jest.fn(async (..._a: unknown[]) => ({})),
+    },
     organizationEarnings: {
       updateMany: async () => ({ count: 0 }),
       findMany: async () => [],
@@ -306,6 +313,8 @@ function makeTxStub() {
       update: async () => ({}),
       create: async () => ({}),
       aggregate: async () => ({ _sum: { amountPaise: 0 } }),
+      // The payment's settled refunds before a loss: none.
+      findMany: async () => [],
     },
     billingAccount: { findFirst: async () => null },
     // null ⇒ applyB2cChargebackReversal bails (no booking journal to mirror).
@@ -440,6 +449,30 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
     });
   });
 
+  test("the loss's reversal row names the dispute row, and a redelivered verdict writes no second one", async () => {
+    seedPayment(10_000);
+    seedEarning({ id: "ce_paid", expertSharePaise: 6_000 });
+    seedOpenDispute(5_000);
+
+    await loseWithFigure();
+    await loseWithFigure();
+
+    expect(
+      tx.expertEarningsReversal.create.mock.calls.map(
+        (call) => (call[0] as { data: Record<string, unknown> }).data,
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        expertEarningsId: "ce_paid",
+        amountPaise: 3_000,
+        refundedTotalPaise: 3_000,
+        fromStatus: "PAID",
+        cause: "CHARGEBACK",
+        disputeId: "disp_row_1",
+      }),
+    ]);
+  });
+
   test("posts exactly one clawback, prorated to the dispute, with the earnings reversal's own integer", async () => {
     seedPayment(10_000);
     seedEarning({ id: "ce_paid", expertSharePaise: 6_000 });
@@ -485,15 +518,15 @@ describe("LOST dispute on a PAID consultant earning — the clawback", () => {
       },
     });
     seedOpenDispute(5_000); // 50 % of the payment
+    // The tax reversal gives back the 300 withheld on the reversed share.
+    recordTdsReversal.mockResolvedValueOnce({ reversedPaise: 300 });
 
     await loseWithFigure();
 
     // Earnings are reversed GROSS: the whole 3_000 share is no longer earned.
     expect(store.expertEarnings[0].refundedSharePaise).toBe(3_000);
 
-    // The receivable is NET: 3_000 × (1 − 1_000/10_000) = 2_700. Clawing back
-    // the gross would demand 300 paise the platform never sent — and that
-    // 300 is the tax, which `recordTdsReversal` owns, not us.
+    // The receivable is the share less the tax given back: 3_000 − 300 = 2_700.
     const calls = consultantClawbackCalls();
     expect(calls).toHaveLength(1);
     expect(calls[0].amountPaise).toBe(2_700);
@@ -635,8 +668,11 @@ describe("LOST dispute on an org-funded payment", () => {
     seedPayment(10_000);
     store.payments.get("pay_db_1")!.organizationId = "org_1";
     store.orgRailLegs = 1;
-    // Prior refunds cover the dispute, so applyOrgChargeback no-ops here.
-    tx.refund.aggregate = async () => ({ _sum: { amountPaise: 10_000 } });
+    // The organisation's chargeback journal is already posted, so applyOrgChargeback no-ops here.
+    (tx.ledgerTransaction as { findUnique: unknown }).findUnique =
+      async () => ({
+        id: "chargeback_posted",
+      });
     seedEarning({ id: "ce_paid", expertSharePaise: 6_000 });
     seedOpenDispute(10_000);
 

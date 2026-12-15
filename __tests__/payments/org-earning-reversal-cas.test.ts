@@ -156,6 +156,7 @@ import {
 } from "../fixtures/credit-rail-tx";
 
 const PAYMENT_ID = "pay-free-org-1";
+const REFUND = { cause: "REFUND", refundId: "rf-1" } as const;
 
 // ---------------------------------------------------------------------------
 // WHERE-honouring fakes
@@ -246,7 +247,13 @@ const orgStore = (rows: OrgRow[], refuseAlways = false) => {
 
 const consStore = (rows: ConsRow[], refuseAlways = false) => {
   const d = makeDelegate(rows, "refundedSharePaise", refuseAlways);
-  return { ...d, db: { expertEarnings: d } as never };
+  return {
+    ...d,
+    db: {
+      expertEarnings: d,
+      expertEarningsReversal: { create: jest.fn(async () => ({})) },
+    } as never,
+  };
 };
 
 const whereOf = (m: jest.Mock, call = 0) => m.mock.calls[call][0].where;
@@ -359,8 +366,8 @@ describe("org capped earning reversal — the cap under a partial race", () => {
       refundedSharePaise: 0,
     };
     const { db: cdb, updateMany: cUpdate } = consStore([cons]);
-    await applyCappedEarningReversal(cdb, { ...cons }, 5_000);
-    await applyCappedEarningReversal(cdb, { ...cons }, 5_000);
+    await applyCappedEarningReversal(cdb, { ...cons }, 5_000, REFUND);
+    await applyCappedEarningReversal(cdb, { ...cons }, 5_000, REFUND);
 
     for (const m of [oUpdate, cUpdate]) {
       for (const [args] of m.mock.calls) {
@@ -398,7 +405,7 @@ describe("org capped earning reversal — the cap under a partial race", () => {
 
 describe("org capped earning reversal — PAID, and the terminal row", () => {
   it("PAID still moves to REFUNDED: on the org rail, being a legal SOURCE is the force equivalent", async () => {
-    // The consultant arm gates a PAID row behind `refundEarnings(forceRefund)`.
+    // The consultant arm takes a PAID row only from callers that pass it as a source.
     // The org twins never had that gate — `assertEarningStatusTransitionLegal`
     // permits PAID → REFUNDED, and a paid-out host share is recovered through the
     // COMPLETED-payout clawback in the CALLER. That behaviour is preserved
@@ -529,7 +536,7 @@ describe("the generalisation leaves the consultant rail alone", () => {
     };
     const { db, updateMany } = consStore([r]);
 
-    const out = await applyCappedEarningReversal(db, { ...r }, 5_000);
+    const out = await applyCappedEarningReversal(db, { ...r }, 5_000, REFUND);
 
     // The public shape `earnings-service.ts` (unreadable here, unchanged) reads.
     expect(Object.keys(out).sort()).toEqual([
@@ -561,7 +568,7 @@ describe("the generalisation leaves the consultant rail alone", () => {
     const { db, updateMany } = consStore([r]);
 
     await expect(
-      applyCappedEarningReversal(db, { ...r }, 5_000),
+      applyCappedEarningReversal(db, { ...r }, 5_000, REFUND),
     ).rejects.toThrow(IllegalEarningStatusTransitionError);
     expect(updateMany).not.toHaveBeenCalled();
   });
@@ -576,7 +583,7 @@ describe("the generalisation leaves the consultant rail alone", () => {
     const { db } = consStore([r], true);
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
-    await applyCappedEarningReversal(db, { ...r }, 1_000);
+    await applyCappedEarningReversal(db, { ...r }, 1_000, REFUND);
 
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining(

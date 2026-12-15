@@ -1,6 +1,6 @@
 /**
  * Staff support wording: an outbound request that joins an open case says so,
- * countdowns read in days from 48 hours, and a passed resolution date reads overdue.
+ * countdowns read in days from 48 hours, and a passed resolution date reads past.
  */
 
 import * as React from "react";
@@ -57,7 +57,9 @@ jest.mock("../../lib/observability/sentry-issues", () => ({
 
 import { readCaseWorkspace } from "../../lib/support/case-workspace";
 import { StaffSupportComposeDialog } from "../../components/dashboard/backoffice/support/StaffSupportComposeDialog";
-import { resolutionDeadline, slaHint } from "../../lib/support/sla-hint";
+import { caseDeadlines, nearestDeadlineChip } from "../../lib/support/sla-hint";
+import { OUTBOUND_ISSUE_TYPES } from "../../lib/support/case-topic";
+import { ISSUE_TYPE_LABELS } from "../../utils/supportTicketUrl";
 import { slaStateOf, type SlaClock } from "../../lib/support/sla";
 
 const HOUR = 3_600_000;
@@ -79,19 +81,20 @@ const dueIn = (ms: number) =>
 
 describe("support countdowns", () => {
   it("reads hours under two days and days with hours from 48 hours up", () => {
-    expect(slaHint(dueIn(47 * HOUR))?.label).toBe("Due in 47h");
-    expect(slaHint(dueIn(48 * HOUR))?.label).toBe("Due in 2d");
-    expect(slaHint(dueIn(50 * HOUR))?.label).toBe("Due in 2d 2h");
-    expect(slaHint(dueIn(168 * HOUR))?.label).toBe("Due in 7d");
+    const label = (ms: number) => nearestDeadlineChip(dueIn(ms))?.label;
+    expect(label(47 * HOUR)).toBe("Resolve in 47h");
+    expect(label(48 * HOUR)).toBe("Resolve in 2d");
+    expect(label(50 * HOUR)).toBe("Resolve in 2d 2h");
+    expect(label(168 * HOUR)).toBe("Resolve in 7d");
   });
 
-  it("says a passed resolution date is overdue, in a critical tone", () => {
-    expect(resolutionDeadline(dueIn(5 * HOUR))).toEqual({
-      prefix: "Resolve by",
-      tone: "neutral",
+  it("says how long a passed resolution date is past, in a critical tone", () => {
+    expect(nearestDeadlineChip(dueIn(5 * HOUR))).toEqual({
+      label: "Resolve in 5h",
+      tone: "warning",
     });
-    expect(resolutionDeadline(dueIn(-2 * HOUR))).toEqual({
-      prefix: "Resolution overdue since",
+    expect(nearestDeadlineChip(dueIn(-2 * HOUR))).toEqual({
+      label: "Resolution past by 2h",
       tone: "critical",
     });
     const resolved = slaStateOf(
@@ -102,7 +105,7 @@ describe("support countdowns", () => {
       }),
       NOW,
     );
-    expect(resolutionDeadline(resolved)).toBeNull();
+    expect(nearestDeadlineChip(resolved)).toBeNull();
   });
 });
 
@@ -151,11 +154,14 @@ describe("case workspace deadline", () => {
     });
     const ws = await readCaseWorkspace(
       { kind: "case", id: "case-9" },
-      { showContact: false, showPayment: false },
+      { showContact: false, showPayment: false, showErrors: false },
     );
     const stored = Date.parse(ws!.resolutionDueAt!);
     expect(Date.parse(ws!.effectiveResolutionDueAt!) - stored).toBe(5 * HOUR);
-    expect(resolutionDeadline(ws!.sla)?.prefix).toBe("Resolve by");
+    // Judged against the paused deadline, the case is still three hours ahead.
+    const [nearest] = caseDeadlines(ws!.sla);
+    expect(nearest.kind).toBe("resolution");
+    expect(nearest.ms).toBeGreaterThan(2 * HOUR);
   });
 });
 
@@ -216,6 +222,48 @@ describe("StaffSupportComposeDialog", () => {
     expect(mockPush).toHaveBeenCalledWith("/dashboard/staff/support/c_case-7");
   });
 
+  it("starts from the customer and subject it is given, so only the message is left to write", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        data: { id: "case-10", referenceNumber: "FAM-2026-000010" },
+        reused: false,
+        dedupeReason: null,
+      }),
+    });
+    global.fetch = fetchMock;
+    const onOpenChange = jest.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <StaffSupportComposeDialog
+          open
+          onOpenChange={onOpenChange}
+          initial={{
+            user: {
+              id: "u_asha",
+              name: "Asha Rao",
+              email: "asha@example.test",
+              role: "LEARNER",
+            },
+            title: "Calendar sync",
+          }}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByLabelText("Subject *")).toHaveValue("Calendar sync");
+    fireEvent.change(screen.getByLabelText("Message *"), {
+      target: { value: "Thanks for the suggestion; here is where it stands." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Create request/ }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+      requesterUserId: "u_asha",
+      title: "Calendar sync",
+      description: "Thanks for the suggestion; here is where it stands.",
+    });
+  });
+
   it("says before sending that an open case takes the message as a reply", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -237,5 +285,63 @@ describe("StaffSupportComposeDialog", () => {
       201,
     );
     expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it("offers the allowlisted issue types under their inbox topic and posts the pick as issue type and category", async () => {
+    window.HTMLElement.prototype.hasPointerCapture = jest.fn();
+    window.HTMLElement.prototype.scrollIntoView = jest.fn();
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        data: { id: "case-9", referenceNumber: "FAM-2026-000009" },
+        reused: false,
+        dedupeReason: null,
+      }),
+    });
+    const onOpenChange = jest.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <StaffSupportComposeDialog open onOpenChange={onOpenChange} />
+      </QueryClientProvider>,
+    );
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Issue type *" }), {
+      key: "Enter",
+    });
+    const options = (await screen.findAllByRole("option")).map(
+      (option) => option.textContent,
+    );
+    expect([...options].sort()).toEqual(
+      OUTBOUND_ISSUE_TYPES.map((type) => ISSUE_TYPE_LABELS[type]).sort(),
+    );
+    // Grouped under the inbox's topic names, payments first.
+    expect(
+      screen.getAllByRole("group").map((group) => group.textContent),
+    ).toEqual([
+      expect.stringMatching(/^Payments/),
+      expect.stringMatching(/^Technical/),
+      expect.stringMatching(/^Documents/),
+      expect.stringMatching(/^Account/),
+      expect.stringMatching(/^General inquiry/),
+      expect.stringMatching(/^Other/),
+    ]);
+    fireEvent.click(
+      screen.getByRole("option", { name: "TDS certificate (Form 16A)" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Pick customer" }));
+    fireEvent.change(screen.getByLabelText("Subject *"), {
+      target: { value: "Your Form 16A" },
+    });
+    fireEvent.change(screen.getByLabelText("Message *"), {
+      target: { value: "It is attached." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Create request/ }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    const [, init] = jest.mocked(global.fetch).mock.calls[0];
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      issueType: "TDS_CERTIFICATE",
+      category: "TDS_CERTIFICATE",
+      requesterUserId: "u_1",
+    });
   });
 });

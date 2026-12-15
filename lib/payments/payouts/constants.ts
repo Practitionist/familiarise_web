@@ -37,12 +37,19 @@ export const PAYOUT_CONSTANTS = {
   /** ...or while their lifetime non-refunded share is below this (₹10,000). */
   NEW_EXPERT_LIFETIME_SHARE_PAISE: 1_000_000,
 
-  /** A consultant owing more than this clawback (₹10,000) is not paid out. */
-  CLAWBACK_RECOVERY_PAUSE_PAISE: 1_000_000,
-
   /** A payout above this multiple of the expert's largest completed payout waits for a person. */
   LARGEST_COMPLETED_MULTIPLE: 3,
 } as const;
+
+/**
+ * How long after each failed attempt a transient failure waits before its retry: attempt 2 an hour after
+ * attempt 1 failed, attempt 3 six hours after attempt 2 failed. Three attempts in all, held by `expert_payout_attempt_chain`.
+ */
+export const TRANSIENT_RETRY_DELAYS_MS = [
+  60 * 60_000,
+  6 * 60 * 60_000,
+] as const;
+export const MAX_PAYOUT_ATTEMPTS = TRANSIENT_RETRY_DELAYS_MS.length + 1;
 
 /** The administrator-set payout controls; a null cap is no cap. */
 export interface PayoutControlValues {
@@ -64,6 +71,12 @@ export const PAYOUT_CONTROLS_START: Readonly<PayoutControlValues> = {
 
 /** A cap, when set, is never below the smallest payout. */
 export const PAYOUT_CAP_FLOOR_PAISE = PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT;
+
+/** The line on each available row while the stop switch or a pause holds payouts; it never says which. */
+export const PAYOUTS_PAUSED_SHORT = "Payouts are paused at the moment.";
+
+/** The one sentence a payee reads while the stop switch or a pause holds their payout; it never says which. */
+export const PAYOUTS_PAUSED_MESSAGE = `${PAYOUTS_PAUSED_SHORT} Your balance is unchanged. Contact support if you have a question.`;
 
 // ============================================================================
 // GST/Tax Constants

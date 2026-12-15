@@ -15,21 +15,6 @@ const batchSchema = z.object({
 });
 
 export const reconcileOverviewSchema = z.object({
-  jobs: z.array(
-    z.object({
-      key: jobKeySchema,
-      label: z.string(),
-      description: z.string(),
-      last: z
-        .object({
-          status: z.enum(["RUNNING", "COMPLETED", "FAILED", "CANCELLED"]),
-          startedAt: z.string().datetime(),
-          endedAt: z.string().datetime().nullable(),
-          errorCount: z.number().int().nullable(),
-        })
-        .nullable(),
-    }),
-  ),
   ledgerReport: z
     .object({
       id: z.string(),
@@ -46,5 +31,3 @@ export const reconcileFeedbackSchema = z.object({
   batch: batchSchema.nullable().optional(),
 });
 export type ReconcileOverview = z.infer<typeof reconcileOverviewSchema>;
-export type ReconcileJobRow = ReconcileOverview["jobs"][number];
-export type ReconcileBatch = z.infer<typeof batchSchema>;

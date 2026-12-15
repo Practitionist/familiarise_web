@@ -67,6 +67,7 @@ export const NOVU_WORKFLOWS = {
   // Consultant-specific
   NEW_BOOKING_REQUEST: "new-booking-request",
   VERIFICATION_STATUS_CHANGED: "verification-status-changed",
+  EARNINGS_AVAILABLE: "earnings-available",
   PAYOUT_PROCESSED: "payout-processed",
   PAYOUT_FAILED: "payout-failed",
   PAYOUT_CLAWBACK: "payout-clawback",
@@ -571,6 +572,8 @@ export type PayoutPayload = {
   accountPaused?: boolean;
   /** Nothing failed: the payout is delayed while a person checks it with the bank. */
   delayed?: boolean;
+  /** The approved sentence for this failure; the bell shows it in place of the generic body. */
+  message?: string;
   dashboardUrl: string;
 };
 
@@ -578,14 +581,30 @@ export type PayoutInput = Omit<PayoutPayload, "amount" | "amountPaise"> & {
   amount: number;
 };
 
+/** Earnings that became available today, summed for one expert. */
+export type EarningsAvailablePayload = {
+  amount: string;
+  amountPaise: number;
+  currency: string;
+  dashboardUrl: string;
+};
+
 /** A clawback journal's effect on what the payee owes back. */
 export type ClawbackNoticeEvent =
-  "RAISED" | "OFFSET_RESERVED" | "OFFSET_RELEASED" | "VOIDED";
+  | "RAISED"
+  | "OFFSET_RESERVED"
+  | "OFFSET_RELEASED"
+  | "VOIDED"
+  | "REPAID"
+  | "WRITTEN_OFF";
 
 export type PayoutClawbackPayload = {
   eventKind: ClawbackNoticeEvent;
   amount: string;
-  payoutId: string;
+  /** The payout the journal names; absent for a repayment or a write-off. */
+  payoutId?: string;
+  /** The approved sentence; the bell shows it in place of the event's generic body. */
+  message?: string;
   dashboardUrl: string;
 };
 

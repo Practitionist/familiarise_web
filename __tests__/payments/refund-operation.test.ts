@@ -86,7 +86,11 @@ function txStub() {
     ledgerAccount: {
       createMany: jest.fn(async () => ({ count: 0 })),
     },
-    systemEvent: { create: jest.fn(async () => ({})) },
+    systemEvent: {
+      create: jest.fn(async () => ({})),
+      // No dispute's taken-twice item is raised yet.
+      findFirst: jest.fn(async () => null),
+    },
     // Referral-credit restoration now runs inside Phase 3b (it closes the #B20
     // gap where app-initiated refunds restored nothing). None of the fixtures
     // in this file are credit-funded, so an empty usage list is the correct
@@ -248,6 +252,7 @@ function txStub() {
         return { count: 1 };
       }),
     },
+    expertEarningsReversal: { create: jest.fn(async () => ({})) },
     // #813 — recordTdsReversal reads/writes TDSRecord through the tx. Fixtures
     // here carry no payoutId so the helper is never invoked, but the surface
     // must exist for the gate to be callable without a TypeError.
@@ -1119,6 +1124,7 @@ describe("refundPayment — M1 gateway wiring", () => {
 
     // Webhook-style completion: the cascade applies exactly once against the
     // SAME row — and a second application no-ops on the cascadedAt claim.
+    const rowsBefore = tx.expertEarningsReversal.create.mock.calls.length;
     const first = await applyRefundCascade(tx, {
       paymentId: "pay-1",
       refundId: String(row?.id),
@@ -1135,6 +1141,21 @@ describe("refundPayment — M1 gateway wiring", () => {
       initiatedByUserId: null,
     });
     expect(second.legsReversed).toBe(0);
+    // One reversal row for the earning, naming this refund; the redelivery adds none.
+    expect(
+      tx.expertEarningsReversal.create.mock.calls
+        .slice(rowsBefore)
+        .map(([args]: [{ data: Record<string, unknown> }]) => args.data),
+    ).toEqual([
+      expect.objectContaining({
+        expertEarningsId: "ce-1",
+        amountPaise: 8000,
+        refundedTotalPaise: 8000,
+        fromStatus: "PENDING",
+        cause: "REFUND",
+        refundId: String(row?.id),
+      }),
+    ]);
   });
 
   it("gateway-declined refund marks the row FAILED and restores the refundable balance", async () => {
@@ -1554,6 +1575,7 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
         id: "r-1",
         paymentId: "pay-inv",
         amount: 4000,
+        amountPaise: 4000,
         status: "SUCCEEDED",
         refundId: "rfnd_1",
       },
@@ -1561,6 +1583,7 @@ describe("applyRefundCascade — #786 reversal legs for unbilled accruals", () =
         id: "r-2",
         paymentId: "pay-inv",
         amount: 6000,
+        amountPaise: 6000,
         status: "SUCCEEDED",
         refundId: "rfnd_2",
       },

@@ -1,5 +1,6 @@
 /**
- * GET  /api/admin/fee-schedules — the take-rate schedule history, paged, and the active rates (STAFF + ADMIN).
+ * GET  /api/admin/fee-schedules — the take-rate schedule history, paged, the active rates and one
+ * session priced at them (STAFF + ADMIN).
  * POST /api/admin/fee-schedules — ADMIN proposes a schedule; another ADMIN approves it (a sole
  * ADMIN may approve their own after 24 hours).
  */
@@ -8,13 +9,34 @@ import { z } from "zod";
 
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import {
+  feeScheduleExample,
+  type FeeScheduleExample,
+} from "@/lib/backoffice/fee-schedule-example";
 import { readPageParams } from "@/lib/backoffice/list-paging";
 import type { FeeSchedulePageInput } from "@/lib/backoffice/people-list-schemas";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
-import { readActiveFeeSchedule } from "@/lib/payments/pricing/platform-fee";
+import { isRefusal } from "@/lib/errors/refusal";
+import {
+  readActiveFeeSchedule,
+  type ActiveFeeSchedule,
+} from "@/lib/payments/pricing/platform-fee";
+import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
 
 const bps = z.number().int().min(0).max(10_000);
+
+/** The worked example at the rates in force; null while pricing refuses the GST setup. */
+async function exampleAt(
+  active: ActiveFeeSchedule,
+): Promise<FeeScheduleExample | null> {
+  try {
+    return await feeScheduleExample(active, currentGstRegime());
+  } catch (err) {
+    if (isRefusal(err)) return null;
+    throw err;
+  }
+}
 
 /** One page of the schedule history, newest first, with the maker and checker named (one batched read). */
 export async function GET(req: NextRequest) {
@@ -71,6 +93,7 @@ export async function GET(req: NextRequest) {
       marketplaceBps: active.marketplaceBps,
       ownLinkBps: active.ownLinkBps,
     },
+    example: await exampleAt(active),
     total,
     page,
     limit,

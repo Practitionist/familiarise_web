@@ -126,6 +126,10 @@ import {
 } from "./shared-lifecycle";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
+import {
+  recordGatewayPayoutStatus,
+  recordStatusRead,
+} from "./gateway-payout-status";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export class PayoutLockError extends Error {
@@ -519,7 +523,7 @@ export async function createOrgPayoutBatch(
               recoverablePaise: recoverablePaise(
                 netPayout - tds.tdsAmountPaise,
                 PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
-                true,
+                0,
               ),
             });
             const amountAfterTds =
@@ -1423,6 +1427,17 @@ async function submitOrgPayoutToGateway(
       gatewayResponseRaw: response as unknown as Prisma.JsonObject,
     },
   });
+  // The send stands whatever happens here; the next webhook or status read records the status.
+  await recordGatewayPayoutStatus(
+    prisma,
+    { rail: "org", id: payoutId },
+    response.status,
+  ).catch((err: unknown) =>
+    console.warn(
+      `[OrgPayoutService] payout ${payoutId}: RazorpayX status ${response.status} not recorded`,
+      err,
+    ),
+  );
   return response.id;
 }
 
@@ -2152,6 +2167,16 @@ async function redriveSingleOrgPayoutRow(
     await parkOrgPayoutForOperator(p.id, status.cause, status.detail);
     return;
   }
+  await recordStatusRead({ rail: "org", id: p.id }, status, (err) =>
+    held.add(
+      "org-payout.gateway-status-unrecorded",
+      err,
+      { payoutId: p.id },
+      {
+        level: "warning",
+      },
+    ),
+  );
   // A read that proves nothing holds the row: only the gateway's own terminal answer for this id moves it.
   const read = classifyPayoutStatusRead(status);
   if (read.kind === "HOLD") {

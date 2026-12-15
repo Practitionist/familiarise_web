@@ -8,13 +8,7 @@ import { cn } from "@/utils/tailwind";
 /**
  * PageScaffold — page-scaffold primitives shared by every dashboard role
  * (org, staff, admin, consultant, consultee): the page header, the content
- * flow, and a responsive KPI grid.
- *
- * Formerly DashboardShell.tsx; renamed when the legacy `DashboardShell`
- * layout wrapper (fixed sidebar + mobile drawer) died with the
- * shared-shell redesign — all dashboards now compose
- * `PersonalDashboardShell` / the org layout's CollapsibleSidebar chrome
- * instead, and only these scaffold primitives remain.
+ * flow, and a responsive KPI grid. The chrome around a page is `DashboardShell`.
  */
 
 export interface PageHeaderProps {
@@ -29,15 +23,52 @@ export interface PageHeaderProps {
   back?: { href: string; label: string };
   /** A line of facts under the description (status badge, dates, ids). */
   meta?: ReactNode;
-  breadcrumbs?: { label: string; href?: string }[];
+  /** The way back on a detail page: its list, then the record. Never set on a list page. */
+  breadcrumbs?: PageCrumb[];
   className?: string;
 }
 
+export interface PageCrumb {
+  label: string;
+  href?: string;
+}
+
+/** One breadcrumb line: each parent a link, the current page plain text. */
+export function Breadcrumbs({
+  crumbs,
+  className,
+}: Readonly<{ crumbs: readonly PageCrumb[]; className?: string }>) {
+  return (
+    <nav aria-label="Breadcrumb" className={className}>
+      <ol className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        {crumbs.map((crumb, index) => (
+          <li key={crumb.label} className="flex min-w-0 items-center gap-2">
+            {index > 0 && <span aria-hidden>›</span>}
+            {crumb.href ? (
+              <Link
+                href={crumb.href}
+                className="transition-colors hover:text-foreground"
+              >
+                {crumb.label}
+              </Link>
+            ) : (
+              <span
+                aria-current="page"
+                className="min-w-0 break-words text-foreground"
+              >
+                {crumb.label}
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
 /**
- * The page title block (#1527 §15). It used to be a full-bleed blurred band
- * with its own gutter inside shells that already pad, so the title sat inset
- * from the content below it. The shell owns the gutter now; this is only type
- * and spacing.
+ * The page title block. The shell owns the gutter, so this is only type and
+ * spacing.
  */
 export function PageHeader({
   title,
@@ -55,27 +86,7 @@ export function PageHeader({
   return (
     <header className={cn(headingLevel === 2 ? "mb-4" : "mb-6", className)}>
       {breadcrumbs && breadcrumbs.length > 0 && (
-        <nav aria-label="Breadcrumb" className="mb-2">
-          <ol className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            {breadcrumbs.map((crumb, index) => (
-              <li key={crumb.label} className="flex items-center gap-2">
-                {index > 0 && <span aria-hidden>/</span>}
-                {crumb.href ? (
-                  <Link
-                    href={crumb.href}
-                    className="transition-colors hover:text-foreground"
-                  >
-                    {crumb.label}
-                  </Link>
-                ) : (
-                  <span aria-current="page" className="text-foreground">
-                    {crumb.label}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ol>
-        </nav>
+        <Breadcrumbs crumbs={breadcrumbs} className="mb-2" />
       )}
       {back && (
         <Link
@@ -166,7 +177,7 @@ export function DashboardContent({
 }: DashboardContentProps) {
   return (
     <div
-      // #1527: no own padding; the shell owns the gutter.
+      // No own padding; the shell owns the gutter.
       className={cn(
         "space-y-6",
         fullHeight && "flex-1 flex flex-col overflow-auto",

@@ -97,8 +97,8 @@ import ConsulteeReschedulePage, {
 } from "../../app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/reschedule/page";
 
 const APPT = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
-const OPS = `/dashboard/staff/appointments?open=${APPT}`;
-const ADMIN_OPS = `/dashboard/admin/appointments?open=${APPT}`;
+const OPS = `/dashboard/staff/appointments/${APPT}`;
+const ADMIN_OPS = `/dashboard/admin/appointments/${APPT}`;
 
 /** An approved consultation between u-learner and u-expert with one confirmed future session. */
 function vm(): AppointmentVM {

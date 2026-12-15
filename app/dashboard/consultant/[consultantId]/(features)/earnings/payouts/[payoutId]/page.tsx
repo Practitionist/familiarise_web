@@ -56,7 +56,11 @@ export default async function PayoutDetailPage({
     tdsRateAppliedBps: payout.tdsRateBps,
     processedAt: payout.processedAt,
     gatewayUtr: payout.utr,
+    submitted: payout.submitted,
+    gatewayStatus: payout.gatewayStatus,
     failureReason: payout.failure,
+    failureLine: payout.failureLine,
+    attempt: payout.attempt,
     createdAt: payout.createdAt,
   });
 

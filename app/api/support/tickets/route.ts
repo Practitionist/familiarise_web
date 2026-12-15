@@ -6,6 +6,7 @@ import { CreateSupportTicketSchema } from "@/schemas/support";
 import { assertBodySize } from "@/lib/validation/limits";
 import { supportError } from "@/lib/api/support-http";
 import { createOutboundStaffSupportTicket } from "@/lib/support/create-ticket";
+import { outboundIssueTypeError } from "@/lib/support/outbound-issue-type";
 import { stripCallbackTags } from "@/lib/validation/phone";
 
 const STAFF_OUTBOUND_ROUTE = "staff.support-tickets";
@@ -13,6 +14,13 @@ const STAFF_OUTBOUND_ROUTE = "staff.support-tickets";
 const OutboundSupportTicketSchema = CreateSupportTicketSchema.extend({
   targetUserId: z.string().trim().min(1).max(200),
 });
+
+/** The target lookup names the caller: their id, or their email as the lookup matches one. */
+const namesCaller = (
+  lookup: string,
+  caller: { id: string; email?: string | null },
+) =>
+  lookup === caller.id || lookup.toLowerCase() === caller.email?.toLowerCase();
 
 export async function POST(req: NextRequest) {
   const auth = await requireBackofficeSurface("tickets.manage");
@@ -47,6 +55,12 @@ export async function POST(req: NextRequest) {
       });
     }
     const validatedData = result.data;
+
+    // A case staff open for a customer takes only the issue types an outbound request offers.
+    const issueTypeError = namesCaller(validatedData.targetUserId, session.user)
+      ? null
+      : outboundIssueTypeError(validatedData.issueType, STAFF_OUTBOUND_ROUTE);
+    if (issueTypeError) return issueTypeError;
 
     if (!stripCallbackTags(validatedData.description).trim()) {
       return supportError({

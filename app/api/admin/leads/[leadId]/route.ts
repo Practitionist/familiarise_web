@@ -4,6 +4,7 @@
  * Status transition on the enterprise pipeline, one audited `lead.transition`
  * row per move. The prior status is read in the transaction and the write is
  * CAS on it, so two operators cannot double-advance past each other (409).
+ * Only a move to CLOSED_LOST must say why; a reason sent with any move is kept.
  *
  * Allowed flow (authoritative): NEW → CONTACTED → QUALIFIED → CLOSED_WON |
  * CLOSED_LOST. NEW and CONTACTED may also be lost directly. QUALIFIED cannot
@@ -17,6 +18,7 @@ import { leadTransitionShape } from "@/lib/backoffice/lead-transition";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { applyRateLimit, adminMutationLimiter } from "@/lib/rate-limit";
+import { isId } from "@/schemas/common/id";
 
 const ALLOWED_FROM: Record<LeadStatus, LeadStatus[]> = {
   [LeadStatus.CONTACTED]: [LeadStatus.NEW],
@@ -44,12 +46,14 @@ const transition = withOpsAction(
   {
     mode: "tx",
     run: async (tx, { params, body }) => {
-      const leadId = params.leadId;
+      const leadId = params.leadId ?? "";
       const to = body.status;
-      const prior = await tx.lead.findUnique({
-        where: { id: leadId },
-        select: { status: true },
-      });
+      const prior = isId(leadId)
+        ? await tx.lead.findUnique({
+            where: { id: leadId },
+            select: { status: true },
+          })
+        : null;
       if (!prior) throw new OpsRefusal("NOT_FOUND", "Lead not found.", 404);
       // A confirmation made against a status another operator has since moved is stale.
       if (body.from !== prior.status) throw NOT_CLAIMABLE();
@@ -68,6 +72,7 @@ const transition = withOpsAction(
       };
     },
   },
+  { reasonRequired: (body) => body.status === LeadStatus.CLOSED_LOST },
 );
 
 export async function PATCH(

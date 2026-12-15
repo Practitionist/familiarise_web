@@ -50,8 +50,6 @@ const tx = {
   },
   expertEarnings: {
     update: jest.fn(),
-    // `refundEarnings` reads a payment's earnings before reversing any, so the
-    // read surface has to exist or the first call throws.
     findMany: jest.fn(async (..._a: unknown[]) => []),
     // W1c — `reverseFreeCreditSettlement` now writes through a CAS
     // `updateMany` (status-in-WHERE + `refundedSharePaise` pinned to the
@@ -295,6 +293,21 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
       },
       data: { refundedSharePaise: 80_000, status: "REFUNDED" },
     });
+    // Its reversal row names the credit return's own Refund row.
+    expect(
+      tx.expertEarningsReversal.create.mock.calls.map(
+        (call) => (call[0] as { data: Record<string, unknown> }).data,
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        expertEarningsId: "ce-1",
+        amountPaise: 80_000,
+        refundedTotalPaise: 80_000,
+        fromStatus: "PENDING",
+        cause: "CREDIT_RETURN",
+        refundId: "refund-row-1",
+      }),
+    ]);
     expect(mockAssertEarningTransition).toHaveBeenCalledWith(
       "ce-1",
       "PENDING",
@@ -603,7 +616,7 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
       expect.anything(), // tx client
       expect.objectContaining({
         payoutId: "payout-9",
-        earningsId: "ce-paid",
+        earning: expect.objectContaining({ id: "ce-paid" }),
       }),
     );
     // Journal still balances with the paid-share debit included.

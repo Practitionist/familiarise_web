@@ -151,6 +151,8 @@ describe("PM-15 — stuck-payout reconcile delegates to handlePayoutWebhook", ()
       "COMPLETED",
       undefined,
       "UTR1234567890",
+      undefined,
+      undefined,
     );
 
     // The OLD inline money flip must be gone: no direct COMPLETED status write
@@ -183,6 +185,8 @@ describe("PM-15 — stuck-payout reconcile delegates to handlePayoutWebhook", ()
       "FAILED",
       "bounced",
       undefined,
+      undefined,
+      { code: null, source: null, gatewayStatus: "reversed" },
     );
   });
 
@@ -206,6 +210,8 @@ describe("PM-15 — stuck-payout reconcile delegates to handlePayoutWebhook", ()
       "FAILED",
       "account closed",
       undefined,
+      undefined,
+      { code: null, source: null, gatewayStatus: "failed" },
     );
     expect(result.skippedCount).toBe(0);
   });

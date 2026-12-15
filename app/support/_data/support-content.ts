@@ -991,15 +991,15 @@ export const supportArticles: SupportArticle[] = [
     category: "experts",
     title: "When and how do I get paid?",
     excerpt:
-      "Weekly Monday batches, holds, bank setup, TDS, and bank-return errors.",
-    updated: "September 2026",
+      "Weekly Tuesday payouts, holds, bank setup, TDS, and bank-return errors.",
+    updated: "December 2026",
     contactCategory: "consultant",
     related: ["experts/booking-requests", "payments/gst-invoices"],
     sections: [
       {
         heading: "Payout rhythm",
         paragraphs: [
-          "Earnings move through Available, On hold (until the hold date, protecting against cancellations), and Paid out. Payouts batch weekly on Mondays to your registered bank account, net of TDS deducted under section 194-O. Add your bank details in payout settings — payouts only begin once they are verified.",
+          "Earnings move through Pending (until the hold ends), Available, and Paid out. Your available balance goes out every Tuesday to your registered bank account, net of TDS deducted under section 194-O. You can also use Get paid now once a day. Add your bank details in payout settings; payouts begin once they are verified.",
         ],
       },
       {

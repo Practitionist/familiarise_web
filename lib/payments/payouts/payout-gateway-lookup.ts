@@ -4,6 +4,7 @@
  * answer proves is decided by `classifyPayoutStatusRead` in shared-lifecycle.
  */
 
+import { razorpayPayoutErrorSchema } from "@/schemas/webhooks/razorpay";
 import {
   type GatewayPayoutFacts,
   classifyPayoutStatusRead,
@@ -68,6 +69,9 @@ export type PayoutLookup =
       status: string;
       failureMessage?: string;
       failureReason?: string;
+      /** `status_details.reason` and `.source`, the code a failure is classified by. */
+      failureCode?: string;
+      failureSource?: string;
       utr?: string;
       /** What the gateway holds for the payout, when the body carries it: amount, currency, `reference_id` and fund account. */
       amountPaise?: number;
@@ -110,7 +114,11 @@ export async function getRazorpayPayoutStatus(
       currency?: unknown;
       reference_id?: unknown;
       fund_account_id?: unknown;
+      error?: unknown;
     };
+    // The deprecated `error` object is read as the webhook reads it, so both paths store the same code.
+    const legacy = razorpayPayoutErrorSchema.safeParse(raw.error);
+    const legacyError = legacy.success ? legacy.data : null;
     const text = (v: unknown) => (typeof v === "string" && v ? v : null);
     return {
       kind: "status",
@@ -125,7 +133,13 @@ export async function getRazorpayPayoutStatus(
         payout.failure_reason ??
         payout.status_details?.description ??
         payout.status_details?.reason ??
+        legacyError?.description ??
+        legacyError?.reason ??
         undefined,
+      failureCode:
+        payout.status_details?.reason ?? legacyError?.reason ?? undefined,
+      failureSource:
+        payout.status_details?.source ?? legacyError?.source ?? undefined,
       // #677 PM-15 — RazorpayX returns the bank UTR on a processed payout;
       // capture it so the COMPLETED delegation can persist the reference.
       utr: payout.utr,

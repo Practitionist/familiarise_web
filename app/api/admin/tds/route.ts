@@ -3,16 +3,32 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
+import type { Session } from "@/lib/auth";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { ENABLE_TDS_ADMIN_VIEW } from "@/lib/feature-flags";
-import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import {
+  opsActorOf,
+  recordCsvExport,
+  withOpsAction,
+} from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
 import {
   getTDSSummary,
   getIndianFinancialYear,
 } from "@/lib/payments/tax/tds-service";
 import { istFilingDate } from "@/lib/compliance/ist-period";
-import { MAX_PAGE_SIZE, pageNumberSchema } from "@/lib/backoffice/list-paging";
+import {
+  CSV_EXPORT_TRUNCATED_HEADER,
+  csvExportResponse,
+} from "@/lib/backoffice/csv-export";
+import {
+  MAX_PAGE_SIZE,
+  pageNumberSchema,
+  pageSizeSchema,
+} from "@/lib/backoffice/list-paging";
+import { TDS_QUARTER_CSV_COLUMNS } from "@/lib/backoffice/tds-display";
+import { readDueQuarters, readTdsQuarter } from "@/lib/backoffice/tds-quarter";
+import { tdsQuarterSchema } from "@/lib/backoffice/tds-schemas";
 import { searchId } from "@/schemas/common/id";
 
 function notFoundIfGated() {
@@ -212,6 +228,71 @@ async function readConsultantsPage(
   };
 }
 
+/** One quarter's deductees: a page of them, or with `format=csv` every one the search matches. */
+const QuarterQuerySchema = z.object({
+  quarter: tdsQuarterSchema,
+  page: pageNumberSchema,
+  pageSize: pageSizeSchema(20),
+  q: z.string().trim().max(200).optional(),
+  format: z.enum(["csv"]).optional(),
+});
+
+async function quarterView(
+  fy: string,
+  searchParams: URLSearchParams,
+  showPii: boolean,
+  session: Session,
+) {
+  const query = QuarterQuerySchema.safeParse({
+    quarter: searchParams.get("quarter") ?? undefined,
+    page: searchParams.get("page") ?? undefined,
+    pageSize: searchParams.get("pageSize") ?? undefined,
+    q: searchParams.get("q") || undefined,
+    format: searchParams.get("format") || undefined,
+  });
+  if (!query.success) {
+    return NextResponse.json(
+      { error: "Invalid query parameters", details: query.error.issues },
+      { status: 400 },
+    );
+  }
+  const { quarter, page, pageSize, q, format } = query.data;
+  const { rows, cappedDeductees } = await readTdsQuarter({
+    financialYear: fy,
+    quarter,
+    q,
+    showEmail: showPii,
+  });
+  if (format === "csv") {
+    const truncated = cappedDeductees !== null;
+    await recordCsvExport({
+      actor: opsActorOf(session),
+      surface: "tds.read",
+      list: "tds",
+      filters: { financialYear: fy, quarter, searchApplied: Boolean(q) },
+      rowsRead: rows.length,
+      truncated,
+    });
+    const file = csvExportResponse(
+      `tds-${fy}-q${quarter}`,
+      rows,
+      TDS_QUARTER_CSV_COLUMNS,
+    );
+    // The read stops at its cap before the rows are counted, so the file cannot tell by its length.
+    if (truncated) file.headers.set(CSV_EXPORT_TRUNCATED_HEADER, "1");
+    return file;
+  }
+  return NextResponse.json({
+    financialYear: fy,
+    quarter,
+    rows: rows.slice((page - 1) * pageSize, page * pageSize),
+    total: rows.length,
+    page,
+    pageSize,
+    cappedDeductees,
+  });
+}
+
 export async function GET(req: NextRequest) {
   const gated = notFoundIfGated();
   if (gated) return gated;
@@ -252,6 +333,15 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(
         await readConsultantsPage(fy, consultantsQuery.data, showPii),
       );
+    }
+
+    if (view === "quarter") {
+      return await quarterView(fy, searchParams, showPii, session);
+    }
+
+    // Closed quarters of any year with no filing recorded, oldest first.
+    if (view === "due") {
+      return NextResponse.json({ quarters: await readDueQuarters() });
     }
 
     if (view === "form26q") {

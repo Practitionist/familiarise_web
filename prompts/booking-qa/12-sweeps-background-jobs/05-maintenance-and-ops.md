@@ -25,7 +25,7 @@ WHERE "startedAt" > :windowStart ORDER BY "startedAt";
 
 **Why it matters:** an operator on a preview must not flip shared state, and must understand the refusal.
 
-**Steps:** as AD on a preview open the system jobs page; press **Run** on `expire-stale-requests`; as ST do the same. Read each job's row (last run, status, items, errors).
+**Steps:** as AD on a preview open the All jobs tab of System health (`/dashboard/admin/system-jobs?tab=jobs`); press **Run** on `expire-stale-requests`; as ST do the same. Read each job's row (last run, status, items, errors).
 
 **Expect:** AD: `409` `JOB_RUN_PRODUCTION_ONLY` with human copy on the page (record); ST: refused by permission or the same 409 (record). The page lists every booking job in the README table with a last-run time that matches `SystemJobExecution` (SW-01). A job a typed confirm guards (financial) asks for it before any attempt.
 
@@ -45,7 +45,7 @@ WHERE "startedAt" > :windowStart ORDER BY "startedAt";
 
 **Why it matters:** an outage must make buyers whole without anyone cancelling by hand.
 
-**Setup:** AD declares an incident covering a short past window that contains one QA consultation and one QA class session (owner-approved shift of the sessions into that window; declare through Money → Incidents). Don't declare an incident covering real users' sessions: keep the window narrow and check by SQL that only QA occurrences fall inside it before saving.
+**Setup:** AD declares an incident covering a short past window that contains one QA consultation and one QA class session (owner-approved shift of the sessions into that window; declare on the Incidents tab of System health). Don't declare an incident covering real users' sessions: keep the window narrow and check by SQL that only QA occurrences fall inside it before saving.
 
 **Steps:** NEEDS-OWNER-RUN `settle-platform-incidents`; run again.
 

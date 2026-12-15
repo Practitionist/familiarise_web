@@ -18,6 +18,8 @@ import {
   Video,
 } from "lucide-react";
 import { MAX_GROUP_SESSION_PARTICIPANTS } from "@/lib/events/capacity";
+import { newExpertHoldCopy } from "@/lib/dashboard/hold-copy";
+import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 import { TRIAL_DURATION_MINUTES } from "@/schemas/trial-length";
 import type { FieldSpec, OfferingManifest, SectionSpec } from "./manifest";
 
@@ -184,14 +186,19 @@ const supportLevelField = {
  * blocks (Sonar flags the copy past 30 lines), so the common fields live
  * here once: span varies, so these are factories, not consts.
  */
-const priceField = (span: 2 | 3): FieldSpec => ({
+const priceField = (span: 2 | 3, payNote?: string): FieldSpec => ({
   name: "price",
   kind: "price",
   label: "Price (₹)",
-  description: "Use ₹0 for a free offering.",
+  description: payNote
+    ? `Use ₹0 for a free offering. ${payNote}`
+    : "Use ₹0 for a free offering.",
   required: true,
   span,
 });
+
+/** When a subscription's expert is paid: the subscription hold, and the new-expert days on top. */
+const SUBSCRIPTION_PAY_NOTE = `You're paid for each week after its sessions are delivered and a ${PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP / 24}-day hold, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
 
 const durationHoursField = (span: 2 | 3): FieldSpec => ({
   name: "durationInHours",
@@ -394,7 +401,7 @@ export const SUBSCRIPTION_MANIFEST: OfferingManifest = {
       title: "Pricing & cadence",
       icon: IndianRupee,
       fields: [
-        priceField(2),
+        priceField(2, SUBSCRIPTION_PAY_NOTE),
         sessionsPerWeekField,
         sessionDurationField("Hours per session, from 30 minutes to 4 hours."),
         planLengthField,

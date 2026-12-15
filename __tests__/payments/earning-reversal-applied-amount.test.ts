@@ -301,10 +301,8 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     expect(mockRecordTdsReversal).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({
-        earningsId: "ce-1",
         payoutId: "po-1",
-        refundAmountPaise: 50_000,
-        paymentAmountPaise: 80_000,
+        earning: { id: "ce-1", reversedSharePaise: 50_000 },
       }),
     );
 
@@ -402,7 +400,9 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     });
     expect(mockRecordTdsReversal).toHaveBeenCalledWith(
       tx,
-      expect.objectContaining({ refundAmountPaise: 80_000 }),
+      expect.objectContaining({
+        earning: expect.objectContaining({ reversedSharePaise: 80_000 }),
+      }),
     );
     expect(sum(lastPosting(), "DEBIT")).toBe(sum(lastPosting(), "CREDIT"));
     expectNoZeroAmountPosting();

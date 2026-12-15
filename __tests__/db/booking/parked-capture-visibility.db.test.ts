@@ -20,7 +20,7 @@ jest.mock("../../../lib/email", () =>
 );
 
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
-import { readNeedsAttention } from "../../../lib/backoffice/needs-attention";
+import { backlogQueueItems } from "./harness-backlog";
 
 const PRICE_PAISE = 50_000;
 const HOUR_MS = 3_600_000;
@@ -119,20 +119,16 @@ it("records a parked capture once and lists only the parked payments the buyer h
     refundOwed: true,
   });
 
-  const queues = await readNeedsAttention();
-  const listed = (key: string) => {
-    const items = queues.find((q) => q.key === key)?.items;
-    if (!items) throw new Error(`${key} read failed`);
-    return [...items.oldest, ...items.newest];
-  };
-  const parkedItems = listed("parkedCaptures");
+  const parkedItems = await backlogQueueItems("parkedCaptures");
   const ids = parkedItems.map((i) => i.id);
   expect(new Set(ids).size).toBe(ids.length);
   expect(ids).toEqual(expect.arrayContaining([pending.id, unbooked.id]));
   for (const absent of [confirmed.id, refunded.id, owed.id]) {
     expect(ids).not.toContain(absent);
   }
-  expect(listed("refundsOwed").map((i) => i.id)).toContain(owed.id);
+  expect((await backlogQueueItems("refundsOwed")).map((i) => i.id)).toContain(
+    owed.id,
+  );
   expect(parkedItems.find((i) => i.id === pending.id)).toMatchObject({
     state: "Parked, booking exists",
     lastError: expect.stringMatching(/^REQUIRES_MANUAL_RECOVERY: Trial/),

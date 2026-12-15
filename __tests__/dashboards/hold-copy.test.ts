@@ -17,6 +17,10 @@ describe("hold copy", () => {
       `₹${(PAYOUT_CONSTANTS.NEW_EXPERT_LIFETIME_SHARE_PAISE / 100).toLocaleString("en-IN")}`,
     );
     expect(copy).toContain("₹10,000");
+    // The extra days end only once both the 30 days have passed and ₹10,000 is earned.
+    expect(copy).toBe(
+      "New experts have 3 extra days added to each hold, until 30 days have passed since your first paid booking and you have earned ₹10,000.",
+    );
   });
 
   it("names the trust-parked tile and the parked org payout in plain words", () => {

@@ -328,6 +328,8 @@ function makeTx(): Tx {
       }),
     },
     dispute: {
+      // The payment's other settled losses: none.
+      findMany: jest.fn(async () => []),
       findUnique: jest.fn(
         async (a: {
           where: Where;
@@ -365,6 +367,8 @@ function makeTx(): Tx {
     paymentLeg: { count: jest.fn(async () => 0) },
     refund: {
       aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
+      // The payment's settled refunds before a loss: none.
+      findMany: jest.fn(async () => []),
     },
     ledgerTransaction: {
       findUnique: jest.fn(async (a: { where: { idempotencyKey: string } }) => {
@@ -376,6 +380,11 @@ function makeTx(): Tx {
     },
     systemEvent: {
       create: jest.fn((a: { data: Row }) => mockCreateEvent("tx", a)),
+      findFirst: jest.fn(
+        async (a: { where: { correlationId: string } }) =>
+          world.events.find((e) => e.correlationId === a.where.correlationId) ??
+          null,
+      ),
     },
     // Present in production; the notice stager itself is stubbed above.
     user: { findMany: jest.fn(async () => []) },
@@ -1558,6 +1567,17 @@ describe("the amount a lost dispute settles on, through each caller", () => {
         disputedPaise: 11_300,
         settledPaise: 11_300,
       });
+      // The ₹7 above the disputed amount is one item on the Refunds list.
+      expect(
+        world.events
+          .filter((e) =>
+            String(e.correlationId).startsWith("dispute-figure-mismatch:"),
+          )
+          .map(
+            (e) =>
+              (e.context as { overDeductedPaise?: number }).overDeductedPaise,
+          ),
+      ).toEqual([700]);
     },
   );
 
@@ -1589,9 +1609,15 @@ describe("the amount a lost dispute settles on, through each caller", () => {
         tdsAmountPaise: 1_000,
       },
     });
+    // The tax reversal gives back the 1000 withheld on the share.
+    (
+      jest.requireMock("@/lib/payments/tax/tds-service") as {
+        recordTdsReversal: jest.Mock;
+      }
+    ).recordTdsReversal.mockResolvedValueOnce({ reversedPaise: 1_000 });
     await verdict("webhook", "lost", 11_300);
 
-    // 9040 × (9040 − 1000) / 9040 is exactly 8040; 9040 × (1 − 1000/9040) floors to 8039.
+    // The share less the tax given back: 9040 − 1000.
     expect(settledOn()).toMatchObject({
       share: ["REFUNDED", 9_040],
       clawbacks: [8_040],

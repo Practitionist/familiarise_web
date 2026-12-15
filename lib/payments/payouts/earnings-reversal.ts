@@ -10,12 +10,12 @@
  * matured cycle is touched only once the undelivered ones are exhausted. Each
  * row absorbs at most what it still holds (share − already refunded).
  *
- * Pure on purpose: both refund writers (`applyRefundCascade` and
- * `refundEarnings`) call it with the clawback they computed once as
- * `prorate(Σ share, refundNum, refundDen)`, and it is unit-tested with no
- * mocks. Rows with no `cycleOrdinal` are not for this module — the writers
- * keep the per-row proportion for them.
+ * Pure on purpose: the refund cascade, the credit return and the lost-dispute
+ * settlement call it with the total they computed once for the plan, and it
+ * is unit-tested with no mocks. Rows with no `cycleOrdinal` are not for this
+ * module — the writers keep the per-row proportion for them.
  */
+import { prorate } from "@/lib/payments/utils/money";
 
 export interface ClawbackRow {
   id: string;
@@ -58,4 +58,22 @@ export function allocateCycleClawback(
     left -= absorbPaise;
   }
   return out;
+}
+
+/** The gross a payout withholds on for an earning: its sale gross less the part its refunded share carries. */
+export function grossStandingPaise(
+  grossPaise: number,
+  sharePaise: number,
+  refundedSharePaise: number,
+): number {
+  if (grossPaise <= 0 || refundedSharePaise <= 0) {
+    return Math.max(0, grossPaise);
+  }
+  if (sharePaise > 0) {
+    return Math.max(
+      0,
+      grossPaise - prorate(grossPaise, refundedSharePaise, sharePaise, "round"),
+    );
+  }
+  return Math.max(0, grossPaise - refundedSharePaise);
 }

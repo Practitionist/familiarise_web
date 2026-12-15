@@ -34,6 +34,8 @@ describe("resolveBackofficeCapability / can", () => {
     ["ADMIN", "staff", "tickets.manage", true],
     ["STAFF", "staff", "leads.manage", false],
     ["STAFF", "staff", "newsletter.send", false],
+    ["STAFF", "staff", "newsletter.manage", false],
+    ["ADMIN", "admin", "newsletter.manage", true],
     ["ADMIN", "admin", "compliance.manage", true],
   ] as const)("%s in %s tree: %s → %s", (role, tree, surface, expected) => {
     expect(can(resolveBackofficeCapability(role, tree)!, surface)).toBe(

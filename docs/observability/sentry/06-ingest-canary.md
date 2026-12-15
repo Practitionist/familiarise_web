@@ -59,7 +59,7 @@ The third channel is a Better Stack heartbeat, the `sentry-canary` heartbeat (to
 
 Silence therefore has five causes: an unreadable read, a ping that failed (`ping-failed`), an unset URL (`not-configured`), an unset token, or a canary that did not run. The last one already pages through the freshness probe below. A heartbeat that has never been pinged stays Pending and opens no incident for any of them. It is to be created paused while the fleet is paused, and unpaused at go-live, followed by one accepted run by hand and a read-back of status `up` ([the setup runbook](../../maintenance/00-betterstack-setup.md#what-each-alert-means-and-the-first-three-checks)).
 
-There is no cooldown. The job runs once a day, so an outage that lasts a week sends one reminder a day, and an operator who re-runs it by hand from the System Jobs page gets a fresh answer.
+There is no cooldown. The job runs once a day, so an outage that lasts a week sends one reminder a day, and an operator who re-runs it by hand from the All jobs tab of System health gets a fresh answer.
 
 After the verdict, the same run calls `checkSentryQuota` (`lib/observability/quota-alert.ts`), which emails once per billing period when accepted errors pass 70 % of `SENTRY_ERROR_QUOTA`. It uses the same token, and its failure never changes the canary's verdict.
 
@@ -80,7 +80,7 @@ curl -sS -X POST https://<site>/api/cleanup/sentry-ingest-canary \
   -H "Authorization: Bearer $CRON_SECRET" | jq
 ```
 
-A healthy body is `{"healthy":true,"verdict":"accepted","accepted":<n>,"rejections":[],...,"heartbeat":"pinged"}`. An unhealthy one answers 207 with `verdict`, `rejections`, `detail`, `alerted` and `heartbeat`. A run by hand pings the heartbeat like a scheduled one. The admin Run door on the System Jobs page runs the same code in-process.
+A healthy body is `{"healthy":true,"verdict":"accepted","accepted":<n>,"rejections":[],...,"heartbeat":"pinged"}`. An unhealthy one answers 207 with `verdict`, `rejections`, `detail`, `alerted` and `heartbeat`. A run by hand pings the heartbeat like a scheduled one. The admin Run door on System health runs the same code in-process.
 
 ## The remedy, and why you do not have to wait for the month
 
