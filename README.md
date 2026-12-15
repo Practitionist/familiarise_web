@@ -105,6 +105,7 @@ The words have fixed meanings:
 - **Membership:** the learner's paid plan.
 - **Expert Pro:** the expert's paid plan.
 - **Subscription:** only the billing word in copy and on invoices. `BillingSubscription`, the organisation licence, keeps its name.
+- **Subscriptions** in the Key Features table is the old meaning, a fixed number of sessions over a term, which [#3034](https://github.com/Practitionist/familiarise_web/issues/3034) renames to mentorship.
 
 ## Repo versus Notion
 
