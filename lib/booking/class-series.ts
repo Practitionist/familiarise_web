@@ -184,6 +184,52 @@ export function seatLedgerFrom(args: {
 }
 
 /**
+ * The session numbers a seat was sold that it had not had by `at`: no row carrying the number ended by then (or,
+ * with `inProgressDelivered`, had started), so a release returns them. Pure.
+ */
+export function undeliveredSoldOrdinals(args: {
+  sessionsSold: readonly number[];
+  occurrences: readonly LedgerOccurrence[];
+  at: Date;
+  inProgressDelivered?: boolean;
+}): number[] {
+  const had = new Set(
+    args.occurrences
+      .filter(
+        (o) =>
+          isDelivered(o, args.at) ||
+          (!!args.inProgressDelivered && isInProgress(o, args.at)),
+      )
+      .map((o) => o.ordinal),
+  );
+  return [...new Set(args.sessionsSold)]
+    .filter((n) => !had.has(n))
+    .sort((a, b) => a - b);
+}
+
+/** The session numbers a seat was sold that no row placed: not delivered, under way, ahead or missed, as the ledger's `unplaced` counts them. Pure. */
+export function unplacedSoldOrdinals(args: {
+  sessionsSold: readonly number[];
+  occurrences: readonly LedgerOccurrence[];
+  now: Date;
+}): number[] {
+  const placed = new Set(
+    args.occurrences
+      .filter(
+        (o) =>
+          isDelivered(o, args.now) ||
+          isInProgress(o, args.now) ||
+          isLiveAhead(o, args.now) ||
+          isMissed(o),
+      )
+      .map((o) => o.ordinal),
+  );
+  return [...new Set(args.sessionsSold)]
+    .filter((n) => !placed.has(n))
+    .sort((a, b) => a - b);
+}
+
+/**
  * What a seat released at `releasedAt` is owed for what it was not delivered:
  * its amount less one unit per held session that had ended by then. A session
  * under way at the release, and any the class held afterwards, is not
