@@ -124,7 +124,7 @@ const MAX_SLOT_RELEASES_PER_RUN = 2000;
  * bounds payment staging and shares an admission deadline across its phases.
  */
 export interface StaleRequestRunLimits {
-  /** Rows one cohort arm may read and transition this run. */
+  /** Rows one cohort arm may read and transition this run; the parked arm reads past waits and caps its cancellations. */
   maxRequests: number;
   /** Slot rows the stale-RESCHEDULED pass may release this run. */
   maxSlotReleases: number;
