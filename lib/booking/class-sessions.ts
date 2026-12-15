@@ -1351,6 +1351,10 @@ async function skipUnderLock(args: {
       initiatedByUserId: args.initiatedByUserId ?? args.userId,
       dedupeKey,
       keepSeat: true,
+      sessionReturn: {
+        kind: "session",
+        occurrenceId: args.sourceOccurrenceId,
+      },
     });
     return { ...refunded, status: "SUCCEEDED" as const };
   } catch (err) {

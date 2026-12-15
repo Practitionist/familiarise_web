@@ -175,6 +175,10 @@ export const POST = withOpsAction(
         keepSeatIfPartial: true,
         settlesOwedByHand: true,
         paysTopUp: body.paysTopUp,
+        // A held-seat item's refund returns that session; any other names none.
+        sessionReturn: body.occurrenceId
+          ? { kind: "session", occurrenceId: body.occurrenceId }
+          : { kind: "payment" },
         // A replay, whether pricing or the run saw it, may only answer the stored refund.
         replayOnly: priced?.replay === true || !!replay,
       }).catch((err: unknown) =>

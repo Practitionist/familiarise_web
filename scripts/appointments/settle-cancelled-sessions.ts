@@ -734,6 +734,7 @@ async function refundAndTell(
       initiatedByUserId: null,
       dedupeKey: args.dedupeKey,
       keepSeat: true,
+      sessionReturn: { kind: "session", occurrenceId: session.id },
     });
     const formattedAmount = formatNotificationMoney(
       refund.amountRefundedPaise,

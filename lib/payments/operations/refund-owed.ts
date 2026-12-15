@@ -43,6 +43,7 @@ import {
   sessionKeyOccurrence,
 } from "@/lib/booking/session-number-refunds";
 import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
+import { recordSessionReturnTx } from "@/lib/booking/session-returns";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
   refundMetadataSchema,
@@ -707,6 +708,7 @@ export async function stampRefundOwed(
     },
   });
   if (count !== 1) return false;
+  await recordMarkerSessionTx(tx, marker);
   await cancelOpenPayoutsForPayment(
     tx,
     marker.paymentId,
@@ -777,7 +779,35 @@ export async function stampOwedOrHeld(
   marker: RefundOwedMarker,
 ): Promise<OwedRefundAlreadyHeld | null> {
   if (await stampRefundOwed(tx, marker)) return null;
-  return heldBy(tx, marker);
+  const held = await heldBy(tx, marker);
+  // The session is owed by hand behind the holding marker: it is recorded as owed all the same.
+  if (held) await recordMarkerSessionTx(tx, marker);
+  return held;
+}
+
+/**
+ * A marker under one class session's key records that session as owed on the session return ledger, in the
+ * stamp's transaction; refused, nothing of the stamp commits. Its drive then sends that money and records nothing.
+ */
+async function recordMarkerSessionTx(
+  tx: Tx,
+  marker: RefundOwedMarker,
+): Promise<void> {
+  const occurrenceId = sessionKeyOccurrence(marker.key, marker.paymentId);
+  if (!occurrenceId || marker.amountPaise === null) return;
+  const outcome = await recordSessionReturnTx(tx, {
+    paymentId: marker.paymentId,
+    occurrenceId,
+    paise: marker.amountPaise,
+    kind: "OWED_MARKER",
+    sourceKey: marker.key,
+  });
+  if (outcome === "refused") {
+    throw new RefundValidationError(
+      SESSION_ALREADY_REFUNDED_MESSAGE,
+      "SESSION_ALREADY_REFUNDED",
+    );
+  }
 }
 
 /** The operator-facing line for a door whose refund another door's owed refund already held. */
