@@ -737,21 +737,13 @@ export async function restoreSessionCredits(input: {
               "ALREADY_FULLY_REFUNDED",
             );
           }
-          const { ledger, eligible, seatLive, candidates } = isSubscription
-            ? {
-                ...(await subscriptionCreditBounds(
-                  tx,
-                  appointmentId,
-                  creditValue,
-                )),
-                candidates: [],
-              }
-            : await classSeatCreditBounds(
-                tx,
-                payment,
-                appointmentId,
-                creditValue,
-              );
+          const { ledger, eligible, seatLive, candidates } =
+            await sessionCreditBounds(tx, {
+              isSubscription,
+              payment,
+              appointmentId,
+              creditValue,
+            });
           assertReturnable(payment.id, ledger, input.sessions, {
             creditValue,
             stillUsed,
@@ -795,20 +787,14 @@ export async function restoreSessionCredits(input: {
             );
           }
           // A class seat's returned credit fills the sessions it may get back, earliest first.
-          if (
-            !isSubscription &&
-            (await returnSessionCreditsTx(tx, {
+          if (!isSubscription) {
+            await recordCreditReturnTx(tx, {
               paymentId: payment.id,
               candidates,
               paise: restoredPaise,
               sourceKey: input.dedupeKey,
               refundId: refundRow.id,
-            })) === "refused"
-          ) {
-            throw new RefundValidationError(
-              SESSION_ALREADY_REFUNDED_MESSAGE,
-              "SESSION_ALREADY_REFUNDED",
-            );
+            });
           }
           // Whole once no usage row of the payment is still consumed, read after this return wrote them.
           const completes =
@@ -911,6 +897,47 @@ export async function restoreSessionCredits(input: {
     );
   }
   return { ...result, restoredPaise };
+}
+
+/** A plan's or a class seat's credit unit, what it may get back, and a class seat's candidate session numbers. */
+async function sessionCreditBounds(
+  tx: Tx,
+  args: {
+    isSubscription: boolean;
+    payment: { id: string; createdAt: Date };
+    appointmentId: string;
+    creditValue: number;
+  },
+) {
+  if (args.isSubscription) {
+    return {
+      ...(await subscriptionCreditBounds(
+        tx,
+        args.appointmentId,
+        args.creditValue,
+      )),
+      candidates: [] as number[],
+    };
+  }
+  return classSeatCreditBounds(
+    tx,
+    args.payment,
+    args.appointmentId,
+    args.creditValue,
+  );
+}
+
+/** Places an operator's credit return on the session return ledger, or refuses the whole return. */
+async function recordCreditReturnTx(
+  tx: Tx,
+  args: Parameters<typeof returnSessionCreditsTx>[1],
+): Promise<void> {
+  if ((await returnSessionCreditsTx(tx, args)) === "refused") {
+    throw new RefundValidationError(
+      SESSION_ALREADY_REFUNDED_MESSAGE,
+      "SESSION_ALREADY_REFUNDED",
+    );
+  }
 }
 
 /** A class seat: its own unit, and what it may get back live or released. */

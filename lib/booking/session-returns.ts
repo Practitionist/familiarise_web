@@ -446,6 +446,74 @@ export type SessionClose = {
   refundId?: string;
 };
 
+type PendingClose = {
+  close: SessionClose;
+  units: SeatUnits;
+  ordinals: number[];
+};
+
+/** The closes still to write, with each one's rows; one already recorded under its key, or with no session, is answered "recorded". */
+function pendingCloses(
+  tracked: readonly SessionClose[],
+  units: ReadonlyMap<string, SeatUnits>,
+  done: readonly { paymentId: string; sourceKey: string }[],
+  outcomes: Map<string, SessionReturnOutcome>,
+): PendingClose[] {
+  const pending: PendingClose[] = [];
+  for (const close of tracked) {
+    const seat = units.get(close.paymentId) as SeatUnits;
+    const recorded = done.some(
+      (d) =>
+        d.paymentId === close.paymentId &&
+        d.sourceKey === keyBase(close.sourceKey),
+    );
+    const sessions =
+      close.ordinals === "all"
+        ? [...seat.sold]
+        : close.ordinals.filter((n) => seat.sold.includes(n));
+    if (recorded || sessions.length === 0) {
+      outcomes.set(close.paymentId, "recorded");
+      continue;
+    }
+    pending.push({
+      close,
+      units: seat,
+      ordinals:
+        seat.residuePaise > 0 ? [RESIDUE_ORDINAL, ...sessions] : sessions,
+    });
+  }
+  return pending;
+}
+
+/** Each close's split over its rows; a close with more than its rows have room for is answered "refused" and writes nothing. */
+function closeParts(
+  pending: readonly PendingClose[],
+  rows: readonly LedgerRow[],
+  outcomes: Map<string, SessionReturnOutcome>,
+) {
+  const parts: { row: LedgerRow; paise: number }[] = [];
+  const sourceKeys: string[] = [];
+  const refundIds: (string | null)[] = [];
+  for (const { close, ordinals } of pending) {
+    const own = rows.filter(
+      (r) => r.paymentId === close.paymentId && ordinals.includes(r.ordinal),
+    );
+    const room = own.reduce((sum, r) => sum + r.capPaise - r.returnedPaise, 0);
+    const paise = close.paise ?? room;
+    if (paise > room) {
+      outcomes.set(close.paymentId, "refused");
+      continue;
+    }
+    for (const [i, part] of splitByRoom(own, paise).entries()) {
+      parts.push({ row: own[i], paise: part });
+      sourceKeys.push(close.sourceKey);
+      refundIds.push(close.refundId ?? null);
+    }
+    outcomes.set(close.paymentId, "recorded");
+  }
+  return { parts, sourceKeys, refundIds };
+}
+
 /**
  * Seat releases settle these sessions and each seat's residue: a release's `paise` is split over what its sessions
  * still have room for, and each is closed at its new total, so no later door returns more of it. A release already
@@ -477,33 +545,7 @@ export async function closeSeatSessionsManyTx(
     WHERE e."kind" = 'SEAT_CLOSE'
       AND s."paymentId" = ANY(${tracked.map((c) => c.paymentId)}::uuid[])
       AND e."sourceKey" = ANY(${tracked.map((c) => keyBase(c.sourceKey))}::text[])`;
-  const pending: {
-    close: SessionClose;
-    units: SeatUnits;
-    ordinals: number[];
-  }[] = [];
-  for (const close of tracked) {
-    const seat = units.get(close.paymentId) as SeatUnits;
-    const recorded = done.some(
-      (d) =>
-        d.paymentId === close.paymentId &&
-        d.sourceKey === keyBase(close.sourceKey),
-    );
-    const sessions =
-      close.ordinals === "all"
-        ? [...seat.sold]
-        : close.ordinals.filter((n) => seat.sold.includes(n));
-    if (recorded || sessions.length === 0) {
-      outcomes.set(close.paymentId, "recorded");
-      continue;
-    }
-    pending.push({
-      close,
-      units: seat,
-      ordinals:
-        seat.residuePaise > 0 ? [RESIDUE_ORDINAL, ...sessions] : sessions,
-    });
-  }
+  const pending = pendingCloses(tracked, units, done, outcomes);
   if (pending.length === 0) return outcomes;
   await rebaseTx(
     tx,
@@ -515,26 +557,7 @@ export async function closeSeatSessionsManyTx(
       p.ordinals.map((ordinal) => ({ units: p.units, ordinal })),
     ),
   );
-  const parts: { row: LedgerRow; paise: number }[] = [];
-  const sourceKeys: string[] = [];
-  const refundIds: (string | null)[] = [];
-  for (const { close, ordinals } of pending) {
-    const own = rows.filter(
-      (r) => r.paymentId === close.paymentId && ordinals.includes(r.ordinal),
-    );
-    const room = own.reduce((sum, r) => sum + r.capPaise - r.returnedPaise, 0);
-    const paise = close.paise ?? room;
-    if (paise > room) {
-      outcomes.set(close.paymentId, "refused");
-      continue;
-    }
-    for (const [i, part] of splitByRoom(own, paise).entries()) {
-      parts.push({ row: own[i], paise: part });
-      sourceKeys.push(close.sourceKey);
-      refundIds.push(close.refundId ?? null);
-    }
-    outcomes.set(close.paymentId, "recorded");
-  }
+  const { parts, sourceKeys, refundIds } = closeParts(pending, rows, outcomes);
   if (
     !(await addTx(
       tx,
