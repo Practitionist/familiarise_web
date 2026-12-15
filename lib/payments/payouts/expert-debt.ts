@@ -205,9 +205,7 @@ export function writeOffExpertDebtTx(
 const debtRouteParamsSchema = z.object({ expertProfileId: idSchema });
 
 /** The expert id a debt route names, parsed; a malformed one is refused 400 on every debt route. */
-export function parseExpertDebtParams(
-  params: unknown,
-): string {
+export function parseExpertDebtParams(params: unknown): string {
   const parsed = debtRouteParamsSchema.safeParse(params);
   if (!parsed.success) {
     throw new OpsRefusal(
