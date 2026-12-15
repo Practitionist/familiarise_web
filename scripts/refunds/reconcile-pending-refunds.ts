@@ -20,6 +20,7 @@ import {
   failRefund,
   resettleOwedOnLateSuccess,
 } from "@/lib/payments/operations/refund-owed";
+import { retakeSessionReturnsTx } from "@/lib/booking/session-returns";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
 import { PaymentGateway, Prisma, RefundStatus } from "@prisma/client";
 import { z } from "zod";
@@ -536,6 +537,7 @@ async function reconcilePendingRefundsUnlocked(
               if (claim.count !== 1) return false;
               // A row that was once failed gave its owed refund back; no-op otherwise.
               await resettleOwedOnLateSuccess(tx, refund.id);
+              await retakeSessionReturnsTx(tx, refund.id);
               await applyRefundCascade(tx, {
                 paymentId: refund.payment.id,
                 refundId: refund.id,

@@ -43,7 +43,10 @@ import {
   sessionKeyOccurrence,
 } from "@/lib/booking/session-number-refunds";
 import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
-import { recordSessionReturnTx } from "@/lib/booking/session-returns";
+import {
+  giveBackSessionReturnsTx,
+  recordSessionReturnTx,
+} from "@/lib/booking/session-returns";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
   refundMetadataSchema,
@@ -417,7 +420,7 @@ export async function claimOwedMarker(
 
 /**
  * Moves a refund to FAILED through the caller's CAS and, in the same
- * transaction, gives back the owed refund it settled by hand and counts the
+ * transaction, gives back the class sessions it recorded and the owed refund it settled by hand, and counts the
  * failed drive when it was the marker's own refund. `afterAnswer`: its door was
  * already answered PENDING, so a session unit's own refund is left to a person.
  */
@@ -429,6 +432,7 @@ export function failRefund(
   return prisma.$transaction(async (tx) => {
     const moved = await fail(tx);
     if (moved.count === 1) {
+      await giveBackSessionReturnsTx(tx, refundRowId);
       await restoreOwedOnFailedRefund(tx, refundRowId);
       await countOwedDriveFailure(tx, refundRowId);
       if (opts.afterAnswer) await reportFailedSessionRefund(tx, refundRowId);

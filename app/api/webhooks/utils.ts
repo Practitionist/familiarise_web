@@ -130,6 +130,10 @@ import {
 } from "@/lib/payments/operations/refund-owed";
 import { holdReleaseForRevivedRefundTx } from "@/lib/payments/operations/revived-refund-hold";
 import {
+  giveBackSessionReturnsTx,
+  retakeSessionReturnsTx,
+} from "@/lib/booking/session-returns";
+import {
   restoreOwedOnFailedRefund,
   countOwedDriveFailure,
   reportFailedSessionRefund,
@@ -1145,6 +1149,10 @@ export async function handleRefundCreated(
             if (claimed.count === 0) return;
             console.log(`✅ Refund ${refundId} status updated to ${newStatus}`);
             // A failed hand refund gives back the owed refund it settled; a late success takes it off again.
+            // A refund that moved no money gives back the class sessions it recorded.
+            if (newStatus === "FAILED" || newStatus === "CANCELLED") {
+              await giveBackSessionReturnsTx(tx, existingRefund.id);
+            }
             if (newStatus === "FAILED") {
               await restoreOwedOnFailedRefund(tx, existingRefund.id);
               await countOwedDriveFailure(tx, existingRefund.id);
@@ -1155,8 +1163,10 @@ export async function handleRefundCreated(
             if (newStatus === "SUCCEEDED") {
               // A row that was once failed gave its owed refund back; no-op otherwise.
               await resettleOwedOnLateSuccess(tx, existingRefund.id);
-              if (lateSuccess)
+              if (lateSuccess) {
+                await retakeSessionReturnsTx(tx, existingRefund.id);
                 await holdReleaseForRevivedRefundTx(tx, existingRefund.id);
+              }
               await runRefundSideEffects(
                 payment.id,
                 status,
@@ -1234,6 +1244,13 @@ export async function handleRefundCreated(
               },
             });
             if (claimed.count > 0) {
+              // A refund that moved no money gives back the class sessions it recorded.
+              if (
+                mappedNewStatus === "FAILED" ||
+                mappedNewStatus === "CANCELLED"
+              ) {
+                await giveBackSessionReturnsTx(tx, reservation.id);
+              }
               if (mappedNewStatus === "FAILED") {
                 await restoreOwedOnFailedRefund(tx, reservation.id);
                 await countOwedDriveFailure(tx, reservation.id);
@@ -1242,8 +1259,10 @@ export async function handleRefundCreated(
               // A late success takes its given-back owed refund off first; the hold then reads what is left.
               if (mappedNewStatus === "SUCCEEDED")
                 await resettleOwedOnLateSuccess(tx, reservation.id);
-              if (revivesFailed)
+              if (revivesFailed) {
+                await retakeSessionReturnsTx(tx, reservation.id);
                 await holdReleaseForRevivedRefundTx(tx, reservation.id);
+              }
               if (mappedNewStatus === "SUCCEEDED") {
                 await runRefundSideEffects(
                   payment.id,
