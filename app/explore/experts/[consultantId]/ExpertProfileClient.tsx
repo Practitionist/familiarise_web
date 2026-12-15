@@ -22,7 +22,10 @@ import type { PublicProductCard } from "@/lib/data/digital-products-public";
 import { ExperienceSection } from "./components/ExperienceSection";
 import { ExpertPricing } from "./components/ExpertPricing";
 import { PlanDetailsSnapshot } from "./components/PlanDetailsSnapshot";
-import { initialPlanSelection, type ServiceTab } from "./plan-selection";
+import {
+  initialPlanSelection,
+  type ServiceTab,
+} from "@/lib/explore/plan-selection";
 import { ProfileHeader } from "./components/ProfileHeader";
 import {
   ProfileAnchorTabs,

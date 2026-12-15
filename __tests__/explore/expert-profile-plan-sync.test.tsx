@@ -146,7 +146,7 @@ jest.mock(
 );
 
 import { ExpertProfileClient } from "@/app/explore/experts/[consultantId]/ExpertProfileClient";
-import { initialPlanSelection } from "@/app/explore/experts/[consultantId]/plan-selection";
+import { initialPlanSelection } from "@/lib/explore/plan-selection";
 import type { ConsultantDetailData } from "@/app/explore/experts/[consultantId]/types";
 
 const consultationPlan = (

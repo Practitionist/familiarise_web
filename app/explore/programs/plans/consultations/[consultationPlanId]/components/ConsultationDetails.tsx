@@ -13,7 +13,7 @@ import { FeatureItem } from "../../../components/FeatureItem";
 import { planLevelLabel } from "@/lib/labels/plan-labels";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import type { getConsultationPlanDetail } from "@/lib/data/plan-details";
-import { expertPlanHref } from "@/app/explore/experts/[consultantId]/plan-selection";
+import { expertPlanHref } from "@/lib/explore/plan-selection";
 
 type ConsultationPlanDetail = NonNullable<
   Awaited<ReturnType<typeof getConsultationPlanDetail>>

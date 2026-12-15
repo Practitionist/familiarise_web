@@ -21,7 +21,7 @@ import { planLevelLabel } from "@/lib/labels/plan-labels";
 import { planTotalHours } from "@/lib/booking/entitlement";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import type { getSubscriptionPlanDetail } from "@/lib/data/plan-details";
-import { expertPlanHref } from "@/app/explore/experts/[consultantId]/plan-selection";
+import { expertPlanHref } from "@/lib/explore/plan-selection";
 
 type SubscriptionPlanDetail = NonNullable<
   Awaited<ReturnType<typeof getSubscriptionPlanDetail>>

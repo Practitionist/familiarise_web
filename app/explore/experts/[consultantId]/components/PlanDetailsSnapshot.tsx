@@ -18,7 +18,7 @@ import { planLevelLabel } from "@/lib/labels/plan-labels";
 import { planTotalHours } from "@/lib/booking/entitlement";
 import { planDurationText } from "@/lib/offerings/plan-length-copy";
 import { cn } from "@/utils/tailwind";
-import type { ServiceTab } from "../plan-selection";
+import type { ServiceTab } from "@/lib/explore/plan-selection";
 
 interface SnapshotPlanBase {
   id: string;

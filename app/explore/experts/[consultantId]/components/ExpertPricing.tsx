@@ -21,7 +21,10 @@ import { PricingOption } from "../defaults";
 import { bookingModeBadge } from "@/lib/booking/booking-mode";
 import { planTotalHours } from "@/lib/booking/entitlement";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
-import { serviceTabSchema, type ServiceTab } from "../plan-selection";
+import {
+  serviceTabSchema,
+  type ServiceTab,
+} from "@/lib/explore/plan-selection";
 
 const getDurationLabel = (durationInHours: number): string => {
   return `${durationInHours} Hour${durationInHours > 1 ? "s" : ""}`;
