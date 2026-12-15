@@ -46,7 +46,6 @@ import {
   REFUND_OWED_SELECT,
   settleOwedByHand,
   stampOwedOrHeld,
-  stampRefundOwed,
 } from "../../../lib/payments/operations/refund-owed";
 import { disputeLostRefundKey } from "../../../lib/booking/dispute-freeze";
 import { paysTopUpsTx } from "../../../lib/payments/operations/top-up-attribution";
@@ -794,14 +793,17 @@ describe("a lost verdict on a live seat that already owes another refund: an 8,0
     });
     const room = owedBalancePaise(Number(left.amountPaise), left);
     expect(room).toBe(INCIDENT_OWED);
-    await prisma.$transaction((tx) =>
-      stampRefundOwed(tx, {
-        paymentId: seat.paymentId,
-        amountPaise: Math.min(INCIDENT_OWED, room),
-        key: incidentKey,
-        reason: "platform incident: delivered sessions voided",
-      }),
-    );
+    // Two delivered sessions' incident refund under one marker, written as seatOwingIncident writes it: a stamp under
+    // one session's key records at most that session's ₹1,000 unit on the session return ledger.
+    await prisma.payment.update({
+      where: { id: seat.paymentId },
+      data: {
+        refundOwedKey: incidentKey,
+        refundOwedPaise: Math.min(INCIDENT_OWED, room),
+        refundOwedReason: "platform incident: delivered sessions voided",
+        refundOwedAt: new Date(Date.now() - 20 * 60_000),
+      },
+    });
     await handleDisputeUpdated(dispute.disputeId, "lost", null, null, TAKEN);
     await sweepUntilSettled(seat.paymentId);
 

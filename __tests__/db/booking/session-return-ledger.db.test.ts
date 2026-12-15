@@ -378,9 +378,14 @@ describe("units follow the payment's amount", () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
     const carve = prisma.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${paymentId}::uuid FOR UPDATE`;
+        locked();
         await tx.payment.update({
           where: { id: paymentId },
           data: { amountPaise: BigInt(240_000) },
@@ -393,6 +398,7 @@ describe("units follow the payment's amount", () => {
       },
       { timeout: 20_000 },
     );
+    await lockTaken;
     const door = refundSession(paymentId, occ(2), UNIT);
     await new Promise((r) => setTimeout(r, 300));
     release();

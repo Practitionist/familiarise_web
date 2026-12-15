@@ -65,6 +65,11 @@ const door = jest.requireMock(
   "../../../lib/payments/operations/booking-refund",
 ) as { refundBookingPayment: jest.Mock };
 
+/** The real refund rails, with their own input types. */
+const rails = jest.requireActual(
+  "../../../lib/payments/operations/booking-refund",
+) as typeof import("../../../lib/payments/operations/booking-refund");
+
 refundOnRowsEachTest();
 beforeEach(() => mockCreateRefund.mockClear());
 afterEach(() => jest.useRealTimers());
@@ -147,11 +152,17 @@ it("a ₹3,000 seat with session 1 held leaves with notice for ₹2,000 after th
 
   // The leave closed sessions 2 and 3 at their ₹1,000 each on the session return ledger.
   expect(
-    await prisma.sessionReturn.findMany({
-      where: { paymentId },
-      orderBy: { ordinal: "asc" },
-      select: { ordinal: true, returnedPaise: true, capPaise: true },
-    }),
+    (
+      await prisma.sessionReturn.findMany({
+        where: { paymentId },
+        orderBy: { ordinal: "asc" },
+        select: { ordinal: true, returnedPaise: true, capPaise: true },
+      })
+    ).map((r) => ({
+      ordinal: r.ordinal,
+      returnedPaise: r.returnedPaise,
+      capPaise: r.capPaise,
+    })),
   ).toEqual([
     { ordinal: 2, returnedPaise: UNIT, capPaise: UNIT },
     { ordinal: 3, returnedPaise: UNIT, capPaise: UNIT },
@@ -178,30 +189,10 @@ it("session 2's ₹333.33 is answered PENDING, the learner leaves for ₹666.67,
   const { cls, seat, paymentId } = await cardSeatOnClass(UNIT, 3, 0);
   const session2 = cls.occurrenceIds[1];
   await cancelledLongAgo(session2);
-  // The gateway takes session 2's refund but has not settled it.
+  // The gateway takes session 2's refund but has not settled it: the sweep's refund goes through the real rail.
   door.refundBookingPayment.mockImplementationOnce(
-    async (args: {
-      paymentId: string;
-      amountPaise: number;
-      dedupeKey: string;
-    }) => {
-      const row = await prisma.refund.create({
-        data: {
-          paymentId: args.paymentId,
-          amountPaise: BigInt(args.amountPaise),
-          status: "PENDING",
-          refundId: `rfnd_pending_${randomUUID()}`,
-          dedupeKey: args.dedupeKey,
-          paymentGateway: "RAZORPAY",
-        },
-      });
-      return {
-        refundId: row.id,
-        amountRefundedPaise: args.amountPaise,
-        rail: "GATEWAY" as const,
-        status: "PENDING" as const,
-      };
-    },
+    (args: Parameters<typeof rails.refundBookingPayment>[0]) =>
+      rails.refundBookingPayment(args),
   );
   expect((await settleCancelledSessionForOne(session2)).stamped).toBe(1);
   const pending = await prisma.refund.findFirstOrThrow({
@@ -292,11 +283,6 @@ it("a ₹3,000 credit seat's session 2 and its make-up both lapse unmade, and on
   );
   expect(open).toEqual([]);
 });
-
-/** The real refund rails, with their own input types. */
-const rails = jest.requireActual(
-  "../../../lib/payments/operations/booking-refund",
-) as typeof import("../../../lib/payments/operations/booking-refund");
 
 /** What the session return ledger holds for the payment, by session number. */
 const ledgerOf = (paymentId: string) =>
@@ -396,6 +382,12 @@ describe("the session return ledger behind the doors", () => {
       delivered: 0,
     });
     const seat = await freeIntentSeat(cls.appointmentId, 3 * UNIT, 3 * UNIT, 3);
+    // The route harness's Stream double; the whole restoration ends the seat's access after its commit.
+    (
+      jest.requireMock("../../../lib/stream/access-revocation") as {
+        revokeRefundedSeatAccess?: jest.Mock;
+      }
+    ).revokeRefundedSeatAccess = jest.fn(async () => undefined);
     await rails.refundBookingPayment({
       sessionReturn: { kind: "payment" },
       paymentId: seat.paymentId,

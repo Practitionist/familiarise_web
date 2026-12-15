@@ -191,6 +191,11 @@ it("a seat bought again after session 1 started is no party to it and is refunde
   ]);
 });
 
+/** Carries a rolled-back transaction's answer out of it. */
+class ProbeAnswer {
+  constructor(readonly value: unknown) {}
+}
+
 it("a series cancel and a release owe the re-bought seat the session it paid for, not the one before its paid hold", async () => {
   const { cls, first, lapsed } = await rebuyAfterSession1();
   await prisma.appointmentOccurrence.update({
@@ -198,6 +203,26 @@ it("a series cancel and a release owe the re-bought seat the session it paid for
     data: { completionStatus: "COMPLETED" },
   });
   const rebought = await orderOf(cls, lapsed.userId);
+
+  // A release sizes it the same way; the probe rolls back, so the series cancel below releases the seat once.
+  const owed = await prisma
+    .$transaction(async (tx) => {
+      throw new ProbeAnswer(
+        await releasedSeatOwedTx(tx, {
+          appointmentId: cls.appointmentId,
+          userId: lapsed.userId,
+          payment: { ...rebought, refunds: [], disputes: [] },
+          releasedAt: new Date(),
+          cause: "database tier",
+          key: `seat-leave:database-tier:pay:${rebought.id}`,
+        }),
+      );
+    })
+    .catch((answer: unknown) => {
+      if (answer instanceof ProbeAnswer) return answer.value;
+      throw answer;
+    });
+  expect(owed).toEqual({ amountPaise: PRICE / 2 });
 
   // The series cancel's own stamp sizes the re-bought seat from the hold it paid.
   const plans = await prisma.$transaction(async (tx) =>
@@ -213,16 +238,4 @@ it("a series cancel and a release owe the re-bought seat the session it paid for
     kind: "owe",
     marker: { amountPaise: PRICE / 2 },
   });
-
-  const owed = await prisma.$transaction((tx) =>
-    releasedSeatOwedTx(tx, {
-      appointmentId: cls.appointmentId,
-      userId: lapsed.userId,
-      payment: { ...rebought, refunds: [], disputes: [] },
-      releasedAt: new Date(),
-      cause: "database tier",
-      key: `seat-leave:database-tier:pay:${rebought.id}`,
-    }),
-  );
-  expect(owed).toEqual({ amountPaise: PRICE / 2 });
 });
