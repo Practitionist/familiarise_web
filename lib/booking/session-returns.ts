@@ -720,11 +720,13 @@ async function giveBackHeldTx(
 
 /**
  * A failed refund the gateway now reports in flight or paid takes back what it gave back, in the transaction that
- * revives it. The money already left, so it never refuses: what no longer fits is left once for a person.
+ * revives it, as far as the sessions have room: the money may already have left, so it never refuses. Only a paid
+ * refund (`settled`) leaves what still does not fit, once, for a person; one back in flight may yet fail again.
  */
 export async function retakeSessionReturnsTx(
   tx: Tx,
   refundId: string,
+  opts: { settled: boolean },
 ): Promise<void> {
   const owed = (await refundEntriesTx(tx, refundId)).filter(
     (r) => r.written > r.net,
@@ -734,6 +736,33 @@ export async function retakeSessionReturnsTx(
   await lockPaymentsTx(tx, [paymentId]);
   const units = (await seatUnitsTx(tx, [paymentId])).get(paymentId);
   if (units) await rebaseTx(tx, [units]);
+  const { parts, sourceKeys, overPaise } = await retakePartsTx(
+    tx,
+    paymentId,
+    owed,
+  );
+  await addTx(
+    tx,
+    parts,
+    { kind: "RETAKE", sourceKeys, refundIds: parts.map(() => refundId) },
+    false,
+  );
+  if (opts.settled && overPaise > 0) {
+    await reportReturnedTwiceTx(tx, refundId, paymentId, overPaise);
+  }
+}
+
+/** What each owed row can take back now, and what does not fit. */
+async function retakePartsTx(
+  tx: Tx,
+  paymentId: string,
+  owed: readonly {
+    id: string;
+    sourceKey: string;
+    written: number;
+    net: number;
+  }[],
+) {
   const now = await tx.$queryRaw<
     { id: string; ordinal: number; capPaise: bigint; returnedPaise: bigint }[]
   >`SELECT id, "ordinal", LEAST("capPaise", "unitPaise") AS "capPaise", "returnedPaise" FROM "SessionReturn" WHERE id = ANY(${owed.map((r) => r.id)}::uuid[])`;
@@ -743,33 +772,37 @@ export async function retakeSessionReturnsTx(
   for (const r of owed) {
     const current = now.find((n) => n.id === r.id);
     if (!current) continue;
+    const row: LedgerRow = {
+      id: r.id,
+      paymentId,
+      ordinal: current.ordinal,
+      capPaise: Number(current.capPaise),
+      returnedPaise: Number(current.returnedPaise),
+    };
     const want = r.written - r.net;
-    const take = Math.max(
-      0,
-      Math.min(want, Number(current.capPaise) - Number(current.returnedPaise)),
-    );
+    const take = Math.max(0, Math.min(want, row.capPaise - row.returnedPaise));
     if (take > 0) {
-      parts.push({
-        row: {
-          id: r.id,
-          paymentId,
-          ordinal: current.ordinal,
-          capPaise: Number(current.capPaise),
-          returnedPaise: Number(current.returnedPaise),
-        },
-        paise: take,
-      });
+      parts.push({ row, paise: take });
       sourceKeys.push(r.sourceKey);
     }
     overPaise += want - take;
   }
-  await addTx(
-    tx,
-    parts,
-    { kind: "RETAKE", sourceKeys, refundIds: parts.map(() => refundId) },
-    false,
-  );
-  if (overPaise <= 0) return;
+  return { parts, sourceKeys, overPaise };
+}
+
+/** The one item for a person when a paid refund's sessions were returned another way meanwhile. */
+async function reportReturnedTwiceTx(
+  tx: Tx,
+  refundId: string,
+  paymentId: string,
+  overPaise: number,
+): Promise<void> {
+  const correlationId = `${SESSION_RETURN_OVER_PREFIX}${refundId}`;
+  const told = await tx.systemEvent.findFirst({
+    where: { correlationId },
+    select: { id: true },
+  });
+  if (told) return;
   await recordSystemEvent({
     db: tx,
     strict: true,
@@ -777,6 +810,6 @@ export async function retakeSessionReturnsTx(
     severity: "WARN",
     message: `Refund ${refundId} went through after its class sessions were returned another way: ${overPaise} paise was returned twice`,
     context: { refundId, paymentId, overPaise },
-    correlationId: `${SESSION_RETURN_OVER_PREFIX}${refundId}`,
+    correlationId,
   });
 }

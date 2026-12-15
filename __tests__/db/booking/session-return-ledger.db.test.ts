@@ -285,6 +285,67 @@ describe("the indivisible price", () => {
   });
 });
 
+/** Session 2's ₹1,000 refund recorded on its own row, then failed and given back; answers the refund row's id. */
+async function failedSession2Refund(paymentId: string, occurrenceId: string) {
+  const refundId = await inTx(async (tx) => {
+    const r = await refundRow(tx, paymentId, UNIT);
+    await recordSessionReturnTx(tx, {
+      paymentId,
+      occurrenceId,
+      paise: UNIT,
+      kind: "REFUND",
+      sourceKey: `occ:${occurrenceId}:pay:${paymentId}`,
+      refundId: r.id,
+    });
+    return r.id;
+  });
+  await inTx((tx) => giveBackSessionReturnsTx(tx, refundId));
+  return refundId;
+}
+
+const overItems = (refundId: string) =>
+  prisma.systemEvent.findMany({
+    where: { correlationId: `${SESSION_RETURN_OVER_PREFIX}${refundId}` },
+    select: { context: true },
+  });
+
+describe("a failed refund the gateway revives", () => {
+  it("revived to PENDING after an incident took ₹600 of session 2: it holds the ₹400 left and tells nobody; paid later, it reports the ₹600 once", async () => {
+    const { paymentId, occ } = await cardSeat(3 * UNIT, 3);
+    const refundId = await failedSession2Refund(paymentId, occ(2));
+    expect(await refundSession(paymentId, occ(2), 60_000, "incident:c")).toBe(
+      "recorded",
+    );
+
+    await inTx((tx) =>
+      retakeSessionReturnsTx(tx, refundId, { settled: false }),
+    );
+    expect((await row(paymentId, 2))?.returnedPaise).toBe(UNIT);
+    expect(await overItems(refundId)).toEqual([]);
+
+    await inTx((tx) => retakeSessionReturnsTx(tx, refundId, { settled: true }));
+    await inTx((tx) => retakeSessionReturnsTx(tx, refundId, { settled: true }));
+    expect(await overItems(refundId)).toEqual([
+      { context: expect.objectContaining({ overPaise: 60_000 }) },
+    ]);
+  });
+
+  it("revived to PENDING, then failed again: the ₹400 it held goes back and nobody is told of money returned twice", async () => {
+    const { paymentId, occ } = await cardSeat(3 * UNIT, 3);
+    const refundId = await failedSession2Refund(paymentId, occ(2));
+    expect(await refundSession(paymentId, occ(2), 60_000, "incident:c")).toBe(
+      "recorded",
+    );
+
+    await inTx((tx) =>
+      retakeSessionReturnsTx(tx, refundId, { settled: false }),
+    );
+    await inTx((tx) => giveBackSessionReturnsTx(tx, refundId));
+    expect((await row(paymentId, 2))?.returnedPaise).toBe(60_000);
+    expect(await overItems(refundId)).toEqual([]);
+  });
+});
+
 describe("failed refunds", () => {
   it("session 2's ₹1,000 fails: it is given back and another door may return it; a late success retakes what fits and reports the rest once", async () => {
     const { paymentId, occ } = await cardSeat(3 * UNIT, 3);
@@ -305,7 +366,7 @@ describe("failed refunds", () => {
     expect(await refundSession(paymentId, occ(2), 60_000, "incident:c")).toBe(
       "recorded",
     );
-    await inTx((tx) => retakeSessionReturnsTx(tx, refundId));
+    await inTx((tx) => retakeSessionReturnsTx(tx, refundId, { settled: true }));
     expect((await row(paymentId, 2))?.returnedPaise).toBe(UNIT);
     const items = await prisma.systemEvent.findMany({
       where: { correlationId: `${SESSION_RETURN_OVER_PREFIX}${refundId}` },

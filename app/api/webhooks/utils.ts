@@ -1163,10 +1163,12 @@ export async function handleRefundCreated(
             if (newStatus === "SUCCEEDED") {
               // A row that was once failed gave its owed refund back; no-op otherwise.
               await resettleOwedOnLateSuccess(tx, existingRefund.id);
-              if (lateSuccess) {
-                await retakeSessionReturnsTx(tx, existingRefund.id);
+              // A refund once failed takes its class sessions back; paid, it reports what no longer fits.
+              await retakeSessionReturnsTx(tx, existingRefund.id, {
+                settled: true,
+              });
+              if (lateSuccess)
                 await holdReleaseForRevivedRefundTx(tx, existingRefund.id);
-              }
               await runRefundSideEffects(
                 payment.id,
                 status,
@@ -1259,10 +1261,14 @@ export async function handleRefundCreated(
               // A late success takes its given-back owed refund off first; the hold then reads what is left.
               if (mappedNewStatus === "SUCCEEDED")
                 await resettleOwedOnLateSuccess(tx, reservation.id);
-              if (revivesFailed) {
-                await retakeSessionReturnsTx(tx, reservation.id);
-                await holdReleaseForRevivedRefundTx(tx, reservation.id);
+              // Back in flight, a refund once failed holds its class sessions again; paid, it also reports what no longer fits.
+              if (revivesFailed || mappedNewStatus === "SUCCEEDED") {
+                await retakeSessionReturnsTx(tx, reservation.id, {
+                  settled: mappedNewStatus === "SUCCEEDED",
+                });
               }
+              if (revivesFailed)
+                await holdReleaseForRevivedRefundTx(tx, reservation.id);
               if (mappedNewStatus === "SUCCEEDED") {
                 await runRefundSideEffects(
                   payment.id,

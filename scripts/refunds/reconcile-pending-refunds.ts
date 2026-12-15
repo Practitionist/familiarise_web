@@ -537,7 +537,7 @@ async function reconcilePendingRefundsUnlocked(
               if (claim.count !== 1) return false;
               // A row that was once failed gave its owed refund back; no-op otherwise.
               await resettleOwedOnLateSuccess(tx, refund.id);
-              await retakeSessionReturnsTx(tx, refund.id);
+              await retakeSessionReturnsTx(tx, refund.id, { settled: true });
               await applyRefundCascade(tx, {
                 paymentId: refund.payment.id,
                 refundId: refund.id,
