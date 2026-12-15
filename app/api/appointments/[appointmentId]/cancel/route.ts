@@ -1604,6 +1604,7 @@ export async function POST(
           stageAppointmentCancelledEmail(prisma, {
             ...emailArgs,
             userIds: group.userIds,
+            attendeeUserIds: group.userIds,
             refundText: group.refundText,
             refundUserIds: group.refundText ? group.userIds : [],
             requiredFor: bookedUserIds,
@@ -1612,6 +1613,7 @@ export async function POST(
         stageAppointmentCancelledEmail(prisma, {
           appointmentId,
           userIds: userIds.filter((id) => !attendeeUserIds.includes(id)),
+          attendeeUserIds: [consulteeUserId],
           startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
           cancelledBy:
             notificationMeta.cancelledBy === notificationMeta.consultantUserId

@@ -28,13 +28,7 @@ import {
   type StageOptions,
 } from "./deliver";
 import { renderEmail } from "./render";
-import type { StagedRecipientEmail } from "./send-to-recipients";
-import {
-  absolute,
-  greet,
-  stageSpecGuarded,
-  type StagingTx,
-} from "./senders/shared";
+import { absolute, stageSpecGuarded, type StagingTx } from "./senders/shared";
 
 export { DEFAULT_FROM_ADDRESS, EMAIL_BUDGET_MS, SENDERS } from "./config";
 export {
@@ -328,99 +322,6 @@ export const sendPaymentLinkEmail = defineDirectEmailSender<{
     },
   }),
 );
-
-export interface StagePaymentLinkEmailArgs {
-  email?: string;
-  name?: string;
-  userId?: string;
-  consultantName: string;
-  appointmentType: AppointmentType;
-  amount: number;
-  currency: string;
-  paymentUrl: string;
-  expiresAt: Date;
-  paymentId?: string;
-  reminder?: boolean;
-}
-
-export async function stagePaymentLinkEmail(
-  args: StagePaymentLinkEmailArgs,
-  tx?: StagingTx,
-): Promise<StagedRecipientEmail[]> {
-  const {
-    email,
-    name = "there",
-    userId,
-    consultantName,
-    appointmentType,
-    amount,
-    currency,
-    paymentUrl,
-    expiresAt,
-    paymentId,
-    reminder = false,
-  } = args;
-  const emailType = reminder
-    ? PAYMENT_LINK_REMINDER_EMAIL_TYPE
-    : "PAYMENT_LINK";
-  const subject = reminder
-    ? `Reminder: payment due - ${capitalize(appointmentType)} with ${consultantName}`
-    : `Payment Required - ${capitalize(appointmentType)} with ${consultantName}`;
-  const resolvedPayUrl = emailPayUrl(paymentId, paymentUrl);
-  const expiresAtIso = expiresAt.toISOString();
-
-  if (userId && !email) {
-    return stageSpecGuarded(
-      {
-        emailType,
-        category: "PAYMENTS",
-        from: SENDERS.payments,
-        entityRef: paymentRef(paymentId) ?? `user:${userId}`,
-        subject: () => subject,
-        render: (r) =>
-          PaymentLinkEmail({
-            name: greet(r),
-            consultantName,
-            appointmentType,
-            amount,
-            currency,
-            paymentUrl: resolvedPayUrl,
-            expiresAt: expiresAtIso,
-            reminder,
-          }),
-      },
-      [userId],
-      tx,
-    );
-  }
-
-  if (!email) return [];
-
-  const stagedSend = await stageSend(
-    emailType,
-    PaymentLinkEmail({
-      name,
-      consultantName,
-      appointmentType,
-      amount,
-      currency,
-      paymentUrl: resolvedPayUrl,
-      expiresAt: expiresAtIso,
-      reminder,
-    }),
-    {
-      from: SENDERS.payments,
-      to: email,
-      subject,
-    },
-    {
-      tx,
-      entityRef: paymentRef(paymentId),
-    },
-  );
-  if (!stagedSend) return [];
-  return [{ staged: stagedSend.staged, message: stagedSend.message }];
-}
 
 export interface PaymentSuccessEmailArgs {
   email: string;

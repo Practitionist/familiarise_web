@@ -404,6 +404,7 @@ export async function cancelClassSession(
         cancelEmailArgs = {
           appointmentId,
           userIds: seatUserIds,
+          attendeeUserIds: seatUserIds,
           requiredFor: others,
           startsAt: session.startsAt,
           cancelledBy: hostName,
@@ -530,6 +531,7 @@ async function stageVoidMakeUpNotice(
     cancelEmailArgs: {
       appointmentId: args.appointmentId,
       userIds: args.seatUserIds,
+      attendeeUserIds: args.seatUserIds,
       startsAt: args.startsAt,
       cancelledBy: args.hostName,
       dashboardUrl,

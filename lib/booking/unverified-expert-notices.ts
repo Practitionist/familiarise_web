@@ -201,7 +201,10 @@ async function stageLearnerNotice(
       startsAt: sale.startsAt,
       reason: closedRequestNotice(sale.expertName, sale.orderExisted),
     },
-    { recipients: [sale.learnerUserId] },
+    {
+      recipients: [sale.learnerUserId],
+      attendeeUserIds: [sale.learnerUserId],
+    },
   );
   bells.push(...staged.bells);
   emails.push({ rows: staged.emails, emailType: "APPOINTMENT_CANCELLED" });

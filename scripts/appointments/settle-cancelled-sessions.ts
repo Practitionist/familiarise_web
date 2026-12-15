@@ -761,6 +761,7 @@ async function refundAndTell(
       stageAppointmentCancelledEmail(prisma, {
         appointmentId: session.appointmentId,
         userIds: [payment.userId],
+        attendeeUserIds: [payment.userId],
         startsAt: session.startsAt,
         cancelledBy: "Familiarise",
         reason: args.reason,

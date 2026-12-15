@@ -35,11 +35,7 @@
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { isLiveSession } from "@/lib/booking/misses";
-import {
-  noticeReason,
-  refundNoticeKind,
-  refundNoticeOverride,
-} from "./refund-cause";
+import { noticeReason, refundNoticeOverride } from "./refund-cause";
 import { Prisma, PaymentStatus, RefundStatus } from "@prisma/client";
 import { transitionParticipant } from "@/lib/booking/participants";
 import { persistRefundRevocationInTx } from "@/lib/stream/revocation-intents";
@@ -164,14 +160,12 @@ type StagedRefundNotice = {
 function refundReceiptArgs(
   payment: { id: string; userId: string },
   amountPaise: number,
-  reason: string | null | undefined,
 ) {
   return {
     userId: payment.userId,
     paymentId: payment.id,
     amountPaise,
     currency: SETTLEMENT_CURRENCY,
-    required: refundNoticeKind(reason) !== null,
   };
 }
 
@@ -203,7 +197,7 @@ async function stageRefundNotice(
   );
   const emails = await stageRefundProcessedEmail(
     tx,
-    refundReceiptArgs(payment, amountPaise, reason),
+    refundReceiptArgs(payment, amountPaise),
     receipt,
   );
   return { bell: bell?.staged ?? null, emails };
@@ -1453,7 +1447,7 @@ async function refundInternalFundedPayment(
     input.amountPaise === undefined
       ? null
       : await prepareRefundProcessedEmail(
-          refundReceiptArgs(payment, input.amountPaise, input.reason),
+          refundReceiptArgs(payment, input.amountPaise),
         ).catch(() => null);
   const result = await withSerializableRetry(() =>
     prisma.$transaction(

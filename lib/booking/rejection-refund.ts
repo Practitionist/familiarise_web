@@ -224,7 +224,6 @@ async function notifyRejectedRequestPayer(
         paymentId,
         amountPaise,
         currency: SETTLEMENT_CURRENCY,
-        required: true,
       },
       { budgetMs: EMAIL_BUDGET_MS.REQUEST },
     );

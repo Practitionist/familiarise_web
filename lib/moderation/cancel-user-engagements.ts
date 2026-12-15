@@ -734,6 +734,7 @@ async function notifyExclusiveCancellation(
       {
         appointmentId: engagementAppointmentId,
         userIds,
+        attendeeUserIds: [engagement.consulteeUser?.id],
         requiredFor: userIds,
         cancelledBy: "Familiarise",
         reason: "Account moderation",
@@ -1044,6 +1045,7 @@ async function cancelGroupEvent(
         {
           appointmentId: eventAppointment.id,
           userIds: attendeeIds,
+          attendeeUserIds: attendeeIds,
           requiredFor: attendeeIds,
           cancelledBy: "Familiarise",
           reason: "Account moderation",

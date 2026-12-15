@@ -6,6 +6,7 @@
 
 import { planTypeWord } from "@/lib/labels/plan-labels";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
+import { serviceMailRequiredFor } from "@/lib/notifications/required-notices";
 import UnplacedWeeksEmail from "@/emails/booking/UnplacedWeeksEmail";
 import * as React from "react";
 import { Button, Section, Text } from "react-email";
@@ -122,6 +123,8 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
   return {
     emailType: "APPOINTMENT_BOOKED",
     category: "APPOINTMENTS",
+    requiredFor: serviceMailRequiredFor([args.consulteeUserId]),
+    traceRenderFailure: true,
     entityRef: `appointment:${args.appointmentId}`,
     subject: (r) =>
       role(r) === "consultee"
@@ -190,6 +193,8 @@ export interface AppointmentCancelledEmailArgs {
   reason?: string | null;
   refundText?: string;
   refundUserIds?: string[];
+  /** Whose booking it is: the buyer or attendee, for whom the cancellation is service mail. */
+  attendeeUserIds: readonly (string | null | undefined)[];
   /** Recipients the other party's change makes this a required notice for. */
   requiredFor?: readonly string[];
   /** A host removed this one seat from a class or webinar; nothing was cancelled. */
@@ -204,13 +209,17 @@ function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
   const showRefund = (r: EmailRecipient) =>
     !!args.refundText &&
     (!args.refundUserIds || args.refundUserIds.includes(r.userId));
+  const requiredFor = serviceMailRequiredFor(
+    args.attendeeUserIds,
+    args.requiredFor,
+  );
   return {
     userIds: args.userIds,
     spec: {
       emailType: "APPOINTMENT_CANCELLED",
       category: "APPOINTMENTS",
-      requiredFor: args.requiredFor,
-      traceRenderFailure: isRequired(args.requiredFor),
+      requiredFor,
+      traceRenderFailure: isRequired(requiredFor),
       entityRef: `appointment:${args.appointmentId}`,
       subject: (r) =>
         args.removedFrom
@@ -392,14 +401,22 @@ export function reminderSpec(
 ): RecipientEmailSpec {
   const type = humanType(args.appointmentType);
   const collabSet = new Set(args.collaboratorUserIds ?? []);
-  const isHostOrCollaborator = (r: EmailRecipient) =>
-    r.userId === args.consultantUserId || collabSet.has(r.userId);
+  const hosts = (id: string) =>
+    id === args.consultantUserId || collabSet.has(id);
+  const isHostOrCollaborator = (r: EmailRecipient) => hosts(r.userId);
+  // Only the day-before reminder is service mail, and only for the attendees.
+  const requiredFor =
+    args.windowLabel === "24h"
+      ? serviceMailRequiredFor(args.userIds.filter((id) => !hosts(id)))
+      : [];
   const resolvedJoinUrl = args.joinUrl ? absolute(args.joinUrl) : undefined;
   const resolvedDashboardUrl = absolute(args.dashboardUrl);
   const windowText = WINDOW_WORDS[args.windowLabel];
   return {
     emailType: APPOINTMENT_REMINDER_EMAIL_TYPE,
     category: "APPOINTMENTS",
+    requiredFor,
+    traceRenderFailure: isRequired(requiredFor),
     entityRef: args.occurrenceId
       ? appointmentReminderEntityRef(args.occurrenceId, args.windowLabel)
       : legacyAppointmentReminderEntityRef(

@@ -4,9 +4,10 @@
 
 /**
  * One-click unsubscribe and its undo. Pins the token round-trip and tamper
- * rejection, that POST flips `emailEnabled` in Postgres only, that a bad
- * token neither writes nor reveals anything, that GET never writes, and that
- * resubscribe is a same-origin POST through the same signed link.
+ * rejection over the user and the category, that POST writes only the link's
+ * category column in Postgres, that a bad token neither writes nor reveals
+ * anything, that GET never writes, and that resubscribe is a same-origin POST
+ * through the same signed link.
  */
 
 const mockUpsert = jest.fn();
@@ -38,47 +39,43 @@ import { GET, POST } from "@/app/api/notifications/unsubscribe/route";
 import * as resubscribe from "@/app/api/notifications/resubscribe/route";
 
 const USER = "user_abc";
+const LINK = buildEmailUnsubscribeUrl(USER, "PAYMENTS");
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockUpsert.mockResolvedValue({
-    inAppEnabled: true,
-    emailEnabled: false,
-    appointmentReminders: true,
-    paymentNotifications: true,
-    supportUpdates: true,
-    feedbackAlerts: true,
-    trialNotifications: true,
-    mentorshipAlerts: true,
-    orgBillingAlerts: true,
-    orgMembershipAlerts: true,
-    orgProgramAlerts: true,
-  });
+  mockUpsert.mockResolvedValue({});
 });
 
 describe("email unsubscribe token", () => {
-  it("round-trips and rejects a tampered token", () => {
-    const token = generateEmailUnsubscribeToken(USER);
-    expect(verifyEmailUnsubscribeToken(USER, token)).toBe(true);
-    expect(verifyEmailUnsubscribeToken("user_xyz", token)).toBe(false);
+  it("round-trips and rejects another user, another category or a tampered token", () => {
+    const token = generateEmailUnsubscribeToken(USER, "PAYMENTS");
+    expect(verifyEmailUnsubscribeToken(USER, "PAYMENTS", token)).toBe(true);
+    expect(verifyEmailUnsubscribeToken("user_xyz", "PAYMENTS", token)).toBe(
+      false,
+    );
+    expect(verifyEmailUnsubscribeToken(USER, "APPOINTMENTS", token)).toBe(
+      false,
+    );
     const flipped = token.endsWith("0") ? "1" : "0";
     expect(
-      verifyEmailUnsubscribeToken(USER, `${token.slice(0, -1)}${flipped}`),
+      verifyEmailUnsubscribeToken(
+        USER,
+        "PAYMENTS",
+        `${token.slice(0, -1)}${flipped}`,
+      ),
     ).toBe(false);
   });
 });
 
 describe("POST /api/notifications/unsubscribe", () => {
-  it("flips emailEnabled only, in Postgres, without calling Novu", async () => {
-    const res = await POST(
-      new NextRequest(buildEmailUnsubscribeUrl(USER), { method: "POST" }),
-    );
+  it("writes the link's category column only, in Postgres, without calling Novu", async () => {
+    const res = await POST(new NextRequest(LINK, { method: "POST" }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect(mockUpsert).toHaveBeenCalledWith({
       where: { userId: USER },
-      update: { emailEnabled: false },
-      create: { userId: USER, emailEnabled: false },
+      update: { paymentNotifications: false },
+      create: { userId: USER, paymentNotifications: false },
     });
     expect(mockGetNovuClient).not.toHaveBeenCalled();
   });
@@ -86,7 +83,7 @@ describe("POST /api/notifications/unsubscribe", () => {
   it("answers 400 to a bad token without touching the row", async () => {
     const res = await POST(
       new NextRequest(
-        `http://localhost:3000/api/notifications/unsubscribe?u=${USER}&t=deadbeef`,
+        `http://localhost:3000/api/notifications/unsubscribe?u=${USER}&c=PAYMENTS&t=deadbeef`,
         { method: "POST" },
       ),
     );
@@ -96,12 +93,18 @@ describe("POST /api/notifications/unsubscribe", () => {
 });
 
 describe("GET /api/notifications/unsubscribe", () => {
-  it("redirects to the confirmation page and never writes", async () => {
-    const res = await GET(new NextRequest(buildEmailUnsubscribeUrl(USER)));
+  it("redirects to the confirmation page with the signed link and never writes", async () => {
+    const res = await GET(new NextRequest(LINK));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toContain(
-      `/email/unsubscribe?u=${USER}&t=`,
+      `/email/unsubscribe?u=${USER}&c=PAYMENTS&t=`,
     );
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
+  it("sends a link without a category to the old-link notice", async () => {
+    const res = await GET(new NextRequest(LINK.replace("&c=PAYMENTS", "")));
+    expect(res.headers.get("location")).toContain("/email/unsubscribe?old=1");
     expect(mockUpsert).not.toHaveBeenCalled();
   });
 });
@@ -117,9 +120,9 @@ describe("resubscribe", () => {
       }),
     );
 
-  it("the unsubscribe form lands on the done page with the signed pair", async () => {
+  it("the unsubscribe form lands on the done page with the signed link", async () => {
     const res = await POST(
-      new NextRequest(buildEmailUnsubscribeUrl(USER), {
+      new NextRequest(LINK, {
         method: "POST",
         headers: { accept: "text/html" },
       }),
@@ -128,28 +131,29 @@ describe("resubscribe", () => {
     const location = new URL(res.headers.get("location") ?? "");
     expect(location.searchParams.get("done")).toBe("1");
     expect(location.searchParams.get("u")).toBe(USER);
+    expect(location.searchParams.get("c")).toBe("PAYMENTS");
     expect(location.searchParams.get("t")).toBe(
-      generateEmailUnsubscribeToken(USER),
+      generateEmailUnsubscribeToken(USER, "PAYMENTS"),
     );
   });
 
-  it("a valid same-origin POST turns email back on", async () => {
-    const url = resubscribeUrl(buildEmailUnsubscribeUrl(USER));
+  it("a valid same-origin POST turns that category back on", async () => {
+    const url = resubscribeUrl(LINK);
     const res = await post(url, new URL(url).origin);
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toContain("resubscribed=1");
     expect(mockUpsert).toHaveBeenCalledWith({
       where: { userId: USER },
-      update: { emailEnabled: true },
-      create: { userId: USER, emailEnabled: true },
+      update: { paymentNotifications: true },
+      create: { userId: USER, paymentNotifications: true },
     });
   });
 
   it("refuses a bad token, a cross-site origin and a missing origin", async () => {
-    const good = resubscribeUrl(buildEmailUnsubscribeUrl(USER));
+    const good = resubscribeUrl(LINK);
     const origin = new URL(good).origin;
     const badToken = await post(
-      `${origin}/api/notifications/resubscribe?u=${USER}&t=${"0".repeat(64)}`,
+      `${origin}/api/notifications/resubscribe?u=${USER}&c=PAYMENTS&t=${"0".repeat(64)}`,
       origin,
     );
     expect(badToken.headers.get("location")).toContain("error=1");

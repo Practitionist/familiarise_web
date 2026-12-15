@@ -41,6 +41,8 @@ import {
 
 type NotificationPayload = {
   userIds: string[];
+  /** The booking's own participants, for whom the cancellation is service mail. */
+  attendeeIds: string[];
   /** The plan's team: told by a bell their switches govern, with no email. */
   teamIds?: string[];
   data: Parameters<typeof notifyAppointmentCancelled>[1];
@@ -67,6 +69,7 @@ function buildCancellationNotification(params: {
   if (userIds.length === 0) return null;
   return {
     userIds,
+    attendeeIds: params.participantIds,
     data: {
       appointmentId: params.appointmentId,
       appointmentType: params.appointmentType,
@@ -551,7 +554,12 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
   await closeFrozenSlots(tx, ctx);
   for (const trialId of effects.trialsToTombstone)
     await softCancelTrialAppointmentInTx(tx, trialId);
-  for (const { userIds, teamIds = [], data } of effects.notifications) {
+  for (const {
+    userIds,
+    attendeeIds,
+    teamIds = [],
+    data,
+  } of effects.notifications) {
     // A maintenance freeze is staff ending the booking: every party is told whatever their switches say.
     await notifyAppointmentCancelled(userIds, data, {
       tx,
@@ -569,6 +577,7 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
     await stageAppointmentCancelledEmail(tx, {
       appointmentId: ctx.appointment.id,
       userIds,
+      attendeeUserIds: attendeeIds,
       requiredFor: userIds,
       startsAt: data.dateTime ? new Date(data.dateTime) : undefined,
       cancelledBy: "Familiarise",

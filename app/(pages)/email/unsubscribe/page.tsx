@@ -5,7 +5,10 @@ import { BrandWordmark } from "@/components/brand/BrandWordmark";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { goHref } from "@/lib/dashboard/go";
-import { verifyEmailUnsubscribeToken } from "@/lib/email/unsubscribe";
+import { EMAIL_CATEGORY_COLUMN } from "@/lib/email/preferences";
+import { signedLink, signedLinkQuery } from "@/lib/email/unsubscribe";
+import { SERVICE_EMAILS_PHRASE } from "@/lib/notifications/required-notices";
+import { CATEGORY_SWITCH, capitalise } from "@/lib/notifications/switch-labels";
 
 export const metadata: Metadata = {
   title: "Email notifications — Familiarise",
@@ -17,16 +20,15 @@ export const metadata: Metadata = {
 // POST to the API, which answers a browser with a 303 back here.
 type SearchParams = Promise<{
   u?: string | string[];
+  c?: string | string[];
   t?: string | string[];
   error?: string | string[];
+  old?: string | string[];
   done?: string | string[];
   resubscribed?: string | string[];
 }>;
 
-const OPTIONAL_EMAILS =
-  "booking updates and reminders, refunds and payouts, support replies, reviews, and subscription and trial updates";
-const REQUIRED_EMAILS =
-  "account and security notices, payment receipts, invitations or decisions you must act on, and changes someone else makes to your booking";
+const STILL_SENT = `${capitalise(SERVICE_EMAILS_PHRASE)} for your own bookings still arrive by email, as do account, security and other required notices.`;
 
 function first(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
@@ -38,23 +40,32 @@ export default async function EmailUnsubscribePage({
   searchParams: SearchParams;
 }) {
   const params = await searchParams;
-  const userId = first(params.u);
-  const token = first(params.t);
   const done = first(params.done) === "1";
   const resubscribed = first(params.resubscribed) === "1";
-  const signed =
-    first(params.error) !== "1" &&
-    userId.length > 0 &&
-    token.length > 0 &&
-    verifyEmailUnsubscribeToken(userId, token);
-  const link = `?u=${encodeURIComponent(userId)}&t=${encodeURIComponent(token)}`;
-  const title = resubscribed
-    ? "Email notifications are back on"
-    : done
-      ? "Email notifications are off"
-      : signed
-        ? "Turn off optional email notifications"
-        : "This link is not valid";
+  const old = first(params.old) === "1";
+  const link =
+    first(params.error) === "1"
+      ? null
+      : signedLink(
+          new URLSearchParams({
+            u: first(params.u),
+            c: first(params.c),
+            t: first(params.t),
+          }),
+        );
+  const label = link
+    ? `“${CATEGORY_SWITCH[EMAIL_CATEGORY_COLUMN[link.category]].label}”`
+    : null;
+  const query = link ? `?${signedLinkQuery(link)}` : "";
+  const title = !label
+    ? old
+      ? "This link no longer turns off email"
+      : "This link is not valid"
+    : resubscribed
+      ? `${label} notifications are back on`
+      : done
+        ? `${label} notifications are off`
+        : `Turn off ${label} notifications`;
 
   return (
     <section className="w-full">
@@ -77,50 +88,53 @@ export default async function EmailUnsubscribePage({
               <CardTitle className="text-fluid-2xl">{title}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-6">
-              {resubscribed && (
+              {label && resubscribed && (
                 <p className="text-muted-foreground">
-                  Optional emails will reach you again, as your notification
-                  settings allow.
+                  {label} notifications will reach you again, as your other
+                  notification settings allow.
                 </p>
               )}
-              {done && !resubscribed && (
+              {label && done && !resubscribed && (
                 <>
                   <p className="text-muted-foreground">
-                    You will no longer receive optional emails:{" "}
-                    {OPTIONAL_EMAILS}. Required emails still arrive:{" "}
-                    {REQUIRED_EMAILS}.
-                  </p>
-                  {signed && (
-                    <form
-                      method="post"
-                      action={`/api/notifications/resubscribe${link}`}
-                    >
-                      <Button type="submit" variant="outline">
-                        Resubscribe
-                      </Button>
-                    </form>
-                  )}
-                </>
-              )}
-              {!done && !resubscribed && signed && (
-                <>
-                  <p className="text-muted-foreground">
-                    This stops optional emails for your account:{" "}
-                    {OPTIONAL_EMAILS}. Required emails still arrive:{" "}
-                    {REQUIRED_EMAILS}. Notifications in the app are not
-                    affected.
+                    You will no longer receive {label} notifications, by email
+                    or in the app. {STILL_SENT}
                   </p>
                   <form
                     method="post"
-                    action={`/api/notifications/unsubscribe${link}`}
+                    action={`/api/notifications/resubscribe${query}`}
                   >
-                    <Button type="submit" variant="night">
-                      Turn off email notifications
+                    <Button type="submit" variant="outline">
+                      Turn them back on
                     </Button>
                   </form>
                 </>
               )}
-              {!done && !resubscribed && !signed && (
+              {label && !done && !resubscribed && (
+                <>
+                  <p className="text-muted-foreground">
+                    This turns off {label} notifications for your account, by
+                    email and in the app. Your other notification settings stay
+                    as they are. {STILL_SENT}
+                  </p>
+                  <form
+                    method="post"
+                    action={`/api/notifications/unsubscribe${query}`}
+                  >
+                    <Button type="submit" variant="night">
+                      Turn off {label} notifications
+                    </Button>
+                  </form>
+                </>
+              )}
+              {!label && old && (
+                <p className="text-muted-foreground">
+                  This link is from an older email and no longer changes what we
+                  send you. You can choose each kind of notification in your
+                  Settings.
+                </p>
+              )}
+              {!label && !old && (
                 <p className="text-muted-foreground">
                   This link is not valid. It may have been altered on the way
                   here. You can still change what we send you from your

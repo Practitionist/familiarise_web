@@ -26,6 +26,8 @@ import {
   receivableSwitches,
   showsQuietHours,
 } from "@/lib/notifications/receivable";
+import { SERVICE_EMAILS_PHRASE } from "@/lib/notifications/required-notices";
+import { CATEGORY_SWITCH, capitalise } from "@/lib/notifications/switch-labels";
 import {
   NotificationPreferenceSchema,
   QUIET_HOURS_DEFAULT_END,
@@ -55,68 +57,34 @@ const CHANNEL_FIELDS: ToggleField[] = [
     key: "inAppEnabled",
     label: "In-app notifications",
     description:
-      "Optional notifications in the bell. Required notices still appear.",
+      "Turns off optional notifications in the bell. Required notices still appear.",
   },
   {
     key: "emailEnabled",
     label: "Email notifications",
-    description: "Optional emails. Required emails still arrive.",
+    description: `Turns off optional emails. ${capitalise(SERVICE_EMAILS_PHRASE)} for your own bookings still arrive, as do the notices listed above.`,
   },
 ];
 
-const CATEGORY_FIELDS: ToggleField<EmailCategoryColumn>[] = [
-  {
-    key: "appointmentReminders",
-    label: "Bookings & sessions",
-    description:
-      "Bookings, reminders, unread chat, recordings, documents, notices about recording and product file uploads, schedule changes on plans you co-host and the reminder before a co-hosting invitation lapses. Changes someone else makes to your booking or your co-hosting are always sent",
-  },
-  {
-    key: "paymentNotifications",
-    label: "Payments & earnings",
-    description:
-      "Payment links, refunds, disputes, payouts and referral credit",
-  },
-  {
-    key: "supportUpdates",
-    label: "Support Cases",
-    description: "Updates on your support cases",
-  },
-  {
-    key: "feedbackAlerts",
-    label: "Feedback & reviews",
-    description: "Reviews, product feedback replies and moderation outcomes",
-  },
-  {
-    key: "trialNotifications",
-    label: "Trial sessions",
-    description: "Trial session requests and updates",
-  },
-  {
-    key: "mentorshipAlerts",
-    label: "Subscriptions",
-    description: "Subscription starts, renewals and cancellations",
-  },
-];
+const switchFields = (
+  keys: readonly EmailCategoryColumn[],
+): ToggleField<EmailCategoryColumn>[] =>
+  keys.map((key) => ({ key, ...CATEGORY_SWITCH[key] }));
 
-const ORG_CATEGORY_FIELDS: ToggleField<EmailCategoryColumn>[] = [
-  {
-    key: "orgBillingAlerts",
-    label: "Billing & payouts",
-    description:
-      "Invoices, overdue-payment reminders, wallet balance, payouts, and extra charges",
-  },
-  {
-    key: "orgMembershipAlerts",
-    label: "Membership",
-    description: "Invitations, roster changes, and role updates",
-  },
-  {
-    key: "orgProgramAlerts",
-    label: "Programs",
-    description: "Seats, cap warnings, exhausted programs, and renewals",
-  },
-];
+const CATEGORY_FIELDS = switchFields([
+  "appointmentReminders",
+  "paymentNotifications",
+  "supportUpdates",
+  "feedbackAlerts",
+  "trialNotifications",
+  "mentorshipAlerts",
+]);
+
+const ORG_CATEGORY_FIELDS = switchFields([
+  "orgBillingAlerts",
+  "orgMembershipAlerts",
+  "orgProgramAlerts",
+]);
 
 /** Keep in sync with staff settings. */
 const QUIET_HOURS_TIMEZONES = [

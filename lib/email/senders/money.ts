@@ -47,6 +47,7 @@ import { RefundProcessedEmail } from "@/emails/payments/RefundProcessedEmail";
 import type { Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
+import { serviceMailRequiredFor } from "@/lib/notifications/required-notices";
 import { formatInvoiceDateWithZone } from "@/lib/time/invoice-date";
 import { EMAIL_BUDGET_MS, SENDERS, supportEmail } from "../config";
 import type { EmailRecipient } from "../preferences";
@@ -105,8 +106,6 @@ export interface RefundProcessedEmailArgs {
   currency: string;
   planTitle?: string;
   creditNoteNumber?: string;
-  /** The other party's cancel caused this refund, so the notice is required. */
-  required?: boolean;
 }
 
 function refundProcessedSpec(
@@ -117,7 +116,7 @@ function refundProcessedSpec(
   return {
     emailType: MONEY_EMAIL_TYPES.REFUND_PROCESSED,
     category: "PAYMENTS",
-    ...(args.required ? { requiredFor: [args.userId] } : {}),
+    requiredFor: serviceMailRequiredFor([args.userId]),
     from: SENDERS.payments,
     entityRef: `payment:${args.paymentId}`,
     traceRenderFailure: true,
