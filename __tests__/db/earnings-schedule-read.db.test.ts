@@ -218,9 +218,12 @@ it("groups a class and a mentorship by booking, part and state in one statement"
   // The money-owed ids by the batch's own predicate, then the grouped read.
   expect(statements).toBe(2);
 
-  const classRows = rows.filter((r) => r.planType === "class");
-  expect(classRows).toHaveLength(1);
-  expect(classRows[0]).toMatchObject({
+  // The refunded seat's reversal has its row, so it groups apart from the 19 seats with none.
+  const classRows = rows
+    .filter((r) => r.planType === "class")
+    .sort((a, b) => a.refundedPaise - b.refundedPaise);
+  expect(classRows).toHaveLength(2);
+  const common = {
     planId: cls.planId,
     title: cls.title,
     appointmentId: cls.appointmentId,
@@ -230,21 +233,39 @@ it("groups a class and a mentorship by booking, part and state in one statement"
     wasPaid: false,
     payoutStatus: null,
     disputeHold: false,
-    sharePaise: 20 * SEAT_SHARE,
-    refundedPaise: 100_000,
     paidAt: null,
-  });
-  expect(classRows[0].startedOn).toEqual(firstStart);
-  expect(Number.isSafeInteger(classRows[0].sharePaise)).toBe(true);
-  // Each seat in the order it was created, the first one net of its refund.
-  const seats = classRows[0].earnings;
+  };
+  expect(classRows).toMatchObject([
+    {
+      ...common,
+      sharePaise: 19 * SEAT_SHARE,
+      refundedPaise: 0,
+      refundedBeforePayoutPaise: null,
+    },
+    {
+      ...common,
+      sharePaise: SEAT_SHARE,
+      refundedPaise: 100_000,
+      refundedBeforePayoutPaise: 100_000,
+      takenBackAfterPayoutPaise: 0,
+    },
+  ]);
+  for (const row of classRows) {
+    expect(row.startedOn).toEqual(firstStart);
+    expect(Number.isSafeInteger(row.sharePaise)).toBe(true);
+    // Each row lists its seats in the batch's order.
+    expect(
+      row.earnings.every((e, i, all) => i === 0 || e.order > all[i - 1].order),
+    ).toBe(true);
+  }
+  // Across both rows, the seats in the order they were created, the first one net of its refund.
+  const seats = classRows
+    .flatMap((r) => r.earnings)
+    .sort((a, b) => a.order - b.order);
   expect(seats.map((e) => e.netPaise)).toEqual([
     SEAT_SHARE - 100_000,
     ...Array.from({ length: 19 }, () => SEAT_SHARE),
   ]);
-  expect(seats.every((e, i) => i === 0 || e.order > seats[i - 1].order)).toBe(
-    true,
-  );
 
   const weeks = rows
     .filter((r) => r.planType === "subscription")
