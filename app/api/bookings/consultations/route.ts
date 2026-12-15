@@ -27,6 +27,11 @@ import {
   validateListRequestStatusPatch,
 } from "@/lib/booking/request-route-guards";
 import {
+  prepareDeclineNotice,
+  stageDeclineNotice,
+} from "@/lib/booking/decline-notice";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import {
   refundRejectedRequest,
   stampRejectionRefundOwed,
 } from "@/lib/booking/rejection-refund";
@@ -246,10 +251,21 @@ export async function PATCH(request: NextRequest) {
     });
     if (doorRefusal) return doorRefusal;
 
+    const actor = isConsultant ? "EXPERT" : "PLATFORM";
+    // The decline notice commits with the decline, so its read and render run before it opens.
+    const preparedDecline =
+      status === AppointmentStatus.REJECTED
+        ? await prepareDeclineNotice({
+            kind: "consultation",
+            requestId: id,
+            actor,
+          })
+        : null;
+
     // #836 — allowed-from guard rides the WHERE; updateMany returns no row,
     // so re-read for the heavy include.
-    const { holdNotices, rejectionPlan } = await prisma.$transaction(
-      async (tx) => {
+    const { holdNotices, rejectionPlan, declineNotice } =
+      await prisma.$transaction(async (tx) => {
         await assertNoLiveCheckoutHold(tx, "consultation", id);
         await assertNotBeingMoved(tx, { consultationId: id }, "decline");
         await transitionConsultationRequest(tx, {
@@ -263,20 +279,33 @@ export async function PATCH(request: NextRequest) {
             ? await stampRejectionRefundOwed(tx, {
                 kind: "consultation",
                 requestId: id,
-                actor: isConsultant ? "EXPERT" : "PLATFORM",
+                actor,
+              })
+            : null;
+        const declineNotice =
+          status === AppointmentStatus.REJECTED
+            ? await stageDeclineNotice(tx, {
+                kind: "consultation",
+                requestId: id,
+                actor,
+                plan: rejectionPlan,
+                prepared: preparedDecline,
               })
             : null;
         return {
           rejectionPlan,
+          declineNotice,
           holdNotices: await releaseDeclinedRequestHold(
             tx,
             { consultationId: id },
             session.user.id,
           ),
         };
-      },
-    );
+      });
     await flushBackupInterestNotices(holdNotices);
+    if (declineNotice) {
+      await flushNotificationsAfter(declineNotice, "consultations.declined");
+    }
 
     // #1004 — a rejected request that was already paid has to give the money
     // back. Direct checkout captures BEFORE the request exists, so a
@@ -289,7 +318,7 @@ export async function PATCH(request: NextRequest) {
             kind: "consultation",
             requestId: id,
             initiatedByUserId: session.user.id,
-            actor: isConsultant ? "EXPERT" : "PLATFORM",
+            actor,
             plan: rejectionPlan,
           })
         : null;

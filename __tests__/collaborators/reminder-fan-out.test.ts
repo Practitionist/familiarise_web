@@ -59,24 +59,23 @@ jest.mock("../../lib/redis", () => ({
 jest.mock("../../lib/novu/service", () => ({
   notifyAppointmentReminder: jest.fn(async () => undefined),
 }));
+/** The refs the email twin staged, so a second run reads back what the first wrote. */
+const mockStagedRefs: string[] = [];
 /**
- * The email twin has its own suite; leaving it real would drag the Resend
- * sender and the React templates into a test whose subject is the bell's
- * recipient list. The email type carries its real value; the ref builder is
- * stubbed in the legacy `appointment:<id>:<window>` shape, and the staged rows
- * below use that same shape, so the sweep's dedupe still matches them.
+ * The email twin has its own suite; its sender is stubbed here, and each send
+ * records the `entityRef` the real reminder spec stages under.
  */
-jest.mock("../../lib/email", () => ({
-  APPOINTMENT_REMINDER_EMAIL_TYPE: "APPOINTMENT_REMINDER",
-  appointmentReminderEntityRef: (appointmentId: string, windowLabel: string) =>
-    `appointment:${appointmentId}:${windowLabel}`,
-  EMAIL_BUDGET_MS: { JOB: 1 },
-  sendAppointmentReminderEmail: jest.fn(async () => ({
-    sent: 0,
-    skipped: 0,
-    failed: 0,
-  })),
-}));
+jest.mock("../../lib/email", () => {
+  const booking = jest.requireActual("../../lib/email/senders/booking");
+  return {
+    APPOINTMENT_REMINDER_EMAIL_TYPE: booking.APPOINTMENT_REMINDER_EMAIL_TYPE,
+    EMAIL_BUDGET_MS: { JOB: 1 },
+    sendAppointmentReminderEmail: jest.fn(async (args: unknown) => {
+      mockStagedRefs.push(booking.reminderSpec(args).entityRef);
+      return { sent: 1, skipped: 0, failed: 0 };
+    }),
+  };
+});
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: jest.fn(
     (_name: string, _opts: unknown, fn: () => Promise<unknown>) => fn(),
@@ -95,6 +94,7 @@ import {
 } from "@/scripts/appointments/send-appointment-reminders";
 import { paidParticipant } from "@/lib/booking/participants";
 import { TARGET_EVERY_MINUTES } from "@/lib/cron/schedule";
+import { appointmentReminderEntityRef } from "@/lib/notifications/reminder-key";
 
 const bell = notifyAppointmentReminder as jest.Mock;
 const redisSet = (redis as unknown as { set: jest.Mock }).set;
@@ -142,10 +142,11 @@ it("sends the reminder without depending on Redis", async () => {
 });
 
 it("skips the window whose email is already staged and still sends the other", async () => {
-  // The dedupe key is per appointment AND window, so a staged 24h row
+  // The dedupe key is per session, start time AND window, so a staged 24h row
   // suppresses exactly one send: the 1h and 15m windows are still owed.
+  const [slot] = await slotFindMany();
   stagedEmails.findMany.mockResolvedValue([
-    { entityRef: "appointment:appt-1:24h" },
+    { entityRef: appointmentReminderEntityRef(slot.id, slot.startsAt, "24h") },
   ]);
 
   await sendAppointmentReminders();
@@ -166,17 +167,29 @@ it("skips staged sessions in the cohort read, so a full window still reaches its
   const original = slotFindMany.getMockImplementation();
   slotFindMany.mockImplementation(async (...args: unknown[]) => {
     const { where, take } = args[0] as {
-      where: { id?: { notIn: string[] }; startsAt: { gte: Date; lte: Date } };
+      where: {
+        NOT?: Array<{ id: string; startsAt: { gte: Date; lt: Date } }>;
+        startsAt: { gte: Date; lte: Date };
+      };
       take: number;
     };
+    const staged = (s: { id: string; startsAt: Date }) =>
+      (where.NOT ?? []).some(
+        (n) =>
+          n.id === s.id &&
+          s.startsAt >= n.startsAt.gte &&
+          s.startsAt < n.startsAt.lt,
+      );
     return window
       .filter((s) => s.startsAt >= where.startsAt.gte)
       .filter((s) => s.startsAt <= where.startsAt.lte)
-      .filter((s) => !where.id?.notIn.includes(s.id))
+      .filter((s) => !staged(s))
       .slice(0, take);
   });
   stagedEmails.findMany.mockResolvedValue(
-    window.slice(0, 25).map((s) => ({ entityRef: `appointment:${s.id}:1h` })),
+    window.slice(0, 25).map((s) => ({
+      entityRef: appointmentReminderEntityRef(s.id, s.startsAt, "1h"),
+    })),
   );
 
   await sendAppointmentReminders();
@@ -237,4 +250,71 @@ it("reminds paid seats only, in windows the job's cadence always reaches", async
   const [, oneHour, fifteen] = REMINDER_WINDOWS;
   expect(fifteen.minMs).toBeGreaterThan(0);
   expect(fifteen.maxMs).toBeLessThan(oneHour.minMs);
+});
+
+describe("a moved session", () => {
+  /** The outbox as the sweep reads it: every ref an earlier run staged. */
+  function readStagedRefs() {
+    stagedEmails.findMany.mockImplementation(
+      async ({
+        where,
+      }: {
+        where: { entityRef: { in?: string[]; startsWith?: string } };
+      }) =>
+        mockStagedRefs
+          .filter((ref) =>
+            where.entityRef.in
+              ? where.entityRef.in.includes(ref)
+              : ref.startsWith(where.entityRef.startsWith ?? ""),
+          )
+          .map((entityRef) => ({ entityRef })),
+    );
+  }
+  async function runAt(startsAt: Date) {
+    const [template] = await slotFindMany();
+    slotFindMany.mockResolvedValueOnce([{ ...template, startsAt }]);
+    slotFindMany.mockResolvedValueOnce([{ ...template, startsAt }]);
+    slotFindMany.mockResolvedValueOnce([{ ...template, startsAt }]);
+    await sendAppointmentReminders();
+  }
+
+  beforeEach(() => {
+    mockStagedRefs.length = 0;
+    readStagedRefs();
+  });
+
+  it("reminds the attendee, the host and the co-host again for the new time", async () => {
+    await runAt(new Date(Date.now() + 50 * 60_000));
+    expect(bell).toHaveBeenCalledTimes(3);
+    bell.mockClear();
+
+    await runAt(new Date(Date.now() + 70 * 60_000));
+
+    expect(bell).toHaveBeenCalledTimes(3);
+    expect(bell.mock.calls[0][0]).toEqual(
+      expect.arrayContaining(["u-attendee", "u-host", "u-cohost"]),
+    );
+  });
+
+  it("still sends one reminder per window while the time is unchanged", async () => {
+    const startsAt = new Date(Date.now() + 50 * 60_000);
+    await runAt(startsAt);
+    bell.mockClear();
+
+    await runAt(startsAt);
+
+    expect(bell).not.toHaveBeenCalled();
+  });
+
+  it("keys the bell and the email on the same start instant", async () => {
+    const startsAt = new Date(Date.now() + 50 * 60_000);
+    await runAt(startsAt);
+
+    const bellKeys = bell.mock.calls.map((call) => call[2] as string);
+    const seconds = String(Math.floor(startsAt.getTime() / 1000));
+    for (const key of bellKeys) expect(key.split(":")).toContain(seconds);
+    expect(mockStagedRefs.sort()).toEqual(
+      bellKeys.map((key) => `occurrence:${key}`).sort(),
+    );
+  });
 });
