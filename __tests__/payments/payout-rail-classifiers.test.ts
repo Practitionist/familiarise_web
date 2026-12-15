@@ -249,3 +249,24 @@ it("each rail's send path goes through the shared classifiers and the shared gat
     expect(source).not.toMatch(/case "(processed|rejected|reversed)"/);
   }
 });
+
+it("a status read takes the failure code from the legacy error object when status_details has none, as the webhook does", async () => {
+  (global as unknown as { fetch: jest.Mock }).fetch = jest
+    .fn()
+    .mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: "failed",
+        error: { reason: "bank_account_closed", source: "beneficiary_bank" },
+      }),
+    });
+
+  await handleStuckPayouts();
+
+  expect(handlePayoutWebhook.mock.calls[0]?.[6]).toEqual({
+    code: "bank_account_closed",
+    source: "beneficiary_bank",
+    gatewayStatus: "failed",
+  });
+});
