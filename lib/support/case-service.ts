@@ -1683,39 +1683,6 @@ async function validatePatchLifecyclePreconditionsTx(
   return null;
 }
 
-async function hasConflictingAppealReviewerTx(
-  tx: Tx,
-  existing: Pick<
-    SupportCase,
-    "appealOfDecisionId" | "appealOfModerationActionId"
-  >,
-  input: Pick<PatchSupportCaseInput, "actorId" | "assignedToId">,
-): Promise<boolean> {
-  if (!existing.appealOfDecisionId && !existing.appealOfModerationActionId)
-    return false;
-  const reviewerIds = new Set(
-    [input.actorId, input.assignedToId].filter((id): id is string =>
-      Boolean(id),
-    ),
-  );
-  const decision = existing.appealOfDecisionId
-    ? await tx.supportCaseDecision.findUnique({
-        where: { id: existing.appealOfDecisionId },
-        select: { decidedById: true },
-      })
-    : null;
-  const action = existing.appealOfModerationActionId
-    ? await tx.moderationAction.findUnique({
-        where: { id: existing.appealOfModerationActionId },
-        select: { takenById: true },
-      })
-    : null;
-  return Boolean(
-    (decision?.decidedById && reviewerIds.has(decision.decidedById)) ||
-    (action?.takenById && reviewerIds.has(action.takenById)),
-  );
-}
-
 /** The mover of a lifecycle change that may release payout holds: their role and step-up freshness. */
 export interface HoldReleaseGrant {
   actorRole: string;
@@ -1849,14 +1816,6 @@ export async function executePatchLifecycleTx(
       error: "Support case not found.",
     };
   }
-
-  if (await hasConflictingAppealReviewerTx(tx, existing, input))
-    return {
-      ok: false as const,
-      status: 403 as const,
-      code: "INDEPENDENT_REVIEW_REQUIRED" as const,
-      error: "A different eligible reviewer must handle this appeal.",
-    };
 
   const preconditionFailure = await validatePatchLifecyclePreconditionsTx(
     tx,

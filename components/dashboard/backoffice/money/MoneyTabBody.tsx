@@ -8,7 +8,6 @@ import {
   readOpsLog,
   readOpsLogFilterOptions,
 } from "@/lib/backoffice/ops-log-read";
-import { approvalsShownTo } from "@/lib/backoffice/ops-proposals";
 import { readAssignableOperators } from "@/lib/support/case-read";
 import { opsLogFiltersFromSearchParams } from "@/schemas/ops-log";
 
@@ -64,12 +63,7 @@ export async function MoneyTabBody({
     case "disputes":
       return <DisputesPage />;
     case "payouts":
-      return (
-        <PayoutsPage
-          viewerId={viewerId}
-          showApprovals={await approvalsShownTo(cap, new Date())}
-        />
-      );
+      return <PayoutsPage />;
     case "audit":
       return (
         <AuditLogBody

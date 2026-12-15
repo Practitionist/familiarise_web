@@ -141,8 +141,8 @@ jest.mock("../../../lib/payments/payouts/shared-lifecycle", () => {
 
 /** Runs once, while approval counts the active administrators: after its first read and before its write. */
 let mockBeforeAdminCount: (() => Promise<void>) | null = null;
-jest.mock("../../../lib/backoffice/ops-proposals", () => ({
-  ...jest.requireActual("../../../lib/backoffice/ops-proposals"),
+jest.mock("../../../lib/backoffice/active-admins", () => ({
+  ...jest.requireActual("../../../lib/backoffice/active-admins"),
   countActiveAdmins: async () => {
     const hook = mockBeforeAdminCount;
     mockBeforeAdminCount = null;

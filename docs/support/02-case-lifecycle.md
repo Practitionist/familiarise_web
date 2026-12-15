@@ -118,12 +118,13 @@ sequenceDiagram
 `PATCH /api/support/cases/[caseId]` needs `tickets.manage` and an `expectedUpdatedAt`. It can change status, priority, assignee, problem link and legal hold, and can add an internal note or a closing message. It cannot change the channel or the case kind. `executePatchLifecycleTx()` runs the checks in this order inside one transaction:
 
 1. 404 `NOT_FOUND`;
-2. 403 `INDEPENDENT_REVIEW_REQUIRED` when the actor or the new assignee decided or moderated the thing an appeal case appeals;
-3. 400 `CASE_CLOSED` for any change to a CLOSED case other than a status move or a legal-hold toggle;
-4. 400 `VALIDATION_FAILED` for a bad problem link or an assignee who is not STAFF or ADMIN;
-5. the transition table, as STAFF;
-6. the payout-hold gate: 409 `RECOMMENDATION_OPEN`, then 403 `REAUTH_REQUIRED`, then 503 `MAINTENANCE` (see [money remedies](05-money-remedies.md#payout-holds));
-7. the compare-and-set on `updatedAt` (409 `CONFLICT`).
+2. 400 `CASE_CLOSED` for any change to a CLOSED case other than a status move or a legal-hold toggle;
+3. 400 `VALIDATION_FAILED` for a bad problem link or an assignee who is not STAFF or ADMIN;
+4. the transition table, as STAFF;
+5. the payout-hold gate: 409 `RECOMMENDATION_OPEN`, then 403 `REAUTH_REQUIRED`, then 503 `MAINTENANCE` (see [money remedies](05-money-remedies.md#payout-holds));
+6. the compare-and-set on `updatedAt` (409 `CONFLICT`).
+
+On an appeal case the operator who made the appealed decision or moderation action passes these checks like anyone: they may be assigned it, resolve it and close it. Only their DECIDE needs a self-review reason ([decisions and appeals](03-decisions-appeals-and-supersede.md)).
 
 Only an ADMIN may send `legalHold` (403 `FORBIDDEN` otherwise). Raising the priority tightens unacknowledged and unresolved targets and never extends them (`tightenDeadlinesForPriorityRaise()`). Audit rows are written in a fixed order: the status row (REOPENED when leaving RESOLVED or CLOSED for an active status, STATUS_CHANGED otherwise), LEGAL_HOLD_CHANGED, PRIORITY_CHANGED, ASSIGNED or UNASSIGNED, and LINKED_PROBLEM. A closing message is stored as the note on the RESOLVED status row; the problem cascade later reuses it.
 

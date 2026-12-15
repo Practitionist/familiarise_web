@@ -38,7 +38,8 @@ jest.mock("../../lib/prisma", () => {
       findMany: jest.fn(async () => []),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
-    supportCaseDecision: { findFirst: jest.fn() },
+    supportCaseDecision: { findFirst: jest.fn(), findUnique: jest.fn() },
+    moderationAction: { findUnique: jest.fn() },
     user: {
       findMany: jest.fn(async () => [{ id: "staff" }]),
       findUnique: jest.fn(),
@@ -442,6 +443,30 @@ describe("staff lifecycle patch", () => {
       );
     },
   );
+
+  it("lets the operator who made the appealed decision resolve, then close, the appeal", async () => {
+    const ownAppeal = { appealOfDecisionId: "decision-0" };
+    db.supportCaseDecision.findUnique.mockResolvedValue({
+      decidedById: "staff",
+    } as never);
+    db.supportCase.findUnique.mockResolvedValueOnce(record(ownAppeal) as never);
+    db.supportCase.findUniqueOrThrow.mockResolvedValueOnce(
+      record({ ...ownAppeal, status: "RESOLVED" }) as never,
+    );
+    expect(
+      await patchSupportCaseLifecycle(patch({ status: "RESOLVED" }), now),
+    ).toMatchObject({ ok: true });
+    db.supportCase.findUnique.mockResolvedValueOnce(
+      resolved(ownAppeal) as never,
+    );
+    db.supportCase.findUniqueOrThrow.mockResolvedValueOnce(
+      record({ ...ownAppeal, status: "CLOSED" }) as never,
+    );
+    expect(
+      await patchSupportCaseLifecycle(patch({ status: "CLOSED" }), now),
+    ).toMatchObject({ ok: true });
+    expect(db.supportCase.updateMany).toHaveBeenCalledTimes(2);
+  });
 
   it("refuses a move the table forbids", async () => {
     db.supportCase.findUnique.mockResolvedValueOnce(

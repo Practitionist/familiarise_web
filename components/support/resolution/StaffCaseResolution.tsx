@@ -37,6 +37,7 @@ import {
   type DecisionOutcome,
 } from "./resolution-data";
 import type { FundingRail } from "@/lib/payments/funding-rail";
+import { SELF_REVIEW_REASON_MIN } from "@/schemas/support-case-decision";
 
 type Run = RunCaseAction;
 const when = (iso: string) => <OperatorTime value={iso} />;
@@ -86,7 +87,8 @@ function BlockedAction({
 
 /**
  * Records the case's decision. Once one exists only an admin may supersede it,
- * while its appeal window is open; the correction keeps that window.
+ * while its appeal window is open; the correction keeps that window. The
+ * operator whose decision is under appeal also gives a self-review reason.
  */
 function DecisionForm({
   data,
@@ -99,7 +101,12 @@ function DecisionForm({
   );
   const [explanation, setExplanation] = useState("");
   const [privateRationale, setPrivateRationale] = useState("");
+  const [selfReviewReason, setSelfReviewReason] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const selfReview = data.selfReviewRequired === true;
+  const ready =
+    explanation.trim() !== "" &&
+    (!selfReview || selfReviewReason.trim().length >= SELF_REVIEW_REASON_MIN);
   const current = decisionInForce(data.decisions);
   const supersedable =
     current?.appealUntil !== null &&
@@ -121,7 +128,7 @@ function DecisionForm({
         className="space-y-2"
         onSubmit={(event) => {
           event.preventDefault();
-          if (explanation.trim()) setConfirming(true);
+          if (ready) setConfirming(true);
         }}
       >
         <select
@@ -149,7 +156,23 @@ function DecisionForm({
           onChange={(event) => setPrivateRationale(event.target.value)}
           placeholder="Private operator rationale (optional)"
         />
-        <Button size="sm" disabled={busy || !explanation.trim()}>
+        {selfReview && (
+          <div className="space-y-1">
+            <p className="text-xs text-muted-foreground">
+              You made the decision under appeal. Say why you are reviewing it
+              yourself; the appellant is told it was reviewed by the same
+              officer and where else they can go.
+            </p>
+            <Textarea
+              aria-label="Self-review reason"
+              value={selfReviewReason}
+              onChange={(event) => setSelfReviewReason(event.target.value)}
+              placeholder={`Why you are reviewing your own decision (at least ${SELF_REVIEW_REASON_MIN} characters)`}
+              required
+            />
+          </div>
+        )}
+        <Button size="sm" disabled={busy || !ready}>
           {current ? "Review decision" : "Record decision"}
         </Button>
       </form>
@@ -200,11 +223,15 @@ function DecisionForm({
                       ? { privateRationale: privateRationale.trim() }
                       : {}),
                     ...(current ? { supersedesDecisionId: current.id } : {}),
+                    ...(selfReview
+                      ? { selfReviewReason: selfReviewReason.trim() }
+                      : {}),
                   },
                   () => {
                     setConfirming(false);
                     setExplanation("");
                     setPrivateRationale("");
+                    setSelfReviewReason("");
                   },
                 )
               }
@@ -363,13 +390,11 @@ export function StaffCaseResolution({
   caseId,
   paymentId,
   paymentRail,
-  basePath,
   refundHref,
 }: Readonly<{
   caseId: string;
   paymentId?: string;
   paymentRail?: FundingRail;
-  basePath: string;
   /** Where an admin issues a refund on the case's payment; absent when they cannot. */
   refundHref?: string;
 }>) {
@@ -413,6 +438,11 @@ export function StaffCaseResolution({
                 Private rationale: {decision.privateRationale}
               </p>
             )}
+            {decision.selfReviewReason && (
+              <p className="rounded border border-dashed border-border p-2 text-xs">
+                Self-review by the original decider: {decision.selfReviewReason}
+              </p>
+            )}
             <p className="text-xs text-muted-foreground">
               Decided {when(decision.createdAt)}
               {decision.appealUntil && (
@@ -444,7 +474,6 @@ export function StaffCaseResolution({
             caseId={caseId}
             paymentId={paymentId}
             paymentRail={paymentRail}
-            basePath={basePath}
             data={data}
             busy={busy}
             run={run}

@@ -102,24 +102,6 @@ const earning = {
   },
 };
 
-const proposal = {
-  id: "proposal-1",
-  action: "refund.issue",
-  surface: "refunds.manage",
-  targetKind: "Payment",
-  targetId: "payment-1",
-  target: null,
-  amountPaise: 3_000_000,
-  reason: "Class cancelled by the expert",
-  status: "PROPOSED",
-  proposedBy: { id: "admin-2", name: "Bela Shah" },
-  decidedBy: null,
-  decidedAt: null,
-  decisionReason: null,
-  expiresAt: "2026-12-10T04:00:00.000Z",
-  createdAt: "2026-12-09T04:00:00.000Z",
-};
-
 const PAGINATION = { total: 1, limit: 20, offset: 0, hasMore: false };
 
 interface Served {
@@ -145,9 +127,6 @@ function bodyFor(url: string, served: Served): unknown {
       pagination: { ...PAGINATION, total: 0 },
       organization: served.organization ?? null,
     };
-  }
-  if (url.startsWith("/api/admin/ops-proposals")) {
-    return { proposals: [proposal], total: 1, page: 1, pageSize: 20 };
   }
   if (url.startsWith("/api/backoffice/lookup")) {
     return { results: served.lookup ?? [] };
@@ -179,7 +158,7 @@ function serve(served: Served = {}) {
   ) as unknown as typeof fetch;
 }
 
-function renderPage(search = "", props: { showApprovals?: boolean } = {}) {
+function renderPage(search = "") {
   window.history.replaceState(null, "", `${PAGE}${search}`);
   return render(
     <QueryClientProvider
@@ -187,10 +166,7 @@ function renderPage(search = "", props: { showApprovals?: boolean } = {}) {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <PayoutsPage
-        viewerId="admin-1"
-        showApprovals={props.showApprovals ?? false}
-      />
+      <PayoutsPage />
     </QueryClientProvider>,
   );
 }
@@ -214,16 +190,11 @@ afterEach(() => {
 });
 
 describe("page tabs", () => {
-  it("shows an admin Payouts, Earnings and Organisations, and Approvals while it has a use", async () => {
+  it("shows an admin Payouts, Earnings and Organisations", async () => {
     serve();
-    renderPage("", { showApprovals: true });
+    renderPage("");
     await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(tabNames()).toEqual([
-      "Payouts",
-      "Earnings",
-      "Organisations",
-      "Approvals",
-    ]);
+    expect(tabNames()).toEqual(["Payouts", "Earnings", "Organisations"]);
     expect(
       screen
         .getByRole("tab", { name: "Payouts" })
@@ -231,13 +202,12 @@ describe("page tabs", () => {
     ).toBe("true");
   });
 
-  it("has no Approvals tab, and no word about a second admin, with one admin and no open proposal", async () => {
+  it("opens Payouts for an old Approvals link, with no word about a second admin", async () => {
     serve({ payouts: [payout()] });
-    renderPage("?tab=approvals", { showApprovals: false });
+    renderPage("?tab=approvals");
     await screen.findAllByText("Asha Rao");
     expect(tabNames()).toEqual(["Payouts", "Earnings", "Organisations"]);
-    // The address names a tab the viewer is not shown: the Payouts tab opens.
-    expect(requestsTo("/api/admin/ops-proposals")).toHaveLength(0);
+    // The address names a tab the page does not have: the Payouts tab opens.
     expect(requestsTo("/api/admin/payouts?")).not.toHaveLength(0);
     expect(document.body.textContent).not.toMatch(
       /second admin|another admin|different admin|two or more admins/i,
@@ -247,7 +217,7 @@ describe("page tabs", () => {
   it("shows a viewer who only reads payouts the list alone, with no tabs and no decisions", async () => {
     mockSurfaces = ["payouts.read"];
     serve({ payouts: [payout()] });
-    renderPage("?tab=earnings", { showApprovals: false });
+    renderPage("?tab=earnings");
     await screen.findAllByText("Asha Rao");
     expect(tabNames()).toEqual([]);
     expect(requestsTo("/api/admin/earnings")).toHaveLength(0);
@@ -257,7 +227,7 @@ describe("page tabs", () => {
 
   it("opens the tab the address names, and a switch starts the other tab clean", async () => {
     serve();
-    renderPage("?tab=organisations&status=all", { showApprovals: true });
+    renderPage("?tab=organisations&status=all");
     await waitFor(() =>
       expect(requestsTo("/api/admin/org-payouts")).not.toHaveLength(0),
     );
@@ -557,23 +527,12 @@ describe("Organisations tab", () => {
   });
 });
 
-describe("Approvals tab", () => {
-  it("asks why you are approving", async () => {
-    serve();
-    renderPage("?tab=approvals", { showApprovals: true });
-    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByLabelText("Why you are approving")).toBeTruthy();
-    expect(dialog.queryByText(/Checker approval reason/)).toBeNull();
-  });
-});
-
 describe("wording", () => {
-  it.each(["", "?tab=earnings", "?tab=organisations", "?tab=approvals"])(
+  it.each(["", "?tab=earnings", "?tab=organisations"])(
     "renders no internal vocabulary on %s",
     async (search) => {
       serve({ payouts: [payout({ status: "PENDING" })] });
-      renderPage(search, { showApprovals: true });
+      renderPage(search);
       await waitFor(() => expect(requests.length).toBeGreaterThan(0));
       await screen.findAllByRole("tab");
       expect(document.body.textContent).not.toMatch(JARGON);

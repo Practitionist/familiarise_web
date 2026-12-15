@@ -67,7 +67,7 @@ import {
   payoutHoldGates,
   readCompletedPayoutFacts,
 } from "./payout-risk-gates";
-import { countActiveAdmins } from "@/lib/backoffice/ops-proposals";
+import { countActiveAdmins } from "@/lib/backoffice/active-admins";
 import { isUnimplementedGateway } from "@/lib/payments/constants";
 import {
   debitAccountFingerprint,

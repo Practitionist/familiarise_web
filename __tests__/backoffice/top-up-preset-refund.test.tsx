@@ -38,8 +38,6 @@ const mockCallOpsDoor = jest.fn(
 jest.mock("../../components/dashboard/backoffice/money/ops-door", () => ({
   callOpsDoor: (url: string, body: Record<string, unknown>) =>
     mockCallOpsDoor(url, body),
-  isProposed: () => false,
-  PROPOSED_TOAST: "proposed",
 }));
 
 import { RefundsPage } from "../../components/dashboard/shared/RefundsPage";

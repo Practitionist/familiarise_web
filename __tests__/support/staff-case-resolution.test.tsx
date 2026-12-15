@@ -18,6 +18,7 @@ jest.mock("../../lib/auth/reauth-client", () => ({
 }));
 
 import { StaffCaseResolution } from "../../components/support/resolution/StaffCaseResolution";
+import { CaseDecisionSchema } from "../../schemas/support-case-decision";
 import { rupeesToPaise } from "../../components/support/resolution/resolution-data";
 import {
   invalidateSupportCase,
@@ -119,11 +120,7 @@ describe("StaffCaseResolution", () => {
     qc.setQueryData(supportKeys.workspace("case_1"), { updatedAt: FRESH });
     render(
       <QueryClientProvider client={qc}>
-        <StaffCaseResolution
-          caseId="case_1"
-          paymentId="pay_1"
-          basePath="/dashboard/admin"
-        />
+        <StaffCaseResolution caseId="case_1" paymentId="pay_1" />
       </QueryClientProvider>,
     );
     holdPayout();
@@ -152,11 +149,7 @@ describe("StaffCaseResolution", () => {
     await qc.invalidateQueries({ queryKey: supportKeys.workspace("case_1") });
     render(
       <QueryClientProvider client={qc}>
-        <StaffCaseResolution
-          caseId="case_1"
-          paymentId="pay_1"
-          basePath="/dashboard/admin"
-        />
+        <StaffCaseResolution caseId="case_1" paymentId="pay_1" />
       </QueryClientProvider>,
     );
     holdPayout();
@@ -178,7 +171,6 @@ describe("StaffCaseResolution", () => {
           caseId="case_1"
           paymentId="pay_1"
           paymentRail={rail}
-          basePath="/dashboard/admin"
         />
       </QueryClientProvider>,
     );
@@ -214,7 +206,7 @@ describe("StaffCaseResolution", () => {
     qc.setQueryData(supportKeys.resolution("case_1"), resolution);
     render(
       <QueryClientProvider client={qc}>
-        <StaffCaseResolution caseId="case_1" basePath="/dashboard/admin" />
+        <StaffCaseResolution caseId="case_1" />
       </QueryClientProvider>,
     );
     expect(screen.queryByText(/handover/i)).not.toBeInTheDocument();
@@ -227,11 +219,7 @@ describe("StaffCaseResolution", () => {
     qc.setQueryData(supportKeys.workspace("case_1"), { updatedAt: FRESH });
     render(
       <QueryClientProvider client={qc}>
-        <StaffCaseResolution
-          caseId="case_1"
-          paymentId="pay_1"
-          basePath="/dashboard/admin"
-        />
+        <StaffCaseResolution caseId="case_1" paymentId="pay_1" />
       </QueryClientProvider>,
     );
     fireEvent.change(screen.getByLabelText("Decision outcome"), {
@@ -281,7 +269,7 @@ describe("StaffCaseResolution lifecycle", () => {
     qc.setQueryData(supportKeys.workspace("case_1"), { updatedAt: FRESH });
     render(
       <QueryClientProvider client={qc}>
-        <StaffCaseResolution caseId="case_1" basePath="/dashboard/admin" />
+        <StaffCaseResolution caseId="case_1" />
       </QueryClientProvider>,
     );
     return qc;
@@ -345,6 +333,37 @@ describe("StaffCaseResolution lifecycle", () => {
     qc.clear();
   });
 
+  it("asks the operator who made the appealed decision for a self-review reason, which the route's decision schema takes", async () => {
+    const reason = "I am the only admin; I re-read the session record in full.";
+    const qc = renderWith({ isAppeal: true, selfReviewRequired: true });
+    fireEvent.change(screen.getByLabelText("Explanation for the customer"), {
+      target: { value: "The original decision stands." },
+    });
+    fireEvent.change(screen.getByLabelText("Self-review reason"), {
+      target: { value: reason },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Record decision" }));
+    await screen.findByRole("alertdialog", { name: "Record this decision?" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Record decision and resolve" }),
+    );
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+    expect(CaseDecisionSchema.parse(sentBody())).toMatchObject({
+      action: "DECIDE",
+      outcome: "UPHELD",
+      selfReviewReason: reason,
+    });
+    qc.clear();
+  });
+
+  it("shows no self-review field to an operator who did not make the appealed decision", () => {
+    const qc = renderWith({ isAppeal: true });
+    expect(
+      screen.queryByLabelText("Self-review reason"),
+    ).not.toBeInTheDocument();
+    qc.clear();
+  });
+
   it("closes supersede with the appeal window", () => {
     const qc = renderWith({
       decisions: [{ ...decided, appealUntil: STALE }],
@@ -386,11 +405,7 @@ describe("StaffCaseResolution lifecycle", () => {
     qc.setQueryData(supportKeys.workspace("case_1"), { updatedAt: FRESH });
     const { container } = render(
       <QueryClientProvider client={qc}>
-        <StaffCaseResolution
-          caseId="case_1"
-          paymentId="pay_1"
-          basePath="/dashboard/admin"
-        />
+        <StaffCaseResolution caseId="case_1" paymentId="pay_1" />
       </QueryClientProvider>,
     );
     expect(container.querySelector("details")).toBeNull();
@@ -418,7 +433,6 @@ describe("StaffCaseResolution lifecycle", () => {
         <StaffCaseResolution
           caseId="case_1"
           paymentId="pay_1"
-          basePath="/dashboard/admin"
           refundHref="/dashboard/admin/payments/pay_1?refund=1"
         />
       </QueryClientProvider>,

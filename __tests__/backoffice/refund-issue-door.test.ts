@@ -55,7 +55,8 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     payment: { findUnique: (a: unknown) => mockPaymentRow(a) },
     opsActionLog: { create: (a: unknown) => create(a) },
-    opsActionProposal: { updateMany: async () => ({ count: 1 }) },
+    // Two ADMIN rows: no door may behave differently because of the count.
+    user: { count: async () => 2 },
     refund: { findUnique: (a: unknown) => mockRefundRow(a) },
   },
 }));
@@ -190,7 +191,7 @@ const fullRefundDoors = {
     ),
 };
 
-describe("a refund sends the figure its second-approver check cleared", () => {
+describe("a refund sends the figure its pricing cleared", () => {
   const KEY = "31111111-2222-4333-8444-555555555555";
   const lastSent = () => refundBookingPayment.mock.calls.at(-1)?.[0];
   const direct = (body: Record<string, unknown>) =>
@@ -206,27 +207,6 @@ describe("a refund sends the figure its second-approver check cleared", () => {
       }),
       { params: Promise.resolve({}) },
     );
-  /** A proposal a second admin approved at `amountPaise`, replayed through the door. */
-  const approved = (body: Record<string, unknown>, amountPaise: number) =>
-    POST.executeApproved({
-      proposal: {
-        id: "prop_1",
-        action:
-          body.tierOverridePct === undefined
-            ? "refund.issue"
-            : "refund.override",
-        requestBody: {
-          paymentId: "pay_1",
-          idempotencyKey: KEY,
-          reason: "learner asked for a refund",
-          ...body,
-        },
-        routeParams: {},
-        proposedById: "admin_a",
-        amountPaise,
-      },
-      actor: { userId: "admin_b", role: "ADMIN" },
-    });
 
   beforeEach(() => {
     refundBookingPayment.mockReset();
@@ -239,7 +219,7 @@ describe("a refund sends the figure its second-approver check cleared", () => {
     mockLadder.mockReset();
   });
 
-  it("an unheld full refund sends the balance it was priced at", async () => {
+  it("a full refund sends the balance it was priced at", async () => {
     mockRefundable.mockResolvedValue(2_000_000);
     expect((await direct({})).status).toBe(200);
     expect(lastSent()).toMatchObject({
@@ -248,9 +228,10 @@ describe("a refund sends the figure its second-approver check cleared", () => {
     });
   });
 
-  it("an approved full refund sends the approved amount", async () => {
+  it("with two ADMIN rows, a full refund above ₹25,000 runs at once", async () => {
     mockRefundable.mockResolvedValue(3_000_000);
-    await approved({}, 3_000_000);
+    const res = await direct({});
+    expect(res.status).toBe(200);
     expect(lastSent()).toMatchObject({ amountPaise: 3_000_000 });
   });
 
@@ -258,18 +239,23 @@ describe("a refund sends the figure its second-approver check cleared", () => {
     ["grew", 4_000_000],
     ["shrank", 1_500_000],
   ])(
-    "an approved full refund whose balance %s is refused, sending nothing",
+    "a full refund whose balance %s since it was priced is refused, sending nothing",
     async (_moved, quotePaise) => {
-      mockRefundable.mockResolvedValue(quotePaise);
-      await expect(approved({}, 3_000_000)).rejects.toMatchObject({
+      mockRefundable
+        .mockResolvedValueOnce(3_000_000)
+        .mockResolvedValueOnce(quotePaise);
+      const res = await direct({});
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({
         code: "REFUND_QUOTE_CHANGED",
-        detail: { clearedPaise: 3_000_000, quotePaise },
+        clearedPaise: 3_000_000,
+        quotePaise,
       });
       expect(refundBookingPayment).not.toHaveBeenCalled();
     },
   );
 
-  it("an unheld override whose quote moved since it was priced is refused", async () => {
+  it("an override whose quote moved since it was priced is refused", async () => {
     mockLadder
       .mockResolvedValueOnce({ amountPaise: 10_000, proratedBasePaise: 0 })
       .mockResolvedValueOnce({ amountPaise: 3_000_000, proratedBasePaise: 0 });
@@ -285,25 +271,6 @@ describe("a refund sends the figure its second-approver check cleared", () => {
     mockLadder.mockResolvedValue({ amountPaise: 10_000, proratedBasePaise: 0 });
     expect((await direct({ tierOverridePct: 60 })).status).toBe(200);
     expect(lastSent()).toMatchObject({ amountPaise: 10_000 });
-  });
-
-  it("an approved override sends the approved quote, and is refused when today's quote differs", async () => {
-    mockLadder.mockResolvedValue({
-      amountPaise: 3_000_000,
-      proratedBasePaise: 0,
-    });
-    await approved({ tierOverridePct: 60 }, 3_000_000);
-    expect(lastSent()).toMatchObject({ amountPaise: 3_000_000 });
-
-    refundBookingPayment.mockClear();
-    mockLadder.mockResolvedValue({
-      amountPaise: 2_000_000,
-      proratedBasePaise: 0,
-    });
-    await expect(
-      approved({ tierOverridePct: 60 }, 3_000_000),
-    ).rejects.toMatchObject({ code: "REFUND_QUOTE_CHANGED" });
-    expect(refundBookingPayment).not.toHaveBeenCalled();
   });
 
   it("an explicit amount is sent as given, without re-pricing", async () => {
@@ -368,26 +335,6 @@ describe("a refund sends the figure its second-approver check cleared", () => {
       replayOnly: true,
     });
   });
-
-  it("the legacy door's approved full refund sends the approved amount", async () => {
-    mockRefundable.mockResolvedValue(3_000_000);
-    await legacy.executeApproved({
-      proposal: {
-        id: "prop_2",
-        action: "refund.issue",
-        requestBody: {
-          paymentId: "pay_1",
-          idempotencyKey: "admin-refund-key-0001",
-          reason: "learner asked for a refund",
-        },
-        routeParams: {},
-        proposedById: "admin_a",
-        amountPaise: 3_000_000,
-      },
-      actor: { userId: "admin_b", role: "ADMIN" },
-    });
-    expect(lastSent()).toMatchObject({ amountPaise: 3_000_000 });
-  });
 });
 
 describe("a second click whose quote the first click's refund moved answers that refund", () => {
@@ -450,7 +397,7 @@ describe("a full refund priced at ₹0", () => {
   });
 
   it.each(["issue", "legacy"] as const)(
-    "on a gateway payment the %s door refuses it, so a balance freed after pricing is never sent unapproved",
+    "on a gateway payment the %s door refuses it, so a balance freed after pricing is never sent unpriced",
     async (door) => {
       mockPaymentRow.mockResolvedValueOnce({ paymentIntent: "order_1" });
       const res = await fullRefundDoors[door]();
