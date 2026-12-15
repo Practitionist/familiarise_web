@@ -10,6 +10,7 @@ import { getAppUrl } from "@/lib/url";
 import { canSignLinks, safeEquals, signToken } from "@/lib/auth/link-signing";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { isPresenterAuthoredMessage } from "@/lib/support/case-message-actor";
+import { newId } from "@/lib/ids/new-id";
 
 /**
  * Anonymous public grievances are held by this non-staff system account, so no
@@ -18,7 +19,6 @@ import { isPresenterAuthoredMessage } from "@/lib/support/case-message-actor";
 
 /** Newest withheld replies (and decisions) mailed once the address is confirmed. */
 const WITHHELD_DIGEST_LIMIT = 50;
-export const PUBLIC_INTAKE_USER_ID = "system-public-grievance-intake";
 export const PUBLIC_INTAKE_USER_EMAIL =
   "public-grievance-intake@system.familiarise.invalid";
 
@@ -32,7 +32,8 @@ export async function resolvePublicIntakeUserId(): Promise<string> {
   try {
     const created = await prisma.user.create({
       data: {
-        id: PUBLIC_INTAKE_USER_ID,
+        // Found by email; its id is minted like any other, as User.id is a UUID column.
+        id: newId(),
         email: PUBLIC_INTAKE_USER_EMAIL,
         name: "Public grievance intake",
         emailVerified: true,
@@ -154,6 +155,9 @@ export function unverifiedNoticeText(
   ].join("\n\n");
 }
 
+/** Its own type, so the per-address daily cap counts only this public-form receipt. */
+export const INTAKE_RECEIPT_EMAIL_TYPE = "GRIEVANCE_RECEIPT";
+
 /** The intake receipt: the reference and the confirmation link, nothing else. */
 export function stageExternalIntakeReceiptTx(
   tx: Tx,
@@ -170,7 +174,7 @@ export function stageExternalIntakeReceiptTx(
         "We received your grievance. We email our responses, and a copy of your complaint as we recorded it, only after this address is confirmed.",
       ),
     ),
-    "SUPPORT_TICKET_RECEIVED",
+    INTAKE_RECEIPT_EMAIL_TYPE,
     { tx, entityRef: `case-created:${input.caseId}` },
   );
 }
