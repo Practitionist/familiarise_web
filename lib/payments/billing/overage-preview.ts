@@ -80,6 +80,7 @@ export async function previewOverageForBooking(
 
   const now = new Date();
   const assignment = await prisma.programAssignment.findFirst({
+    relationLoadStrategy: "join",
     where: {
       orgMembershipId,
       periodStart: { lte: now },

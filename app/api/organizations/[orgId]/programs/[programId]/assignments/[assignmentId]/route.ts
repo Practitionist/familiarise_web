@@ -66,6 +66,7 @@ export async function GET(
 
   const canReadAll = hasOrgPermission(access.member, "programs.read");
   const assignment = await prisma.programAssignment.findFirst({
+    relationLoadStrategy: "join",
     where: {
       id: assignmentId,
       programId,

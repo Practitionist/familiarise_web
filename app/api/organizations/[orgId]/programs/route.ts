@@ -235,6 +235,7 @@ export async function GET(
   const canReadAll = hasOrgPermission(access.member, "programs.read");
 
   const programs = await prisma.program.findMany({
+    relationLoadStrategy: "join",
     where: {
       contract: { organizationId: orgId },
       ...(contractId && { contractId }),

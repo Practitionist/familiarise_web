@@ -191,6 +191,7 @@ async function queryGroupEventForRead(
 
   if (kind === "webinar") {
     const webinarEvent = await prisma.webinar.findFirst({
+      relationLoadStrategy: "join",
       where: {
         id: eventId,
         ...(planAccess ? { webinarPlan: planAccess } : {}),
@@ -214,6 +215,7 @@ async function queryGroupEventForRead(
   }
 
   const classEvent = await prisma.class.findFirst({
+    relationLoadStrategy: "join",
     where: {
       id: eventId,
       ...(planAccess ? { classPlan: planAccess } : {}),

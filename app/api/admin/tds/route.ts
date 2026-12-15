@@ -353,6 +353,7 @@ export async function GET(req: NextRequest) {
       }
 
       const records = await prisma.tDSRecord.findMany({
+        relationLoadStrategy: "join",
         where: { financialYear: fy, isReportedInForm26Q: false },
         include: {
           expertProfile: {

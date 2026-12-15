@@ -33,6 +33,7 @@ export async function GET(
     failureMessage: "Failed to generate the tax invoice PDF",
     load: async () => {
       const invoice = await prisma.consumerInvoice.findUnique({
+        relationLoadStrategy: "join",
         where: { paymentId },
         select: {
           id: true,
@@ -77,6 +78,7 @@ export async function GET(
               appointmentParticipants: {
                 where: { sessionsSold: { isEmpty: false } },
                 select: { sessionsSold: true },
+                orderBy: { id: "asc" },
                 take: 1,
               },
             },
