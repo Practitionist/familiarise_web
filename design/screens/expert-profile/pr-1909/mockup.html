@@ -1,0 +1,3780 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Expert profile: pr-1909</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #fff;
+        --fg: #171717;
+        --card: #fff;
+        --muted: #f5f5f5;
+        --mfg: #666;
+        --border: #e5e5e5;
+        --primary: #171717;
+        --pfg: #fff;
+        --emerald: #10b981;
+        --emerald6: #059669;
+        --emerald7: #047857;
+        --amber4: #fbbf24;
+        --amber5: #f59e0b;
+        --amber7: #b45309;
+        --elev1:
+          0 1px 2px -1px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05);
+        --sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        -webkit-text-size-adjust: 100%;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        html {
+          scroll-behavior: smooth;
+        }
+      }
+      body {
+        margin: 0;
+        background: var(--muted);
+        color: var(--fg);
+        font-family: Sora, system-ui, sans-serif;
+        line-height: 1.5;
+      }
+      h1,
+      h2,
+      h3,
+      h4,
+      h5,
+      p,
+      ul,
+      ol {
+        margin: 0;
+      }
+      ul,
+      ol {
+        padding: 0;
+        list-style: none;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+        background: none;
+        border: 0;
+        padding: 0;
+      }
+      :focus-visible {
+        outline: 2px solid var(--fg);
+        outline-offset: 2px;
+      }
+      .i {
+        width: 1rem;
+        height: 1rem;
+        flex-shrink: 0;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .i.sm {
+        width: 0.875rem;
+        height: 0.875rem;
+      }
+      .i.xs {
+        width: 0.75rem;
+        height: 0.75rem;
+      }
+      .i.lg {
+        width: 1.25rem;
+        height: 1.25rem;
+      }
+      .ok {
+        color: var(--emerald);
+        margin-top: 0.125rem;
+      }
+      .star {
+        fill: var(--amber4);
+        stroke: var(--amber4);
+      }
+      .star.off {
+        fill: var(--muted);
+        stroke: rgba(102, 102, 102, 0.25);
+      }
+      .muted {
+        color: var(--mfg);
+      }
+      .row {
+        display: flex;
+        align-items: center;
+      }
+      .wrap {
+        flex-wrap: wrap;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 1rem;
+      }
+      .tile {
+        width: 2.5rem;
+        height: 2.5rem;
+        border-radius: 0.75rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        background: var(--muted);
+        color: var(--mfg);
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        border-radius: 9999px;
+        padding: 0.125rem 0.625rem;
+        font-size: 0.75rem;
+        font-weight: 600;
+        border: 1px solid transparent;
+        white-space: nowrap;
+      }
+      .badge.dark {
+        background: var(--primary);
+        color: var(--pfg);
+      }
+      .badge.soft {
+        background: var(--muted);
+        color: var(--mfg);
+      }
+      .badge.line {
+        border-color: var(--border);
+        color: var(--mfg);
+      }
+      .badge.green {
+        background: rgba(16, 185, 129, 0.1);
+        color: var(--emerald7);
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.375rem;
+        height: 2.5rem;
+        padding: 0 1rem;
+        border-radius: 0.625rem;
+        font-size: 0.875rem;
+        font-weight: 500;
+        white-space: nowrap;
+        background: var(--primary);
+        color: var(--pfg);
+        border: 1px solid var(--primary);
+        transition:
+          background 0.15s,
+          opacity 0.15s;
+      }
+      .btn:hover {
+        background: #333;
+      }
+      .btn.outline {
+        background: var(--bg);
+        color: var(--fg);
+        border-color: var(--border);
+      }
+      .btn.outline:hover,
+      .btn.ghost:hover {
+        background: var(--muted);
+      }
+      .btn.ghost {
+        background: transparent;
+        color: var(--fg);
+        border-color: transparent;
+      }
+      .btn.sm {
+        height: 2.25rem;
+        padding: 0 0.75rem;
+      }
+      .btn.icon {
+        width: 2.5rem;
+        padding: 0;
+      }
+      .btn.block {
+        width: 100%;
+        border-radius: 0.75rem;
+      }
+      .btn.tall {
+        height: 3rem;
+        font-weight: 600;
+      }
+      .btn.mid {
+        height: 2.75rem;
+      }
+      .btn:disabled {
+        opacity: 0.5;
+        pointer-events: none;
+      }
+
+      /* Chrome */
+      .back {
+        background: var(--card);
+        border-bottom: 1px solid var(--border);
+      }
+      .pad {
+        padding-left: 1rem;
+        padding-right: 1rem;
+      }
+      .back a {
+        display: inline-flex;
+        gap: 0.5rem;
+        align-items: center;
+        padding: 1rem 0;
+        font-size: 0.875rem;
+        font-weight: 500;
+        color: var(--mfg);
+      }
+      .anchors {
+        position: sticky;
+        top: 0;
+        z-index: 30;
+        background: var(--card);
+        border-bottom: 1px solid var(--border);
+      }
+      .anchors ul {
+        display: flex;
+        gap: 0.25rem;
+        overflow-x: auto;
+      }
+      .anchors a {
+        display: inline-block;
+        padding: 0.75rem 1rem;
+        font-size: 0.875rem;
+        font-weight: 500;
+        white-space: nowrap;
+        color: var(--mfg);
+        border-bottom: 2px solid transparent;
+      }
+      .anchors a:hover {
+        color: var(--fg);
+      }
+      .anchors a[aria-current="true"] {
+        color: var(--fg);
+        border-color: var(--primary);
+      }
+      section[id],
+      div[id="reviews"] {
+        scroll-margin-top: 4rem;
+      }
+      main {
+        padding-bottom: 6rem;
+      }
+      .layout {
+        display: flex;
+        flex-direction: column;
+        gap: 2rem;
+        padding-top: 2rem;
+        padding-bottom: 2rem;
+      }
+      .col {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2rem;
+      }
+      .side {
+        width: 100%;
+        flex-shrink: 0;
+      }
+
+      /* Profile header */
+      .ph {
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+        padding: 1.5rem;
+        overflow: hidden;
+      }
+      .avatar {
+        position: relative;
+        width: 6rem;
+        height: 6rem;
+        border-radius: 9999px;
+        background: var(--primary);
+        color: var(--pfg);
+        font-size: 1.5rem;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 0 0 4px var(--muted);
+        flex-shrink: 0;
+      }
+      .verified {
+        position: absolute;
+        right: -0.25rem;
+        bottom: -0.25rem;
+        width: 2rem;
+        height: 2rem;
+        border-radius: 9999px;
+        background: var(--emerald);
+        color: #fff;
+        border: 4px solid var(--card);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .ph h1 {
+        font-size: clamp(1.75rem, 1.25rem + 2vw, 2.25rem);
+        font-weight: 700;
+        letter-spacing: -0.025em;
+        line-height: 1.15;
+      }
+      .meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1rem;
+        font-size: 0.875rem;
+        color: var(--mfg);
+      }
+      .meta span {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      .meta .i {
+        color: rgba(102, 102, 102, 0.7);
+      }
+
+      /* Generic content card */
+      .sec {
+        padding: 1.5rem;
+      }
+      .sec-head {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+      }
+      .sec-head h2,
+      .sec-head h3 {
+        font-size: 1.125rem;
+        font-weight: 600;
+      }
+      .sub {
+        font-size: 0.75rem;
+        color: var(--mfg);
+      }
+      .prose {
+        margin-top: 1rem;
+        font-size: 0.875rem;
+        line-height: 1.65;
+        color: var(--mfg);
+      }
+
+      /* Plan details snapshot */
+      .snap {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+      }
+      .snap-top {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+      }
+      .snap-top .tile {
+        background: var(--card);
+        border: 1px solid var(--border);
+      }
+      .switch {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+      }
+      .seg {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.25rem;
+        border-radius: 0.75rem;
+        border: 1px solid var(--border);
+        background: var(--muted);
+      }
+      .seg button {
+        border-radius: 0.5rem;
+        padding: 0.375rem 0.75rem;
+        font-size: 0.75rem;
+        font-weight: 500;
+        color: var(--mfg);
+        transition:
+          background 0.2s,
+          color 0.2s;
+      }
+      .seg button[aria-selected="true"] {
+        background: var(--card);
+        color: var(--fg);
+        box-shadow: var(--sm);
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.375rem;
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+      .chip {
+        border-radius: 0.5rem;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        padding: 0.25rem 0.625rem;
+        font-size: 0.75rem;
+        font-weight: 500;
+        color: var(--mfg);
+        transition:
+          background 0.2s,
+          color 0.2s;
+      }
+      .chip:hover {
+        color: var(--fg);
+      }
+      .chip[aria-pressed="true"] {
+        border-color: var(--primary);
+        background: var(--primary);
+        color: var(--pfg);
+      }
+      .plan {
+        padding: 1.5rem;
+        box-shadow: var(--elev1);
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+      }
+      .plan-head {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+      }
+      .plan-head h4 {
+        font-size: 1.25rem;
+        font-weight: 700;
+        margin-top: 0.5rem;
+      }
+      .plan-head .subtitle {
+        margin-top: 0.5rem;
+        font-size: 0.875rem;
+        font-weight: 500;
+        color: var(--mfg);
+      }
+      .plan-cta {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.75rem;
+        flex-shrink: 0;
+      }
+      .price {
+        font-size: 1.5rem;
+        font-weight: 700;
+      }
+      .unit {
+        margin-left: 0.375rem;
+        font-size: 0.75rem;
+        color: var(--mfg);
+      }
+      .desc {
+        font-size: 0.875rem;
+        line-height: 1.65;
+        color: var(--mfg);
+      }
+      .bento {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 0.75rem;
+      }
+      .well {
+        border-radius: 0.75rem;
+        border: 1px solid rgba(229, 229, 229, 0.7);
+        background: rgba(245, 245, 245, 0.3);
+        padding: 0.875rem;
+      }
+      .well .lab {
+        display: flex;
+        align-items: center;
+        gap: 0.375rem;
+        font-size: 0.75rem;
+        color: var(--mfg);
+      }
+      .well .val {
+        margin-top: 0.375rem;
+        font-size: 0.875rem;
+        font-weight: 600;
+      }
+      .cols {
+        display: grid;
+        gap: 1rem;
+      }
+      .cols .well {
+        padding: 1rem;
+      }
+      .eyebrow {
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--mfg);
+        display: flex;
+        align-items: center;
+        gap: 0.375rem;
+      }
+      .ticks {
+        margin-top: 0.75rem;
+        display: grid;
+        gap: 0.5rem;
+        font-size: 0.875rem;
+      }
+      .ticks li {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.5rem;
+      }
+      .metarow {
+        display: grid;
+        gap: 0.75rem;
+      }
+      .metarow > div {
+        border-radius: 0.75rem;
+        border: 1px solid rgba(229, 229, 229, 0.7);
+        background: var(--bg);
+        padding: 1rem;
+      }
+      .metarow p,
+      .metarow ul {
+        margin-top: 0.5rem;
+        font-size: 0.75rem;
+        line-height: 1.6;
+        color: var(--mfg);
+      }
+      .road {
+        border-radius: 0.75rem;
+        border: 1px solid rgba(229, 229, 229, 0.7);
+        background: rgba(245, 245, 245, 0.2);
+        padding: 1rem;
+        display: grid;
+        gap: 0.75rem;
+      }
+      .road-grid {
+        display: grid;
+        gap: 0.625rem;
+      }
+      .mod {
+        border-radius: 0.5rem;
+        border: 1px solid rgba(229, 229, 229, 0.6);
+        background: var(--bg);
+        padding: 0.75rem;
+      }
+      .mod .top {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--mfg);
+      }
+      .mod b {
+        display: block;
+        margin-top: 0.25rem;
+        font-size: 0.875rem;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .mod p {
+        margin-top: 0.125rem;
+        font-size: 0.75rem;
+        color: var(--mfg);
+      }
+      .link {
+        font-size: 0.75rem;
+        font-weight: 500;
+      }
+      .link:hover {
+        text-decoration: underline;
+      }
+      .plan-foot {
+        padding-top: 1rem;
+        border-top: 1px solid rgba(229, 229, 229, 0.6);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+      }
+      .plan-foot a {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.375rem;
+        font-size: 0.875rem;
+        font-weight: 600;
+      }
+      .plan-foot a:hover {
+        color: var(--mfg);
+      }
+
+      /* Programs */
+      .prog {
+        display: grid;
+        gap: 0.75rem;
+        margin-top: 1.25rem;
+      }
+      .prog .well {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        align-items: center;
+      }
+
+      /* Reviews */
+      .pills {
+        margin-top: 1rem;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.625rem;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.375rem;
+        border-radius: 0.75rem;
+        border: 1px solid var(--border);
+        background: rgba(245, 245, 245, 0.5);
+        padding: 0.5rem 0.875rem;
+        font-size: 0.875rem;
+      }
+      .secbadge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.375rem;
+        border-radius: 9999px;
+        border: 1px solid var(--border);
+        background: rgba(245, 245, 245, 0.6);
+        padding: 0.25rem 0.75rem;
+        font-size: 0.75rem;
+        font-weight: 500;
+      }
+      .rv {
+        display: flex;
+        align-items: flex-start;
+        gap: 1rem;
+        border-radius: 1rem;
+        border: 1px solid rgba(229, 229, 229, 0.8);
+        background: var(--card);
+        padding: 1.25rem;
+        box-shadow: 0 1px rgba(0, 0, 0, 0.05);
+        transition: border-color 0.15s;
+      }
+      .rv:hover {
+        border-color: var(--border);
+      }
+      .rv + .rv {
+        margin-top: 0.875rem;
+      }
+      .ini {
+        width: 2.5rem;
+        height: 2.5rem;
+        border-radius: 9999px;
+        flex-shrink: 0;
+        background: var(--muted);
+        box-shadow: 0 0 0 1px var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 500;
+        font-size: 0.875rem;
+      }
+      .rv-top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 0.625rem;
+      }
+      .rv h4 {
+        font-size: 0.875rem;
+        font-weight: 600;
+      }
+      .rv .body {
+        font-size: 0.875rem;
+        line-height: 1.65;
+        color: rgba(23, 23, 23, 0.9);
+      }
+      .reply {
+        margin-top: 1rem;
+        border-radius: 0 0.75rem 0.75rem 0;
+        background: rgba(245, 245, 245, 0.5);
+        border-left: 2px solid rgba(23, 23, 23, 0.4);
+        padding: 0.75rem 1rem;
+      }
+      .reply b {
+        font-size: 0.75rem;
+        font-weight: 600;
+      }
+      .reply p {
+        margin-top: 0.25rem;
+        font-size: 0.875rem;
+        line-height: 1.65;
+        color: var(--mfg);
+      }
+
+      /* Pricing sidebar */
+      .book {
+        padding: 1.5rem;
+        box-shadow: var(--elev1);
+      }
+      .book-head {
+        text-align: center;
+        margin-bottom: 1.25rem;
+      }
+      .book-head h3 {
+        font-size: 1.25rem;
+        font-weight: 700;
+        margin-bottom: 0.25rem;
+      }
+      .caps {
+        font-size: 0.75rem;
+        font-weight: 500;
+        letter-spacing: 0.025em;
+        text-transform: uppercase;
+        color: var(--mfg);
+      }
+      .mode {
+        margin-top: 0.75rem;
+        display: inline-flex;
+        border-radius: 9999px;
+        border: 1px solid var(--border);
+        background: var(--muted);
+        padding: 0.125rem 0.625rem;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--mfg);
+      }
+      .tabs {
+        position: relative;
+        display: flex;
+        padding: 0.25rem;
+        background: var(--muted);
+        border: 1px solid var(--border);
+        border-radius: 1rem;
+      }
+      .tabs.svc {
+        margin-bottom: 1.5rem;
+      }
+      .tabs .ind {
+        position: absolute;
+        top: 0.25rem;
+        bottom: 0.25rem;
+        left: 0.25rem;
+        width: calc(50% - 0.25rem);
+        background: var(--card);
+        border: 1px solid rgba(229, 229, 229, 0.6);
+        border-radius: 0.75rem;
+        box-shadow: var(--sm);
+        transition: transform 0.35s cubic-bezier(0.3, 1.2, 0.5, 1);
+      }
+      .tabs[data-tab="subscriptions"] .ind {
+        transform: translateX(100%);
+      }
+      .tabs button {
+        position: relative;
+        z-index: 1;
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        padding: 0.625rem 0;
+        border-radius: 0.75rem;
+        font-size: 0.75rem;
+        font-weight: 500;
+        color: var(--mfg);
+        white-space: nowrap;
+        transition:
+          color 0.3s,
+          background 0.2s;
+      }
+      .tabs.opt button {
+        padding: 0.5rem 0;
+      }
+      .tabs button[aria-selected="true"] {
+        color: var(--fg);
+      }
+      .tabs.opt button[aria-selected="true"] {
+        background: var(--card);
+        box-shadow: var(--sm);
+      }
+      .opt-body {
+        margin-top: 1.25rem;
+        display: grid;
+        gap: 1.25rem;
+      }
+      .opt-body h3 {
+        font-size: 1.125rem;
+        font-weight: 600;
+      }
+      .big {
+        font-size: 2.25rem;
+        font-weight: 600;
+        letter-spacing: -0.025em;
+        line-height: 1.1;
+      }
+      .side .ticks {
+        margin-top: 0;
+        gap: 0.625rem;
+      }
+      .side .ok {
+        color: var(--emerald6);
+      }
+      .stack {
+        display: grid;
+        gap: 0.625rem;
+      }
+      .trust {
+        margin-top: 1.5rem;
+        padding-top: 1.25rem;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.5rem;
+      }
+      .trust span {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.375rem;
+        padding: 0.25rem 0.625rem;
+        border-radius: 9999px;
+        background: var(--muted);
+        border: 1px solid var(--border);
+        font-size: 0.75rem;
+        color: var(--mfg);
+      }
+      .mbar {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 40;
+        border-top: 1px solid var(--border);
+        background: rgba(255, 255, 255, 0.95);
+        backdrop-filter: blur(12px);
+        padding: 0.75rem;
+      }
+      .mbar > div {
+        max-width: 32rem;
+        margin: 0 auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+      }
+
+      /* Dialog */
+      .overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 1100;
+        background: rgba(0, 0, 0, 0.8);
+        animation: fade 0.2s ease-out;
+      }
+      .dlg {
+        position: fixed;
+        z-index: 1101;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        width: calc(100% - 1rem);
+        max-width: 32rem;
+        max-height: 88vh;
+        overflow-y: auto;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 1rem;
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+        animation: pop 0.2s ease-out;
+      }
+      .dlg.wide {
+        max-width: 48rem;
+      }
+      .dlg.mid {
+        max-width: 36rem;
+      }
+      @keyframes fade {
+        from {
+          opacity: 0;
+        }
+      }
+      @keyframes pop {
+        from {
+          opacity: 0;
+          transform: translate(-50%, -48%) scale(0.95);
+        }
+      }
+      .x {
+        position: absolute;
+        right: 1rem;
+        top: 1rem;
+        opacity: 0.7;
+        border-radius: 0.25rem;
+        display: flex;
+      }
+      .x:hover {
+        opacity: 1;
+      }
+      .dh {
+        padding: 1.5rem 3rem 1.5rem 1.5rem;
+        text-align: center;
+        display: grid;
+        gap: 0.375rem;
+      }
+      .dh h2 {
+        font-size: 1.5rem;
+        font-weight: 600;
+        line-height: 1.2;
+        letter-spacing: -0.025em;
+      }
+      .dh p {
+        font-size: 0.875rem;
+        color: var(--mfg);
+      }
+      .steps {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 0.75rem;
+        border-bottom: 1px solid var(--border);
+        background: rgba(245, 245, 245, 0.5);
+        padding: 1rem 1.5rem;
+        outline: none;
+      }
+      .steps li {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.75rem;
+        color: var(--mfg);
+      }
+      .steps li.on {
+        font-weight: 500;
+        color: var(--fg);
+      }
+      .steps .n {
+        width: 1.75rem;
+        height: 1.75rem;
+        border-radius: 9999px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .steps li.on .n {
+        border-color: var(--primary);
+        background: var(--primary);
+        color: var(--pfg);
+      }
+      .pick {
+        display: grid;
+        gap: 1.5rem;
+        padding: 1.5rem;
+      }
+      .pick h3 {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 1rem;
+        font-weight: 600;
+      }
+      .cal {
+        border-radius: 1rem;
+        border: 1px solid var(--border);
+        background: rgba(245, 245, 245, 0.4);
+        padding: 1rem;
+      }
+      .cal-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 1rem;
+        font-weight: 600;
+      }
+      .cal-wd,
+      .cal-grid {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 0.25rem;
+        justify-items: center;
+      }
+      .cal-wd {
+        margin-bottom: 0.5rem;
+        font-size: 0.75rem;
+        font-weight: 500;
+        color: var(--mfg);
+      }
+      .day {
+        position: relative;
+        width: 100%;
+        max-width: 2.75rem;
+        aspect-ratio: 1;
+        border-radius: 9999px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.875rem;
+        font-weight: 500;
+        transition: background 0.2s;
+      }
+      .day.s {
+        max-width: 2.5rem;
+      }
+      .day:hover {
+        background: var(--muted);
+      }
+      .day.inst {
+        background: rgba(16, 185, 129, 0.1);
+        color: var(--emerald7);
+        font-weight: 600;
+        box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.5);
+      }
+      .day.req {
+        background: rgba(245, 158, 11, 0.1);
+        color: var(--amber7);
+        font-weight: 600;
+        box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.5);
+      }
+      .day.none {
+        color: var(--mfg);
+        font-weight: 400;
+      }
+      .day.past {
+        opacity: 0.4;
+        color: var(--mfg);
+        font-weight: 400;
+        cursor: default;
+      }
+      .day.sel {
+        background: var(--primary);
+        color: var(--pfg);
+        box-shadow: var(--sm);
+      }
+      .day.sel.inst {
+        box-shadow:
+          0 0 0 2px var(--bg),
+          0 0 0 4px var(--emerald);
+      }
+      .day.sel.req {
+        box-shadow:
+          0 0 0 2px var(--bg),
+          0 0 0 4px var(--amber5);
+      }
+      .day .dot {
+        position: absolute;
+        bottom: 0.25rem;
+        left: 50%;
+        width: 0.25rem;
+        height: 0.25rem;
+        margin-left: -0.125rem;
+        border-radius: 9999px;
+        background: currentColor;
+      }
+      .note {
+        margin-top: 0.75rem;
+        font-size: 0.75rem;
+        color: var(--mfg);
+      }
+      .slots {
+        max-height: 20rem;
+        overflow-y: auto;
+        display: grid;
+        gap: 0.5rem;
+        padding: 0.25rem;
+        margin: -0.25rem;
+      }
+      .slot {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        border-radius: 0.75rem;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        padding: 1rem;
+        text-align: left;
+        font-size: 1rem;
+        font-weight: 500;
+        transition:
+          background 0.2s,
+          box-shadow 0.2s;
+      }
+      .slot:hover {
+        background: var(--muted);
+      }
+      .slot[aria-pressed="true"] {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: var(--pfg);
+        box-shadow:
+          0 0 0 2px var(--bg),
+          0 0 0 4px var(--primary);
+      }
+      .slot .tag {
+        margin-left: auto;
+        border: 1px solid var(--border);
+        border-radius: 0.375rem;
+        padding: 0.125rem 0.375rem;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.025em;
+        color: var(--mfg);
+      }
+      .slot[aria-pressed="true"] .tag {
+        border-color: rgba(255, 255, 255, 0.3);
+        color: #fff;
+      }
+      .dbody {
+        padding: 1.5rem;
+        display: grid;
+        gap: 1.25rem;
+      }
+      .summary {
+        border-radius: 1rem;
+        border: 1px solid var(--border);
+        background: rgba(245, 245, 245, 0.5);
+        padding: 1.5rem;
+      }
+      .summary .k {
+        margin-bottom: 0.75rem;
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        color: var(--mfg);
+      }
+      .summary h3 {
+        font-size: 1.25rem;
+        font-weight: 600;
+        letter-spacing: -0.025em;
+      }
+      .summary .amt {
+        margin: 1.25rem 0;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.5rem;
+      }
+      .summary .amt b {
+        font-size: 1.875rem;
+        font-weight: 600;
+        letter-spacing: -0.025em;
+        font-variant-numeric: tabular-nums;
+      }
+      .summary .lines {
+        display: grid;
+        gap: 0.75rem;
+        border-top: 1px solid var(--border);
+        padding-top: 1rem;
+        font-size: 0.875rem;
+        line-height: 1.65;
+        color: var(--mfg);
+      }
+      .summary .lines .strong {
+        font-weight: 500;
+        color: var(--fg);
+      }
+      .cycle {
+        border-radius: 0.75rem;
+        border: 1px solid var(--border);
+        background: rgba(245, 245, 245, 0.5);
+        padding: 1rem;
+      }
+      .field {
+        display: grid;
+        gap: 0.5rem;
+      }
+      .field label {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.875rem;
+        font-weight: 500;
+      }
+      .field input {
+        height: 2.75rem;
+        width: 100%;
+        border-radius: 0.75rem;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        padding: 0 1rem;
+        font-size: 0.875rem;
+      }
+      .dfoot {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        border-top: 1px solid var(--border);
+        background: rgba(245, 245, 245, 0.4);
+        padding: 1rem 1.5rem;
+      }
+      .md-only {
+        display: none;
+      }
+      .toast {
+        position: fixed;
+        z-index: 1200;
+        left: 50%;
+        bottom: 5.5rem;
+        transform: translateX(-50%);
+        max-width: calc(100% - 2rem);
+        background: var(--primary);
+        color: var(--pfg);
+        border-radius: 0.75rem;
+        padding: 0.75rem 1rem;
+        font-size: 0.875rem;
+        box-shadow: var(--elev1);
+      }
+      [hidden] {
+        display: none !important;
+      }
+
+      @media (min-width: 640px) {
+        .ph {
+          flex-direction: row;
+        }
+        .snap-top {
+          flex-direction: row;
+          align-items: center;
+          justify-content: space-between;
+        }
+        .bento {
+          grid-template-columns: repeat(4, 1fr);
+        }
+        .road-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .plan-cta {
+          flex-direction: row;
+          align-items: center;
+          justify-content: space-between;
+        }
+        .tabs button,
+        .steps li {
+          font-size: 0.875rem;
+        }
+        .dh {
+          text-align: left;
+        }
+        .dlg {
+          width: calc(100% - 2rem);
+        }
+      }
+      @media (min-width: 768px) {
+        .pad {
+          padding-left: 2rem;
+          padding-right: 2rem;
+        }
+        .layout {
+          padding-top: 3rem;
+          padding-bottom: 3rem;
+        }
+        .ph,
+        .sec,
+        .plan {
+          padding: 2rem;
+        }
+        .avatar {
+          width: 8rem;
+          height: 8rem;
+          font-size: 2rem;
+        }
+        .plan-head h4 {
+          font-size: 1.5rem;
+        }
+        .price {
+          font-size: 1.875rem;
+        }
+        .desc {
+          font-size: 15px;
+        }
+        .cols {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .metarow {
+          grid-template-columns: repeat(3, 1fr);
+        }
+        .prog {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .pick {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .md-only {
+          display: inline-flex;
+        }
+        .sm-only {
+          display: none;
+        }
+        .day {
+          font-size: 1rem;
+        }
+      }
+      @media (min-width: 1024px) {
+        .pad {
+          padding-left: 3rem;
+          padding-right: 3rem;
+        }
+        .plan-head {
+          flex-direction: row;
+          align-items: flex-start;
+          justify-content: space-between;
+        }
+        .plan-cta {
+          flex-direction: column;
+          align-items: flex-end;
+        }
+        .plan-cta .pr {
+          text-align: right;
+        }
+      }
+      @media (min-width: 1280px) {
+        main {
+          padding-bottom: 0;
+        }
+        .layout {
+          flex-direction: row;
+          gap: 3rem;
+          align-items: flex-start;
+        }
+        .side {
+          width: 420px;
+          position: sticky;
+          top: 4.5rem;
+        }
+        .mbar {
+          display: none;
+        }
+        .toast {
+          bottom: 1.5rem;
+        }
+      }
+      @media (min-width: 1536px) {
+        .side {
+          width: 460px;
+        }
+      }
+      .dlg[data-step="1"] .date-sec,
+      .dlg[data-step="0"] .time-sec {
+        display: none;
+      }
+      .slots .empty {
+        padding: 1rem 0;
+        text-align: center;
+        font-size: 0.875rem;
+      }
+      @media (min-width: 768px) {
+        .dlg[data-step] .date-sec,
+        .dlg[data-step] .time-sec {
+          display: block;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+          scroll-behavior: auto !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Expert profile, pr-1909: PlanDetailsSnapshot kept in two-way sync with the pricing sidebar, guided BookingSteps dialogs with BookingSummary, and the redesigned review cards. Sample data is inline; open this file in a browser to view it. -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="m9 12 2 2 4-4" />
+      </symbol>
+      <symbol id="i-tick" viewBox="0 0 24 24">
+        <path d="M20 6 9 17l-5-5" />
+      </symbol>
+      <symbol id="i-star" viewBox="0 0 24 24">
+        <path
+          d="M11.5 2.3a.5.5 0 0 1 1 0l2.3 4.7a2 2 0 0 0 1.5 1.1l5.2.8a.5.5 0 0 1 .3.9l-3.8 3.7a2 2 0 0 0-.6 1.8l.9 5.2a.5.5 0 0 1-.8.6l-4.6-2.5a2 2 0 0 0-1.9 0l-4.6 2.5a.5.5 0 0 1-.8-.6l.9-5.2a2 2 0 0 0-.6-1.8L1.7 9.8a.5.5 0 0 1 .3-.9l5.2-.8a2 2 0 0 0 1.5-1.1z"
+        />
+      </symbol>
+      <symbol id="i-cal" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="18" rx="2" />
+        <path d="M16 2v4M8 2v4M3 10h18" />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M12 6v6l4 2" />
+      </symbol>
+      <symbol id="i-msg" viewBox="0 0 24 24">
+        <path
+          d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+        />
+      </symbol>
+      <symbol id="i-book" viewBox="0 0 24 24">
+        <path
+          d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2zM22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"
+        />
+      </symbol>
+      <symbol id="i-right" viewBox="0 0 24 24">
+        <path d="M5 12h14M12 5l7 7-7 7" />
+      </symbol>
+      <symbol id="i-left" viewBox="0 0 24 24">
+        <path d="M19 12H5M12 19l-7-7 7-7" />
+      </symbol>
+      <symbol id="i-upright" viewBox="0 0 24 24">
+        <path d="M7 7h10v10M7 17 17 7" />
+      </symbol>
+      <symbol id="i-brief" viewBox="0 0 24 24">
+        <rect x="2" y="7" width="20" height="14" rx="2" />
+        <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+      </symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24">
+        <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+        <circle cx="12" cy="10" r="3" />
+      </symbol>
+      <symbol id="i-badge" viewBox="0 0 24 24">
+        <path
+          d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"
+        />
+        <path d="m9 12 2 2 4-4" />
+      </symbol>
+      <symbol id="i-x" viewBox="0 0 24 24">
+        <path d="M18 6 6 18M6 6l12 12" />
+      </symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path
+          d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+        />
+      </symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" />
+      </symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24">
+        <path
+          d="M9.94 14.06 4 12l5.94-2.06L12 4l2.06 5.94L20 12l-5.94 2.06L12 20zM20 3v4M22 5h-4"
+        />
+      </symbol>
+      <symbol id="i-users" viewBox="0 0 24 24">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+      </symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24">
+        <path d="m12 2 10 5-10 5L2 7zM2 17l10 5 10-5M2 12l10 5 10-5" />
+      </symbol>
+      <symbol id="i-file" viewBox="0 0 24 24">
+        <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" />
+        <path d="M14 2v5h5M16 13H8M16 17H8" />
+      </symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="10" />
+        <path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20" />
+      </symbol>
+      <symbol id="i-grad" viewBox="0 0 24 24">
+        <path d="M22 10 12 5 2 10l10 5zM6 12v5c3 3 9 3 12 0v-5" />
+      </symbol>
+      <symbol id="i-video" viewBox="0 0 24 24">
+        <path d="m16 13 6 4V7l-6 4" />
+        <rect x="2" y="6" width="14" height="12" rx="2" />
+      </symbol>
+      <symbol id="i-repeat" viewBox="0 0 24 24">
+        <path
+          d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"
+        />
+      </symbol>
+      <symbol id="i-gift" viewBox="0 0 24 24">
+        <rect x="3" y="8" width="18" height="4" rx="1" />
+        <path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" />
+        <path
+          d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"
+        />
+      </symbol>
+      <symbol id="i-dl" viewBox="0 0 24 24">
+        <path
+          d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"
+        />
+      </symbol>
+      <symbol id="i-user" viewBox="0 0 24 24">
+        <circle cx="12" cy="8" r="5" />
+        <path d="M20 21a8 8 0 0 0-16 0" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path
+          d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M8 16H3v5"
+        />
+      </symbol>
+    </svg>
+
+    <main>
+      <div class="back">
+        <div class="pad">
+          <a href="#"
+            ><svg class="i"><use href="#i-left" /></svg>Back to Experts</a
+          >
+        </div>
+      </div>
+
+      <nav class="anchors" aria-label="Profile sections">
+        <ul class="pad">
+          <li><a href="#about" aria-current="true">About</a></li>
+          <li><a href="#plans">Plans</a></li>
+          <li><a href="#programs">Programs</a></li>
+          <li><a href="#reviews">Reviews</a></li>
+        </ul>
+      </nav>
+
+      <div class="layout pad">
+        <div class="col">
+          <div class="card ph">
+            <div class="avatar" aria-label="Ananya Rao">
+              AR
+              <span class="verified" title="Verified"
+                ><svg class="i"><use href="#i-check" /></svg
+              ></span>
+            </div>
+            <div style="flex: 1; min-width: 0">
+              <div
+                class="row wrap"
+                style="
+                  gap: 0.75rem;
+                  align-items: flex-start;
+                  margin-bottom: 0.5rem;
+                "
+              >
+                <h1>Ananya Rao</h1>
+                <span class="badge dark">Product leadership mentor</span>
+              </div>
+              <div class="row wrap" style="gap: 0.75rem; margin-bottom: 1rem">
+                <span
+                  class="row"
+                  style="gap: 0.25rem"
+                  aria-label="4.9 out of 5"
+                >
+                  <svg class="i lg star"><use href="#i-star" /></svg
+                  ><svg class="i lg star"><use href="#i-star" /></svg
+                  ><svg class="i lg star"><use href="#i-star" /></svg
+                  ><svg class="i lg star"><use href="#i-star" /></svg
+                  ><svg class="i lg star"><use href="#i-star" /></svg>
+                </span>
+                <b style="font-weight: 600">4.9</b>
+                <span style="color: rgba(102, 102, 102, 0.7)">&bull;</span>
+                <span class="muted">based on 38 clients</span>
+              </div>
+              <div class="meta">
+                <span
+                  ><svg class="i"><use href="#i-brief" /></svg>Product
+                  management</span
+                >
+                <span
+                  ><svg class="i"><use href="#i-clock" /></svg>11 years
+                  experience</span
+                >
+                <span
+                  ><svg class="i"><use href="#i-pin" /></svg>Asia/Kolkata</span
+                >
+              </div>
+              <div class="row wrap" style="gap: 0.5rem; margin-top: 1rem">
+                <span class="badge line">Product strategy</span>
+                <span class="badge line">B2B SaaS</span>
+                <span class="badge soft">PM interviews</span>
+                <span class="badge soft">Roadmapping</span>
+                <span class="badge soft">Fintech</span>
+              </div>
+            </div>
+          </div>
+
+          <section id="about" class="card sec">
+            <div class="sec-head">
+              <div class="tile">
+                <svg class="i lg"><use href="#i-user" /></svg>
+              </div>
+              <h2>About</h2>
+            </div>
+            <p class="prose">
+              Group product manager at a Bengaluru fintech, previously at two
+              B2B SaaS start-ups from seed to Series C. I help engineers,
+              analysts and consultants move into product management, and help
+              new PMs get sharper at discovery, prioritisation and stakeholder
+              reviews. Sessions are practical: we work on your real roadmap,
+              case study or interview loop.
+            </p>
+          </section>
+
+          <section id="plans" class="snap">
+            <div class="snap-top">
+              <div class="row" style="gap: 0.75rem">
+                <div class="tile">
+                  <svg class="i lg"><use href="#i-book" /></svg>
+                </div>
+                <div>
+                  <h3 style="font-size: 1.125rem; font-weight: 600">
+                    Plan Details Snapshot
+                  </h3>
+                  <p class="sub">
+                    What's included, who it's for, and how the sessions run
+                  </p>
+                </div>
+              </div>
+              <div class="switch">
+                <div class="seg" role="tablist" aria-label="Plan category">
+                  <button type="button" role="tab" data-tab="consultations">
+                    1:1 Consultation
+                  </button>
+                  <button type="button" role="tab" data-tab="subscriptions">
+                    Mentorship Subscription
+                  </button>
+                </div>
+                <fieldset
+                  class="chips"
+                  data-group="consultations"
+                  aria-label="Select plan option"
+                >
+                  <button type="button" class="chip" data-plan="c1">
+                    1h · Career clarity call</button
+                  ><button type="button" class="chip" data-plan="c2">
+                    2h · Case study deep-dive</button
+                  ><button type="button" class="chip" data-plan="c3">
+                    4h · Full interview loop
+                  </button>
+                </fieldset>
+                <fieldset
+                  class="chips"
+                  data-group="subscriptions"
+                  aria-label="Select plan option"
+                  hidden
+                >
+                  <button type="button" class="chip" data-plan="s1">
+                    1m · PM foundations sprint</button
+                  ><button type="button" class="chip" data-plan="s2">
+                    3m · Associate to PM track</button
+                  ><button type="button" class="chip" data-plan="s3">
+                    6m · Senior PM leadership
+                  </button>
+                </fieldset>
+              </div>
+            </div>
+            <div class="card plan" data-panel="c1">
+              <div class="plan-head">
+                <div style="min-width: 0">
+                  <div class="row wrap" style="gap: 0.5rem">
+                    <span class="badge soft">1:1 Consultation</span>
+                  </div>
+                  <h4>Career clarity call</h4>
+                  <p class="subtitle">
+                    Untangle your next product move in one focused hour
+                  </p>
+                </div>
+                <div class="plan-cta">
+                  <div class="pr">
+                    <span class="price">₹1,499</span
+                    ><span class="unit">per session</span>
+                  </div>
+                  <div class="row wrap" style="gap: 0.5rem">
+                    <a class="btn outline" href="#"
+                      ><svg class="i"><use href="#i-dl" /></svg>Brochure
+                      (PDF)</a
+                    >
+                    <a class="btn" href="#" style="border-radius: 0.75rem"
+                      >View Full Plan Details<svg class="i">
+                        <use href="#i-upright" /></svg
+                    ></a>
+                  </div>
+                </div>
+              </div>
+              <p class="desc">
+                Bring your CV, a role you are eyeing or a decision you are stuck
+                on. We map your strengths to PM competencies and leave with
+                three concrete next steps.
+              </p>
+              <div class="bento">
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-clock" /></svg
+                    ><span>Session Duration</span>
+                  </div>
+                  <p class="val">1 hour</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-grad" /></svg
+                    ><span>Experience Level</span>
+                  </div>
+                  <p class="val">All Levels</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-globe" /></svg
+                    ><span>Language</span>
+                  </div>
+                  <p class="val">English, Hindi</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-video" /></svg
+                    ><span>Format</span>
+                  </div>
+                  <p class="val">1:1 Live Video</p>
+                </div>
+              </div>
+              <div class="cols">
+                <div class="well">
+                  <h5 class="eyebrow">Learning Outcomes</h5>
+                  <ul class="ticks">
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span
+                        >A shortlist of PM roles that fit your background</span
+                      >
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Gaps to close before you apply</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>A 30-day action plan</span>
+                    </li>
+                  </ul>
+                </div>
+                <div class="well">
+                  <h5 class="eyebrow">What's Included</h5>
+                  <ul class="ticks">
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>1:1 live video call</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>CV and LinkedIn review</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Written summary within 24 hours</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+              <div class="metarow">
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-users" /></svg>Who this is
+                    for
+                  </div>
+                  <ul>
+                    <li>• Engineers moving into product</li>
+                    <li>• Analysts and consultants</li>
+                    <li>• Final-year MBA students</li>
+                  </ul>
+                </div>
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-layers" /></svg
+                    >Prerequisites
+                  </div>
+                  <p>
+                    Share your CV and one target job description before the
+                    call.
+                  </p>
+                </div>
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-file" /></svg>Materials
+                    Provided
+                  </div>
+                  <p>
+                    Session notes and a PM competency self-assessment sheet.
+                  </p>
+                </div>
+              </div>
+
+              <div class="plan-foot">
+                <p class="sub" style="font-size: 0.8125rem">
+                  Want the complete breakdown, FAQs, and full curriculum?
+                </p>
+                <a href="#"
+                  >Go to Full Plan Details<svg class="i">
+                    <use href="#i-right" /></svg
+                ></a>
+              </div>
+            </div>
+
+            <div class="card plan" data-panel="c2" hidden>
+              <div class="plan-head">
+                <div style="min-width: 0">
+                  <div class="row wrap" style="gap: 0.5rem">
+                    <span class="badge soft">1:1 Consultation</span>
+                  </div>
+                  <h4>Case study deep-dive</h4>
+                  <p class="subtitle">
+                    Rework one product case until it is interview-ready
+                  </p>
+                </div>
+                <div class="plan-cta">
+                  <div class="pr">
+                    <span class="price">₹2,799</span
+                    ><span class="unit">per session</span>
+                  </div>
+                  <div class="row wrap" style="gap: 0.5rem">
+                    <a class="btn outline" href="#"
+                      ><svg class="i"><use href="#i-dl" /></svg>Brochure
+                      (PDF)</a
+                    >
+                    <a class="btn" href="#" style="border-radius: 0.75rem"
+                      >View Full Plan Details<svg class="i">
+                        <use href="#i-upright" /></svg
+                    ></a>
+                  </div>
+                </div>
+              </div>
+              <p class="desc">
+                We pick one case study from your portfolio, pressure-test the
+                problem framing, metrics and trade-offs, and rewrite the story
+                together.
+              </p>
+              <div class="bento">
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-clock" /></svg
+                    ><span>Session Duration</span>
+                  </div>
+                  <p class="val">2 hours</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-grad" /></svg
+                    ><span>Experience Level</span>
+                  </div>
+                  <p class="val">Intermediate</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-globe" /></svg
+                    ><span>Language</span>
+                  </div>
+                  <p class="val">English</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-video" /></svg
+                    ><span>Format</span>
+                  </div>
+                  <p class="val">1:1 Live Video</p>
+                </div>
+              </div>
+              <div class="cols">
+                <div class="well">
+                  <h5 class="eyebrow">Learning Outcomes</h5>
+                  <ul class="ticks">
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>A sharper problem statement</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Clear success metrics and guardrails</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>A tighter 5-minute narrative</span>
+                    </li>
+                  </ul>
+                </div>
+                <div class="well">
+                  <h5 class="eyebrow">What's Included</h5>
+                  <ul class="ticks">
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>1:1 live video call</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Portfolio and case review</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Estimation drill</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Extended chat for 7 days</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+              <div class="metarow">
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-users" /></svg>Who this is
+                    for
+                  </div>
+                  <ul>
+                    <li>• PMs with 0 to 3 years of experience</li>
+                    <li>• Candidates with onsite rounds coming up</li>
+                  </ul>
+                </div>
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-layers" /></svg
+                    >Prerequisites
+                  </div>
+                  <p>One written case study or product teardown.</p>
+                </div>
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-file" /></svg>Materials
+                    Provided
+                  </div>
+                  <p>Annotated case document and a metrics cheat sheet.</p>
+                </div>
+              </div>
+
+              <div class="plan-foot">
+                <p class="sub" style="font-size: 0.8125rem">
+                  Want the complete breakdown, FAQs, and full curriculum?
+                </p>
+                <a href="#"
+                  >Go to Full Plan Details<svg class="i">
+                    <use href="#i-right" /></svg
+                ></a>
+              </div>
+            </div>
+
+            <div class="card plan" data-panel="c3" hidden>
+              <div class="plan-head">
+                <div style="min-width: 0">
+                  <div class="row wrap" style="gap: 0.5rem">
+                    <span class="badge soft">1:1 Consultation</span>
+                  </div>
+                  <h4>Full interview loop</h4>
+                  <p class="subtitle">
+                    A complete mock loop with written feedback
+                  </p>
+                </div>
+                <div class="plan-cta">
+                  <div class="pr">
+                    <span class="price">₹4,999</span
+                    ><span class="unit">per session</span>
+                  </div>
+                  <div class="row wrap" style="gap: 0.5rem">
+                    <a class="btn outline" href="#"
+                      ><svg class="i"><use href="#i-dl" /></svg>Brochure
+                      (PDF)</a
+                    >
+                    <a class="btn" href="#" style="border-radius: 0.75rem"
+                      >View Full Plan Details<svg class="i">
+                        <use href="#i-upright" /></svg
+                    ></a>
+                  </div>
+                </div>
+              </div>
+              <p class="desc">
+                Four back-to-back rounds: product sense, execution, estimation
+                and leadership, each followed by detailed feedback scored
+                against a real hiring rubric.
+              </p>
+              <div class="bento">
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-clock" /></svg
+                    ><span>Session Duration</span>
+                  </div>
+                  <p class="val">4 hours</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-grad" /></svg
+                    ><span>Experience Level</span>
+                  </div>
+                  <p class="val">Advanced</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-globe" /></svg
+                    ><span>Language</span>
+                  </div>
+                  <p class="val">English</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-video" /></svg
+                    ><span>Format</span>
+                  </div>
+                  <p class="val">1:1 Live Video</p>
+                </div>
+              </div>
+              <div class="cols">
+                <div class="well">
+                  <h5 class="eyebrow">Learning Outcomes</h5>
+                  <ul class="ticks">
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Scored feedback on four interview rounds</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Your top three improvement areas</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>A two-week prep plan</span>
+                    </li>
+                  </ul>
+                </div>
+                <div class="well">
+                  <h5 class="eyebrow">What's Included</h5>
+                  <ul class="ticks">
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>1:1 live video call</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Four mock rounds</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Written scorecard</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Priority support for 14 days</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+              <div class="metarow">
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-users" /></svg>Who this is
+                    for
+                  </div>
+                  <ul>
+                    <li>• Senior PM candidates</li>
+                    <li>• Anyone with a final round within a month</li>
+                  </ul>
+                </div>
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-layers" /></svg
+                    >Prerequisites
+                  </div>
+                  <p>Tell me the company and level you are interviewing for.</p>
+                </div>
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-file" /></svg>Materials
+                    Provided
+                  </div>
+                  <p>Rubric-based scorecard and recorded question bank.</p>
+                </div>
+              </div>
+
+              <div class="plan-foot">
+                <p class="sub" style="font-size: 0.8125rem">
+                  Want the complete breakdown, FAQs, and full curriculum?
+                </p>
+                <a href="#"
+                  >Go to Full Plan Details<svg class="i">
+                    <use href="#i-right" /></svg
+                ></a>
+              </div>
+            </div>
+
+            <div class="card plan" data-panel="s1" hidden>
+              <div class="plan-head">
+                <div style="min-width: 0">
+                  <div class="row wrap" style="gap: 0.5rem">
+                    <span class="badge soft">Mentorship Subscription</span>
+                  </div>
+                  <h4>PM foundations sprint</h4>
+                  <p class="subtitle">
+                    Four weeks to get the fundamentals right
+                  </p>
+                </div>
+                <div class="plan-cta">
+                  <div class="pr">
+                    <span class="price">₹5,999</span
+                    ><span class="unit">for 1 month</span>
+                  </div>
+                  <div class="row wrap" style="gap: 0.5rem">
+                    <a class="btn outline" href="#"
+                      ><svg class="i"><use href="#i-dl" /></svg>Brochure
+                      (PDF)</a
+                    >
+                    <a class="btn" href="#" style="border-radius: 0.75rem"
+                      >View Full Plan Details<svg class="i">
+                        <use href="#i-upright" /></svg
+                    ></a>
+                  </div>
+                </div>
+              </div>
+              <p class="desc">
+                A short, intense month covering discovery, prioritisation and
+                writing, with homework reviewed between calls.
+              </p>
+              <div class="bento">
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-cal" /></svg
+                    ><span>Program Duration</span>
+                  </div>
+                  <p class="val">1 month</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-repeat" /></svg
+                    ><span>Weekly Cadence</span>
+                  </div>
+                  <p class="val">1 calls/wk · 1h each</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-clock" /></svg
+                    ><span>Total Coaching</span>
+                  </div>
+                  <p class="val">4 sessions · 4h total</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-msg" /></svg
+                    ><span>Async Support</span>
+                  </div>
+                  <p class="val">Weekly · Beginner</p>
+                </div>
+              </div>
+              <div class="cols">
+                <div class="well">
+                  <h5 class="eyebrow">Learning Outcomes</h5>
+                  <ul class="ticks">
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Run a customer discovery interview</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Prioritise with RICE and opportunity sizing</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Write a one-page PRD</span>
+                    </li>
+                  </ul>
+                </div>
+                <div class="well">
+                  <h5 class="eyebrow">What's Included</h5>
+                  <ul class="ticks">
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>4 structured 1:1 mentorship sessions</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>1 live call per week (1h each)</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>weekly async support between calls</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span
+                        >Templates for interviews, PRDs and
+                        prioritisation.</span
+                      >
+                    </li>
+                  </ul>
+                </div>
+              </div>
+              <div class="metarow">
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-users" /></svg>Who this is
+                    for
+                  </div>
+                  <ul>
+                    <li>• Aspiring PMs</li>
+                    <li>• Engineers trying product work</li>
+                  </ul>
+                </div>
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-layers" /></svg
+                    >Prerequisites
+                  </div>
+                  <p>None. Curiosity and four free evenings.</p>
+                </div>
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-file" /></svg>Materials
+                    Provided
+                  </div>
+                  <p>Templates for interviews, PRDs and prioritisation.</p>
+                </div>
+              </div>
+              <div class="road">
+                <div
+                  class="row"
+                  style="justify-content: space-between; gap: 0.5rem"
+                >
+                  <h5 class="eyebrow">Session Roadmap Preview (4 modules)</h5>
+                </div>
+                <div class="road-grid">
+                  <div class="mod">
+                    <div class="top"><span>Session 1</span><span>1h</span></div>
+                    <b>Thinking like a PM</b>
+                    <p>Outcomes over output; what the job really is.</p>
+                  </div>
+                  <div class="mod">
+                    <div class="top"><span>Session 2</span><span>1h</span></div>
+                    <b>Customer discovery</b>
+                    <p>Interview scripts and synthesis.</p>
+                  </div>
+                  <div class="mod">
+                    <div class="top"><span>Session 3</span><span>1h</span></div>
+                    <b>Prioritisation</b>
+                    <p>RICE, Kano and saying no.</p>
+                  </div>
+                  <div class="mod">
+                    <div class="top"><span>Session 4</span><span>1h</span></div>
+                    <b>Writing the PRD</b>
+                    <p>From problem to shippable spec.</p>
+                  </div>
+                </div>
+              </div>
+              <div class="plan-foot">
+                <p class="sub" style="font-size: 0.8125rem">
+                  Want the complete breakdown, FAQs, and full curriculum?
+                </p>
+                <a href="#"
+                  >Go to Full Plan Details<svg class="i">
+                    <use href="#i-right" /></svg
+                ></a>
+              </div>
+            </div>
+
+            <div class="card plan" data-panel="s2">
+              <div class="plan-head">
+                <div style="min-width: 0">
+                  <div class="row wrap" style="gap: 0.5rem">
+                    <span class="badge soft">Mentorship Subscription</span
+                    ><span class="badge green"
+                      ><svg class="i xs"><use href="#i-spark" /></svg>Free Trial
+                      Available</span
+                    >
+                  </div>
+                  <h4>Associate to PM track</h4>
+                  <p class="subtitle">
+                    A guided quarter to land or grow into a PM role
+                  </p>
+                </div>
+                <div class="plan-cta">
+                  <div class="pr">
+                    <span class="price">₹14,999</span
+                    ><span class="unit">for 3 months</span>
+                  </div>
+                  <div class="row wrap" style="gap: 0.5rem">
+                    <a class="btn outline" href="#"
+                      ><svg class="i"><use href="#i-dl" /></svg>Brochure
+                      (PDF)</a
+                    >
+                    <a class="btn" href="#" style="border-radius: 0.75rem"
+                      >View Full Plan Details<svg class="i">
+                        <use href="#i-upright" /></svg
+                    ></a>
+                  </div>
+                </div>
+              </div>
+              <p class="desc">
+                Weekly 1:1 calls follow a 12-module roadmap. Each module ends
+                with an artefact you can show in interviews or use at work.
+              </p>
+              <div class="bento">
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-cal" /></svg
+                    ><span>Program Duration</span>
+                  </div>
+                  <p class="val">3 months</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-repeat" /></svg
+                    ><span>Weekly Cadence</span>
+                  </div>
+                  <p class="val">1 calls/wk · 1h each</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-clock" /></svg
+                    ><span>Total Coaching</span>
+                  </div>
+                  <p class="val">12 sessions · 12h total</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-msg" /></svg
+                    ><span>Async Support</span>
+                  </div>
+                  <p class="val">Daily · Intermediate</p>
+                </div>
+              </div>
+              <div class="cols">
+                <div class="well">
+                  <h5 class="eyebrow">Learning Outcomes</h5>
+                  <ul class="ticks">
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>A portfolio of three product artefacts</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Confidence in product sense interviews</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>A personal 12-month growth plan</span>
+                    </li>
+                  </ul>
+                </div>
+                <div class="well">
+                  <h5 class="eyebrow">What's Included</h5>
+                  <ul class="ticks">
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>12 structured 1:1 mentorship sessions</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>1 live call per week (1h each)</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>daily async support between calls</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Module workbooks, PRD and roadmap templates.</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+              <div class="metarow">
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-users" /></svg>Who this is
+                    for
+                  </div>
+                  <ul>
+                    <li>• Associate PMs</li>
+                    <li>• Career switchers with a target role</li>
+                    <li>• PMs in their first year</li>
+                  </ul>
+                </div>
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-layers" /></svg
+                    >Prerequisites
+                  </div>
+                  <p>
+                    Some exposure to a product team helps but is not required.
+                  </p>
+                </div>
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-file" /></svg>Materials
+                    Provided
+                  </div>
+                  <p>Module workbooks, PRD and roadmap templates.</p>
+                </div>
+              </div>
+              <div class="road">
+                <div
+                  class="row"
+                  style="justify-content: space-between; gap: 0.5rem"
+                >
+                  <h5 class="eyebrow">Session Roadmap Preview (12 modules)</h5>
+                  <a class="link" href="#">+8 more on full plan page →</a>
+                </div>
+                <div class="road-grid">
+                  <div class="mod">
+                    <div class="top"><span>Session 1</span><span>1h</span></div>
+                    <b>Baseline and goals</b>
+                    <p>Where you are, and where you want to be in 90 days.</p>
+                  </div>
+                  <div class="mod">
+                    <div class="top"><span>Session 2</span><span>1h</span></div>
+                    <b>Problem framing</b>
+                    <p>Turning fuzzy asks into crisp problem statements.</p>
+                  </div>
+                  <div class="mod">
+                    <div class="top"><span>Session 3</span><span>1h</span></div>
+                    <b>Metrics that matter</b>
+                    <p>North star, input metrics and guardrails.</p>
+                  </div>
+                  <div class="mod">
+                    <div class="top"><span>Session 4</span><span>1h</span></div>
+                    <b>Discovery in practice</b>
+                    <p>Plan and run five user interviews.</p>
+                  </div>
+                </div>
+              </div>
+              <div class="plan-foot">
+                <p class="sub" style="font-size: 0.8125rem">
+                  Want the complete breakdown, FAQs, and full curriculum?
+                </p>
+                <a href="#"
+                  >Go to Full Plan Details<svg class="i">
+                    <use href="#i-right" /></svg
+                ></a>
+              </div>
+            </div>
+
+            <div class="card plan" data-panel="s3" hidden>
+              <div class="plan-head">
+                <div style="min-width: 0">
+                  <div class="row wrap" style="gap: 0.5rem">
+                    <span class="badge soft">Mentorship Subscription</span
+                    ><span class="badge green"
+                      ><svg class="i xs"><use href="#i-spark" /></svg>Free Trial
+                      Available</span
+                    >
+                  </div>
+                  <h4>Senior PM leadership</h4>
+                  <p class="subtitle">
+                    Lead strategy, teams and executive reviews
+                  </p>
+                </div>
+                <div class="plan-cta">
+                  <div class="pr">
+                    <span class="price">₹26,999</span
+                    ><span class="unit">for 6 months</span>
+                  </div>
+                  <div class="row wrap" style="gap: 0.5rem">
+                    <a class="btn outline" href="#"
+                      ><svg class="i"><use href="#i-dl" /></svg>Brochure
+                      (PDF)</a
+                    >
+                    <a class="btn" href="#" style="border-radius: 0.75rem"
+                      >View Full Plan Details<svg class="i">
+                        <use href="#i-upright" /></svg
+                    ></a>
+                  </div>
+                </div>
+              </div>
+              <p class="desc">
+                Two calls a week for six months, built around your live roadmap
+                and the leadership moments in your calendar.
+              </p>
+              <div class="bento">
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-cal" /></svg
+                    ><span>Program Duration</span>
+                  </div>
+                  <p class="val">6 months</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-repeat" /></svg
+                    ><span>Weekly Cadence</span>
+                  </div>
+                  <p class="val">2 calls/wk · 1h each</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-clock" /></svg
+                    ><span>Total Coaching</span>
+                  </div>
+                  <p class="val">48 sessions · 48h total</p>
+                </div>
+                <div class="well">
+                  <div class="lab">
+                    <svg class="i muted"><use href="#i-msg" /></svg
+                    ><span>Async Support</span>
+                  </div>
+                  <p class="val">Daily · Advanced</p>
+                </div>
+              </div>
+              <div class="cols">
+                <div class="well">
+                  <h5 class="eyebrow">Learning Outcomes</h5>
+                  <ul class="ticks">
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>A product strategy your leadership signs off</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Calm, decisive executive reviews</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Coaching and growing other PMs</span>
+                    </li>
+                  </ul>
+                </div>
+                <div class="well">
+                  <h5 class="eyebrow">What's Included</h5>
+                  <ul class="ticks">
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>48 structured 1:1 mentorship sessions</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>2 live calls per week (1h each)</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>daily async support between calls</span>
+                    </li>
+                    <li>
+                      <svg class="i ok"><use href="#i-check" /></svg
+                      ><span>Strategy canvases and review templates.</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+              <div class="metarow">
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-users" /></svg>Who this is
+                    for
+                  </div>
+                  <ul>
+                    <li>• Senior PMs and group PMs</li>
+                    <li>• Founders acting as head of product</li>
+                  </ul>
+                </div>
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-layers" /></svg
+                    >Prerequisites
+                  </div>
+                  <p>At least 4 years of product experience.</p>
+                </div>
+                <div>
+                  <div class="eyebrow">
+                    <svg class="i sm"><use href="#i-file" /></svg>Materials
+                    Provided
+                  </div>
+                  <p>Strategy canvases and review templates.</p>
+                </div>
+              </div>
+              <div class="road">
+                <div
+                  class="row"
+                  style="justify-content: space-between; gap: 0.5rem"
+                >
+                  <h5 class="eyebrow">Session Roadmap Preview (6 modules)</h5>
+                  <a class="link" href="#">+2 more on full plan page →</a>
+                </div>
+                <div class="road-grid">
+                  <div class="mod">
+                    <div class="top"><span>Session 1</span><span>8h</span></div>
+                    <b>Strategy narrative</b>
+                    <p>Write the one-pager your CEO forwards.</p>
+                  </div>
+                  <div class="mod">
+                    <div class="top"><span>Session 2</span><span>8h</span></div>
+                    <b>Portfolio bets</b>
+                    <p>Balancing core, growth and moonshots.</p>
+                  </div>
+                  <div class="mod">
+                    <div class="top"><span>Session 3</span><span>8h</span></div>
+                    <b>Org design for product</b>
+                    <p>Team topologies and clear ownership.</p>
+                  </div>
+                  <div class="mod">
+                    <div class="top"><span>Session 4</span><span>8h</span></div>
+                    <b>Executive communication</b>
+                    <p>Board decks and difficult updates.</p>
+                  </div>
+                </div>
+              </div>
+              <div class="plan-foot">
+                <p class="sub" style="font-size: 0.8125rem">
+                  Want the complete breakdown, FAQs, and full curriculum?
+                </p>
+                <a href="#"
+                  >Go to Full Plan Details<svg class="i">
+                    <use href="#i-right" /></svg
+                ></a>
+              </div>
+            </div>
+          </section>
+
+          <section id="programs" class="card sec">
+            <div class="sec-head">
+              <div class="tile">
+                <svg class="i lg"><use href="#i-users" /></svg>
+              </div>
+              <div>
+                <h2>Classes &amp; Webinars</h2>
+                <p class="sub">Live group programs run by Ananya</p>
+              </div>
+            </div>
+            <div class="prog">
+              <div class="well">
+                <div>
+                  <p class="val" style="margin: 0">PM interview bootcamp</p>
+                  <p class="sub">
+                    Class &middot; 6 live sessions &middot; starts 10 Jan
+                  </p>
+                </div>
+                <b>₹3,999</b>
+              </div>
+              <div class="well">
+                <div>
+                  <p class="val" style="margin: 0">Writing a PRD that ships</p>
+                  <p class="sub">
+                    Webinar &middot; 90 min &middot; 21 Dec, 7 PM
+                  </p>
+                </div>
+                <b>₹499</b>
+              </div>
+            </div>
+          </section>
+
+          <div id="reviews" class="card sec">
+            <div style="margin-bottom: 1.5rem">
+              <div
+                class="row wrap"
+                style="justify-content: space-between; gap: 0.75rem"
+              >
+                <div class="sec-head">
+                  <div class="tile">
+                    <svg class="i lg"><use href="#i-msg" /></svg>
+                  </div>
+                  <div>
+                    <h3>Reviews (42)</h3>
+                    <p class="sub">
+                      Submitted by learners after completed sessions
+                    </p>
+                  </div>
+                </div>
+                <span class="secbadge"
+                  ><svg class="i sm" style="color: var(--emerald6)">
+                    <use href="#i-badge" /></svg
+                  >Verified session reviews</span
+                >
+              </div>
+              <div class="pills">
+                <span class="pill"
+                  ><svg class="i star"><use href="#i-star" /></svg><b>4.9</b
+                  ><span class="muted">one-to-one</span
+                  ><span class="sub" style="opacity: 0.75"
+                    >&middot; 38 clients</span
+                  ></span
+                >
+                <span class="pill"
+                  ><svg class="i star"><use href="#i-star" /></svg><b>4.7</b
+                  ><span class="muted">group sessions</span
+                  ><span class="sub" style="opacity: 0.75"
+                    >&middot; 6 events</span
+                  ></span
+                >
+              </div>
+            </div>
+
+            <article class="rv">
+              <div class="ini">R</div>
+              <div style="flex: 1; min-width: 0">
+                <div class="rv-top">
+                  <div>
+                    <div class="row wrap" style="gap: 0.5rem">
+                      <h4>Rohan Mehta</h4>
+                      <span
+                        class="badge green"
+                        style="font-size: 11px; font-weight: 500"
+                        ><svg class="i xs"><use href="#i-badge" /></svg>Verified
+                        session</span
+                      >
+                    </div>
+                    <p class="sub" style="margin-top: 0.125rem">2 Dec 2026</p>
+                  </div>
+                  <div
+                    class="row"
+                    style="gap: 0.125rem"
+                    aria-label="5 out of 5 stars"
+                  >
+                    <svg class="i star"><use href="#i-star" /></svg
+                    ><svg class="i star"><use href="#i-star" /></svg
+                    ><svg class="i star"><use href="#i-star" /></svg
+                    ><svg class="i star"><use href="#i-star" /></svg
+                    ><svg class="i star"><use href="#i-star" /></svg>
+                  </div>
+                </div>
+                <p class="body">
+                  Went from a vague "I want to be a PM" to a clear 90-day plan.
+                  Ananya tore apart my case study in the kindest way possible,
+                  and the rewritten version got me two onsite rounds.
+                </p>
+                <div class="reply">
+                  <b
+                    >Reply from Ananya Rao<span
+                      class="muted"
+                      style="font-weight: 400; margin-left: 0.375rem"
+                      >&middot; 4 Dec 2026</span
+                    ></b
+                  >
+                  <p>
+                    Thank you, Rohan! Your metrics section was already strong;
+                    all the best for the onsites.
+                  </p>
+                </div>
+              </div>
+            </article>
+
+            <article class="rv">
+              <div class="ini">V</div>
+              <div style="flex: 1; min-width: 0">
+                <div class="rv-top">
+                  <div>
+                    <div class="row wrap" style="gap: 0.5rem">
+                      <h4>Verified client</h4>
+                      <span
+                        class="badge green"
+                        style="font-size: 11px; font-weight: 500"
+                        ><svg class="i xs"><use href="#i-badge" /></svg>Verified
+                        session</span
+                      >
+                    </div>
+                    <p class="sub" style="margin-top: 0.125rem">
+                      18 Nov 2026<span style="margin-left: 0.375rem"
+                        >&middot; Edited</span
+                      >
+                    </p>
+                  </div>
+                  <div
+                    class="row"
+                    style="gap: 0.125rem"
+                    aria-label="5 out of 5 stars"
+                  >
+                    <svg class="i star"><use href="#i-star" /></svg
+                    ><svg class="i star"><use href="#i-star" /></svg
+                    ><svg class="i star"><use href="#i-star" /></svg
+                    ><svg class="i star"><use href="#i-star" /></svg
+                    ><svg class="i star"><use href="#i-star" /></svg>
+                  </div>
+                </div>
+                <p class="body">
+                  The 3-month mentorship was worth every rupee. Weekly calls
+                  kept me honest and the roadmap exercises map directly to my
+                  current job.
+                </p>
+              </div>
+            </article>
+
+            <article class="rv">
+              <div class="ini">S</div>
+              <div style="flex: 1; min-width: 0">
+                <div class="rv-top">
+                  <div>
+                    <div class="row wrap" style="gap: 0.5rem">
+                      <h4>Sneha Iyer</h4>
+                      <span
+                        class="badge green"
+                        style="font-size: 11px; font-weight: 500"
+                        ><svg class="i xs"><use href="#i-badge" /></svg>Verified
+                        session</span
+                      >
+                    </div>
+                    <p class="sub" style="margin-top: 0.125rem">29 Oct 2026</p>
+                  </div>
+                  <div
+                    class="row"
+                    style="gap: 0.125rem"
+                    aria-label="4 out of 5 stars"
+                  >
+                    <svg class="i star"><use href="#i-star" /></svg
+                    ><svg class="i star"><use href="#i-star" /></svg
+                    ><svg class="i star"><use href="#i-star" /></svg
+                    ><svg class="i star"><use href="#i-star" /></svg
+                    ><svg class="i star off"><use href="#i-star" /></svg>
+                  </div>
+                </div>
+                <p class="body">
+                  Very structured mock interview with detailed written feedback.
+                  I would have liked a little more time on the estimation
+                  question.
+                </p>
+                <div class="reply">
+                  <b
+                    >Reply from Ananya Rao<span
+                      class="muted"
+                      style="font-weight: 400; margin-left: 0.375rem"
+                      >&middot; 30 Oct 2026</span
+                    ></b
+                  >
+                  <p>
+                    Fair point. I now keep the last 15 minutes of the 2-hour
+                    plan for estimation drills.
+                  </p>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <aside
+          class="side"
+          id="expert-booking-panel"
+          aria-label="Book a session"
+        >
+          <div class="card book">
+            <div class="book-head">
+              <h3>Book a Session</h3>
+              <p class="caps">Choose your preferred option</p>
+              <span class="mode" data-group="consultations"
+                >Instant booking</span
+              >
+            </div>
+            <div
+              class="tabs svc"
+              id="svc"
+              role="tablist"
+              aria-label="Service type"
+            >
+              <span class="ind" aria-hidden="true"></span>
+              <button type="button" role="tab" data-tab="consultations">
+                <svg class="i sm"><use href="#i-cal" /></svg>One-time
+              </button>
+              <button type="button" role="tab" data-tab="subscriptions">
+                <svg class="i sm"><use href="#i-msg" /></svg>Mentorship
+              </button>
+            </div>
+            <div
+              class="tabs opt"
+              role="tablist"
+              aria-label="Consultation plan"
+              data-group="consultations"
+            >
+              <button type="button" role="tab" data-plan="c1">1 Hour</button
+              ><button type="button" role="tab" data-plan="c2">2 Hours</button
+              ><button type="button" role="tab" data-plan="c3">4 Hours</button>
+            </div>
+            <div
+              class="tabs opt"
+              role="tablist"
+              aria-label="Subscription plan"
+              data-group="subscriptions"
+              hidden
+            >
+              <button type="button" role="tab" data-plan="s1">1 Month</button
+              ><button type="button" role="tab" data-plan="s2">3 Months</button
+              ><button type="button" role="tab" data-plan="s3">6 Months</button>
+            </div>
+            <div class="opt-body" data-panel="c1">
+              <div>
+                <h3>1 Hour</h3>
+                <p class="sub" style="font-size: 0.875rem; margin-top: 0.25rem">
+                  Untangle your next product move in one focused hour
+                </p>
+              </div>
+              <div>
+                <div
+                  class="row wrap"
+                  style="gap: 0.5rem; align-items: baseline"
+                >
+                  <span class="big">₹1,499</span>
+                  <span class="muted" style="font-size: 0.875rem"
+                    >/ session</span
+                  >
+                </div>
+              </div>
+              <ul class="ticks">
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>1:1 live video call</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>CV and LinkedIn review</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>Written summary within 24 hours</span>
+                </li>
+              </ul>
+              <div class="stack">
+                <button type="button" class="btn block tall" data-open="c">
+                  Choose a time</button
+                ><a class="btn outline block mid" href="#"
+                  >Read session details</a
+                >
+                <a
+                  class="btn ghost block"
+                  href="#"
+                  style="height: 2.25rem; font-size: 0.8125rem"
+                  ><svg class="i sm"><use href="#i-dl" /></svg>Download
+                  brochure</a
+                >
+              </div>
+            </div>
+
+            <div class="opt-body" data-panel="c2" hidden>
+              <div>
+                <h3>2 Hours</h3>
+                <p class="sub" style="font-size: 0.875rem; margin-top: 0.25rem">
+                  Rework one product case until it is interview-ready
+                </p>
+              </div>
+              <div>
+                <div
+                  class="row wrap"
+                  style="gap: 0.5rem; align-items: baseline"
+                >
+                  <span class="big">₹2,799</span>
+                  <span class="muted" style="font-size: 0.875rem"
+                    >/ session</span
+                  >
+                </div>
+              </div>
+              <ul class="ticks">
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>1:1 live video call</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>Portfolio and case review</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>Estimation drill</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>Extended chat for 7 days</span>
+                </li>
+              </ul>
+              <div class="stack">
+                <button type="button" class="btn block tall" data-open="c">
+                  Choose a time</button
+                ><a class="btn outline block mid" href="#"
+                  >Read session details</a
+                >
+                <a
+                  class="btn ghost block"
+                  href="#"
+                  style="height: 2.25rem; font-size: 0.8125rem"
+                  ><svg class="i sm"><use href="#i-dl" /></svg>Download
+                  brochure</a
+                >
+              </div>
+            </div>
+
+            <div class="opt-body" data-panel="c3" hidden>
+              <div>
+                <h3>4 Hours</h3>
+                <p class="sub" style="font-size: 0.875rem; margin-top: 0.25rem">
+                  A complete mock loop with written feedback
+                </p>
+              </div>
+              <div>
+                <div
+                  class="row wrap"
+                  style="gap: 0.5rem; align-items: baseline"
+                >
+                  <span class="big">₹4,999</span>
+                  <span class="muted" style="font-size: 0.875rem"
+                    >/ session</span
+                  >
+                </div>
+              </div>
+              <ul class="ticks">
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>1:1 live video call</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>Four mock rounds</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>Written scorecard</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>Priority support for 14 days</span>
+                </li>
+              </ul>
+              <div class="stack">
+                <button type="button" class="btn block tall" data-open="c">
+                  Choose a time</button
+                ><a class="btn outline block mid" href="#"
+                  >Read session details</a
+                >
+                <a
+                  class="btn ghost block"
+                  href="#"
+                  style="height: 2.25rem; font-size: 0.8125rem"
+                  ><svg class="i sm"><use href="#i-dl" /></svg>Download
+                  brochure</a
+                >
+              </div>
+            </div>
+
+            <div class="opt-body" data-panel="s1" hidden>
+              <div>
+                <h3>1 Month</h3>
+                <p class="sub" style="font-size: 0.875rem; margin-top: 0.25rem">
+                  PM foundations sprint
+                </p>
+              </div>
+              <div>
+                <div
+                  class="row wrap"
+                  style="gap: 0.5rem; align-items: baseline"
+                >
+                  <span class="big">₹5,999</span>
+                  <span class="muted" style="font-size: 0.875rem">/ month</span>
+                </div>
+              </div>
+              <ul class="ticks">
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>4 total hours</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>4 sessions</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>1 session per week</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>1h per session</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>Weekly email support</span>
+                </li>
+              </ul>
+              <div class="stack">
+                <button type="button" class="btn block tall" data-open="s">
+                  Choose a start date</button
+                ><a class="btn ghost block mid" href="#"
+                  ><svg class="i"><use href="#i-book" /></svg>Read plan
+                  details</a
+                >
+                <a
+                  class="btn ghost block"
+                  href="#"
+                  style="height: 2.25rem; font-size: 0.8125rem"
+                  ><svg class="i sm"><use href="#i-dl" /></svg>Download
+                  brochure</a
+                >
+              </div>
+            </div>
+
+            <div class="opt-body" data-panel="s2">
+              <div>
+                <h3>3 Months</h3>
+                <p class="sub" style="font-size: 0.875rem; margin-top: 0.25rem">
+                  Associate to PM track
+                </p>
+              </div>
+              <div>
+                <div
+                  class="row wrap"
+                  style="gap: 0.5rem; align-items: baseline"
+                >
+                  <span class="big">₹14,999</span>
+                  <span class="muted" style="font-size: 0.875rem"
+                    >/ 3 months total</span
+                  >
+                </div>
+                <p class="sub" style="font-weight: 500">
+                  Equivalent to ₹5,000 / month
+                </p>
+              </div>
+              <ul class="ticks">
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>12 total hours</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>12 sessions</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>1 session per week</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>1h per session</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>Daily email support</span>
+                </li>
+              </ul>
+              <div class="stack">
+                <button type="button" class="btn block tall" data-open="s">
+                  Choose a start date</button
+                ><button type="button" class="btn outline block mid">
+                  <svg class="i ok"><use href="#i-gift" /></svg>Request a trial
+                  (₹199, 30 min)</button
+                ><a class="btn ghost block mid" href="#"
+                  ><svg class="i"><use href="#i-book" /></svg>Read plan
+                  details</a
+                >
+                <a
+                  class="btn ghost block"
+                  href="#"
+                  style="height: 2.25rem; font-size: 0.8125rem"
+                  ><svg class="i sm"><use href="#i-dl" /></svg>Download
+                  brochure</a
+                >
+              </div>
+            </div>
+
+            <div class="opt-body" data-panel="s3" hidden>
+              <div>
+                <h3>6 Months</h3>
+                <p class="sub" style="font-size: 0.875rem; margin-top: 0.25rem">
+                  Senior PM leadership
+                </p>
+              </div>
+              <div>
+                <div
+                  class="row wrap"
+                  style="gap: 0.5rem; align-items: baseline"
+                >
+                  <span class="big">₹26,999</span>
+                  <span class="muted" style="font-size: 0.875rem"
+                    >/ 6 months total</span
+                  >
+                </div>
+                <p class="sub" style="font-weight: 500">
+                  Equivalent to ₹4,500 / month
+                </p>
+              </div>
+              <ul class="ticks">
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>48 total hours</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>48 sessions</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>2 sessions per week</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>1h per session</span>
+                </li>
+                <li>
+                  <svg class="i ok"><use href="#i-check" /></svg
+                  ><span>Daily email support</span>
+                </li>
+              </ul>
+              <div class="stack">
+                <button type="button" class="btn block tall" data-open="s">
+                  Choose a start date</button
+                ><button type="button" class="btn outline block mid">
+                  <svg class="i ok"><use href="#i-gift" /></svg>Request a trial
+                  (₹199, 30 min)</button
+                ><a class="btn ghost block mid" href="#"
+                  ><svg class="i"><use href="#i-book" /></svg>Read plan
+                  details</a
+                >
+                <a
+                  class="btn ghost block"
+                  href="#"
+                  style="height: 2.25rem; font-size: 0.8125rem"
+                  ><svg class="i sm"><use href="#i-dl" /></svg>Download
+                  brochure</a
+                >
+              </div>
+            </div>
+
+            <div class="trust">
+              <span
+                ><svg class="i xs"><use href="#i-shield" /></svg>Secure</span
+              >
+              <span
+                ><svg class="i xs"><use href="#i-undo" /></svg>Money-back</span
+              >
+              <span
+                ><svg class="i xs"><use href="#i-check" /></svg>Verified</span
+              >
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="mbar">
+        <div>
+          <div style="min-width: 0">
+            <p style="font-size: 0.875rem; font-weight: 600">Ananya Rao</p>
+            <p class="sub">1:1 Consultations &amp; Mentorship</p>
+          </div>
+          <a
+            class="btn"
+            href="#expert-booking-panel"
+            style="border-radius: 0.75rem; padding: 0 1.25rem; font-weight: 600"
+            >Book a Session</a
+          >
+        </div>
+      </div>
+    </main>
+
+    <div class="overlay" id="overlay" hidden></div>
+    <div
+      class="dlg wide"
+      id="dlg-c"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="dlg-c-title"
+      hidden
+    >
+      <div class="dh">
+        <h2 id="dlg-c-title">
+          <span data-steps="01"
+            >Book <span data-bind="label"></span> Consultation</span
+          >
+          <span data-steps="2">Review your consultation</span>
+        </h2>
+        <p>
+          <span data-bind="hours"></span> consultation ·
+          <span data-bind="amount"></span>
+        </p>
+      </div>
+      <ol class="steps" tabindex="-1" aria-label="Booking progress">
+        <li><span class="n" aria-hidden="true">1</span><span>Date</span></li>
+        <li><span class="n" aria-hidden="true">2</span><span>Time</span></li>
+        <li><span class="n" aria-hidden="true">3</span><span>Review</span></li>
+      </ol>
+      <div class="pick" data-steps="01">
+        <section class="date-sec" aria-label="Choose a date">
+          <h3 style="margin-bottom: 1rem">
+            <svg class="i"><use href="#i-cal" /></svg>Choose a date
+          </h3>
+          <div class="cal">
+            <div class="cal-head">
+              <span data-bind="month"></span>
+              <div class="row" style="gap: 0.25rem">
+                <button type="button" class="btn ghost sm" data-act="today">
+                  Today
+                </button>
+                <button
+                  type="button"
+                  class="btn ghost icon"
+                  data-act="prev"
+                  aria-label="Previous month"
+                >
+                  &lt;
+                </button>
+                <button
+                  type="button"
+                  class="btn ghost icon"
+                  data-act="next"
+                  aria-label="Next month"
+                >
+                  &gt;
+                </button>
+              </div>
+            </div>
+            <div class="cal-wd">
+              <span>Mo</span><span>Tu</span><span>We</span><span>Th</span
+              ><span>Fr</span><span>Sa</span><span>Su</span>
+            </div>
+            <div class="cal-grid"></div>
+          </div>
+          <p class="note">
+            Outlined days have available times for a
+            <span data-bind="h"></span>-hour session. Times shown in
+            Asia/Kolkata.
+          </p>
+        </section>
+        <section class="time-sec" aria-label="Choose a time">
+          <div
+            class="row"
+            style="justify-content: space-between; margin-bottom: 1rem"
+          >
+            <h3>
+              <svg class="i"><use href="#i-clock" /></svg>Choose a time
+            </h3>
+            <button
+              type="button"
+              class="btn ghost icon"
+              aria-label="Refresh slot availability"
+            >
+              <svg class="i"><use href="#i-refresh" /></svg>
+            </button>
+          </div>
+          <p
+            class="muted"
+            style="font-size: 0.875rem; margin-bottom: 0.75rem"
+            data-bind="day"
+          ></p>
+          <div class="slots" id="slots"></div>
+        </section>
+      </div>
+      <div style="padding: 1.5rem" data-steps="2">
+        <section class="summary" aria-label="Booking summary">
+          <p class="k">Your selection</p>
+          <h3 data-bind="sumTitle"></h3>
+          <div class="amt">
+            <b data-bind="amount"></b
+            ><span
+              class="muted"
+              style="font-size: 0.875rem"
+              data-bind="sumUnit"
+            ></span>
+          </div>
+          <div class="lines">
+            <p class="strong">
+              <span data-bind="date"></span><br /><span data-bind="when"></span>
+            </p>
+            <p>Time zone: Asia/Kolkata</p>
+            <p><span data-bind="hours"></span> consultation</p>
+          </div>
+        </section>
+      </div>
+      <div class="dfoot">
+        <button
+          type="button"
+          class="btn outline"
+          data-steps="0"
+          data-act="close"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="btn outline"
+          data-steps="12"
+          data-act="back"
+        >
+          Back
+        </button>
+        <div class="row" style="gap: 0.5rem">
+          <button type="button" class="btn sm-only" data-steps="0" data-go="1">
+            Choose time
+          </button>
+          <button
+            type="button"
+            class="btn md-only"
+            data-steps="0"
+            data-go="2"
+            data-need="slot"
+          >
+            Review booking
+          </button>
+          <button
+            type="button"
+            class="btn"
+            data-steps="1"
+            data-go="2"
+            data-need="slot"
+          >
+            Review booking
+          </button>
+          <button type="button" class="btn" data-steps="2" data-act="checkout">
+            Continue to checkout
+          </button>
+        </div>
+      </div>
+      <button type="button" class="x" data-act="close" aria-label="Close">
+        <svg class="i"><use href="#i-x" /></svg>
+      </button>
+    </div>
+    <div
+      class="dlg mid"
+      id="dlg-s"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="dlg-s-title"
+      hidden
+    >
+      <div class="dh">
+        <h2 id="dlg-s-title">
+          <span data-steps="0">When do you want to start?</span>
+          <span data-steps="1">Review your mentorship</span>
+        </h2>
+        <p>
+          Your consultant schedules one cycle at a time; the first cycle starts
+          on the date you pick.
+        </p>
+      </div>
+      <ol class="steps" tabindex="-1" aria-label="Booking progress">
+        <li>
+          <span class="n" aria-hidden="true">1</span><span>Start date</span>
+        </li>
+        <li><span class="n" aria-hidden="true">2</span><span>Review</span></li>
+      </ol>
+      <div class="dbody">
+        <div class="dbody" style="padding: 0" data-steps="0">
+          <div class="cal">
+            <div class="cal-head">
+              <span data-bind="month"></span>
+              <div class="row" style="gap: 0.25rem">
+                <button type="button" class="btn ghost sm" data-act="today">
+                  Today
+                </button>
+                <button
+                  type="button"
+                  class="btn ghost icon"
+                  data-act="prev"
+                  aria-label="Previous month"
+                >
+                  &lt;
+                </button>
+                <button
+                  type="button"
+                  class="btn ghost icon"
+                  data-act="next"
+                  aria-label="Next month"
+                >
+                  &gt;
+                </button>
+              </div>
+            </div>
+            <div class="cal-wd">
+              <span>Mo</span><span>Tu</span><span>We</span><span>Th</span
+              ><span>Fr</span><span>Sa</span><span>Su</span>
+            </div>
+            <div class="cal-grid"></div>
+          </div>
+          <div class="field">
+            <label for="start"
+              ><svg class="i"><use href="#i-cal" /></svg>Start date</label
+            >
+            <input id="start" type="date" min="2026-12-15" />
+            <p class="sub">Time zone: Asia/Kolkata</p>
+          </div>
+        </div>
+        <div data-steps="1">
+          <section class="summary" aria-label="Booking summary">
+            <p class="k">Your selection</p>
+            <h3 data-bind="sumTitle"></h3>
+            <div class="amt">
+              <b data-bind="amount"></b
+              ><span
+                class="muted"
+                style="font-size: 0.875rem"
+                data-bind="sumUnit"
+              ></span>
+            </div>
+            <div class="lines">
+              <p>
+                <span data-bind="m"></span> month plan ·
+                <span data-bind="total"></span> sessions
+              </p>
+              <p>Time zone: Asia/Kolkata</p>
+            </div>
+          </section>
+        </div>
+        <div class="cycle" data-show="date">
+          <p class="eyebrow" style="margin-bottom: 0.375rem">First cycle</p>
+          <p style="font-weight: 500">
+            <span data-bind="from"></span> → <span data-bind="to"></span>
+          </p>
+          <p class="muted" style="font-size: 0.875rem; margin-top: 0.375rem">
+            <span data-bind="cycle"></span> ·
+            <span data-bind="total"></span> total sessions
+          </p>
+        </div>
+      </div>
+      <div class="dfoot">
+        <button
+          type="button"
+          class="btn outline"
+          data-steps="0"
+          data-act="close"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="btn outline"
+          data-steps="1"
+          data-act="back"
+        >
+          Back
+        </button>
+        <button
+          type="button"
+          class="btn"
+          data-steps="0"
+          data-go="1"
+          data-need="date"
+        >
+          Review plan
+        </button>
+        <button
+          type="button"
+          class="btn"
+          data-steps="1"
+          data-act="checkout"
+          data-need="date"
+        >
+          Continue to checkout
+        </button>
+      </div>
+      <button type="button" class="x" data-act="close" aria-label="Close">
+        <svg class="i"><use href="#i-x" /></svg>
+      </button>
+    </div>
+    <div class="toast" id="toast" role="status" hidden>
+      Mockup only: checkout opens here.
+    </div>
+
+    <script type="application/json" id="plan-data">
+      {
+        "c1": {
+          "label": "1 Hour",
+          "title": "Career clarity call",
+          "price": 1499,
+          "sumTitle": "Untangle your next product move in one focused hour",
+          "sumUnit": "/ session",
+          "h": 1,
+          "hours": "1 hour"
+        },
+        "c2": {
+          "label": "2 Hours",
+          "title": "Case study deep-dive",
+          "price": 2799,
+          "sumTitle": "Rework one product case until it is interview-ready",
+          "sumUnit": "/ session",
+          "h": 2,
+          "hours": "2 hours"
+        },
+        "c3": {
+          "label": "4 Hours",
+          "title": "Full interview loop",
+          "price": 4999,
+          "sumTitle": "A complete mock loop with written feedback",
+          "sumUnit": "/ session",
+          "h": 4,
+          "hours": "4 hours"
+        },
+        "s1": {
+          "label": "1 Month",
+          "title": "PM foundations sprint",
+          "price": 5999,
+          "sumTitle": "PM foundations sprint",
+          "sumUnit": "/ month",
+          "m": 1,
+          "total": 4,
+          "cycle": "1 session per cycle"
+        },
+        "s2": {
+          "label": "3 Months",
+          "title": "Associate to PM track",
+          "price": 14999,
+          "sumTitle": "Associate to PM track",
+          "sumUnit": "/ 3 months (₹5,000/mo)",
+          "m": 3,
+          "total": 12,
+          "cycle": "1 session per cycle"
+        },
+        "s3": {
+          "label": "6 Months",
+          "title": "Senior PM leadership",
+          "price": 26999,
+          "sumTitle": "Senior PM leadership",
+          "sumUnit": "/ 6 months (₹4,500/mo)",
+          "m": 6,
+          "total": 48,
+          "cycle": "2 sessions per cycle"
+        }
+      }
+    </script>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+      const set = (sel, prop, fn, root = document) =>
+        $$(sel, root).forEach((el) => (el[prop] = fn(el.dataset)));
+      const PLANS = JSON.parse($("plan-data").textContent);
+      const S = { tab: "consultations", c: "c1", s: "s2" };
+      const TODAY = new Date(2026, 11, 15);
+      const D = { kind: "c", step: 0, mo: 0, date: TODAY, slot: null };
+      const inr = (n) => "₹" + n.toLocaleString("en-IN");
+      const fmt = (d, o) => d.toLocaleDateString("en-US", o);
+      const same = (a, b) => !!a && a.toDateString() === b.toDateString();
+      const SHORT = { month: "short", day: "numeric", year: "numeric" };
+      const LONG = { weekday: "long", month: "long", day: "numeric" };
+      const hm = (h) => `${Math.floor(h) % 12 || 12}:${h % 1 ? "30" : "00"}`;
+      const t12 = (h) => `${hm(h)} ${h < 12 ? "AM" : "PM"}`;
+      const TICK = '<svg class="i xs"><use href="#i-tick" /></svg>';
+      // One state drives the plan switcher and the sidebar: a click on either updates both.
+      function render() {
+        const id = S[S.tab[0]];
+        set("[data-tab]", "ariaSelected", (d) => d.tab === S.tab);
+        set(".chip", "ariaPressed", (d) => d.plan === id);
+        set(".opt [data-plan]", "ariaSelected", (d) => d.plan === id);
+        set("[data-group]", "hidden", (d) => d.group !== S.tab);
+        set("[data-panel]", "hidden", (d) => d.panel !== id);
+        $("svc").dataset.tab = S.tab;
+      }
+      function dayKind(d) {
+        if (d < TODAY) return "past";
+        if (D.kind === "s") return "";
+        if (d.getDay() === 0 || d.getDate() % 7 === 3) return "none";
+        return d.getDay() === 6 ? "req" : "inst";
+      }
+      function calendar(dlg) {
+        const first = new Date(2026, 11 + D.mo, 1);
+        let html = "<div></div>".repeat((first.getDay() + 6) % 7);
+        const d = new Date(first);
+        for (; d.getMonth() === first.getMonth(); d.setDate(d.getDate() + 1)) {
+          const k = dayKind(d);
+          const on = same(D.date, d);
+          const dot = same(d, TODAY) ? '<span class="dot"></span>' : "";
+          const attrs = `data-day="${+d}" aria-pressed="${on}" ${k === "past" ? "disabled" : ""}`;
+          const label = fmt(d, { month: "long", day: "numeric" });
+          html += `<button type="button" class="day ${D.kind} ${k} ${on ? "sel" : ""}" ${attrs} aria-label="${label}">${d.getDate()}${dot}</button>`;
+        }
+        dlg.querySelector(".cal-grid").innerHTML = html;
+        return fmt(first, { month: "long", year: "numeric" });
+      }
+      function slots(p) {
+        const k = dayKind(D.date);
+        if (k !== "inst" && k !== "req") {
+          return '<p class="sub empty">No available slots for the selected date.</p>';
+        }
+        const tag = k === "req" ? '<span class="tag">Request</span>' : "";
+        const icon = '<svg class="i lg"><use href="#i-clock" /></svg>';
+        const slot = (h) =>
+          `<button type="button" class="slot" data-slot="${h}" aria-pressed="${D.slot === h}">${icon}<span>${t12(h)} - ${t12(h + p.h)}</span>${tag}</button>`;
+        return [10, 11.5, 15, 17.5, 19].map(slot).join("");
+      }
+      // BookingSteps. Consultation: Date → Time → Review (Date and Time share a screen from 768px).
+      function renderDialog() {
+        const dlg = $("dlg-" + D.kind);
+        const p = PLANS[S[D.kind]];
+        const end = D.date && new Date(+D.date + 6 * 864e5);
+        const v = {
+          ...p,
+          amount: inr(p.price),
+          month: calendar(dlg),
+          day: D.date && fmt(D.date, LONG),
+          date: D.date && fmt(D.date, { ...LONG, year: "numeric" }),
+          when: D.slot === null ? "" : `${t12(D.slot)} – ${t12(D.slot + p.h)}`,
+          from: D.date && fmt(D.date, SHORT),
+          to: end && fmt(end, SHORT),
+        };
+        const step = (dlg.dataset.step = D.step);
+        set("[data-bind]", "textContent", (d) => v[d.bind], dlg);
+        set("[data-steps]", "hidden", (d) => !d.steps.includes(step), dlg);
+        set("[data-need]", "disabled", (d) => D[d.need] === null, dlg);
+        set("[data-show]", "hidden", (d) => D[d.show] === null, dlg);
+        $$(".steps li", dlg).forEach((li, i) => {
+          li.className = i <= step ? "on" : "";
+          li.ariaCurrent = i === step ? "step" : "false";
+          li.firstElementChild.innerHTML = i < step ? TICK : i + 1;
+        });
+        $("slots").innerHTML = slots(p);
+        $("start").value = D.date?.toLocaleDateString("en-CA") ?? "";
+      }
+      function openDialog(kind) {
+        Object.assign(D, { kind, step: 0, mo: 0, slot: null });
+        D.date = kind === "c" ? TODAY : null;
+        D.back = document.activeElement;
+        renderDialog();
+        const dlg = $("dlg-" + kind);
+        $("overlay").hidden = dlg.hidden = false;
+        document.body.style.overflow = "hidden";
+        dlg.querySelector(".cal button").focus();
+      }
+      function closeDialog() {
+        set(".dlg, #overlay", "hidden", () => true);
+        document.body.style.overflow = "";
+        D.back?.focus();
+      }
+      function setCurrent(hash) {
+        $$(".anchors a").forEach((a) => (a.ariaCurrent = a.hash === hash));
+      }
+      document.addEventListener("click", (e) => {
+        if (e.target.id === "overlay") return closeDialog();
+        const t = e.target.closest("button, a");
+        const ds = t?.dataset ?? {};
+        if (ds.tab) S.tab = ds.tab;
+        if (ds.plan) S[ds.plan[0]] = ds.plan;
+        if (ds.tab || ds.plan) render();
+        if (ds.open) return openDialog(ds.open);
+        if (t?.closest(".anchors")) setCurrent(t.hash);
+        if (!t?.closest(".dlg")) return;
+        if (ds.day) [D.date, D.slot] = [new Date(+ds.day), null];
+        if (ds.act === "today") [D.mo, D.date, D.slot] = [0, TODAY, null];
+        if (ds.slot) D.slot = +ds.slot;
+        if (ds.act === "prev") D.mo = Math.max(0, D.mo - 1);
+        if (ds.act === "next") D.mo += 1;
+        if (ds.act === "back") D.step -= 1;
+        if (ds.go) D.step = Number(ds.go);
+        if (ds.act === "close") return closeDialog();
+        if (ds.act === "checkout") return (closeDialog(), toast());
+        renderDialog();
+        const dlg = $("dlg-" + D.kind);
+        if (ds.go || ds.act === "back") dlg.querySelector(".steps").focus();
+        if (ds.slot) dlg.querySelector(`[data-slot="${ds.slot}"]`).focus();
+        if (ds.day) dlg.querySelector(`[data-day="${ds.day}"]`).focus();
+      });
+      $("start").addEventListener("change", (e) => {
+        if (!e.target.value) return;
+        const [y, m, d] = e.target.value.split("-").map(Number);
+        D.date = new Date(y, m - 1, d);
+        D.mo = Math.max(0, (y - 2026) * 12 + m - 12);
+        renderDialog();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !$("overlay").hidden) closeDialog();
+      });
+      function toast() {
+        $("toast").hidden = false;
+        setTimeout(() => ($("toast").hidden = true), 3200);
+      }
+      const seen = (n) => n.isIntersecting && setCurrent("#" + n.target.id);
+      const spy = new IntersectionObserver((es) => es.forEach(seen), {
+        rootMargin: "-25% 0px -60% 0px",
+      });
+      $$(".col > [id]").forEach((el) => spy.observe(el));
+      render();
+    </script>
+  </body>
+</html>
